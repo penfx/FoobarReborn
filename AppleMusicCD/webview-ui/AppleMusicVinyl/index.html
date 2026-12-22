@@ -1248,12 +1248,14 @@
     applyPosition(await call('playback.getPosition'));
   }
   on('playback:time', (e) => {
+    if (typeof upgHolding === 'function' && upgHolding() && e && typeof e.position === 'number' && e.position < 0.5 && time.pos > 1.5) return;   // no 0:00 flash during handoff
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
       time.at = performance.now();
     }
   });
   on('playback:seeked', (e) => {
+    if (typeof upgHolding === 'function' && upgHolding() && e && typeof e.position === 'number' && e.position < 0.5 && time.pos > 1.5) return;   // no 0:00 flash during handoff
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
       time.at = performance.now();
@@ -1927,21 +1929,23 @@
     if (typeof bufTouchCurrent === 'function') setTimeout(() => { try { bufTouchCurrent(); } catch (e) {} }, 200);
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
+    if (typeof upgHolding === 'function' && upgHolding()) { track = t || track; return; }   // quality handoff: no 0:00 flash / artwork reload
     time.pos = 0; time.at = performance.now();
     resetAutoRef();
     syncAll();
   });
-  on('playback:stateChanged', () => syncAll());
-  on('playback:paused', () => syncAll());
+  on('playback:stateChanged', () => { if (typeof upgHolding === 'function' && upgHolding()) return; syncAll(); });
+  on('playback:paused', () => { if (typeof upgHolding === 'function' && upgHolding()) return; syncAll(); });
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
+    if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
     if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
     }
     syncAll();
   });
-  on('playback:starting', () => syncAll());
+  on('playback:starting', () => { if (typeof upgHolding === 'function' && upgHolding()) return; syncAll(); });
   on('playback:edited', () => syncAll(true));
 
   // ---------- rotation (requestAnimationFrame, display refresh rate / 60 fps) ----------
@@ -2708,7 +2712,7 @@
     else if (!volUI.muted) volUI.pct = Math.max(0, Math.min(100, Math.pow(10, volUI.db / 20) * 100));
     renderVolume();
   }
-  on('playback:volumeChanged', applyVolumeUI);
+  on('playback:volumeChanged', (v) => { if (!(typeof upgVolHold !== 'undefined' && upgVolHold)) applyVolumeUI(v); });
   async function syncVolumeUI() { applyVolumeUI(await call('playback.getVolume')); }
 
   function volRatio(ev) {
@@ -4927,19 +4931,81 @@
     await upgSmoothSwap();
   }
 
+  // ---- NB-19: seamless low → high quality handoff ----
+  // 1) pre-stage the cached Lossless file as an extra playlist row while the light variant keeps playing at full volume
+  // 2) cosine fade-out → 3) switch to the pre-staged row while muted → 4) wait until it is really the playing track
+  // 5) seek (muted) to pos0 + wall-clock elapsed, wait for the decoder seek to settle → 6) drop the old row → 7) cosine fade-in
+  var upgUiHold = false;          // suppress "new track" UI resets while the handoff runs muted
+  var upgHoldSince = 0;
+  var upgVolHold = false;         // keep the volume slider from dancing during the fades
+  function upgHolding() { return upgUiHold && performance.now() - upgHoldSince < 6000; }
+  function upgSamePath(a, b) {
+    const n = (x) => bufNormPath(x).replace(/\|subsong:\d+$/, '');
+    return !!a && !!b && n(a) === n(b);
+  }
+  function upgTrackPath(ct) { return ct && ct.found && ct.track ? String(ct.track.absolutePath || ct.track.path || '') : ''; }
+
   async function upgSmoothSwap() {
     if (!upg || upgSwapping) return;
     upgSwapping = true;
     const target = upg;
-    let origVol = null, touchedVol = false, lastSet = null;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const reqId0 = playRequestId;
+    let origVol = null, touchedVol = false, lastSet = null, userVol = false;
+    let guid = '', oldIdx = -1, oldPath = '', cp = '', stagedIdx = -1, stagedAdded = false, switched = false;
     const volNow = async () => { const v = await call('playback.getVolume'); return v && typeof v.volume === 'number' ? v.volume : null; };
-    const userMovedVolume = async () => { if (lastSet === null) return false; const v = await volNow(); return v !== null && Math.abs(v - lastSet) > 1.5; };
+    const checkUserVol = async () => {
+      if (userVol || lastSet === null) return userVol;
+      const v = await volNow();
+      if (v !== null && Math.abs(v - lastSet) > 1.5) userVol = true;
+      return userVol;
+    };
+    const setVol = async (v) => {
+      lastSet = Math.round(Math.max(0, Math.min(100, v)) * 10) / 10;
+      touchedVol = true;
+      await call('playback.setVolume', { volume: lastSet });
+    };
+    // cosine ease-in-out between two volume levels
+    let fadeGuard = null;
+    const fadeVol = async (from, to, ms, steps) => {
+      for (let i = 1; i <= steps; i++) {
+        if (await checkUserVol()) return false;
+        if (fadeGuard && !(await fadeGuard())) return false;
+        const k = 0.5 - 0.5 * Math.cos(Math.PI * (i / steps));
+        await setVol(from + (to - from) * k);
+        await sleep(ms / steps);
+      }
+      return true;
+    };
+    const userSwitched = () => playRequestId !== reqId0;
+    // true when the user started some other track (not the light variant and not our Lossless file)
+    const foreignTrack = async () => {
+      if (userSwitched()) return true;
+      const p = await curPath();
+      if (!p) return false;
+      return !(upgSamePath(p, oldPath) || upgSamePath(p, cp) || iaSameTrackGroup(getOriginalUrl(p), target));
+    };
+    const curPath = async () => upgTrackPath(await call('playback.getCurrentTrack'));
+    const stillOnOld = async () => { const p = await curPath(); return !p || upgSamePath(p, oldPath) || iaSameTrackGroup(getOriginalUrl(p), target); };
+    const removeRowByPath = async (path, keepPath) => {
+      if (!guid) return;
+      const rows = await readPlaylistPaths(guid);
+      const keep = [];
+      for (let i = 0; i < rows.length; i++) if (upgSamePath(rows[i], keepPath)) keep.push(i);
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (!upgSamePath(rows[i], path)) continue;
+        if (keep.includes(i)) continue;
+        const loc = await call('playback.getCurrentTrackIndex');
+        if (loc && loc.found && loc.playlistGuid === guid && loc.index === i) continue;   // never remove the playing row
+        await call('playlist.removeTracks', { playlistGuid: guid, items: [i] });
+      }
+    };
+    let aborted = false, retryLater = false;
     try {
       const st = await call('playback.getState');
-      if (!st || st.state !== 'playing') { if (st && st.state === 'stopped') { upg = null; } return; }
-      const ct = await call('playback.getCurrentTrack');
-      const curRaw = ct && ct.found && ct.track ? String(ct.track.absolutePath || ct.track.path || '') : '';
+      if (!st || st.state === 'stopped') { if (st && st.state === 'stopped') upg = null; return; }
+      if (st.state !== 'playing') { retryLater = true; return; }          // paused: wait until the user plays again, never unpause
+      const curRaw = await curPath();
       if (!curRaw || !iaSameTrackGroup(getOriginalUrl(curRaw), target)) { upg = null; return; }
       if (typeof restoredPendingSeek !== 'undefined' && restoredPendingSeek) { await lsApplyPendingSeek(); }
       const posR = await call('playback.getPosition');
@@ -4949,50 +5015,170 @@
       // Upgrade needs a seek; if the host cannot seek this stream, keep playing the low variant.
       if (st.canSeek === false) { target.state = 'noseek'; upg = null; return; }
       const loc = await call('playback.getCurrentTrackIndex');
-      if (!loc || !loc.found || !loc.playlistGuid) { upg = null; return; }
-      origVol = await volNow();
-      const cp = bufCachePathFor(target.targetUrl);
+      if (!loc || !loc.found || !loc.playlistGuid || typeof loc.index !== 'number') { upg = null; return; }
+      guid = loc.playlistGuid; oldIdx = loc.index;
+      cp = bufNormPath(bufCachePathFor(target.targetUrl));
       bufRemember(target.targetUrl, cp, bufMetaForUrl(target.targetUrl));
-      // fade down ~120 ms
-      if (origVol !== null && origVol > 0) {
-        const floor = Math.min(origVol, 6.3); // ≈ -24 dB
-        const steps = 4;
-        for (let i = 1; i <= steps; i++) {
-          if (await userMovedVolume()) return;
-          lastSet = origVol - (origVol - floor) * (i / steps);
-          touchedVol = true;
-          await call('playback.setVolume', { volume: Math.round(lastSet * 10) / 10 });
-          await sleep(30);
+
+      // ---- 1) pre-stage the Lossless row while the light variant is still playing at full volume ----
+      let rows = await readPlaylistPaths(guid);
+      oldPath = rows[oldIdx] || curRaw;
+      if (upgSamePath(oldPath, cp)) { target.state = 'done'; upg = target; return; }   // already on target
+      stagedIdx = rows.findIndex((p, i) => i !== oldIdx && upgSamePath(p, cp));
+      if (stagedIdx < 0) {
+        const n = rows.length;
+        const r = await call('playlist.addPaths', { playlistGuid: guid, paths: [cp] });
+        if (!r || !r.addedCount) { retryLater = true; return; }
+        stagedAdded = true;
+        for (let k = 0; k < 25; k++) {
+          rows = await readPlaylistPaths(guid);
+          stagedIdx = rows.findIndex((p, i) => i >= n && upgSamePath(p, cp));
+          if (stagedIdx < 0) stagedIdx = rows.findIndex((p, i) => i !== oldIdx && upgSamePath(p, cp));
+          if (stagedIdx >= 0) break;
+          await sleep(20);
         }
+        if (stagedIdx < 0) { retryLater = true; return; }
+      }
+      // give foobar2000 a moment to index the new row's metadata before we touch the volume
+      await sleep(60);
+      if (userSwitched() || !(await stillOnOld())) { aborted = true; return; }
+      const st1 = await call('playback.getState');
+      if (!st1 || st1.state !== 'playing') { aborted = true; retryLater = !!(st1 && st1.state === 'paused'); return; }
+      // the staged row index may have moved if the playlist changed meanwhile
+      rows = await readPlaylistPaths(guid);
+      if (!upgSamePath(rows[stagedIdx], cp)) {
+        stagedIdx = rows.findIndex((p, i) => i !== oldIdx && upgSamePath(p, cp));
+        if (stagedIdx < 0) { retryLater = true; return; }
+      }
+
+      // ---- 2) silky cosine fade-out (~200 ms, 11 steps) down to silence ----
+      origVol = await volNow();
+      upgVolHold = true;
+      if (origVol !== null && origVol > 0) {
+        fadeGuard = async () => !(await foreignTrack());
+        const fout = await fadeVol(origVol, 0, 200, 11);
+        fadeGuard = null;
+        if (!fout) { aborted = true; switched = false; return; }
       }
       const st2 = await call('playback.getState');
-      if (!st2 || st2.state !== 'playing') return;
-      if (!(await bufReplaceRow(loc.playlistGuid, loc.index, cp))) return;
-      await call('playlist.playTrack', { playlistGuid: loc.playlistGuid, index: loc.index });
-      await sleep(120);
-      const pos2 = await call('playback.getPosition');
-      const elapsed = pos2 && typeof pos2.position === 'number' ? 0 : 0;
-      await call('playback.setPosition', { position: pos + 0.15 + elapsed + 0.12 });
-      target.state = 'done';
-      // fade back up ~150 ms
-      if (touchedVol && origVol !== null) {
-        const from = lastSet;
-        const steps = 5;
-        for (let i = 1; i <= steps; i++) {
-          if (await userMovedVolume()) { touchedVol = false; break; }
-          lastSet = from + (origVol - from) * (i / steps);
-          await call('playback.setVolume', { volume: Math.round(lastSet * 10) / 10 });
-          await sleep(30);
+      if (!st2 || st2.state !== 'playing' || userSwitched() || !(await stillOnOld())) { aborted = true; retryLater = !!(st2 && st2.state === 'paused'); return; }
+
+      // ---- 3) switch to the pre-staged Lossless row while muted ----
+      const p0 = await call('playback.getPosition');
+      const pos0 = p0 && typeof p0.position === 'number' ? p0.position : pos;
+      const dur0 = p0 && typeof p0.duration === 'number' && p0.duration > 0 ? p0.duration : dur;
+      const t0 = performance.now();
+      upgUiHold = true; upgHoldSince = t0;
+      switched = true;
+      await call('playlist.playTrack', { playlistGuid: guid, index: stagedIdx });
+
+      // ---- 4) wait until foobar2000 confirms the Lossless file is the active track ----
+      let onTarget = false, pausedOnTarget = false;
+      const tw = performance.now();
+      while (performance.now() - tw < 2500) {
+        const s = await call('playback.getState');
+        const p = await curPath();
+        if (upgSamePath(p, cp) && s && (s.state === 'playing' || s.state === 'paused')) { onTarget = true; pausedOnTarget = s.state === 'paused'; break; }
+        if (p && !upgSamePath(p, cp) && !upgSamePath(p, oldPath) && !iaSameTrackGroup(getOriginalUrl(p), target)) { aborted = true; break; }
+        await sleep(16);
+      }
+      if (!onTarget) { aborted = true; return; }
+
+      // ---- 5) exact seek while still muted, then let the FLAC seek settle ----
+      let targetPos = pos0 + (performance.now() - t0) / 1000;
+      if (dur0 > 0) targetPos = Math.min(targetPos, Math.max(0, dur0 - 1.5));
+      targetPos = Math.max(0, targetPos);
+      await call('playback.setPosition', { position: targetPos });
+      const ts = performance.now();
+      let settled = false;
+      while (performance.now() - ts < 180) {
+        await sleep(16);
+        const pr = await call('playback.getPosition');
+        const nowP = pr && typeof pr.position === 'number' ? pr.position : -1;
+        const expect = targetPos + (performance.now() - ts) / 1000;
+        if (nowP >= 0 && Math.abs(nowP - expect) <= 0.35 && !(nowP < 0.5 && targetPos > 1.5)) {
+          // second consecutive read must agree, so a stale pre-seek reading cannot pass
+          await sleep(16);
+          const pr2 = await call('playback.getPosition');
+          const nowP2 = pr2 && typeof pr2.position === 'number' ? pr2.position : -1;
+          const expect2 = targetPos + (performance.now() - ts) / 1000;
+          if (nowP2 >= 0 && Math.abs(nowP2 - expect2) <= 0.35) { settled = true; break; }
         }
       }
-      if (target.state === 'done') {
-        upg = target;
-        showToast('Đã chuyển mượt sang ' + iaQualityLabel(iaQuality), { ms: 3000 });
-        setTimeout(() => { refreshInfo(); }, 300);
+      if (!settled) await sleep(40);
+      if (await foreignTrack()) { aborted = true; switched = false; return; }
+      // paused by the user while the FLAC seek was still pending: make sure the seek really landed
+      {
+        const sN = await call('playback.getState');
+        const pr = await call('playback.getPosition');
+        const nowP = pr && typeof pr.position === 'number' ? pr.position : -1;
+        if (sN && sN.state === 'paused') {
+          pausedOnTarget = true;
+          if (nowP >= 0 && Math.abs(nowP - targetPos) > 0.6) { await call('playback.setPosition', { position: targetPos }); await sleep(90); }
+        } else if (!settled && nowP >= 0 && nowP < 0.5 && targetPos > 1.5) {
+          await call('playback.setPosition', { position: targetPos }); await sleep(90);
+        }
       }
+      target.state = 'done';
+
+      // ---- 6) drop the old light-variant row (never the playing row) ----
+      await removeRowByPath(oldPath, cp);
+
+      // resync the seekbar to the real position before releasing the UI hold
+      const pf = await call('playback.getPosition');
+      if (pf && typeof pf.position === 'number' && pf.position > 0.5) { time.pos = pf.position; time.at = performance.now(); if (pf.duration > 0) time.dur = pf.duration; }
+      upgUiHold = false;
+
+      // ---- 7) silky cosine fade-in (~230 ms) back to the original volume ----
+      if (touchedVol && origVol !== null && !(await checkUserVol())) {
+        const from = lastSet === null ? 0 : lastSet;
+        fadeGuard = async () => !(await foreignTrack());
+        const fin = await fadeVol(from, origVol, 230, 12);
+        fadeGuard = null;
+        if (!fin && userVol === false && (await foreignTrack())) {
+          // user moved to another track mid fade-in: give that track the original volume back
+          await call('playback.setVolume', { volume: origVol });
+          touchedVol = false;
+        }
+      }
+      if (pausedOnTarget) { /* user paused during the handoff: leave it paused */ }
+      upg = target;
+      showToast('Đã chuyển mượt sang ' + iaQualityLabel(iaQuality), { ms: 3000 });
+    } catch (e) {
+      aborted = true;
     } finally {
-      if (touchedVol && origVol !== null && !(await userMovedVolume())) await call('playback.setVolume', { volume: origVol });
+      try {
+        if (aborted && switched) {
+          // If our Lossless row is playing but was never seeked, line it up with where the light variant would be.
+          const p = await curPath();
+          if (upgSamePath(p, cp) && target.state !== 'done' && !userSwitched()) {
+            const pr = await call('playback.getPosition');
+            if (pr && typeof pr.position === 'number' && pr.position < 1 && time.pos > 2) await call('playback.setPosition', { position: currentPos(performance.now()) });
+          }
+          if (upgSamePath(p, cp) && !userSwitched()) await removeRowByPath(oldPath, cp);
+        }
+        if (aborted && stagedAdded && !userSwitched()) {
+          const p = await curPath();
+          if (!upgSamePath(p, cp)) await removeRowByPath(cp, oldPath);
+        }
+      } catch (e) {}
+      upgUiHold = false;
+      if (touchedVol && origVol !== null && !(await checkUserVol())) {
+        if (lastSet === null || Math.abs(lastSet - origVol) > 0.05) await call('playback.setVolume', { volume: origVol });
+      }
+      upgVolHold = false;
       upgSwapping = false;
+      if (aborted && retryLater && upg === target && target.state === 'waiting') { /* keep waiting */ }
+      // refresh badges/artwork key for the new file without reloading the disc artwork
+      try {
+        const ct = await call('playback.getCurrentTrack');
+        if (ct && ct.found && ct.track) {
+          track = ct.track;
+          const p = track.path || track.handle || '';
+          if (p) artKey = p + '|' + (track.subsong || 0);
+        }
+      } catch (e) {}
+      refreshInfo();
       paintUpgBadge();
       if (typeof updateBufBadge === 'function') updateBufBadge();
     }
