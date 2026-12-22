@@ -600,6 +600,8 @@
   }
   .iaChip:hover { background: rgba(255,255,255,.18); }
   .iaChip.demo { border-color: rgba(var(--accent-rgb), .55); color: #fff; }
+  .iaChip.on { border-color: rgba(var(--accent-rgb), .65); color: #fff; background: rgba(var(--accent-rgb), .22); }
+  .iaChip.on:hover { background: rgba(var(--accent-rgb), .32); }
   #iaBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid rgba(255,255,255,.08); }
   .iaView { display: none; flex: 1; min-height: 0; flex-direction: column; }
   .iaView.show { display: flex; }
@@ -3846,6 +3848,7 @@ if __name__ == '__main__':
   const ia = {
     tab: 'lib', view: 'results', seq: 0, query: '', page: 1, total: 0, docs: [],
     item: null, lastResultsScroll: 0, busy: false,
+    filters: { cd: false, album: false }, resultsDirty: false,
   };
 
   function iaSetFoot(msg, err) {
@@ -3907,6 +3910,188 @@ if __name__ == '__main__':
     if (b) setSideTab(b.dataset.tab);
   });
 
+  // ---- Archive.org relevance ranking (all docs kept; closest first) ----
+  function iaNormLoose(s) {
+    return String(s == null ? '' : s).normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+  function iaNormKeep(s) {
+    return String(s == null ? '' : s).normalize('NFC').toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  }
+  function iaFieldText(doc, keys) {
+    if (!doc) return '';
+    let out = '';
+    for (const k of keys) {
+      const v = doc[k];
+      if (v != null && v !== '') out += (out ? ' ' : '') + iaStr(v);
+    }
+    return out;
+  }
+  function iaTokenCoverage(qToks, hay) {
+    if (!qToks.length || !hay) return { matched: 0, cov: 0 };
+    const ht = hay.split(' ');
+    let matched = 0;
+    for (const t of qToks) if (ht.indexOf(t) >= 0) matched++;
+    return { matched, cov: matched / qToks.length };
+  }
+  function iaOrderProx(qToks, hay) {
+    const ht = hay.split(' ');
+    const pos = [];
+    let from = 0;
+    for (const t of qToks) {
+      const idx = ht.indexOf(t, from);
+      if (idx < 0) return { ordered: false, prox: 0 };
+      pos.push(idx); from = idx + 1;
+    }
+    if (pos.length < 2) return { ordered: true, prox: 1 };
+    const span = pos[pos.length - 1] - pos[0] + 1;
+    return { ordered: true, prox: Math.min(1, qToks.length / span) };
+  }
+  function iaHasPhrase(hay, phrase) {
+    return !!phrase && (' ' + hay + ' ').indexOf(' ' + phrase + ' ') >= 0;
+  }
+  function iaScoreDoc(doc, query) {
+    const qL = iaNormLoose(query);
+    if (!qL) return 0;
+    const qToks = Array.from(new Set(qL.split(' ')));
+    const qK = iaNormKeep(query);
+    const n = qToks.length;
+    let score = 0;
+
+    // Title: exact > phrase (start bonus) > all tokens (order/proximity) > partial tokens
+    const titleRaw = iaFieldText(doc, ['title']);
+    const tl = iaNormLoose(titleRaw);
+    if (tl) {
+      const tk = iaNormKeep(titleRaw);
+      if (tl === qL) {
+        score += 10000 + (qK && tk === qK ? 50 : 0);
+      } else if (iaHasPhrase(tl, qL)) {
+        score += 7000 + (tl.indexOf(qL) === 0 ? 800 : 0);
+        if (qK && iaHasPhrase(tk, qK)) score += 50;
+      } else {
+        const { matched, cov } = iaTokenCoverage(qToks, tl);
+        if (matched === n) {
+          score += 5000;
+          const op = iaOrderProx(qToks, tl);
+          if (op.ordered) score += 300;
+          score += Math.round(200 * op.prox);
+          if (qK && tk.indexOf(qK) >= 0) score += 50;
+        } else if (matched > 0) {
+          score += 1000 + Math.round(3000 * cov);
+        }
+      }
+    }
+
+    // Creator / artist
+    const cl = iaNormLoose(iaFieldText(doc, ['creator']));
+    if (cl) {
+      if (iaHasPhrase(cl, qL)) score += 500;
+      else {
+        const { matched, cov } = iaTokenCoverage(qToks, cl);
+        if (matched === n) score += 450;
+        else if (matched > 0) score += 300 + Math.round(150 * cov);
+      }
+    }
+
+    // Identifier (dashes normalize to spaces)
+    const idl = iaNormLoose(iaFieldText(doc, ['identifier']));
+    if (idl) {
+      if (iaHasPhrase(idl, qL)) score += 150;
+      else {
+        const { matched, cov } = iaTokenCoverage(qToks, idl);
+        if (matched === n) score += 140;
+        else if (matched > 0) score += 100 + Math.round(40 * cov);
+      }
+    }
+
+    // Subject / description (best single field, below identifier tier)
+    let meta = 0;
+    for (const k of ['subject', 'description']) {
+      const fl = iaNormLoose(iaFieldText(doc, [k]));
+      if (!fl) continue;
+      let s = 0;
+      if (iaHasPhrase(fl, qL)) s = 60;
+      else {
+        const { matched, cov } = iaTokenCoverage(qToks, fl);
+        if (matched === n) s = 50;
+        else if (matched > 0) s = 20 + Math.round(30 * cov);
+      }
+      if (s > meta) meta = s;
+    }
+    score += meta;
+
+    // Small demotion for audiobook / story / speech metadata unless the query itself asks for it
+    if (score > 0) {
+      const storyHay = iaNormLoose(iaFieldText(doc, ['title', 'creator', 'subject']));
+      const m = storyHay.match(IA_STORY_NOISE_RE);
+      if (m && !m[0].split(' ').every((t) => qToks.indexOf(t) >= 0)) score = Math.max(0, score - 800);
+    }
+    return score;
+  }
+  function iaRankDocs(query, docs) {
+    const list = Array.isArray(docs) ? docs : [];
+    const scored = list.map((doc, i) => ({
+      doc, i,
+      score: iaScoreDoc(doc, query),
+      dl: Math.max(0, Number(doc && doc.downloads) || 0),
+    }));
+    scored.sort((a, b) => (b.score - a.score) || (b.dl - a.dl) || (a.i - b.i));
+    return scored.map((x) => x.doc);
+  }
+
+  // ---- CD / Album filters: server query clauses + client-side safety checks ----
+  const IA_CD_RE = /\b(?:compact disc|compact disk|cdr|cdrs|cue|eac|cd|cds|disc|discs|disk|disks|vol|flac|lossless|wav)\b/;
+  const IA_CD_FORMAT_RE = /\b(?:flac|24bit flac|apple lossless audio|wav|wave|cue sheet|flac fingerprint|cd)\b/;
+  const IA_ALBUM_NOISE_RE = /\b(?:podcast|podcasts|audiobook|audiobooks|audio book|audio books|speech|speeches|spoken word|radio|interview|interviews|lecture|lectures|sermon|sermons|broadcast|broadcasts|newscast|talk show|storytelling|sach noi|sachnoi|truyen)\b/;
+  const IA_ALBUM_SINGLE_RE = /\b(?:single|single track|one track|1 track|promo|promotional|preview|teaser)\b/;
+  const IA_STORY_NOISE_RE = /\b(?:sach noi|sachnoi|truyen|audiobooks?|audio books?|podcasts?|spoken word|speech|radio show|interview|lecture|sermon)\b/;
+  function iaDocIsCd(doc) {
+    if (IA_CD_RE.test(iaNormLoose(iaFieldText(doc, ['title', 'identifier', 'subject', 'description'])))) return true;
+    return IA_CD_FORMAT_RE.test(iaNormLoose(iaFieldText(doc, ['format'])));
+  }
+  function iaDocIsAlbum(doc) {
+    if (IA_ALBUM_NOISE_RE.test(iaNormLoose(iaFieldText(doc, ['title', 'identifier', 'subject', 'description'])))) return false;
+    if (IA_ALBUM_SINGLE_RE.test(iaNormLoose(iaFieldText(doc, ['title', 'identifier'])))) return false;
+    return true;
+  }
+  function iaDocMatchesFilters(doc) {
+    if (!doc) return false;
+    if (ia.filters.cd && !iaDocIsCd(doc)) return false;
+    if (ia.filters.album && !iaDocIsAlbum(doc)) return false;
+    return true;
+  }
+  const IA_CD_META_TERMS = 'cd OR cds OR "compact disc" OR "compact disk" OR eac OR cue OR cdr OR disc OR vol OR flac OR lossless OR wav';
+  const IA_CD_FORMAT_TERMS = 'Flac OR "24bit Flac" OR "Apple Lossless Audio" OR WAVE OR "Cue Sheet" OR "Flac FingerPrint"';
+  const IA_CD_QUERY = '(title:(' + IA_CD_META_TERMS + ') OR identifier:(' + IA_CD_META_TERMS + ') OR subject:(' + IA_CD_META_TERMS + ') OR description:(' + IA_CD_META_TERMS + ') OR format:(' + IA_CD_FORMAT_TERMS + '))';
+  const IA_ALBUM_NOISE_TERMS = 'podcast OR podcasts OR audiobook OR audiobooks OR "audio book" OR "audio books" OR speech OR speeches OR "spoken word" OR radio OR interview OR interviews OR lecture OR lectures OR sermon OR sermons OR broadcast OR broadcasts OR newscast OR "talk show" OR storytelling OR "sach noi" OR "sách nói" OR sachnoi OR truyen OR truyện';
+  const IA_ALBUM_SINGLE_TERMS = 'single OR "single track" OR "one track" OR "1 track" OR promo OR promotional OR preview OR teaser';
+  const IA_ALBUM_QUERY = 'NOT (text:(' + IA_ALBUM_NOISE_TERMS + ') OR identifier:(' + IA_ALBUM_NOISE_TERMS + ')) AND NOT (title:(' + IA_ALBUM_SINGLE_TERMS + ') OR identifier:(' + IA_ALBUM_SINGLE_TERMS + '))';
+  function iaFilterQueryClause() {
+    let out = '';
+    if (ia.filters.cd) out += ' AND ' + IA_CD_QUERY;
+    if (ia.filters.album) out += ' AND ' + IA_ALBUM_QUERY;
+    return out;
+  }
+  function iaFilterLabel() {
+    const out = [];
+    if (ia.filters.cd) out.push('CD');
+    if (ia.filters.album) out.push('Album');
+    return out.join(' + ');
+  }
+  function iaDisplayDocs() {
+    return iaRankDocs(ia.query, ia.docs).filter((d) => d && d.identifier && iaDocMatchesFilters(d));
+  }
+  function iaSetResultsFoot(count) {
+    const label = iaFilterLabel();
+    iaSetFoot(count + ' / ' + ia.total + ' kết quả' + (label ? ' · lọc ' + label : ''));
+  }
+
   const IA_CHIPS = [
     { label: 'Pre-75', q: 'pre 75' },
     { label: 'Nhạc Việt', q: 'nhac viet' },
@@ -3914,6 +4099,24 @@ if __name__ == '__main__':
     { label: 'Classical', q: 'classical' },
     { label: '8.-co-don', id: '8.-co-don', demo: true },
   ];
+  const IA_FILTER_CHIPS = [
+    { key: 'cd', label: 'CD', title: 'Lọc bản CD / rip CD (kết hợp AND với Album nếu cùng bật)' },
+    { key: 'album', label: 'Album', title: 'Lọc album đầy đủ, ẩn single / speech / podcast / audiobook / radio (kết hợp AND với CD nếu cùng bật)' },
+  ];
+  function iaSyncFilterChips() {
+    for (const b of iaChips.querySelectorAll('.iaFilterChip')) {
+      const on = !!ia.filters[b.dataset.filter];
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  function iaToggleFilter(key) {
+    if (!(key in ia.filters)) return;
+    ia.filters[key] = !ia.filters[key];
+    ia.resultsDirty = true;
+    iaSyncFilterChips();
+    if (ia.query && !/archive\.org\//i.test(ia.query) && ia.view === 'results') iaSearchResults(ia.query, 1, ia.extra);
+  }
   function renderChips() {
     iaChips.innerHTML = '';
     for (const c of IA_CHIPS) {
@@ -3925,6 +4128,14 @@ if __name__ == '__main__':
       });
       iaChips.appendChild(b);
     }
+    for (const f of IA_FILTER_CHIPS) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'iaChip iaFilterChip'; b.textContent = f.label;
+      b.dataset.filter = f.key; b.title = f.title;
+      b.addEventListener('click', () => iaToggleFilter(f.key));
+      iaChips.appendChild(b);
+    }
+    iaSyncFilterChips();
   }
   function renderIaHome() {
     iaResults.innerHTML = '';
@@ -3937,7 +4148,7 @@ if __name__ == '__main__':
     const clean = String(q || '').replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
     const ph = '"' + clean + '"';
     // Full-text phrase OR title/creator phrase: keeps multi-word names relevant (plain terms match loosely)
-    return '(text:(' + ph + ') OR title:(' + ph + ') OR creator:(' + ph + ')) AND mediatype:(audio)' + (extra || '');
+    return '(text:(' + ph + ') OR title:(' + ph + ') OR creator:(' + ph + ')) AND mediatype:(audio)' + (extra || '') + iaFilterQueryClause();
   }
   async function iaSearchResults(q, page, extra) {
     const seq = ++ia.seq;
@@ -3952,6 +4163,7 @@ if __name__ == '__main__':
     const rows = 40;
     const url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(iaQueryFor(q, ia.extra))
       + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=downloads'
+      + '&fl%5B%5D=subject&fl%5B%5D=description&fl%5B%5D=format'
       + '&sort%5B%5D=' + encodeURIComponent('downloads desc') + '&rows=' + rows + '&page=' + page + '&output=json';
     const res = await iaGetJson(url);
     if (seq !== ia.seq) return;
@@ -3967,6 +4179,7 @@ if __name__ == '__main__':
     renderIaResults();
   }
   function renderIaResults() {
+    ia.resultsDirty = false;
     iaResults.innerHTML = '';
     if (!ia.docs.length) {
       iaResults.appendChild(iaMsgEl('Không tìm thấy nhạc nào khớp với “' + ia.query + '”'));
@@ -3974,8 +4187,11 @@ if __name__ == '__main__':
       iaFootR.textContent = '';
       return;
     }
-    for (const d of ia.docs) {
-      if (!d || !d.identifier) continue;
+    const shown = iaDisplayDocs();
+    if (!shown.length) {
+      iaResults.appendChild(iaMsgEl('Không có kết quả khớp bộ lọc ' + iaFilterLabel() + ' trong các kết quả đã tải. Bấm lại chip để tắt bộ lọc.'));
+    }
+    for (const d of shown) {
       const el = document.createElement('div');
       el.className = 'iaRes';
       const cov = document.createElement('div'); cov.className = 'cov';
@@ -4000,7 +4216,7 @@ if __name__ == '__main__':
       more.addEventListener('click', () => { more.disabled = true; more.textContent = 'Đang tải...'; iaSearchResults(ia.query, ia.page + 1); });
       iaResults.appendChild(more);
     }
-    iaSetFoot(ia.docs.length + ' / ' + ia.total + ' kết quả');
+    iaSetResultsFoot(shown.length);
     iaFootR.textContent = 'Archive.org';
   }
 
@@ -4138,8 +4354,9 @@ if __name__ == '__main__':
   iaBack.addEventListener('click', () => {
     ++ia.seq;
     showIaView('results');
+    if (ia.resultsDirty && ia.query && !/archive\.org\//i.test(ia.query)) { iaSearchResults(ia.query, 1, ia.extra); return; }
     if (!ia.docs.length) { if (ia.query) renderIaResults(); else renderIaHome(); }
-    else iaSetFoot(ia.docs.length + ' / ' + ia.total + ' kết quả');
+    else iaSetResultsFoot(iaDisplayDocs().length);
     iaResults.scrollTop = ia.lastResultsScroll;
   });
 
