@@ -1274,6 +1274,35 @@
   #iaGallery .galTh:hover { opacity: .9; transform: translateY(-1px); }
   #iaGallery .galTh.on { opacity: 1; border-color: transparent; box-shadow: 0 0 0 2px rgba(255,255,255,.95), 0 0 14px rgba(var(--accent-rgb), .7); }
   #iaGallery .galTh img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* ==== Drag-and-drop reorder (Playlist + Yêu thích) ==== */
+  body.plReordering, body.plReordering * { cursor: grabbing !important; }
+  .plRow.dragging, .favRow.dragging { opacity: .28; }
+  .plRow.dragging .rowAct, .favRow.dragging .rowAct { visibility: hidden; }
+  .plRow.plDragGhost, .favRow.plDragGhost {
+    position: fixed !important; z-index: 2000 !important; right: auto !important; bottom: auto !important;
+    margin: 0 !important; display: flex !important; pointer-events: none !important; box-sizing: border-box; opacity: 1 !important;
+    background: linear-gradient(155deg, rgba(255,255,255,.24) 0%, rgba(255,255,255,.10) 48%, rgba(255,255,255,.16) 100%) !important;
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    backdrop-filter: blur(26px) saturate(190%);
+    border: 1px solid rgba(255,255,255,.36) !important;
+    box-shadow: 0 18px 44px rgba(0,0,0,.50), 0 6px 14px rgba(0,0,0,.32), 0 0 0 1px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255,255,255,.44) !important;
+    transform: scale(1.015);
+    will-change: transform;
+  }
+  .plRow.plDragGhost.playing, .favRow.plDragGhost.playing {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .62), rgba(255,255,255,.14)) !important;
+  }
+  #plDragLine {
+    position: fixed; z-index: 2001; height: 2px; border-radius: 999px; display: none; pointer-events: none;
+    background: linear-gradient(90deg, rgba(255,255,255,.98), rgba(var(--accent-rgb), .98) 18%, rgba(var(--accent-rgb), .98) 82%, rgba(var(--accent-rgb), 0));
+    box-shadow: 0 0 12px rgba(var(--accent-rgb), .95), 0 0 3px rgba(255,255,255,.9);
+  }
+  #plDragLine.show { display: block; }
+  #plDragLine::before {
+    content: ''; position: absolute; left: -4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .95), 0 0 10px rgba(var(--accent-rgb), .9);
+  }
 </style>
 </head>
 <body>
@@ -2863,6 +2892,7 @@
     rows: [], view: [], query: '',
     playingGuid: '', playingIndex: -1,
     selected: -1, loadSeq: 0,
+    locked: false, reorderBusy: false,
   };
 
   function foldText(s) {
@@ -2903,6 +2933,7 @@
     } else {
       pl.guid = ''; pl.name = 'Playlist';
     }
+    pl.locked = !!(cur && (cur.isLocked || cur.isAutoplaylist));
     plPickName.textContent = pl.name;
     const n = cur ? cur.trackCount : 0;
     plPickCount.textContent = (n || 0) + ' bài';
@@ -3079,6 +3110,7 @@
 
   let renderedRange = '';
   const rowPool = [];
+  let plDragActiveFrom = -1;
   function isPlayingRow(r) {
     return pl.playingIndex >= 0 && pl.playingGuid === pl.guid && r.index === pl.playingIndex;
   }
@@ -3086,7 +3118,7 @@
     const st = plList.scrollTop, vh = plList.clientHeight || 400;
     const first = Math.max(0, Math.floor(st / ROW_H) - 4);
     const last = Math.min(pl.view.length, Math.ceil((st + vh) / ROW_H) + 4);
-    const sig = first + ':' + last + ':' + pl.view.length + ':' + pl.playingGuid + ':' + pl.playingIndex + ':' + pl.guid + ':' + state + ':' + pl.selected;
+    const sig = first + ':' + last + ':' + pl.view.length + ':' + pl.playingGuid + ':' + pl.playingIndex + ':' + pl.guid + ':' + state + ':' + pl.selected + ':' + plDragActiveFrom;
     if (!force && sig === renderedRange) return;
     renderedRange = sig;
     const need = Math.max(0, last - first);
@@ -3124,14 +3156,16 @@
     if (force) updateJump();
     for (let k = 0; k < rowPool.length; k++) {
       const el = rowPool[k];
-      if (k >= need) { el.style.display = 'none'; el._rowIndex = -1; el._row = null; continue; }
+      if (k >= need) { el.style.display = 'none'; el._rowIndex = -1; el._vi = -1; el._row = null; el.classList.remove('dragging'); continue; }
       const vi = first + k;
       const r = pl.rows[pl.view[vi]];
-      if (!r) { el.style.display = 'none'; el._row = null; continue; }
+      if (!r) { el.style.display = 'none'; el._row = null; el._vi = -1; el.classList.remove('dragging'); continue; }
       el.style.display = 'flex';
       el.style.top = (vi * ROW_H + 2) + 'px';
       el._rowIndex = r.index;
+      el._vi = vi;
       el._row = r;
+      el.classList.toggle('dragging', plDragActiveFrom === vi);
       const playing = isPlayingRow(r);
       el.classList.toggle('playing', playing);
       el.classList.toggle('run', playing && state === 'playing');
@@ -3158,6 +3192,255 @@
   }
   plList.addEventListener('scroll', () => { renderRows(false); updateJump(); closeRowCtxMenu(); });
   function onPlaylistLayout() { renderRows(true); updateJump(); }
+
+  // ---------- drag-and-drop reorder (pointer based; works with WKWebView + Finder drops) ----------
+  const REORDER_THRESHOLD = 6;
+  function createPointerReorder(opts) {
+    const el = opts.container;
+    let drag = null, ghost = null, line = null, raf = 0;
+    let fromPos = -1, toPos = -1;
+    let pointerX = 0, pointerY = 0, startX = 0, startY = 0;
+    let grabOffset = 0, rowLeft = 0, rowWidth = 0, rowHeight = 0;
+    let suppressClick = false, suppressTimer = 0;
+
+    function ensureLine() {
+      if (!line) {
+        line = document.createElement('div');
+        line.id = 'plDragLine';
+        document.body.appendChild(line);
+      }
+      return line;
+    }
+    function hideLine() { if (line) line.classList.remove('show'); }
+    function armSuppressClick() {
+      suppressClick = true;
+      if (suppressTimer) clearTimeout(suppressTimer);
+      suppressTimer = setTimeout(() => { suppressClick = false; suppressTimer = 0; }, 60);
+    }
+    function removeWindowListeners() {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKey, true);
+    }
+    function cleanup() {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (ghost) { ghost.remove(); ghost = null; }
+      hideLine();
+      document.body.classList.remove('plReordering');
+      removeWindowListeners();
+      const wasActive = !!(drag && drag.active);
+      drag = null;
+      fromPos = -1; toPos = -1;
+      if (wasActive && opts.onDragEnd) opts.onDragEnd();
+    }
+    function update() {
+      if (!drag || !drag.active) return;
+      if (ghost) ghost.style.top = (pointerY - grabOffset) + 'px';
+      const res = opts.computeTarget ? opts.computeTarget({ pointerX, pointerY, fromPos, rowLeft, rowWidth }) : null;
+      toPos = res && typeof res.to === 'number' ? res.to : fromPos;
+      if (!res || res.lineTop == null || toPos === fromPos) { hideLine(); return; }
+      const ln = ensureLine();
+      ln.style.left = (res.lineLeft != null ? res.lineLeft : rowLeft) + 'px';
+      ln.style.width = Math.max(0, res.lineWidth != null ? res.lineWidth : rowWidth) + 'px';
+      ln.style.top = (res.lineTop - 1) + 'px';
+      ln.classList.add('show');
+    }
+    function startDrag(ev) {
+      const rowEl = drag.rowEl;
+      pointerX = ev.clientX; pointerY = ev.clientY;
+      drag.active = true;
+      if (opts.onDragStart) opts.onDragStart(fromPos, rowEl);
+      if (typeof closeRowCtxMenu === 'function') closeRowCtxMenu();
+      ensureLine();
+      const g = rowEl.cloneNode(true);
+      g.className = opts.ghostClass + (rowEl.classList.contains('playing') ? ' playing' : '');
+      g.removeAttribute('style');
+      g.style.left = rowLeft + 'px';
+      g.style.top = (pointerY - grabOffset) + 'px';
+      g.style.width = rowWidth + 'px';
+      g.style.height = rowHeight + 'px';
+      g.style.display = 'flex';
+      document.body.appendChild(g);
+      ghost = g;
+      document.body.classList.add('plReordering');
+      update();
+      raf = requestAnimationFrame(autoScrollStep);
+    }
+    function autoScrollStep() {
+      raf = 0;
+      if (!drag || !drag.active) return;
+      const r = el.getBoundingClientRect();
+      const edge = 44;
+      let dy = 0;
+      if (pointerY < r.top + edge) {
+        const t = Math.min(1, Math.max(0, (r.top + edge - pointerY) / edge));
+        dy = -Math.max(2, Math.ceil(16 * t));
+      } else if (pointerY > r.bottom - edge) {
+        const t = Math.min(1, Math.max(0, (pointerY - (r.bottom - edge)) / edge));
+        dy = Math.max(2, Math.ceil(16 * t));
+      }
+      if (dy) {
+        const max = Math.max(0, el.scrollHeight - el.clientHeight);
+        const before = el.scrollTop;
+        el.scrollTop = Math.max(0, Math.min(max, before + dy));
+        if (el.scrollTop !== before) {
+          if (opts.onScroll) opts.onScroll();
+          update();
+        }
+      }
+      if (drag && drag.active) raf = requestAnimationFrame(autoScrollStep);
+    }
+    function onMove(ev) {
+      if (!drag || ev.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        const dx = ev.clientX - startX, dy = ev.clientY - startY;
+        if (dx * dx + dy * dy < REORDER_THRESHOLD * REORDER_THRESHOLD) return;
+        startDrag(ev);
+      }
+      if (!drag || !drag.active) return;
+      ev.preventDefault();
+      pointerX = ev.clientX; pointerY = ev.clientY;
+      update();
+    }
+    function onUp(ev) {
+      if (!drag || ev.pointerId !== drag.pointerId) return;
+      if (!drag.active) { cleanup(); return; }
+      ev.preventDefault();
+      pointerX = ev.clientX; pointerY = ev.clientY;
+      update();
+      const from = fromPos, to = toPos;
+      cleanup();
+      armSuppressClick();
+      if (to >= 0 && to !== from && opts.onDrop) {
+        try { const out = opts.onDrop(from, to); if (out && out.catch) out.catch(console.error); } catch (e) { console.error(e); }
+      }
+    }
+    function onCancel(ev) {
+      if (!drag || ev.pointerId !== drag.pointerId) return;
+      const wasActive = !!drag.active;
+      cleanup();
+      if (wasActive) armSuppressClick();
+    }
+    function onKey(ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault(); ev.stopPropagation();
+      const wasActive = !!(drag && drag.active);
+      cleanup();
+      if (wasActive) armSuppressClick();
+    }
+
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || ev.isPrimary === false) return;
+      if (drag) return;
+      if (!opts.canStart()) return;
+      const target = ev.target;
+      if (!target || !target.closest) return;
+      const rowEl = target.closest(opts.rowSelector);
+      if (!rowEl || !el.contains(rowEl)) return;
+      if (target.closest(opts.actionSelector || '.rowAct, button, .playMini, input, select, textarea, a')) return;
+      const pos = opts.getPosition(rowEl);
+      if (!(pos >= 0)) return;
+      const rr = rowEl.getBoundingClientRect();
+      drag = { pointerId: ev.pointerId, rowEl, active: false };
+      fromPos = pos; toPos = pos;
+      startX = ev.clientX; startY = ev.clientY;
+      pointerX = ev.clientX; pointerY = ev.clientY;
+      grabOffset = ev.clientY - rr.top;
+      rowLeft = rr.left; rowWidth = rr.width; rowHeight = rr.height;
+      window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+      window.addEventListener('keydown', onKey, true);
+    });
+    el.addEventListener('click', (ev) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      ev.preventDefault(); ev.stopPropagation();
+    }, true);
+    el.addEventListener('dblclick', (ev) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      ev.preventDefault(); ev.stopPropagation();
+    }, true);
+  }
+
+  function canReorderPlaylistNow() {
+    if (favMode || (typeof libMode !== 'undefined' && libMode)) return false;
+    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode'))) return false;
+    if (!pl.guid || pl.rows.length < 2 || pl.reorderBusy) return false;
+    if (String(pl.query || '').trim() || pl.view.length !== pl.rows.length) return false;
+    if (pl.locked) return false;
+    return true;
+  }
+
+  async function commitPlaylistReorder(fromPos, toPos) {
+    if (!canReorderPlaylistNow()) return;
+    if (fromPos === toPos || fromPos < 0 || toPos < 0 || fromPos >= pl.rows.length || toPos >= pl.rows.length) return;
+    const guid = pl.guid;
+    const beforeRows = pl.rows.slice();
+    const movedRow = beforeRows[fromPos];
+    const newRows = beforeRows.slice();
+    newRows.splice(fromPos, 1);
+    newRows.splice(toPos, 0, movedRow);
+    const newOrder = newRows.map((r) => r.index);
+    const playingRow = (pl.playingGuid === guid && pl.playingIndex >= 0) ? beforeRows.find((r) => r.index === pl.playingIndex) : null;
+    const selectedRow = pl.selected >= 0 ? beforeRows.find((r) => r.index === pl.selected) : null;
+    for (let i = 0; i < newRows.length; i++) newRows[i].index = i;
+    pl.rows = newRows;
+    if (playingRow) { const ni = newRows.indexOf(playingRow); pl.playingIndex = ni >= 0 ? ni : -1; }
+    if (selectedRow) { const ni = newRows.indexOf(selectedRow); pl.selected = ni >= 0 ? ni : -1; }
+    pl.reorderBusy = true;
+    applyFilter();
+    try {
+      const res = await call('playlist.reorder', { playlistGuid: guid, newOrder });
+      if (!res) {
+        if (pl.guid === guid) {
+          await loadPlaylistRows();
+          await syncPlayingLocation(false);
+        }
+        showToast('Không sắp xếp được bài hát. Đã khôi phục thứ tự cũ.', { err: true });
+      }
+    } finally {
+      pl.reorderBusy = false;
+    }
+  }
+
+  createPointerReorder({
+    container: plList,
+    rowSelector: '.plRow',
+    actionSelector: '.rowAct, .playMini, button, input, select, textarea, a',
+    canStart: canReorderPlaylistNow,
+    getPosition: (rowEl) => {
+      const vi = rowEl._vi;
+      return (typeof vi === 'number' && vi >= 0 && vi < pl.rows.length) ? vi : -1;
+    },
+    computeTarget: ({ pointerY, fromPos, rowLeft, rowWidth }) => {
+      const n = pl.rows.length;
+      if (!n) return null;
+      const rect = plList.getBoundingClientRect();
+      const contentY = pointerY - rect.top + plList.scrollTop;
+      let k = Math.round(contentY / ROW_H);
+      if (k < 0) k = 0; else if (k > n) k = n;
+      let to = k > fromPos ? k - 1 : k;
+      if (to < 0) to = 0; else if (to > n - 1) to = n - 1;
+      if (to === fromPos) return { to, lineTop: null };
+      const spacerRect = plSpacer.getBoundingClientRect();
+      return { to, lineTop: spacerRect.top + k * ROW_H, lineLeft: rowLeft, lineWidth: rowWidth };
+    },
+    ghostClass: 'plRow plDragGhost',
+    onDragStart: (fromPos) => {
+      plDragActiveFrom = fromPos;
+      renderRows(true);
+    },
+    onDragEnd: () => {
+      plDragActiveFrom = -1;
+      for (const el of rowPool) el.classList.remove('dragging');
+      renderRows(true);
+    },
+    onScroll: () => { renderRows(false); },
+    onDrop: commitPlaylistReorder,
+  });
 
   async function playRow(index) {
     if (!pl.guid) return;
@@ -8513,6 +8796,7 @@ if __name__ == '__main__':
     for (const f of view) {
       const el = document.createElement('div');
       el.className = 'favRow';
+      el._fav = f;
       const playing = !!cur && f.key === cur;
       if (f.source === 'archive' || isRemotePath(f.path)) el._bufUrl = f.path;
       el.classList.toggle('playing', playing);
@@ -8571,6 +8855,62 @@ if __name__ == '__main__':
     favFootR.textContent = mins > 0 ? (mins >= 60 ? Math.floor(mins / 60) + ' giờ ' + (mins % 60) + ' phút' : mins + ' phút') : '';
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
   }
+
+  function canReorderFavoritesNow() {
+    if (!favMode) return false;
+    if (typeof sideEl !== 'undefined' && !sideEl.classList.contains('favMode')) return false;
+    if (favorites.length < 2) return false;
+    if (foldText(searchInput.value || '').trim()) return false;
+    if (favList.querySelectorAll('.favRow').length !== favorites.length) return false;
+    return true;
+  }
+
+  function commitFavoriteReorder(fromPos, toPos) {
+    if (fromPos === toPos || fromPos < 0 || toPos < 0 || fromPos >= favorites.length || toPos >= favorites.length) return;
+    const moved = favorites.splice(fromPos, 1)[0];
+    favorites.splice(toPos, 0, moved);
+    favKeys = new Set(favorites.map((f) => f.key));
+    saveFavorites();
+    renderFavList();
+    scheduleFavPlaylistSync();
+    showToast('Đã sắp xếp lại Yêu thích', { ms: 1800 });
+  }
+
+  createPointerReorder({
+    container: favList,
+    rowSelector: '.favRow',
+    actionSelector: '.rowAct, button, input, select, textarea, a',
+    canStart: canReorderFavoritesNow,
+    getPosition: (rowEl) => {
+      const f = rowEl._fav;
+      return f ? favorites.indexOf(f) : -1;
+    },
+    computeTarget: ({ pointerY, fromPos }) => {
+      const rows = favList.querySelectorAll('.favRow');
+      const n = rows.length;
+      if (!n || n !== favorites.length) return null;
+      const rects = [];
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const r = rows[i].getBoundingClientRect();
+        rects.push(r);
+        if (pointerY > r.top + r.height / 2) k = i + 1;
+      }
+      let to = k > fromPos ? k - 1 : k;
+      if (to < 0) to = 0; else if (to > n - 1) to = n - 1;
+      if (to === fromPos) return { to, lineTop: null };
+      const lineTop = k < n ? rects[k].top : rects[n - 1].bottom;
+      const listRect = favList.getBoundingClientRect();
+      return { to, lineTop, lineLeft: listRect.left + 6, lineWidth: Math.max(0, listRect.width - 12) };
+    },
+    ghostClass: 'favRow plDragGhost',
+    onDragStart: (fromPos, rowEl) => { rowEl.classList.add('dragging'); },
+    onDragEnd: () => {
+      for (const el of favList.querySelectorAll('.favRow.dragging')) el.classList.remove('dragging');
+    },
+    onDrop: commitFavoriteReorder,
+  });
+
   function dlInfoForFav(f) {
     let fileName = f.fileName || '';
     if (!fileName) { try { fileName = iaDecode(String(f.path || '').split('?')[0].split('/').pop()); } catch (e) { fileName = ''; } }
