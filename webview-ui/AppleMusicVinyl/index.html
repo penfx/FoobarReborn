@@ -4943,17 +4943,13 @@
       p = document.createElement('span');
       p.id = 'aqPill';
       p.className = 'badge aqPill';
-      p.innerHTML = '<span class="aqTxt"></span><span class="aqBar"><i></i></span>';
+      p.innerHTML = '<span class="aqTxt">Đang tải</span>';
     }
     return p;
   }
   function aqShowLoading(text, frac) {
     const p = aqPill();
     p.querySelector('.aqTxt').textContent = text;
-    const bar = p.querySelector('.aqBar');
-    const i = bar.querySelector('i');
-    if (frac >= 0) { bar.classList.remove('indet'); i.style.width = Math.round(Math.min(1, frac) * 100) + '%'; }
-    else { bar.classList.add('indet'); i.style.width = ''; }
     if (p.parentNode !== badgesEl) badgesEl.insertBefore(p, badgesEl.firstChild);
     if (typeof setBadgeFonts === 'function') setBadgeFonts();
     p.style.height = ''; p.style.lineHeight = '';
@@ -5037,11 +5033,11 @@
     } else {
       if (!(await aqSpawnAvailable())) return aqFallbackRemote(item, reqId);
       aqMarkRow(url, true);
-      aqShowLoading('⏳ Đang đệm', plan.size ? 0 : -1);
+      aqShowLoading('Đang tải', -1);
       cp = await aqDownload(plan.url, plan.size, (got, total) => {
         if (reqId !== playRequestId) return;
-        if (total > 0 && got <= total) aqShowLoading('⏳ Đang đệm ' + Math.round((got / total) * 100) + '%', got / total);
-        else if (got > 0) aqShowLoading('⏳ Đang đệm ' + (Math.round(got / 104857.6) / 10) + ' MB', -1);
+        if (total > 0 && got <= total) aqShowLoading('Đang tải', -1);
+        else if (got > 0) aqShowLoading('Đang tải', -1);
       }, reqId);
       aqMarkRow(url, false);
       if (reqId !== playRequestId) return true;
