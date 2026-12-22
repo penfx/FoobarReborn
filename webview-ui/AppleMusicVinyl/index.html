@@ -4558,7 +4558,8 @@
       const ru = bufRunningUrlFor(url);
       const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
       const txt = pct === null ? '…' : pct + '%';
-      if (lbl && lbl.textContent !== base + ' ' + txt) lbl.textContent = base + ' ' + txt;
+      const label = pct === null ? 'Đang tải…' : 'Đang tải ' + pct + '%';
+      if (lbl && lbl.textContent !== label) lbl.textContent = label;
       pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
       pill.classList.toggle('buf-indet', pct === null);
       pill.title = 'Đang buffer trước… ' + txt;
