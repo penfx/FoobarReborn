@@ -5087,6 +5087,9 @@ def _json_write(obj, outfile):
     txt = json.dumps(obj, ensure_ascii=True)
     if outfile:
         try:
+            d = os.path.dirname(outfile)
+            if d:
+                os.makedirs(d, exist_ok=True)
             tmp = outfile + '.tmp'
             with open(tmp, 'w', encoding='utf-8') as w:
                 w.write(txt)
@@ -5684,17 +5687,53 @@ if __name__ == '__main__':
     }
     return { xh, code: res.norm || dc.code, link: res.link, host: res.host || 'transfer.it', note: res.note || '', transferTitle: lx.title || '', title, tracks, cover, total: lx.total || 0 };
   }
+  function dcErrDetail(e) {
+    if (!e) return 'lỗi không rõ';
+    if (typeof e === 'string') return e;
+    const parts = [];
+    if (e.code) parts.push(String(e.code));
+    if (e.message) parts.push(String(e.message));
+    if (!parts.length && e.error) parts.push(String(e.error));
+    return parts.join(': ') || String(e);
+  }
+  function dcSpawnDiag(r) {
+    if (!r) return '';
+    if (r.success === false) {
+      return 'spawn lỗi' + (r.code ? ' ' + r.code : '') + (r.error ? ': ' + r.error : '');
+    }
+    const d = r.data || r;
+    const msg = d.message || d.error || '';
+    const ec = [d.exitCode, d.exit, d.status, d.code].find((v) => typeof v === 'number' && v !== 0);
+    if (typeof ec === 'number') return 'exit ' + ec + (msg ? ': ' + msg : '');
+    if (d.timedOut === true || d.timeout === true) return 'hết thời gian chờ';
+    return '';
+  }
   async function dcRunJson(cmd, rest) {
     const out = DC_STATUS_DIR + '/r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json';
     try {
+      try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
       const args = ['-S', '-c', DC_SCRIPT, cmd].concat(rest || [], [out]);
-      await call('shell.spawn', { executable: '/usr/bin/python3', args, waitForExitMs: 30000 });
-      const r = await call('file.read', { path: out });
-      const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
-      if (!txt) return { ok: false, code: 'network', error: 'Không chạy được tiến trình mạng' };
-      try { return JSON.parse(txt); } catch (e) { return { ok: false, code: 'api', error: 'Phản hồi không hợp lệ' }; }
+      const sr = await callResult('shell.spawn', { executable: '/usr/bin/python3', args, waitForExitMs: 30000 });
+      let spawnNote = '';
+      if (!sr.ok) spawnNote = 'spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+      else spawnNote = dcSpawnDiag(sr.data);
+      const rr = await callResult('file.read', { path: out });
+      let txt = '';
+      let readDetail = '';
+      if (rr.ok) {
+        const data = rr.data;
+        txt = data && typeof data.content === 'string' ? data.content.trim() : '';
+      } else {
+        readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+      }
+      if (!txt) {
+        let detail = readDetail || 'file kết quả trống';
+        if (spawnNote) detail += '; ' + spawnNote;
+        return { ok: false, code: 'network', error: 'Không đọc được kết quả giải mã: ' + detail };
+      }
+      try { return JSON.parse(txt); } catch (e) { return { ok: false, code: 'api', error: 'Phản hồi không hợp lệ: ' + dcErrDetail(e) }; }
     } catch (e) {
-      return { ok: false, code: 'network', error: 'Không chạy được tiến trình mạng' };
+      return { ok: false, code: 'network', error: 'Không đọc được kết quả giải mã: ' + dcErrDetail(e) };
     } finally {
       try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
     }
@@ -5986,7 +6025,18 @@ if __name__ == '__main__':
           return item.localPath;
         }
         const args = ['-S', '-c', DC_SCRIPT, 'get', album.xh, item.h, item.key, item.localPath, statusPath, String(item.size || '')];
-        call('shell.spawn', { executable: '/usr/bin/python3', args }).catch(() => {});
+        try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+        let spawnDiag = '';
+        callResult('shell.spawn', { executable: '/usr/bin/python3', args }).then((sr) => {
+          if (!sr.ok) {
+            spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+          } else {
+            const note = dcSpawnDiag(sr.data);
+            if (note) spawnDiag = 'Tiến trình tải lỗi: ' + note;
+          }
+        }).catch((e) => {
+          spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e);
+        });
         const started = Date.now();
         let seen = false;
         while (true) {
@@ -6007,6 +6057,7 @@ if __name__ == '__main__':
             dcPump();
             return null;
           }
+          if (!seen && spawnDiag) { item.state = 'error'; item.err = spawnDiag; break; }
           const r = await call('file.read', { path: statusPath });
           const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
           if (txt) {
@@ -6034,7 +6085,7 @@ if __name__ == '__main__':
                 item.state = 'error'; item.err = 'File tải về rỗng';
                 break;
               } else if (data.state === 'error') {
-                item.state = 'error'; item.err = data.error || 'Tải file thất bại';
+                item.state = 'error'; item.err = (data.error || 'Tải file thất bại') + (spawnDiag ? '; ' + spawnDiag : '');
                 break;
               } else if (data.state === 'cancelled') {
                 if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
@@ -6049,12 +6100,16 @@ if __name__ == '__main__':
               }
             }
           }
-          if (!seen && Date.now() - started > 15000) { item.state = 'error'; item.err = 'Không khởi động được tiến trình tải'; break; }
+          if (!seen && Date.now() - started > 15000) {
+            item.state = 'error';
+            item.err = spawnDiag || 'Không đọc được trạng thái tải: file trạng thái chưa xuất hiện';
+            break;
+          }
           if (Date.now() - started > 1800000) { item.state = 'error'; item.err = 'Tải quá lâu'; break; }
           await new Promise((res) => setTimeout(res, 450));
         }
       } catch (e) {
-        item.state = 'error'; item.err = 'Tải file thất bại';
+        item.state = 'error'; item.err = 'Tải file thất bại: ' + dcErrDetail(e);
       }
       if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
       await dcCleanupStatus(statusPath, abortPath);
