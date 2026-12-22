@@ -180,23 +180,50 @@
   #saveLyricsBtn:hover { background: var(--accent); border-color: rgba(255,255,255,.35); }
   #saveLyricsBtn.show { display: inline-flex; align-items: center; }
 
-  /* ---- Track info + seekbar + badges (Liquid Glass Card) ---- */
+  /* ---- Track info + seekbar + badges (Liquid Glass Player Card) ---- */
   #info {
     position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
-    width: min(560px, calc(100% - 32px));
-    padding: 10px 18px 11px; border-radius: 20px; text-align: center; box-sizing: border-box;
+    width: min(600px, calc(100% - 32px));
+    padding: 16px 26px 15px; border-radius: 26px; text-align: left; box-sizing: border-box;
+    container-type: inline-size;
+    background:
+      radial-gradient(120% 90% at 18% 0%, rgba(255,255,255,.11) 0%, rgba(255,255,255,0) 55%),
+      linear-gradient(158deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.055) 44%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.085) 100%);
+    -webkit-backdrop-filter: blur(32px) saturate(155%);
+    backdrop-filter: blur(32px) saturate(155%);
+    border: 1px solid rgba(255,255,255,.20);
+    box-shadow:
+      0 20px 50px rgba(0,0,0,.40),
+      0 4px 16px rgba(0,0,0,.24),
+      inset 0 1px 0 rgba(255,255,255,.40),
+      inset 0 -1px 0 rgba(255,255,255,.06);
   }
-  #title { font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(0,0,0,.35); }
-  #sub { color: var(--accent2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  #info::before {
+    content: ''; position: absolute; left: 6%; right: 6%; top: 0; height: 1px; border-radius: 1px;
+    pointer-events: none; opacity: .82;
+    background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.62) 28%, rgba(255,255,255,.70) 50%, rgba(255,255,255,.62) 72%, rgba(255,255,255,0));
+  }
+  #headRow { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+  #headText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+  #title {
+    font-weight: 700; letter-spacing: -.015em; color: #ffffff; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 8px rgba(0,0,0,.32);
+  }
+  #sub {
+    color: rgba(255,255,255,.64); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-weight: 500; letter-spacing: .002em; text-align: left; text-shadow: 0 1px 6px rgba(0,0,0,.22);
+  }
   #state { position: absolute; z-index: 5; color: rgba(255,255,255,.55); font-weight: 700; letter-spacing: .06em; }
 
   #seekRow {
-    display: flex; align-items: center; justify-content: center; gap: 10px;
-    margin: 5px auto 0; padding: 0 6px; max-width: 480px;
+    position: relative; z-index: 1;
+    display: flex; align-items: center; gap: 10px;
+    margin: 9px 0 0; padding: 0; max-width: none;
   }
   .timeTxt {
-    font-size: 11px; font-weight: 600; color: rgba(255,255,255,.68); font-variant-numeric: tabular-nums;
-    min-width: 36px;
+    font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: rgba(255,255,255,.56);
+    font-variant-numeric: tabular-nums; min-width: 34px;
   }
   #tCur { text-align: right; }
   #tDur { text-align: left; }
@@ -204,46 +231,54 @@
     position: relative; flex: 1; height: 18px; display: flex; align-items: center; cursor: pointer;
   }
   #seekBg {
-    position: relative; width: 100%; height: 4px; border-radius: 999px;
-    background: rgba(255,255,255,.18); overflow: visible;
-    box-shadow: inset 0 1px 2px rgba(0,0,0,.25);
+    position: relative; width: 100%; height: 3px; border-radius: 999px;
+    background: rgba(255,255,255,.15); overflow: visible;
+    box-shadow: inset 0 1px 1px rgba(0,0,0,.20);
     transition: height .14s ease;
   }
-  #seekTrack:hover #seekBg, #seekTrack.dragging #seekBg { height: 6px; }
+  #seekTrack:hover #seekBg, #seekTrack.dragging #seekBg { height: 5px; }
   #seekFill {
     position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
     border-radius: 999px;
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.45);
+    background: linear-gradient(90deg, rgba(255,255,255,.72), rgba(255,255,255,.96));
+    box-shadow: 0 0 10px rgba(255,255,255,.20);
   }
   #seekThumb {
-    position: absolute; top: 50%; left: 0%; width: 11px; height: 11px;
-    margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: #ffffff;
-    box-shadow: 0 1px 5px rgba(0,0,0,.55);
-    opacity: 0; transform: scale(0.7); transition: opacity .14s ease, transform .14s ease;
+    position: absolute; top: 50%; left: 0%; width: 10px; height: 10px;
+    margin: -5px 0 0 -5px; border-radius: 50%; background: #ffffff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.10);
+    opacity: 0; transform: scale(.7); transition: opacity .14s ease, transform .14s ease;
     pointer-events: none;
   }
   #seekTrack:hover #seekThumb, #seekTrack.dragging #seekThumb { opacity: 1; transform: scale(1); }
 
   #badges {
-    display: flex; justify-content: center; align-items: center; gap: 6px 8px; flex-wrap: wrap;
-    max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;
+    display: flex; align-items: center; flex-wrap: nowrap; gap: 0;
+    min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; white-space: nowrap;
+    color: rgba(255,255,255,.56); font-weight: 500; letter-spacing: .01em;
+    font-variant-numeric: tabular-nums; line-height: 18px;
   }
-  #badges > .badge { flex: none; max-width: 100%; box-sizing: border-box; }
-  #badges > .badge.aqPill { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  #badges::before {
+    content: ''; flex: none; width: 5px; height: 5px; margin-right: 7px; border-radius: 50%;
+    background: rgba(255,255,255,.32);
+  }
+  #badges.ll::before { background: #5fe3a1; box-shadow: 0 0 6px rgba(95,227,161,.55); }
+  #badges > .badge {
+    flex: 0 1 auto; min-width: 0; max-width: none; display: inline-block;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box;
+    background: none; border: 0; border-radius: 0; box-shadow: none;
+    height: auto; line-height: inherit; padding: 0; color: inherit; font-weight: 500;
+  }
+  #badges > .badge + .badge::before {
+    content: '·'; margin: 0 6px; color: rgba(255,255,255,.30); font-weight: 700;
+  }
+  #badges > .badge.hot { color: rgba(255,255,255,.84); font-weight: 600; }
+  #badges > .badge.bufBadge { color: #9defc5; }
+  #badges > .badge.upgBadge { color: #f3d191; }
+  #badges > .badge.aqPill { color: rgba(255,255,255,.80); }
+  #badges > .badge.aqPill { display: inline-flex; align-items: center; gap: 6px; }
   .aqPill .aqTxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .aqPill .aqBar { flex: none; width: 44px; }
-  .badge {
-    background: rgba(255,255,255,.10);
-    border: 1px solid rgba(255,255,255,.18);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.26);
-    border-radius: 999px; color: rgba(255,255,255,.92); font-weight: 700; white-space: nowrap;
-  }
-  .badge.hot {
-    background: rgba(var(--accent-rgb), 0.22);
-    border-color: rgba(var(--accent-rgb), 0.46);
-    color: #fff;
-  }
+  .aqPill .aqBar { flex: none; width: 38px; }
 
   /* ---- VU meters (Liquid Glass Panes) ---- */
   #vus {
@@ -411,17 +446,23 @@
   }
   #jumpNow.show { display: inline-flex; }
 
-  /* ---- Player card controls row ---- */
-  #ctrlRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 0 4px; }
-  #info #badges { margin-top: 6px; }
-  .ctlGroup { display: flex; align-items: center; gap: 4px; }
+  /* ---- Player card controls row (balanced 3-column grid) ---- */
+  #ctrlRow {
+    position: relative; z-index: 1;
+    display: grid; align-items: center;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    grid-template-areas: ". ctl vol" "spec spec spec";
+    column-gap: 12px; row-gap: 7px; margin-top: 8px; padding: 0;
+  }
+  #badges { grid-area: spec; justify-self: center; justify-content: center; margin-top: 0; }
+  .ctlGroup { grid-area: ctl; justify-self: center; display: flex; align-items: center; gap: 2px; }
   .ctl {
     width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
     display: inline-flex; align-items: center; justify-content: center; position: relative;
-    background: transparent; color: rgba(255,255,255,.86);
+    background: transparent; color: rgba(255,255,255,.78);
     transition: background .15s ease, color .15s ease, transform .12s ease;
   }
-  .ctl:hover { background: rgba(255,255,255,.14); color: #fff; }
+  .ctl:hover { background: rgba(255,255,255,.12); color: #fff; }
   .ctl:active { transform: scale(.92); }
   .ctl svg { width: 18px; height: 18px; display: block; }
   .ctl.on { color: var(--accent2); }
@@ -430,42 +471,85 @@
     background: var(--accent2); box-shadow: 0 0 6px rgba(var(--accent-rgb), .8);
   }
   #btnPlay {
-    width: 40px; height: 40px; margin: 0 4px; color: #fff;
-    background: linear-gradient(160deg, rgba(255,255,255,.30), rgba(255,255,255,.10) 55%, rgba(var(--accent-rgb), .55));
-    border: 1px solid rgba(255,255,255,.34);
-    box-shadow: 0 6px 18px rgba(var(--accent-rgb), .30), inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(0,0,0,.12);
-    -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%);
+    width: 44px; height: 44px; margin: 0 5px; color: #fff;
+    background:
+      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.42) 0%, rgba(255,255,255,.12) 52%, rgba(255,255,255,.05) 100%),
+      linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.04));
+    border: 1px solid rgba(255,255,255,.36);
+    box-shadow:
+      0 6px 18px rgba(0,0,0,.30),
+      0 1px 3px rgba(0,0,0,.22),
+      inset 0 1px 0 rgba(255,255,255,.60),
+      inset 0 -1px 0 rgba(0,0,0,.16);
+    -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
   }
-  #btnPlay:hover { background: linear-gradient(160deg, rgba(255,255,255,.40), rgba(255,255,255,.14) 55%, rgba(var(--accent-rgb), .72)); }
-  #btnPlay svg { width: 20px; height: 20px; }
+  #btnPlay:hover {
+    background:
+      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.52) 0%, rgba(255,255,255,.16) 52%, rgba(255,255,255,.06) 100%),
+      linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,.06));
+    box-shadow:
+      0 8px 22px rgba(0,0,0,.32),
+      0 1px 3px rgba(0,0,0,.22),
+      inset 0 1px 0 rgba(255,255,255,.68),
+      inset 0 -1px 0 rgba(0,0,0,.16);
+  }
+  #btnPlay svg { width: 21px; height: 21px; }
   #repeatBadge {
-    position: absolute; top: 1px; right: 0; font-size: 8px; font-weight: 800; line-height: 1; color: var(--accent2);
+    position: absolute; top: 1px; right: 1px; font-size: 8px; font-weight: 800; line-height: 1; color: var(--accent2);
     display: none;
   }
   #btnRepeat.one #repeatBadge { display: block; }
-  .volGroup { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .volGroup { grid-area: vol; justify-self: end; display: flex; align-items: center; gap: 7px; min-width: 0; }
   #btnMute { width: 28px; height: 28px; }
   #btnMute svg { width: 17px; height: 17px; }
   #btnMute.muted { color: var(--accent2); }
   #volTrack { position: relative; width: 96px; height: 18px; display: flex; align-items: center; cursor: pointer; flex: none; }
   #volBg {
-    position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,.18);
-    box-shadow: inset 0 1px 2px rgba(0,0,0,.25); transition: height .14s ease;
+    position: relative; width: 100%; height: 3px; border-radius: 999px; background: rgba(255,255,255,.15);
+    box-shadow: inset 0 1px 1px rgba(0,0,0,.20); transition: height .14s ease;
   }
-  #volTrack:hover #volBg, #volTrack.dragging #volBg { height: 6px; }
-  #volFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 999px; background: rgba(255,255,255,.86); }
-  #volTrack.muted #volFill { background: rgba(255,255,255,.35); }
+  #volTrack:hover #volBg, #volTrack.dragging #volBg { height: 5px; }
+  #volFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(255,255,255,.62), rgba(255,255,255,.92)); }
+  #volTrack.muted #volFill { background: rgba(255,255,255,.30); }
   #volThumb {
-    position: absolute; top: 50%; left: 100%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.55); opacity: 0; transform: scale(.7);
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.10); opacity: 0; transform: scale(.7);
     transition: opacity .14s ease, transform .14s ease; pointer-events: none;
   }
   #volTrack:hover #volThumb, #volTrack.dragging #volThumb { opacity: 1; transform: scale(1); }
   #volDb {
-    min-width: 46px; text-align: right; font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,.66);
-    font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 46px; text-align: right; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+    color: rgba(255,255,255,.58); font-variant-numeric: tabular-nums; white-space: nowrap;
   }
-  #ctlSpacer { flex: 1 1 auto; }
+
+  /* ---- Card width adaptations (container = #info) ---- */
+  /* Wide cards: quiet spec readout on the left, transport dead center, volume on the right */
+  @container (min-width: 821px) {
+    #ctrlRow { grid-template-areas: "spec ctl vol"; column-gap: 16px; row-gap: 0; margin-top: 10px; }
+    #badges { justify-self: start; justify-content: flex-start; }
+  }
+  /* Compact cards: keep transport centered + volume right, tuck the spec readout centered below */
+  @container (max-width: 720px) {
+    .volGroup { gap: 6px; }
+    #volTrack { width: 78px !important; }
+  }
+  @container (max-width: 580px) {
+    #volTrack { width: 60px !important; }
+    .ctl { width: 30px; height: 30px; }
+    #btnPlay { width: 38px; height: 38px; margin: 0 3px; }
+    #btnPlay svg { width: 19px; height: 19px; }
+    #btnMute { width: 26px; height: 26px; }
+    #volDb { min-width: 40px; font-size: 10px; }
+  }
+  /* Very narrow cards: stack volume under the transport so they can never collide */
+  @container (max-width: 500px) {
+    #ctrlRow {
+      grid-template-columns: minmax(0,1fr);
+      grid-template-areas: "ctl" "spec" "vol";
+      justify-items: center; row-gap: 7px;
+    }
+    .ctlGroup, .volGroup, #badges { justify-self: center; }
+  }
 
   /* ---- Left panel source tabs: Thư viện | Archive.org ---- */
   #sideTabs {
@@ -726,36 +810,32 @@
   }
   @keyframes dlspin { to { transform: rotate(360deg); } }
 
-  /* Player card actions */
+  /* Player card actions (quiet borderless icon buttons in the header) */
   #cardActs {
-    position: absolute; top: 8px; right: 10px; z-index: 3; display: none; align-items: center; gap: 5px;
+    flex: none; align-self: center; display: none; align-items: center; gap: 2px;
   }
   #cardActs.show { display: inline-flex; }
   .cardAct {
-    width: 28px; height: 28px; border-radius: 50%; cursor: pointer; padding: 0; position: relative;
-    display: inline-flex; align-items: center; justify-content: center; color: rgba(255,255,255,.88);
-    background: linear-gradient(155deg, rgba(255,255,255,.18), rgba(255,255,255,.06));
-    border: 1px solid rgba(255,255,255,.22);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.32), 0 2px 6px rgba(0,0,0,.22);
-    -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
-    transition: background .18s ease, color .18s ease, transform .12s ease;
+    width: 30px; height: 30px; border-radius: 50%; cursor: pointer; padding: 0; position: relative;
+    display: inline-flex; align-items: center; justify-content: center; color: rgba(255,255,255,.62);
+    background: transparent; border: 0;
+    transition: background .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease;
   }
-  .cardAct:hover { background: rgba(255,255,255,.24); color: #fff; }
+  .cardAct:hover { background: rgba(255,255,255,.12); color: #fff; }
   .cardAct:active { transform: scale(.9); }
-  .cardAct svg { width: 15px; height: 15px; display: block; }
+  .cardAct svg { width: 16px; height: 16px; display: block; }
   #favNowBtn .hf { display: none; }
   #favNowBtn.on {
-    color: #fff; background: linear-gradient(160deg, #ff375f, #ff5e7e); border-color: rgba(255,255,255,.38);
-    box-shadow: 0 4px 14px rgba(255,55,95,.45), inset 0 1px 0 rgba(255,255,255,.40);
+    color: #ff8098; background: rgba(255,70,100,.14);
+    box-shadow: inset 0 0 0 1px rgba(255,120,140,.16);
   }
   #favNowBtn.on .hf { display: block; }
   #favNowBtn.on .ho { display: none; }
   #favNowBtn.pop svg { animation: heartPop .38s cubic-bezier(.2,1.6,.4,1); }
   #dlNowBtn { display: none; }
   #dlNowBtn.show { display: inline-flex; }
-  #dlNowBtn.done { color: #4ade80; }
+  #dlNowBtn.done { color: #7fe3a6; }
   #dlNowBtn.err { color: #ff9aab; }
-  #info.hasActs #title { padding: 0 66px; box-sizing: border-box; }
 
   /* Toast */
   #amvToast {
@@ -788,11 +868,11 @@
   /* ==== Sleep timer (Hẹn giờ) ==== */
   #sleepBtn { display: inline-flex; }
   #sleepBtn.on {
-    width: auto; padding: 0 9px; border-radius: 999px; gap: 5px; color: #fff;
-    background: linear-gradient(160deg, rgba(var(--accent-rgb), .85), rgba(var(--accent-rgb), .55));
-    border-color: rgba(255,255,255,.38); box-shadow: 0 0 14px rgba(var(--accent-rgb), .55), inset 0 1px 0 rgba(255,255,255,.4);
+    width: auto; padding: 0 9px 0 7px; border-radius: 999px; gap: 5px; color: #fff;
+    background: rgba(255,255,255,.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.14);
   }
-  #sleepBtn .slTxt { display: none; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #sleepBtn .slTxt { display: none; font-size: 11px; font-weight: 600; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
   #sleepBtn.on .slTxt { display: inline; }
   #sleepPop {
     position: absolute; z-index: 30; width: 236px; padding: 12px; border-radius: 18px; box-sizing: border-box;
@@ -826,16 +906,13 @@
   #sleepPop.active #sleepCancel { display: block; }
   #sleepErr { display: none; font-size: 11px; color: #ff9aab; }
   #sleepErr.show { display: block; }
-  #info.hasActs #title, #info.hasSleep #title { padding: 0 70px; box-sizing: border-box; }
-  #info.sleepWide #title { padding: 0 112px; }
 
-  /* ==== Title never runs under the card action buttons ==== */
-  #info #title { padding-left: var(--title-inset, 0px) !important; padding-right: var(--title-inset, 0px) !important; box-sizing: border-box; }
   /* ==== Clickable artist/album line + ARCHIVE.ORG badge for online tracks ==== */
   #sub.iaLink { cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color .15s ease, text-decoration-color .15s ease; }
   #sub.iaLink:hover { color: #fff; text-decoration-color: rgba(255,255,255,.7); }
-  .badge.iaLink { cursor: pointer; transition: background .15s ease, border-color .15s ease; }
-  .badge.iaLink:hover { background: rgba(var(--accent-rgb), .42); border-color: rgba(255,255,255,.45); }
+  .badge.iaLink { cursor: pointer; transition: color .15s ease; }
+  #badges > .badge.iaLink:hover { color: #fff; text-decoration: underline; text-decoration-color: rgba(255,255,255,.45); text-underline-offset: 3px; }
+  .badge.iaLink:hover { text-decoration: underline; text-decoration-color: rgba(255,255,255,.45); text-underline-offset: 3px; }
 
   /* ==== pre-buffer indicators ==== */
   /* buffer state shown on the format pill itself */
@@ -843,7 +920,7 @@
   .iaFmt.buf-ready { color: #d1fae5; border-color: rgba(52,211,153,.8); background: rgba(52,211,153,.18); box-shadow: 0 0 7px rgba(52,211,153,.4); }
   .iaFmt.buf-loading { color: #cffafe; border-color: rgba(103,232,249,.8); background: rgba(103,232,249,.16); animation: bufPillPulse 1.4s ease-in-out infinite; }
   @keyframes bufPillPulse { 0%, 100% { box-shadow: 0 0 2px rgba(103,232,249,.25); opacity: .8; } 50% { box-shadow: 0 0 9px rgba(103,232,249,.65); opacity: 1; } }
-  .badge.bufBadge { color: #a7f3d0; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.14); }
+  /* (format/source notes are styled as quiet inline spec text under #badges) */
 
   /* ==== Archive.org audio quality selector ==== */
   .iaQRow { display: flex; align-items: center; gap: 8px; padding: 2px 12px 6px; }
@@ -855,12 +932,9 @@
   .iaQSel button.on { color: #fff; background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.28); }
   .iaItemTop .iaQSel { margin-left: auto; }
 
-  .badge.upgBadge { color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.14); }
-
-  /* ==== local-first loading pill ==== */
-  .badge.aqPill { display: inline-flex; align-items: center; gap: 6px; color: #e0f2fe; border-color: rgba(125,211,252,.45); background: rgba(125,211,252,.14); }
-  .aqPill .aqBar { display: inline-block; width: 46px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; position: relative; }
-  .aqPill .aqBar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #7dd3fc; transition: width .2s linear; }
+  /* ==== local-first loading pill (quiet inline spec style) ==== */
+  .aqPill .aqBar { display: inline-block; width: 38px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; position: relative; }
+  .aqPill .aqBar i { display: block; height: 100%; width: 0; border-radius: 3px; background: rgba(255,255,255,.85); transition: width .2s linear; }
   .aqPill .aqBar.indet i { width: 40%; animation: aqIndet 1.1s ease-in-out infinite; }
   @keyframes aqIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
   .iaTrk.aqLoading, .favRow.aqLoading { background: rgba(125,211,252,.12); box-shadow: inset 0 0 0 1px rgba(125,211,252,.35); }
@@ -1201,13 +1275,17 @@
   </div>
 
   <div id="info" class="glass">
-    <div id="cardActs">
-      <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
-      <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về"></button>
-      <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
+    <div id="headRow">
+      <div id="headText">
+        <div id="title">Không phát nhạc</div>
+        <div id="sub"></div>
+      </div>
+      <div id="cardActs">
+        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
+        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về"></button>
+        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
+      </div>
     </div>
-    <div id="title">Không phát nhạc</div>
-    <div id="sub"></div>
     <div id="seekRow">
       <span id="tCur" class="timeTxt">0:00</span>
       <div id="seekTrack">
@@ -1219,6 +1297,7 @@
       <span id="tDur" class="timeTxt">0:00</span>
     </div>
     <div id="ctrlRow">
+      <div id="badges"></div>
       <div class="ctlGroup">
         <button id="btnShuffle" class="ctl" type="button" title="Phát ngẫu nhiên">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.2c1.6 0 2.6.8 3.6 2.2l4.4 5.6c1 1.3 2 2.2 3.6 2.2H21M3 17h3.2c1.6 0 2.6-.8 3.6-2.2l.9-1.2M14.2 9.2c1-1.3 2-2.2 3.6-2.2H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1249,7 +1328,6 @@
         <span id="volDb">0.0 dB</span>
       </div>
     </div>
-    <div id="badges"></div>
   </div>
   <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
   <div id="sleepPop" class="glass">
@@ -1828,12 +1906,14 @@
   ];
   function uiScale() { return Math.max(0.72, Math.min(1.12, (W || 740) / 740)); }
   function setBadgeFonts() {
-    const s = Math.min(1, uiScale() + 0.04);
-    const bh = Math.round(22 * s);
+    const s = Math.min(1.08, uiScale() + 0.04);
+    let lossless = false;
     for (const b of badgesEl.children) {
-      b.style.fontSize = Math.round((b.classList.contains('hot') ? 12 : 10.5) * s) + 'px';
-      b.style.height = bh + 'px'; b.style.lineHeight = (bh - 2) + 'px'; b.style.padding = '0 ' + Math.round(9 * s) + 'px';
+      b.style.fontSize = (Math.round(10.5 * s * 10) / 10) + 'px';
+      b.style.height = ''; b.style.lineHeight = ''; b.style.padding = '';
+      if (/^(FLAC|ALAC|WAV|WAVE|APE|AIFF?|AIFC|WV|SHN|TTA|DSF|DFF)$/i.test((b.textContent || '').trim())) lossless = true;
     }
+    badgesEl.classList.toggle('ll', lossless);
   }
   let infoCardH = 0;
   function layout() {
@@ -5059,15 +5139,7 @@ if __name__ == '__main__':
   }
   renderSleep();
 
-  // ======================= Title inset follows the action button cluster width =======================
-  function syncTitleInset() {
-    const shown = getComputedStyle(cardActs).display !== 'none';
-    const w = shown ? cardActs.getBoundingClientRect().width : 0;
-    const inset = w > 0 ? Math.ceil(w + 14) : 0;
-    infoEl.style.setProperty('--title-inset', inset + 'px');
-  }
-  if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => syncTitleInset()).observe(cardActs); } catch (e) {} }
-  syncTitleInset();
+  // (Title/action cluster is a flex header row now; the title's min-width:0 + ellipsis keeps it clear of the buttons.)
 
   // ======================= Click artist/album -> open the Archive.org album =======================
   function archiveIdFromUrl(u) {
