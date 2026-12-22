@@ -1,15 +1,36 @@
 AppleMusicCD — cài skin cho foobar2000 macOS (Panels UI reborn)
 
-1. Chép nguyên thư mục  AppleMusicCD  vào:
-   /Users/utninh/Library/foobar2000-v2/foo_ui_panels/
-   (kết quả: /Users/utninh/Library/foobar2000-v2/foo_ui_panels/AppleMusicCD/main.txt)
-   Nếu thư mục đó không có, xem đường dẫn "skins folder" trong Preferences › Display › Panels UI (reborn) › General.
-2. Mở foobar2000 › Preferences › Display › Panels UI (reborn) › General, chọn skin AppleMusicCD
-   (main script: main.txt).
-3. Cần cài thêm component JS Panel (foo_js_panel, cùng tác giả với Panels UI reborn) để có
-   đĩa CD, badge bitrate và đồng hồ VU analog. Không có JS Panel thì vùng bên phải tự hiện
-   panel Album Art + Peakmeter gốc của Panels UI, thanh dưới vẫn hiện codec/bitrate/sample rate/bit depth.
-   Cách nhanh nhất: chạy ./install.sh (hoặc Install.command) — script tự cài Panels UI (reborn)
-   foo_ui_panels 1.31.0 và JS Panel foo_js_panel 1.20.0 từ thư mục components/ nếu máy còn thiếu.
-   Muốn cài lại/ghi đè: FORCE_COMPONENTS=1 ./install.sh.
+Cách nhanh nhất (khuyên dùng): chạy một lệnh
+  curl -fsSL https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.sh | bash
+hoặc tải repo về rồi chạy ./install.sh / nhấp đúp Install.command.
+Script tự:
+- Chép skin vào ~/Library/foobar2000-v2/foo_ui_panels/ (main.txt, foo_ui_panels.ini,
+  js/, images/, preview.png, webview-ui/) — thư mục skin mặc định của Panels UI.
+- Chép thêm ~/Library/foobar2000-v2/AppleMusicCD/ và
+  ~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html cho hồ sơ cũ
+  (Skins root folder = profile, Active skin = AppleMusicCD).
+- Cài Panels UI (reborn) foo_ui_panels 1.31.0 và JS Panel foo_js_panel 1.20.0 từ
+  thư mục components/ nếu máy còn thiếu (đã có thì giữ nguyên; muốn cài lại/ghi đè:
+  FORCE_COMPONENTS=1 ./install.sh).
+- Nếu foobar2000 không đang chạy và hồ sơ chưa chọn User interface module, tự bật
+  Panels UI (reborn) làm giao diện.
+
+Sau khi cài:
+1. Mở (hoặc khởi động lại) foobar2000 — skin AppleMusicCD tự hiện, không cần
+   thao tác gì trong Preferences.
+2. Dự phòng thôi: nếu foobar2000 vẫn ở giao diện mặc định (hồ sơ đã chọn UI khác,
+   hoặc foobar2000 đang chạy lúc cài), vào Preferences → Display → User interface
+   module → chọn Panels UI (reborn) rồi khởi động lại; hoặc thoát hẳn foobar2000 rồi
+   chạy lại installer. Trong Preferences → Display → Panels UI (reborn), để trống
+   Skins root folder, Active skin trỏ tới foo_ui_panels, Main script tự động = main.txt.
+
+Cài thủ công:
+1. Chép toàn bộ nội dung thư mục AppleMusicCD/ vào:
+   ~/Library/foobar2000-v2/foo_ui_panels/
+   (kết quả: ~/Library/foobar2000-v2/foo_ui_panels/main.txt).
+2. Mở foobar2000 → Preferences → Display → User interface module → chọn Panels UI
+   (reborn) rồi khởi động lại foobar2000. Skin AppleMusicCD trong foo_ui_panels/ sẽ
+   tự nạp (không cần chọn skin; chỉ cần main.txt là file .txt duy nhất ở cấp trên cùng).
+3. Cần cài thêm component JS Panel (foo_js_panel, cùng tác giả với Panels UI reborn)
+   để có giao diện WebView Liquid Glass; cách nhanh nhất là chạy installer ở trên.
 4. preview.png chỉ là ảnh minh hoạ bố cục (dựng bằng PIL), không phải ảnh chụp từ foobar2000.

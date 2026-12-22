@@ -14,6 +14,10 @@ Chạy lại lệnh trên bất cứ lúc nào để **cập nhật** lên bản
 
 Installer tự cài **luôn cả hai component bắt buộc** nếu máy còn thiếu: Panels UI (reborn) `foo_ui_panels` **1.31.0** và JS Panel `foo_js_panel` **1.20.0** (gói gốc nằm sẵn trong `components/`). Component đã có sẽ được giữ nguyên; muốn cài lại/ghi đè thì chạy `FORCE_COMPONENTS=1 bash install.sh` (bản cũ được sao lưu trước).
 
+Installer đặt skin thẳng vào thư mục mặc định của Panels UI `~/Library/foobar2000-v2/foo_ui_panels/` (không cần chọn skin), đồng thời giữ bản cài `~/Library/foobar2000-v2/AppleMusicCD/` cho hồ sơ cũ. Với hồ sơ mới (chưa chọn User interface module) và foobar2000 đang không chạy, installer tự bật luôn Panels UI (reborn) làm giao diện — chạy một lệnh rồi mở foobar2000 là thấy skin, không cần thao tác trong Preferences.
+
+*The installer puts the skin straight into Panels UI's default folder `~/Library/foobar2000-v2/foo_ui_panels/` and also keeps installing `~/Library/foobar2000-v2/AppleMusicCD/` for existing profiles. On a fresh profile with foobar2000 not running, it also activates Panels UI (reborn) as the User interface module — run the one command, open foobar2000, and the skin is there with no Preferences steps.*
+
 *The installer also installs both required components — Panels UI (reborn) `foo_ui_panels` 1.31.0 and JS Panel `foo_js_panel` 1.20.0 — from the bundled `components/` folder if missing, in one step. Existing components are kept unless `FORCE_COMPONENTS=1` is set (old ones are backed up first).*
 
 *Run the same command again at any time to update. The previous installation is backed up automatically.*
@@ -43,14 +47,16 @@ Biến môi trường · Environment variables:
 
 ## Sau khi cài · After installing
 
-1. Mở hoặc khởi động lại foobar2000.
-2. **Preferences → Display → Panels UI (reborn)** → chọn skin **AppleMusicCD**.
-3. Nếu giao diện chưa đổi, chọn lại skin hoặc khởi động lại foobar2000.
+1. Mở hoặc khởi động lại foobar2000 — skin **AppleMusicCD** tự hiện.
+2. Không cần chọn skin trong Preferences: installer đặt sẵn skin vào thư mục mặc định của Panels UI (`~/Library/foobar2000-v2/foo_ui_panels/`), với hồ sơ mới thì tự bật Panels UI (reborn) làm User interface module.
+3. Dự phòng thôi: nếu giao diện vẫn là mặc định (hồ sơ đã chọn UI khác, hoặc foobar2000 đang chạy lúc cài nên installer không ghi `config.sqlite`), vào **Preferences → Display → User interface module** → chọn **Panels UI (reborn)** rồi khởi động lại foobar2000 (hoặc thoát hẳn foobar2000 rồi chạy lại lệnh cài). Nếu cần chọn lại skin: **Preferences → Display → Panels UI (reborn)** để trống *Skins root folder*, *Main script* = `main.txt` (tự động).
+4. Nếu skin chưa cập nhật: chuột phải lên panel → **Reload**, hoặc mở lại foobar2000.
 
 Các file được cài vào:
 
 ```
-~/Library/foobar2000-v2/AppleMusicCD/                         ← skin cho Panels UI
+~/Library/foobar2000-v2/foo_ui_panels/                       ← skin mặc định của Panels UI (main.txt, foo_ui_panels.ini, js/, images/, preview.png, webview-ui/)
+~/Library/foobar2000-v2/AppleMusicCD/                        ← bản skin cho hồ sơ cũ trỏ Skins root vào profile
 ~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html ← giao diện WebView
 ~/Library/foobar2000-v2/user-components/foo_ui_panels/foo_ui_panels.component/
 ~/Library/foobar2000-v2/user-components/foo_js_panel/foo_js_panel.component/

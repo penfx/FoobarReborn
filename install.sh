@@ -70,11 +70,16 @@ fi
 [ -f "$SRC/webview-ui/AppleMusicVinyl/index.html" ] || fail "Thiếu webview-ui/AppleMusicVinyl/index.html trong nguồn."
 
 # ---- 2. Check the foobar2000 profile --------------------------------------------------------
+PROFILE_FRESH=0
+if [ ! -e "$FOOBAR_DIR/config.sqlite" ] && [ ! -e "$FOOBAR_DIR/config.sqlite.bad" ] && [ ! -d "$FOOBAR_DIR/playlists-v2.0" ] && [ ! -e "$FOOBAR_DIR/metadb.sqlite" ]; then
+  PROFILE_FRESH=1
+fi
 if [ ! -d "$FOOBAR_DIR" ]; then
   info "Chưa có thư mục cấu hình foobar2000: $FOOBAR_DIR — sẽ tạo mới."
 fi
 mkdir -p "$FOOBAR_DIR"
 mkdir -p "$FOOBAR_DIR/user-components"
+mkdir -p "$FOOBAR_DIR/foo_ui_panels"
 info "Thư mục foobar2000: ${C_DIM}$FOOBAR_DIR${C_RESET}"
 
 FOUND_APP=0
@@ -99,6 +104,27 @@ backup_path() { # $1 = path relative to FOOBAR_DIR
 backup_path "$SKIN"
 backup_path "webview-ui/AppleMusicVinyl"
 backup_path "foo_ui_panels/$SKIN"
+backup_path "foo_ui_panels/main.txt"
+backup_path "foo_ui_panels/foo_ui_panels.ini"
+backup_path "foo_ui_panels/js"
+backup_path "foo_ui_panels/images"
+backup_path "foo_ui_panels/preview.png"
+backup_path "foo_ui_panels/webview-ui"
+
+# Any other top-level .txt in foo_ui_panels/ would make Panels UI's automatic
+# main script choice ambiguous. Move them into the backup.
+if [ -d "$FOOBAR_DIR/foo_ui_panels" ]; then
+  for f in "$FOOBAR_DIR/foo_ui_panels"/*.txt; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    f_name="$(basename "$f")"
+    if [ "$f_name" != "main.txt" ]; then
+      mkdir -p "$BACKUP_DIR/foo_ui_panels"
+      mv "$f" "$BACKUP_DIR/foo_ui_panels/$f_name"
+      BACKED_UP=1
+    fi
+  done
+fi
+
 if [ "$BACKED_UP" -eq 1 ]; then
   ok "Đã sao lưu bản cũ vào ${C_DIM}$BACKUP_DIR${C_RESET}"
 else
@@ -151,8 +177,16 @@ install_component() { # $1 = name, $2 = version, $3 = package filename in compon
   return 1
 }
 
-# Panels UI (reborn) on macOS loads skins straight from the profile folder:
-#   $FOOBAR_DIR/AppleMusicCD   (verified in foo_ui_panels.log: "loading skin .../foobar2000-v2/AppleMusicCD")
+# Panels UI (reborn) on macOS uses the single skin placed directly in
+#   $FOOBAR_DIR/foo_ui_panels/      (default when Skins root folder is empty)
+# while existing profiles that set Skins root = $FOOBAR_DIR and Active skin = AppleMusicCD
+# keep loading $FOOBAR_DIR/AppleMusicCD/ (verified in foo_ui_panels.log).
+SKIN_ROOT="$FOOBAR_DIR/foo_ui_panels"
+rm -rf "$SKIN_ROOT/main.txt" "$SKIN_ROOT/foo_ui_panels.ini" "$SKIN_ROOT/js" "$SKIN_ROOT/images" "$SKIN_ROOT/preview.png" "$SKIN_ROOT/webview-ui"
+mkdir -p "$SKIN_ROOT"
+cp -Rp "$SRC/$SKIN/." "$SKIN_ROOT/"
+ok "Skin (mặc định Panels UI): $SKIN_ROOT/"
+
 rm -rf "$FOOBAR_DIR/$SKIN"
 mkdir -p "$FOOBAR_DIR/$SKIN"
 cp -Rp "$SRC/$SKIN/." "$FOOBAR_DIR/$SKIN/"
@@ -162,13 +196,14 @@ if [ -d "$FOOBAR_DIR/foo_ui_panels/$SKIN" ]; then
   rm -rf "$FOOBAR_DIR/foo_ui_panels/$SKIN"
   mkdir -p "$FOOBAR_DIR/foo_ui_panels/$SKIN"
   cp -Rp "$SRC/$SKIN/." "$FOOBAR_DIR/foo_ui_panels/$SKIN/"
-  ok "Đã đồng bộ bản cũ trong foo_ui_panels/$SKIN/ (Panels UI trên macOS dùng $FOOBAR_DIR/$SKIN)."
+  ok "Đã đồng bộ bản cũ trong foo_ui_panels/$SKIN/."
 fi
 
 mkdir -p "$FOOBAR_DIR/webview-ui/AppleMusicVinyl"
 cp -p "$SRC/webview-ui/AppleMusicVinyl/index.html" "$FOOBAR_DIR/webview-ui/AppleMusicVinyl/index.html"
 ok "Giao diện WebView: $FOOBAR_DIR/webview-ui/AppleMusicVinyl/index.html"
 
+[ -f "$SKIN_ROOT/main.txt" ] || fail "Cài đặt không thành công: thiếu foo_ui_panels/main.txt"
 [ -f "$FOOBAR_DIR/$SKIN/main.txt" ] || fail "Cài đặt không thành công: thiếu $SKIN/main.txt"
 [ -s "$FOOBAR_DIR/webview-ui/AppleMusicVinyl/index.html" ] || fail "Cài đặt không thành công: thiếu index.html"
 
@@ -203,11 +238,87 @@ else
   MISSING=1
 fi
 
+# ---- 6b. Activate Panels UI (reborn) on a fresh profile -------------------------------
+# foobar2000 macOS stores the user interface module in configStrings "ui.module".
+# Default UI is used when the key is absent. Only set it when foobar2000 is NOT running,
+# the profile is fresh (or has never chosen a UI module), and never overwrite a value.
+PANELS_UI_GUID="6F0A1B2C-3D4E-4F50-9A1B-2C3D4E5F6071"
+UI_MODULE_NOTE=""
+activate_ui_module() {
+  command -v sqlite3 >/dev/null 2>&1 || { UI_MODULE_NOTE="prefs"; return 0; }
+  db="$FOOBAR_DIR/config.sqlite"
+  if command -v lsof >/dev/null 2>&1; then
+    if { [ -e "$FOOBAR_DIR/running" ] && lsof -t "$FOOBAR_DIR/running" >/dev/null 2>&1; } || \
+       { [ -e "$db" ] && lsof -t "$db" >/dev/null 2>&1; }; then
+      UI_MODULE_NOTE="running"
+      return 0
+    fi
+  else
+    case "$FOOBAR_DIR" in
+      "$HOME/Library/foobar2000-v2")
+        if pgrep -x foobar2000 >/dev/null 2>&1; then
+          UI_MODULE_NOTE="running"
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  if [ -e "$db" ]; then
+    if ! sqlite3 -readonly "$db" "SELECT 1 FROM configStrings LIMIT 1;" >/dev/null 2>&1; then
+      return 0
+    fi
+    current="$(sqlite3 -readonly "$db" "SELECT value FROM configStrings WHERE name = 'ui.module';" 2>/dev/null || true)"
+    if [ -n "$current" ]; then
+      if [ "$current" = "$PANELS_UI_GUID" ]; then
+        ok "User interface module: Panels UI (reborn) đã bật."
+      else
+        info "Giữ nguyên User interface module hiện tại của hồ sơ."
+        UI_MODULE_NOTE="other"
+      fi
+      return 0
+    fi
+    mkdir -p "$BACKUP_DIR"
+    cp -p "$db" "$BACKUP_DIR/config.sqlite"
+    if sqlite3 "$db" "INSERT OR REPLACE INTO configStrings (name, value) VALUES ('ui.module', '$PANELS_UI_GUID');" >/dev/null 2>&1; then
+      ok "Đã bật Panels UI (reborn) làm User interface module cho hồ sơ mới."
+    else
+      UI_MODULE_NOTE="prefs"
+    fi
+    return 0
+  fi
+  if [ "$PROFILE_FRESH" -ne 1 ]; then
+    UI_MODULE_NOTE="prefs"
+    return 0
+  fi
+  if sqlite3 "$db" <<SQL
+CREATE TABLE config ( name TEXT UNIQUE PRIMARY KEY NOT NULL, value INTEGER);
+INSERT OR REPLACE INTO config (name, value) VALUES ('version', 1);
+INSERT OR REPLACE INTO config (name, value) VALUES ('version2', 2);
+CREATE TABLE configStrings ( name TEXT UNIQUE PRIMARY KEY NOT NULL, value TEXT);
+CREATE TABLE configInts ( name TEXT UNIQUE PRIMARY KEY NOT NULL, value INTEGER);
+CREATE TABLE configBlobs ( name TEXT UNIQUE PRIMARY KEY NOT NULL, value BLOB);
+CREATE TABLE configReals ( name TEXT UNIQUE PRIMARY KEY NOT NULL, value REAL);
+INSERT OR REPLACE INTO configStrings (name, value) VALUES ('ui.module', '$PANELS_UI_GUID');
+SQL
+  then
+    ok "Đã bật Panels UI (reborn) làm User interface module cho hồ sơ mới."
+  else
+    rm -f "$db"
+    UI_MODULE_NOTE="prefs"
+  fi
+}
+activate_ui_module
+
 # ---- 7. Next steps --------------------------------------------------------------------------
 printf '\n%sHoàn tất.%s Các bước tiếp theo:\n' "$C_BOLD$C_GREEN" "$C_RESET"
-info "  1. Mở (hoặc khởi động lại) foobar2000."
-info "  2. Preferences → Display → Panels UI (reborn) → chọn skin ${C_BOLD}$SKIN${C_RESET}."
-info "  3. Nếu giao diện chưa đổi: chuột phải lên panel → Reload, hoặc chọn lại skin $SKIN."
+info "  1. Mở (hoặc khởi động lại) foobar2000 — skin ${C_BOLD}$SKIN${C_RESET} sẽ tự hiện."
+if [ "$UI_MODULE_NOTE" = "running" ]; then
+  info "  2. Nếu foobar2000 đang ở giao diện mặc định: thoát hẳn foobar2000 rồi chạy lại lệnh cài này, hoặc vào Preferences → Display → User interface module → chọn Panels UI (reborn)."
+elif [ -n "$UI_MODULE_NOTE" ]; then
+  info "  2. Nếu giao diện chưa đổi: Preferences → Display → User interface module → chọn Panels UI (reborn), rồi khởi động lại foobar2000 (skin đã nằm sẵn trong $SKIN_ROOT/)."
+fi
+info "  Không cần chọn skin: Panels UI (reborn) tự dùng $SKIN_ROOT/ (Skins root folder để trống, Main script tự động = main.txt)."
+info "  Nếu skin chưa cập nhật: chuột phải lên panel → Reload, hoặc mở lại foobar2000."
 if [ "$BACKED_UP" -eq 1 ]; then
   info ""
   info "${C_DIM}Khôi phục bản cũ nếu cần: chép lại từ $BACKUP_DIR${C_RESET}"
