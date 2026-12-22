@@ -2160,6 +2160,7 @@
     track = ct && ct.found && ct.track ? ct.track : null;
     if (!track) state = 'stopped';
     if (track && typeof track.duration === 'number' && track.duration > 0) time.dur = track.duration;
+    iaCapturePlaybackTag(track);
     refreshInfo();
     loadArt(forceArt);
     refreshLyrics(forceArt);
@@ -2180,7 +2181,7 @@
     if (typeof bufTouchCurrent === 'function') setTimeout(() => { try { bufTouchCurrent(); } catch (e) {} }, 200);
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
-    if (typeof upgHolding === 'function' && upgHolding()) { track = t || track; return; }   // quality handoff: no 0:00 flash / artwork reload
+    if (typeof upgHolding === 'function' && upgHolding()) { track = t || track; iaCapturePlaybackTag(track); return; }   // quality handoff: no 0:00 flash / artwork reload
     time.pos = 0; time.at = performance.now();
     resetAutoRef();
     syncAll();
@@ -3066,6 +3067,391 @@
     return /^https?:\/\//i.test(String(p || ''));
   }
 
+  // ---- real embedded tags for Archive.org tracks (cache: appleMusicCD_iaTagCache_v1) ----
+  const IA_TAG_KEY = 'appleMusicCD_iaTagCache_v1';
+  const IA_TAG_MAX = 5000;
+  let iaTagCache = {};
+  try {
+    const v = JSON.parse(localStorage.getItem(IA_TAG_KEY) || '{}');
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const k of Object.keys(v)) {
+        const e = v[k];
+        if (e && typeof e === 'object' && typeof e.title === 'string' && e.title.trim()) {
+          iaTagCache[k] = { title: e.title.trim(), artist: String(e.artist || '').trim(), album: String(e.album || '').trim(), at: Number(e.at) || 0 };
+        }
+      }
+    }
+  } catch (e) { iaTagCache = {}; }
+  function saveIaTagCache() {
+    try {
+      const keys = Object.keys(iaTagCache);
+      if (keys.length > IA_TAG_MAX) {
+        keys.sort((a, b) => (iaTagCache[a].at || 0) - (iaTagCache[b].at || 0));
+        for (const k of keys.slice(0, keys.length - IA_TAG_MAX)) delete iaTagCache[k];
+      }
+      localStorage.setItem(IA_TAG_KEY, JSON.stringify(iaTagCache));
+    } catch (e) {}
+  }
+  if (Object.keys(iaTagCache).length > IA_TAG_MAX) saveIaTagCache();
+  function iaIsGenericTitle(title, name) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim();
+    if (!t) return true;
+    if (/^https?:\/\//i.test(t)) return true;
+    let base = '';
+    try { base = iaDecode(String(name || '').split(/[?#]/)[0].split('/').pop() || ''); } catch (e) { base = ''; }
+    const stem = iaStripExt(base);
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const nt = norm(t);
+    if (base && (nt === norm(base) || nt === norm(stem) || nt === norm(iaCleanTrackTitle(base)))) return true;
+    if (/^track[\s._-]*\d+$/i.test(t)) return true;
+    if (/^\d{1,3}$/.test(t)) return true;
+    if (/^\d{1,3}\s*[-–—]\s*(?:track[\s._-]*\d+)?$/i.test(t)) return true;
+    return false;
+  }
+  function iaTagKeysForTrack(t, id) {
+    const keys = [];
+    if (!t) return keys;
+    const add = (k) => { k = iaKey(k); if (k && !keys.includes(k)) keys.push(k); };
+    add(t.url);
+    if (id) for (const n of (t.names || [t.name])) add(iaFileUrl(id, n));
+    return keys;
+  }
+  function iaTagLookup(keys) {
+    for (const k of keys) {
+      const e = k && iaTagCache[k];
+      if (e && e.title) return e;
+    }
+    return null;
+  }
+  function iaTagLookupForTrack(t, id) { return iaTagLookup(iaTagKeysForTrack(t, id)); }
+  function iaTagLookupForUrl(url) {
+    const keys = [];
+    const add = (k) => { k = iaKey(k); if (k && !keys.includes(k)) keys.push(k); };
+    add(url);
+    const vars = typeof iaVariantsOf === 'function' ? iaVariantsOf(url) : null;
+    if (vars) for (const v of vars) add(v.url);
+    return iaTagLookup(keys);
+  }
+  function iaTagStore(key, tag) {
+    key = iaKey(key);
+    const title = String(tag && tag.title || '').trim();
+    if (!key || !title) return null;
+    const rec = { title, artist: String(tag.artist || '').trim(), album: String(tag.album || '').trim(), at: Date.now() };
+    const prev = iaTagCache[key];
+    if (prev && prev.title === rec.title && prev.artist === rec.artist && prev.album === rec.album) return prev;
+    iaTagCache[key] = rec;
+    saveIaTagCache();
+    return rec;
+  }
+  function iaApplyTagCacheToTracks(tracks, id) {
+    if (!Array.isArray(tracks)) return;
+    for (const t of tracks) {
+      if (!t || t.iaTitleExplicit) continue;
+      const tag = iaTagLookupForTrack(t, id);
+      if (!tag) continue;
+      if (tag.title) t.title = tag.title;
+      if (!t.artist && tag.artist) t.artist = tag.artist;
+      if (!t.album && tag.album) t.album = tag.album;
+    }
+  }
+  function iaApplyResolvedTag(origUrl, tag) {
+    try {
+      const key = iaKey(origUrl);
+      const title = String(tag && tag.title || '').trim();
+      if (!key || !title) return;
+      const artist = String(tag.artist || '').trim(), album = String(tag.album || '').trim();
+      const hitKeys = new Set([key]);
+      const it = ia.item;
+      if (it && Array.isArray(it.tracks)) {
+        const changed = [];
+        it.tracks.forEach((t, i) => {
+          if (!t) return;
+          const tKeys = iaTagKeysForTrack(t, it.id);
+          if (!tKeys.includes(key)) return;
+          for (const k of tKeys) hitKeys.add(k);
+          if (t.iaTitleExplicit) return;
+          let ch = false;
+          if (t.title !== title) { t.title = title; ch = true; }
+          if (!t.artist && artist) { t.artist = artist; ch = true; }
+          if (!t.album && album) { t.album = album; ch = true; }
+          if (ch) changed.push(i);
+        });
+        if (changed.length) {
+          for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+            const i = parseInt(el.dataset.i, 10);
+            if (!changed.includes(i)) continue;
+            const t = it.tracks[i];
+            const tt = el.querySelector('.tt'); if (tt) tt.textContent = t.title;
+            el.title = t.name + (t.artist ? ' — ' + t.artist : '');
+          }
+          try { updateIaFavMarks(); } catch (e) {}
+        }
+      }
+      const q = activeArchiveQueue;
+      if (q && Array.isArray(q.items)) {
+        for (const item of q.items) {
+          if (!item || !item.url) continue;
+          let hit = hitKeys.has(iaKey(item.url));
+          if (!hit) {
+            const vars = typeof iaVariantsOf === 'function' ? iaVariantsOf(item.url) : null;
+            hit = !!(vars && vars.some((v) => hitKeys.has(iaKey(v.url))));
+          }
+          if (!hit || item.explicitTitle) continue;
+          if (title && (!item.title || iaIsGenericTitle(item.title, item.url))) item.title = title;
+          if (!item.artist && artist) item.artist = artist;
+          if (!item.album && album) item.album = album;
+        }
+      }
+      let metaChanged = false;
+      for (const k of hitKeys) {
+        const am = archiveMetaByUrl[k];
+        if (!am) continue;
+        if (!am.title || (!am.explicitTitle && iaIsGenericTitle(am.title, k))) { am.title = title; metaChanged = true; }
+        if (!am.artist && artist) { am.artist = artist; metaChanged = true; }
+        if (!am.album && album) { am.album = album; metaChanged = true; }
+      }
+      if (metaChanged) saveArchiveMeta();
+    } catch (e) {}
+  }
+  function iaCapturePlaybackTag(t) {
+    try {
+      if (!t || state === 'stopped') return;
+      const raw = String(t.absolutePath || t.path || t.handle || '');
+      if (!raw) return;
+      const orig = getOriginalUrl(raw);
+      if (!/^https?:\/\/(?:[a-z0-9-]+\.)*archive\.org\//i.test(orig)) return;
+      const key = iaKey(orig);
+      if (!key) return;
+      const title = String(t.title || '').trim();
+      if (!title || iaIsGenericTitle(title, orig)) return;
+      const tag = { title, artist: String(t.artist || '').trim(), album: String(t.album || '').trim() };
+      iaTagStore(key, tag);
+      iaApplyResolvedTag(key, tag);
+    } catch (e) {}
+  }
+  function iaSkipTagEnrich(key, meta) {
+    const real = (title, name) => { const s = String(title || '').trim(); return !!(s && !iaIsGenericTitle(s, name || key)); };
+    const it = ia.item;
+    if (it && Array.isArray(it.tracks)) {
+      for (const t of it.tracks) {
+        if (!t || !iaTagKeysForTrack(t, it.id).includes(key)) continue;
+        if (t.iaTitleExplicit || real(t.title, t.url)) return true;
+      }
+    }
+    const q = activeArchiveQueue;
+    if (q && Array.isArray(q.items)) {
+      for (const item of q.items) {
+        if (!item || !item.url) continue;
+        let hit = iaKey(item.url) === key;
+        if (!hit) { const vars = typeof iaVariantsOf === 'function' ? iaVariantsOf(item.url) : null; hit = !!(vars && vars.some((v) => iaKey(v.url) === key)); }
+        if (hit && (item.explicitTitle || real(item.title, item.url))) return true;
+      }
+    }
+    if (meta && real(meta.title, key)) return true;
+    const am = archiveMetaFor(key);
+    return !!(am && real(am.title, key));
+  }
+  const iaTagTried = new Set();
+  let iaTagSeq = 0;
+  const IA_TAG_SCRIPT = String.raw`import sys, os, json, struct
+
+def _decode_text(enc, b):
+    if enc == 0:
+        b = b.rstrip(b'\x00')
+        if any(c >= 128 for c in b):
+            try: return b.decode('utf-8')
+            except Exception: pass
+        return b.decode('latin1', 'replace')
+    if enc == 1:
+        if len(b) % 2: b = b[:-1]
+        if b.startswith(b'\xfe\xff'): s = b[2:].decode('utf-16-be', 'replace')
+        elif b.startswith(b'\xff\xfe'): s = b[2:].decode('utf-16-le', 'replace')
+        else: s = b.decode('utf-16', 'replace')
+        return s.rstrip('\x00')
+    if enc == 2:
+        if len(b) % 2: b = b[:-1]
+        return b.decode('utf-16-be', 'replace').rstrip('\x00')
+    return b.decode('utf-8', 'replace').rstrip('\x00')
+
+def _syncsafe(b):
+    return ((b[0] & 0x7f) << 21) | ((b[1] & 0x7f) << 14) | ((b[2] & 0x7f) << 7) | (b[3] & 0x7f)
+
+def _read_flac(f):
+    if f.read(4) != b'fLaC': return None
+    for _ in range(256):
+        h = f.read(4)
+        if len(h) < 4: break
+        last = h[0] & 0x80
+        typ = h[0] & 0x7f
+        n = (h[1] << 16) | (h[2] << 8) | h[3]
+        if typ == 4:
+            if n <= 0 or n > (8 << 20): return None
+            d = f.read(n)
+            if len(d) < n or len(d) < 8: return None
+            p = 0
+            vlen = struct.unpack_from('<I', d, p)[0]; p += 4 + vlen
+            if p + 4 > len(d): return None
+            cnt = struct.unpack_from('<I', d, p)[0]; p += 4
+            tags = {}
+            for _ in range(cnt):
+                if p + 4 > len(d): break
+                clen = struct.unpack_from('<I', d, p)[0]; p += 4
+                if p + clen > len(d) or clen > (1 << 20): break
+                s = d[p:p + clen].decode('utf-8', 'replace'); p += clen
+                if '=' in s:
+                    k, v = s.split('=', 1)
+                    k = k.strip().upper()
+                    if k in ('TITLE', 'ARTIST', 'ALBUM') and k not in tags:
+                        tags[k] = v.strip()
+            return tags
+        if last: break
+        f.seek(n, 1)
+    return None
+
+def _read_id3(f):
+    h = f.read(10)
+    if len(h) < 10 or h[:3] != b'ID3': return None
+    ver, flags, size = h[3], h[5], _syncsafe(h[6:10])
+    if size <= 0 or size > (16 << 20): return None
+    d = f.read(size)
+    if len(d) < size: return None
+    if flags & 0x80: d = d.replace(b'\xff\x00', b'\xff')
+    p = 0
+    if (ver == 3 or ver == 4) and (flags & 0x40) and len(d) >= 4:
+        es = struct.unpack_from('>I', d, 0)[0] if ver == 3 else _syncsafe(d[:4])
+        p = (4 + es) if ver == 3 else max(es, 4)
+    ids = {'TIT2': 'TITLE', 'TPE1': 'ARTIST', 'TALB': 'ALBUM', 'TT2': 'TITLE', 'TP1': 'ARTIST', 'TAL': 'ALBUM'}
+    tags = {}
+    while p < len(d):
+        if ver == 2:
+            if p + 6 > len(d): break
+            fid = d[p:p + 3].decode('latin1')
+            if not fid.strip('\x00'): break
+            fs = (d[p + 3] << 16) | (d[p + 4] << 8) | d[p + 5]
+            hdr = 6
+        else:
+            if p + 10 > len(d): break
+            fid = d[p:p + 4].decode('latin1')
+            if not fid.strip('\x00'): break
+            raw = d[p + 4:p + 8]
+            fs = _syncsafe(raw) if ver == 4 else struct.unpack('>I', raw)[0]
+            hdr = 10
+        p += hdr
+        if fs <= 0 or p + fs > len(d): break
+        if fid in ids:
+            val = _decode_text(d[p], d[p + 1:p + fs]).strip('\x00 ').strip()
+            if val and ids[fid] not in tags: tags[ids[fid]] = val
+        p += fs
+    return tags if tags else None
+
+def _mp4_walk(f, start, end, tags, depth=0):
+    if depth > 8: return
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        h = f.read(8)
+        if len(h) < 8: break
+        size = struct.unpack('>I', h[:4])[0]
+        typ = h[4:8]
+        hdr = 8
+        if size == 1:
+            ext = f.read(8)
+            if len(ext) < 8: break
+            size = struct.unpack('>Q', ext)[0]
+            hdr = 16
+        elif size == 0:
+            size = end - pos
+        if size < hdr or pos + size > end: break
+        if typ in (b'moov', b'udta'):
+            _mp4_walk(f, pos + hdr, pos + size, tags, depth + 1)
+        elif typ == b'meta':
+            _mp4_walk(f, pos + hdr + 4, pos + size, tags, depth + 1)
+        elif typ == b'ilst':
+            _mp4_walk(f, pos + hdr, pos + size, tags, depth + 1)
+        elif typ in (b'\xa9nam', b'\xa9ART', b'\xa9alb'):
+            q = pos + hdr
+            while q + 8 <= pos + size:
+                f.seek(q)
+                ch = f.read(8)
+                if len(ch) < 8: break
+                csz = struct.unpack('>I', ch[:4])[0]
+                ctyp = ch[4:8]
+                chdr = 8
+                if csz == 1:
+                    ext = f.read(8)
+                    if len(ext) < 8: break
+                    csz = struct.unpack('>Q', ext)[0]
+                    chdr = 16
+                if csz < chdr or q + csz > pos + size: break
+                if ctyp == b'data' and csz > chdr + 8:
+                    f.seek(q + chdr + 8)
+                    raw = f.read(min(csz - chdr - 8, 65536)).rstrip(b'\x00')
+                    val = raw.decode('utf-8', 'replace').strip()
+                    key = {b'\xa9nam': 'TITLE', b'\xa9ART': 'ARTIST', b'\xa9alb': 'ALBUM'}[typ]
+                    if val and key not in tags: tags[key] = val
+                q += csz
+        pos += size
+
+def read_tags(path):
+    tags = {}
+    with open(path, 'rb') as f:
+        f.seek(0, 2); fsize = f.tell(); f.seek(0)
+        head = f.read(12); f.seek(0)
+        if head[:4] == b'fLaC':
+            tags = _read_flac(f) or {}
+        elif head[:3] == b'ID3':
+            tags = _read_id3(f) or {}
+        elif head[4:8] == b'ftyp':
+            _mp4_walk(f, 0, fsize, tags)
+    out = {}
+    for k in ('TITLE', 'ARTIST', 'ALBUM'):
+        v = str(tags.get(k) or '').strip()
+        if v: out[k.lower()] = v
+    return out
+
+def main():
+    tags = read_tags(sys.argv[1])
+    if tags.get('title'):
+        with open(sys.argv[2], 'w', encoding='utf-8') as w:
+            json.dump(tags, w, ensure_ascii=True)
+
+if __name__ == '__main__':
+    try: main()
+    except Exception: pass
+`;
+  async function iaReadAudioTags(path) {
+    const out = '/tmp/amv-tag-' + Date.now().toString(36) + '-' + (++iaTagSeq) + '.json';
+    try {
+      const sp = await call('shell.spawn', { executable: '/usr/bin/python3', args: ['-S', '-c', IA_TAG_SCRIPT, bufNormPath(path), out], waitForExitMs: 5000 });
+      if (!sp) return null;
+      const r = await call('file.read', { path: out });
+      const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
+      if (!txt) return null;
+      const tag = JSON.parse(txt);
+      return tag && typeof tag === 'object' ? tag : null;
+    } catch (e) { return null; }
+    finally { try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {} }
+  }
+  function iaTagEnrichFromBuffer(url, cachePath, meta) {
+    try {
+      const key = iaKey(url);
+      if (!key || !/^https?:\/\/(?:[a-z0-9-]+\.)*archive\.org\//i.test(key)) return;
+      if (iaTagLookupForUrl(key) || iaTagTried.has(key)) return;
+      if (iaSkipTagEnrich(key, meta || {})) return;
+      iaTagTried.add(key);
+      iaReadAudioTags(cachePath).then((tag) => {
+        try {
+          if (!tag || !tag.title) return;
+          const title = String(tag.title).trim();
+          if (!title || iaIsGenericTitle(title, key)) return;
+          const rec = { title, artist: String(tag.artist || '').trim(), album: String(tag.album || '').trim() };
+          iaTagStore(key, rec);
+          iaApplyResolvedTag(key, rec);
+        } catch (e) {}
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
   // ---- Archive.org URL helpers ----
   function iaEncodePath(name) { return String(name || '').split('/').map(encodeURIComponent).join('/'); }
   function iaFileUrl(id, name) { return 'https://archive.org/download/' + encodeURIComponent(id) + '/' + iaEncodePath(name); }
@@ -3270,12 +3656,15 @@
     });
     return out.map((g, i) => {
       const f = g.file;
+      const rawTitle = iaStr(f.title).trim();
+      const rawArtist = iaStr(f.creator || f.artist).trim();
       return {
         index: i,
         name: f.name,
         names: g.names,
-        title: iaStr(f.title).trim() || iaCleanTrackTitle(f.name),
-        artist: iaStr(f.creator || f.artist).trim(),
+        title: rawTitle || iaCleanTrackTitle(f.name),
+        iaTitleExplicit: !!rawTitle,
+        artist: rawArtist,
         album: iaStr(f.album).trim(),
         duration: parseFloat(f.length) || 0,
         size: parseInt(f.size, 10) || 0,
@@ -3533,6 +3922,7 @@
   function renderIaItem(highlightFile) {
     const it = ia.item;
     if (!it) return;
+    iaApplyTagCacheToTracks(it.tracks, it.id);
     $('iaItemId').textContent = it.id;
     $('iaItemTitle').textContent = it.title;
     $('iaItemTitle').title = it.title;
@@ -3671,6 +4061,7 @@
         coverUrl: it.coverUrl || iaThumbUrl(it.id),
         identifier: it.id,
         format: t.fmt,
+        explicitTitle: !!t.iaTitleExplicit,
         at: Date.now(),
       };
       archiveMetaByUrl[iaKey(t.url)] = meta;
@@ -4749,6 +5140,7 @@
       archiveMetaByUrl[k] = { title: meta.title || '', artist: meta.artist || '', album: meta.album || '', year: '', coverUrl: meta.coverUrl || (meta.identifier ? iaThumbUrl(meta.identifier) : ''), identifier: meta.identifier || '', format: meta.format || '', at: Date.now() };
       saveArchiveMeta();
     }
+    iaTagEnrichFromBuffer(url, cachePath, meta);
   }
 
   const BUF_SCRIPT = [
@@ -5751,7 +6143,7 @@
     activeArchiveQueue = { items: items.map((x) => Object.assign({}, x)), index, name: name || 'Archive.org' };
   }
   function aqItemFromIa(t, it) {
-    return { url: t.url, title: t.title, artist: t.artist || it.creator || '', album: t.album || it.guessAlbum || it.title || '', duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
+    return { url: t.url, title: t.title, explicitTitle: !!t.iaTitleExplicit, artist: t.artist || it.creator || '', album: t.album || it.guessAlbum || it.title || '', duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
   }
   function aqItemFromFav(f) {
     const remote = f.source === 'archive' || isRemotePath(f.path);
@@ -6178,7 +6570,7 @@
     if (!q || !Array.isArray(q.items)) return null;
     return {
       index: q.index, sourceLabel: q.name || '',
-      tracks: q.items.slice(0, 2000).map((it) => ({ url: it.url || '', local: it.local || '', title: it.title || '', artist: it.artist || '', album: it.album || '', duration: it.duration || 0, size: it.size || 0, identifier: it.identifier || '', coverUrl: it.coverUrl || '' })),
+      tracks: q.items.slice(0, 2000).map((it) => ({ url: it.url || '', local: it.local || '', title: it.title || '', explicitTitle: !!it.explicitTitle, artist: it.artist || '', album: it.album || '', duration: it.duration || 0, size: it.size || 0, identifier: it.identifier || '', coverUrl: it.coverUrl || '' })),
     };
   }
   function lsCaptureTrack() {
