@@ -2322,6 +2322,11 @@
     // a foreign track change while the turntable swap is running (and before we start the new track) aborts it cleanly
     try { if (typeof swapCtl !== 'undefined' && swapCtl.active && typeof swapAbort === 'function') { swapAbort(); if (mini.state === 'swapping' || mini.state === 'docking') { mini.state = 'hidden'; mini.artKey = ''; miniCdEl.classList.remove('on', 'show', 'dock', 'out', 'indet'); miniCdEl.style.transform = ''; } } } catch (e) {}
     if (typeof bufTouchCurrent === 'function') setTimeout(() => { try { bufTouchCurrent(); } catch (e) {} }, 200);
+    if (typeof bufOnTrackChanged === 'function' && t && typeof t === 'object') {
+      const oldP = track ? String(track.absolutePath || track.path || track.handle || '') : '';
+      const newP = String(t.absolutePath || t.path || t.handle || '');
+      if (oldP && newP && bufNormPath(oldP) !== bufNormPath(newP)) { try { bufOnTrackChanged(newP); } catch (e) {} }
+    }
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
     if (typeof upgHolding === 'function' && upgHolding()) { track = t || track; iaCapturePlaybackTag(track); return; }   // quality handoff: no 0:00 flash / artwork reload
@@ -2878,7 +2883,13 @@
       const items = pl.rows.map((r) => {
         const p = String(r.absolutePath || r.path || '');
         const u = getOriginalUrl(p);
-        if (isRemotePath(u)) return { url: u, title: r.title, artist: r.artist, album: r.album, duration: r.duration || 0 };
+        if (isRemotePath(u)) {
+          const am = archiveMetaFor(u) || {};
+          return {
+            url: u, title: r.title, artist: r.artist, album: r.album || am.album || '', duration: r.duration || 0,
+            identifier: r.identifier || am.identifier || archiveIdFromUrl(u) || '', coverUrl: r.coverUrl || am.coverUrl || '',
+          };
+        }
         return { url: '', local: p + (r.subsong ? '|subsong:' + r.subsong : ''), title: r.title, artist: r.artist, album: r.album, duration: r.duration || 0 };
       });
       aqSetQueue(items, index, 'Playlist');
@@ -3774,6 +3785,7 @@ if __name__ == '__main__':
       it.tracks = tracks;
       renderIaItem();
       if (typeof rememberIaTracks === 'function') rememberIaTracks(it, tracks);
+      if (typeof bufBrowseAlbum === 'function' && ia.view === 'item' && ia.tab === 'ia') bufBrowseAlbum(it);
       if (typeof scheduleBufWindow === 'function') scheduleBufWindow(600);
     }
   }
@@ -3911,8 +3923,9 @@ if __name__ == '__main__':
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab !== 'ia');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
     if (persist !== false) { try { localStorage.setItem('amv.sideTab', ia.tab); } catch (e) {} }
-    if (ia.tab === 'lib') { renderRows(true); updateJump(); }
+    if (ia.tab === 'lib') { if (typeof bufBrowseCancel === 'function') bufBrowseCancel(); renderRows(true); updateJump(); }
     else if (!ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
+    else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);
   }
   sideTabsEl.addEventListener('click', (ev) => {
     const b = ev.target.closest('.seg');
@@ -4233,10 +4246,13 @@ if __name__ == '__main__':
     ia.view = v;
     iaResultsView.classList.toggle('show', v === 'results');
     iaItemView.classList.toggle('show', v === 'item');
+    if (v !== 'item' && typeof bufBrowseCancel === 'function') bufBrowseCancel();
   }
 
   async function openIaItem(id, file, opts) {
     const seq = ++ia.seq;
+    // navigating to an album detail screen: cancel previous album's browse MP3 prefetch immediately
+    if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
     if (ia.view === 'results') ia.lastResultsScroll = iaResults.scrollTop;
     showIaView('item');
     ia.item = null;
@@ -4281,6 +4297,8 @@ if __name__ == '__main__':
     ia.item = item;
     if (typeof iaRegisterVariants === 'function') iaRegisterVariants(item);
     renderIaItem(file);
+    // album detail loaded: immediately prefetch low-quality (fast-start) variants into the buffer cache
+    if (typeof bufBrowseAlbum === 'function') bufBrowseAlbum(item);
     return true;
   }
 
@@ -5496,11 +5514,12 @@ if __name__ == '__main__':
   });
 
 
-  // ======================= Archive.org pre-buffer cache (±5 adjacent tracks) =======================
+  // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 5 through the whole album) =======================
   const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
   const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
   const BUF_MAX_CONCURRENT = 2;
+  const BUF_BATCH_SIZE = 5;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
     const v = JSON.parse(localStorage.getItem(BUF_MAP_KEY) || 'null');
@@ -5546,10 +5565,22 @@ if __name__ == '__main__':
     return BUF_DIR + '/' + bufHash(u) + '.' + bufExtOf(u);
   }
   const bufReady = new Set();     // cache file names verified on disk
-  const bufRunning = new Map();   // urlKey -> { url, cachePath }
-  const bufQueued = [];           // [{ url, key, meta }]
-  let bufWindowKeys = new Set();  // url keys in current [-5..+5] (+ current)
+  const bufRunning = new Map();   // urlKey -> { url, key, cachePath, gen, aborted, source }
+  const bufQueued = [];           // [{ url, key, meta, order, priority }]
+  const bufAborting = new Map();  // urlKey -> abort cleanup promise
+  let bufGenSeq = 0;
+  let bufPriorityKey = '';        // exclusive download target for the playing track
+  let bufPriorityUrl = '';
+  let bufForegroundReq = null;    // aqPlayIndex request currently starting: background prefetch held
+  let bufWindowStale = true;      // album batch plan must refresh after a track switch before FLAC batches resume
+  let bufWindowKeys = new Set();  // ui badge window keys ([-5..+5] + current)
   let bufCurrentKey = '';
+  let bufAlbum = {
+    sig: '', albumKey: '', rows: [], curKey: '', curTrack: '',
+    order: [], done: new Set(), failed: new Set(), batch: [], batchId: 0,
+  };
+  let bufBrowseSeq = 0;
+  let bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
   let bufTick = 0;
 
   async function bufFileOk(path) {
@@ -5582,51 +5613,573 @@ if __name__ == '__main__':
   }
 
   const BUF_SCRIPT = [
-    'dir="$1"; name="$2"; url="$3"',
+    'dir="$1"; name="$2"; url="$3"; tok="$4"',
     'mkdir -p "$dir" || exit 0',
-    'out="$dir/$name"; part="$dir/$name.part"',
+    'out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"',
     'if [ -s "$out" ]; then exit 0; fi',
+    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then rm -f "$part"; exit 0; fi',
     'rm -f "$part"',
-    '/usr/bin/curl -L --fail --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -o "$part" "$url"',
+    '/usr/bin/curl -L --fail --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -o "$part" "$url" &',
+    'cpid=$!',
+    'echo "$tok $cpid" > "$pidf"',
+    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then kill "$cpid" 2>/dev/null; fi',
+    'wait "$cpid"',
     'code=$?',
-    'if [ "$code" -eq 0 ] && [ -s "$part" ]; then mv -f "$part" "$out"; else rm -f "$part"; fi',
+    'rm -f "$pidf"',
+    'ok=1',
+    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then ok=0; fi',
+    'if [ "$code" -eq 0 ] && [ "$ok" -eq 1 ] && [ -s "$part" ]; then mv -f "$part" "$out"; else rm -f "$part"; fi',
+  ].join('\n');
+  const BUF_KILL_SCRIPT = [
+    'dir="$1"; name="$2"; tok="$3"',
+    'out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"',
+    'if [ -s "$out" ]; then exit 0; fi',
+    'echo "$tok" >> "$abf"',
+    'i=0; while [ ! -f "$pidf" ] && [ "$i" -lt 20 ]; do sleep 0.05; i=$((i+1)); done',
+    'if [ -f "$pidf" ]; then',
+    '  ptok=""; pid=""',
+    '  read -r ptok pid < "$pidf" 2>/dev/null || true',
+    '  if [ "$ptok" = "$tok" ] && [ -n "$pid" ]; then',
+    '    cmd=$(ps -p "$pid" -o comm= 2>/dev/null)',
+    '    case "$cmd" in *curl*) kill "$pid" 2>/dev/null;; esac',
+    '  fi',
+    'fi',
+    'rm -f "$part" "$pidf"',
   ].join('\n');
 
+  function bufIsLive(entry) {
+    return !!(entry && !entry.aborted && bufRunning.get(entry.key) === entry && entry.gen > 0);
+  }
+
+  function bufTokenFor(gen) {
+    return 'j' + gen + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0x100000).toString(36);
+  }
+
+  async function bufKillFiles(entry) {
+    const cp = entry.cachePath || bufCachePathFor(entry.url);
+    const name = bufBase(cp);
+    try {
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', BUF_DIR, name, entry.token || ''], waitForExitMs: 3000 });
+    } catch (e) {}
+    // safety net: never leave a partial file behind, never touch a completed file
+    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
+  }
+
+  function bufJobStillValid(job) {
+    if (!job || !job.key || !job.url) return false;
+    if (job.lane === 'flac') {
+      return !!(bufAlbum.sig && job.sig === bufAlbum.sig &&
+        bufAlbum.batch.some((m) => m.key === job.key) &&
+        !bufAlbum.done.has(job.key) && !bufAlbum.failed.has(job.key));
+    }
+    if (job.lane === 'browse') {
+      return !!(bufBrowse.id && job.browseId === bufBrowse.id &&
+        bufBrowse.keys.has(job.key) &&
+        !bufBrowse.done.has(job.key) && !bufBrowse.failed.has(job.key));
+    }
+    if (job.lane === 'priority') return job.key === bufPriorityKey;
+    // legacy window prefetch (kept for compatibility)
+    return bufWindowKeys.has(job.key);
+  }
+
+  function bufRequeueJob(job) {
+    if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
+    if (bufQueued.some((q) => q.key === job.key && q.lane === job.lane)) return;
+    if (!bufJobStillValid(job)) return;
+    const copy = {
+      url: job.url, key: job.key, meta: job.meta, order: job.order,
+      lane: job.lane || 'legacy', sig: job.sig, browseId: job.browseId, albumKey: job.albumKey,
+      targetUrl: job.targetUrl, priority: job.lane === 'priority' || job.priority,
+    };
+    if (copy.lane === 'priority' || copy.priority) { bufQueued.unshift(copy); return; }
+    if (typeof copy.order === 'number') {
+      let insertAt = bufQueued.length;
+      for (let i = 0; i < bufQueued.length; i++) {
+        const q = bufQueued[i];
+        if ((q.lane || 'legacy') === copy.lane && typeof q.order === 'number' && q.order > copy.order) { insertAt = i; break; }
+      }
+      bufQueued.splice(insertAt, 0, copy);
+      return;
+    }
+    bufQueued.push(copy);
+  }
+
+  function bufAbortEntry(entry, opts) {
+    if (!entry || entry.aborted) return;
+    entry.aborted = true;
+    if (entry.jobRec) entry.jobRec.aborted = true;
+    if (bufRunning.get(entry.key) === entry) bufRunning.delete(entry.key);
+    bufProgress.delete(entry.key);
+    const p = (async () => {
+      if (entry.spawnPromise) { try { await entry.spawnPromise; } catch (e) {} }
+      await bufKillFiles(entry);
+    })().finally(() => { if (bufAborting.get(entry.key) === p) bufAborting.delete(entry.key); });
+    bufAborting.set(entry.key, p);
+    entry.abortPromise = p;
+    if (opts && opts.requeue) bufRequeueJob(entry.job);
+    bufPaintIndicators();
+  }
+
+  function bufAbortOthers(keepKey, opts) {
+    const requeueBg = !(opts && opts.requeue === false);
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (keepKey && k === keepKey) continue;
+      const job = entry.job;
+      const canRequeue = requeueBg && !!(job && (job.lane === 'flac' || job.lane === 'browse'));
+      bufAbortEntry(entry, { requeue: canRequeue });
+    }
+  }
+
+  function bufCancelLane(lane, requeue) {
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (entry.job && entry.job.lane === lane) bufAbortEntry(entry, { requeue: !!requeue });
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      if (bufQueued[i].lane === lane) bufQueued.splice(i, 1);
+    }
+  }
+
+  function bufReleasePriority(key) {
+    if (key && bufPriorityKey && bufPriorityKey !== key) return false;
+    const k = bufPriorityKey;
+    bufPriorityKey = '';
+    bufPriorityUrl = '';
+    if (k) upgPriority.delete(k);
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].priority) bufQueued.splice(i, 1);
+    return true;
+  }
+
+  function bufSetPriority(url) {
+    const k = iaKey(url);
+    if (!k) return;
+    bufPriorityKey = k;
+    bufPriorityUrl = url;
+    upgPriority.clear();
+    upgPriority.add(k);
+    if (bufRunning.has(k)) {
+      const e = bufRunning.get(k);
+      if (e && e.source !== 'priority') { e.source = 'priority'; if (e.job && e.job.lane !== 'priority') e.job = Object.assign({}, e.job, { lane: 'priority' }); }
+    }
+    bufAbortOthers(k);
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].key === k || bufQueued[i].priority) bufQueued.splice(i, 1);
+    if (bufAlbum.sig && bufAlbum.batch && bufAlbum.batch.some((m) => m.key === k)) {
+      bufAlbum.batch = bufAlbum.batch.filter((m) => m.key !== k);
+    }
+    if (!bufRunning.has(k)) bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority' });
+    bufPump();
+  }
+
+  function bufTrackSwitchPreempt() {
+    bufWindowStale = true;
+    bufReleasePriority('');
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].priority) bufQueued.splice(i, 1);
+    bufAbortOthers('');
+    bufPaintIndicators();
+  }
+
+  async function bufOnTrackChanged(newPath) {
+    if (!newPath) return;
+    const newUrl = getOriginalUrl(newPath);
+    if (!isRemotePath(newUrl)) { bufTrackSwitchPreempt(); return; }
+    // the upgrade flow already owns the priority job for this track (also ignore low -> FLAC handoff)
+    if (upg && upg.targetUrl) {
+      try { if (iaSameTrackGroup(newUrl, upg)) return; } catch (e) {}
+    }
+    bufTrackSwitchPreempt();
+    const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(newUrl) : null;
+    if (!plan || !plan.target || !plan.target.url) return;
+    const tk = iaKey(plan.target.url);
+    if (!tk || tk === iaKey(newUrl)) return;
+    let ready = false;
+    try { ready = await bufIsReady(plan.target.url); } catch (e) { ready = false; }
+    if (ready) return;
+    const curRaw = track ? String(track.absolutePath || track.path || track.handle || '') : '';
+    if (curRaw && bufNormPath(curRaw) !== bufNormPath(newPath)) return;
+    bufSetPriority(plan.target.url);
+  }
+
+  function bufForegroundActive() { return bufForegroundReq !== null; }
+  function bufBeginForeground(reqId) {
+    bufWindowStale = true;
+    bufForegroundReq = reqId;
+    bufReleasePriority('');
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].priority) bufQueued.splice(i, 1);
+    bufAbortOthers('');
+    bufPaintIndicators();
+  }
+  function bufEndForeground(reqId) {
+    if (bufForegroundReq !== reqId) return;
+    bufForegroundReq = null;
+    bufPump();
+  }
+
+  // ======================= Rolling FLAC batches (whole album, batches of 5) =======================
+  function bufAlbumKeyOfRow(r, fallback) {
+    if (!r) return fallback || '';
+    const id = r.identifier || (isRemotePath(r.url) ? archiveIdFromUrl(r.url) : '') || '';
+    if (id) return 'ia:' + String(id).toLowerCase();
+    const alb = String(r.album || '').trim().toLowerCase();
+    if (alb) return 'album:' + alb;
+    return fallback || '';
+  }
+
+  function bufBuildAlbumOrder(curIdx) {
+    const rows = bufAlbum.rows || [];
+    const L = rows.length;
+    const out = [];
+    if (L <= 1) { bufAlbum.order = out; return; }
+    for (let k = 1; k < L; k++) {
+      const idx = curIdx >= 0 ? (curIdx + k) % L : (k - 1);
+      const r = rows[idx];
+      if (!r || r.key === bufAlbum.curKey) continue;
+      out.push({ url: r.url, key: r.key, meta: r.meta, lane: 'flac', sig: bufAlbum.sig, order: k });
+    }
+    bufAlbum.order = out;
+  }
+
+  function bufAlbumEnsureQueued() {
+    if (!bufAlbum.sig) return;
+    for (const m of bufAlbum.batch || []) {
+      if (bufAlbum.done.has(m.key) || bufAlbum.failed.has(m.key)) continue;
+      if (m.key === bufPriorityKey) continue;
+      if (bufRunning.has(m.key)) continue;
+      if (bufQueued.some((q) => q.key === m.key)) continue;
+      bufQueued.push({ url: m.url, key: m.key, meta: m.meta, lane: 'flac', sig: bufAlbum.sig, order: m.order, batchId: m.batchId });
+    }
+  }
+
+  function bufAlbumEnsureBatch() {
+    if (!bufAlbum.sig) return;
+    const batch = bufAlbum.batch || [];
+    if (batch.length) {
+      const unresolved = batch.filter((m) => !bufAlbum.done.has(m.key) && !bufAlbum.failed.has(m.key));
+      if (unresolved.length) { bufAlbumEnsureQueued(); return; }
+      bufAlbum.batch = [];
+    }
+    const pending = (bufAlbum.order || []).filter((j) => !bufAlbum.done.has(j.key) && !bufAlbum.failed.has(j.key) && j.key !== bufAlbum.curKey && j.key !== bufPriorityKey);
+    if (!pending.length) return;
+    const next = pending.slice(0, BUF_BATCH_SIZE).map((j) => ({
+      url: j.url, key: j.key, meta: j.meta, lane: 'flac', sig: bufAlbum.sig, order: j.order, batchId: bufAlbum.batchId + 1,
+    }));
+    bufAlbum.batchId++;
+    bufAlbum.batch = next;
+    bufAlbumEnsureQueued();
+  }
+
+  function bufAlbumMaybeAdvance() {
+    if (!bufAlbum.sig) return;
+    const batch = bufAlbum.batch || [];
+    if (!batch.length) return;
+    if (batch.some((m) => !bufAlbum.done.has(m.key) && !bufAlbum.failed.has(m.key))) return;
+    bufAlbum.batch = [];
+    bufAlbumEnsureBatch();
+  }
+
+  function bufNotifyJobDone(key, ok, job) {
+    if (!key) return;
+    const lane = job && job.lane;
+    if (bufAlbum.sig && Array.isArray(bufAlbum.rows) && bufAlbum.rows.some((r) => r.key === key)) {
+      if (ok) {
+        bufAlbum.done.add(key);
+        bufAlbum.failed.delete(key);
+      } else if (lane === 'flac') {
+        bufAlbum.failed.add(key);
+        bufAlbum.done.delete(key);
+      } else if (bufAlbum.batch.some((m) => m.key === key) && (!lane || lane === 'browse')) {
+        bufAlbum.failed.add(key);
+        bufAlbum.done.delete(key);
+      }
+      bufAlbumMaybeAdvance();
+    }
+    if (bufBrowse.id && bufBrowse.keys.has(key)) {
+      const thisBrowse = !!(job && job.lane === 'browse' && job.browseId === bufBrowse.id);
+      if (ok) { bufBrowse.done.add(key); bufBrowse.failed.delete(key); }
+      else if (thisBrowse) { bufBrowse.failed.add(key); bufBrowse.done.delete(key); }
+    }
+  }
+
+  function bufUpdateAlbumPlan(seq) {
+    const rows = seq && Array.isArray(seq.rows) ? seq.rows : null;
+    if (!rows || !rows.length) {
+      bufCancelLane('flac', false);
+      if (bufAlbum.sig || (bufAlbum.batch && bufAlbum.batch.length) || (bufAlbum.rows && bufAlbum.rows.length)) {
+        bufAlbum = { sig: '', albumKey: '', rows: [], curKey: '', curTrack: '', order: [], done: new Set(), failed: new Set(), batch: [], batchId: bufAlbum.batchId + 1 };
+      }
+      return;
+    }
+    const fallbackKey = seq.albumKey ? String(seq.albumKey) : (seq.guid ? 'playlist:' + seq.guid : 'seq:all');
+    let curRow = rows[seq.index] || null;
+    const curRaw = track ? String(track.absolutePath || track.path || track.handle || '') : '';
+    const curUrl = getOriginalUrl(curRaw);
+    const curK0 = isRemotePath(curUrl) ? iaKey(curUrl) : '';
+    if (!curRow && curK0) curRow = rows.find((r) => r && r.url && iaKey(r.url) === curK0) || null;
+    if (!curRow || !curRow.url || !isRemotePath(curRow.url) || isBufPath(curRow.url)) {
+      bufCancelLane('flac', false);
+      if (bufAlbum.sig) {
+        bufAlbum = { sig: '', albumKey: '', rows: [], curKey: '', curTrack: '', order: [], done: new Set(), failed: new Set(), batch: [], batchId: bufAlbum.batchId + 1 };
+      }
+      return;
+    }
+    const ak = bufAlbumKeyOfRow(curRow, fallbackKey);
+    let albumRowsRaw = rows.filter((r) => r && r.url && isRemotePath(r.url) && !isBufPath(r.url) && bufAlbumKeyOfRow(r, fallbackKey) === ak);
+    if (!albumRowsRaw.length) albumRowsRaw = rows.filter((r) => r && r.url && isRemotePath(r.url) && !isBufPath(r.url));
+    const seen = new Set();
+    const albumRows = [];
+    for (const r of albumRowsRaw) {
+      const u = r.url;
+      const k = iaKey(u);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      albumRows.push({ url: u, key: k, meta: bufMetaForUrl(u, r) });
+    }
+    const curKey = iaKey(curRow.url);
+    let curIdx = albumRows.findIndex((x) => x.key === curKey);
+    if (curIdx < 0) {
+      const ck = iaKey(getOriginalUrl(curRow.url));
+      curIdx = albumRows.findIndex((x) => x.key === ck);
+    }
+    const sig = ak + '|' + albumRows.map((x) => x.key).join('|');
+    const curTrack = String(seq.index) + ':' + curKey;
+    if (bufAlbum.sig !== sig) {
+      bufCancelLane('flac', false);
+      bufAlbum = {
+        sig, albumKey: ak, rows: albumRows, curKey, curTrack,
+        order: [], done: new Set(), failed: new Set(), batch: [], batchId: bufAlbum.batchId + 1,
+      };
+      bufBuildAlbumOrder(curIdx);
+      bufAlbumEnsureBatch();
+    } else if (bufAlbum.curTrack !== curTrack || bufAlbum.curKey !== curKey) {
+      bufCancelLane('flac', false);
+      bufAlbum.rows = albumRows;
+      bufAlbum.curKey = curKey;
+      bufAlbum.curTrack = curTrack;
+      bufAlbum.batch = [];
+      bufAlbum.batchId++;
+      bufBuildAlbumOrder(curIdx);
+      bufAlbumEnsureBatch();
+    } else {
+      bufAlbum.rows = albumRows;
+    }
+  }
+
+  // ======================= Browse album low-quality (MP3) prefetch =======================
+  function bufBrowseCancel() {
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (entry.job && entry.job.lane === 'browse') bufAbortEntry(entry, { requeue: false });
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse') bufQueued.splice(i, 1);
+    bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
+    bufAlbumEnsureQueued();
+    bufPump();
+    bufPaintIndicators();
+  }
+
+  // Same fast-start (light) choice used by playback (aqPlanStart) and browse MP3 prefetch.
+  function bufFastStartVariant(url) {
+    const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(url) : null;
+    if (!plan) return null;
+    const target = plan.target || { url };
+    let start = target;
+    if (plan.list && typeof iaPickVariant === 'function') {
+      const small = iaPickVariant(plan.list, 'light');
+      const ts = parseInt(target.size, 10) || 0;
+      const cs = small ? (parseInt(small.size, 10) || 0) : 0;
+      if (small && small.url && iaKey(small.url) !== iaKey(target.url) && (!ts || !cs || cs < ts)) start = small;
+    }
+    return start;
+  }
+
+  function bufBrowseAlbum(it) {
+    const tracks = it && Array.isArray(it.tracks) ? it.tracks : [];
+    const aid = String((it && (it.id || it.key || it.identifier)) || '');
+    if (!tracks.length) { bufBrowseCancel(); return; }
+    // cancel previous album's browse prefetch cleanly (never touches priority/FLAC lanes)
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (entry.job && entry.job.lane === 'browse') bufAbortEntry(entry, { requeue: false });
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse') bufQueued.splice(i, 1);
+    bufAlbumEnsureQueued();
+    const id = ++bufBrowseSeq;
+    const jobs = [];
+    const keys = new Set();
+    for (let i = 0; i < tracks.length; i++) {
+      const t = tracks[i];
+      if (!t) continue;
+      let targetUrl = t.url || '';
+      if (!targetUrl && it && it.id && t.name && typeof iaFileUrl === 'function') targetUrl = iaFileUrl(it.id, t.name);
+      if (!targetUrl || !isRemotePath(targetUrl)) continue;
+      const fast = bufFastStartVariant(targetUrl);
+      const startUrl = (fast && fast.url) ? fast.url : targetUrl;
+      const k = iaKey(startUrl);
+      if (!k || keys.has(k)) continue;
+      keys.add(k);
+      jobs.push({
+        url: startUrl, key: k, meta: bufMetaForUrl(targetUrl, t),
+        lane: 'browse', browseId: id, albumKey: aid, order: i, targetUrl,
+      });
+    }
+    bufBrowse = { id, albumKey: aid, keys, done: new Set(), failed: new Set(), jobs };
+    for (const job of jobs) {
+      if (bufRunning.has(job.key) || bufQueued.some((q) => q.key === job.key)) continue;
+      bufQueued.push(job);
+    }
+    bufPump();
+  }
+
+  function bufPickNextBackgroundJob() {
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const job = bufQueued[i];
+      if (job.lane === 'priority') continue;
+      if (!bufJobStillValid(job) || bufRunning.has(job.key)) bufQueued.splice(i, 1);
+    }
+    const flacQ = [];
+    const browseQ = [];
+    for (const job of bufQueued) {
+      if (job.lane === 'flac' && !bufWindowStale) flacQ.push(job);
+      else if (job.lane === 'browse') browseQ.push(job);
+      else if (!job.lane && bufWindowKeys.has(job.key)) flacQ.push(job);
+    }
+    if (!flacQ.length && !browseQ.length) return null;
+    let runFlac = 0, runBrowse = 0;
+    for (const entry of bufRunning.values()) {
+      const lane = entry.job && entry.job.lane;
+      if (lane === 'flac') runFlac++;
+      else if (lane === 'browse') runBrowse++;
+    }
+    if (flacQ.length && browseQ.length) {
+      if (runFlac > runBrowse) return browseQ[0];
+      return flacQ[0];
+    }
+    return flacQ.length ? flacQ[0] : browseQ[0];
+  }
+
   function bufPump() {
-    while (bufRunning.size < BUF_MAX_CONCURRENT && bufQueued.length) {
-      const job = bufQueued.shift();
-      if ((!bufWindowKeys.has(job.key) && !(typeof upgPriority !== 'undefined' && upgPriority.has(job.key))) || bufRunning.has(job.key)) continue;
+    if (bufForegroundActive()) { bufPaintIndicators(); return; }
+    if (bufPriorityKey) {
+      const k = bufPriorityKey;
+      let qi = bufQueued.findIndex((q) => q.key === k);
+      if (qi < 0 && !bufRunning.has(k) && bufPriorityUrl) {
+        bufQueued.unshift({ url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority' });
+        qi = 0;
+      } else if (qi > 0) {
+        const pj = bufQueued.splice(qi, 1)[0];
+        bufQueued.unshift(pj);
+        qi = 0;
+      }
+      if (qi === 0 && !bufRunning.has(k)) {
+        const job = bufQueued.shift();
+        if (job) bufStart(job);
+      }
+      bufPaintIndicators();
+      return;
+    }
+    while (bufRunning.size < BUF_MAX_CONCURRENT) {
+      const job = bufPickNextBackgroundJob();
+      if (!job) break;
+      const idx = bufQueued.indexOf(job);
+      if (idx >= 0) bufQueued.splice(idx, 1);
       bufStart(job);
     }
     bufPaintIndicators();
   }
   async function bufStart(job) {
-    if (await bufIsReady(job.url)) { bufRemember(job.url, bufCachePathFor(job.url), job.meta); bufPump(); return; }
+    if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
+    const key = job.key;
     const cp = bufCachePathFor(job.url);
     const name = bufBase(cp);
-    bufRunning.set(job.key, { url: job.url, cachePath: cp });
+    const gen = ++bufGenSeq;
+    const token = bufTokenFor(gen);
+    const entry = {
+      key, url: job.url, cachePath: cp, gen, token, aborted: false,
+      source: job.lane === 'priority' || job.priority ? 'priority' : (job.lane || 'prefetch'),
+      job, spawnPromise: null,
+    };
+    bufRunning.set(key, entry);
     bufPaintIndicators();
-    const sp = await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url] });
-    if (!sp) { bufRunning.delete(job.key); bufPump(); return; }
-    const started = Date.now();
-    let lastSize = -1, lastChange = Date.now();
-    const poll = async () => {
-      if (!bufRunning.has(job.key)) return;
-      if (await bufFileOk(cp)) {
-        bufRunning.delete(job.key);
+    try {
+      if (await bufIsReady(job.url)) {
+        if (!bufIsLive(entry)) return;
+        bufRunning.delete(key);
         bufReady.add(name);
         bufRemember(job.url, cp, job.meta);
-        if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(job.key);
+        if (bufPriorityKey === key) bufReleasePriority(key);
+        bufNotifyJobDone(key, true, entry.job || job);
         bufPump();
-        bufScheduleSubstitute();
-        bufEvict().catch(() => {});
         return;
       }
-      const pi = await call('file.getInfo', { path: cp + '.part' });
-      const sz = pi && pi.exists ? pi.size : -1;
-      if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); }
+    } catch (e) {}
+    if (!bufIsLive(entry)) return;
+    while (bufAborting.has(key)) { try { await bufAborting.get(key); } catch (e) {} }
+    if (bufPriorityKey === key) {
+      const pend = [...bufAborting.entries()].filter(([ak]) => ak !== key).map(([, p]) => p);
+      for (const p of pend) { try { await p; } catch (e) {} }
+    }
+    if (!bufIsLive(entry)) return;
+    let sp = null;
+    try {
+      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token] });
+      sp = await entry.spawnPromise;
+    } catch (e) { sp = null; }
+    if (entry.aborted || !bufIsLive(entry)) {
+      if (bufRunning.get(key) === entry) bufRunning.delete(key);
+      bufPump();
+      return;
+    }
+    if (!sp) {
+      bufRunning.delete(key);
+      if (bufPriorityKey === key) bufReleasePriority(key);
+      bufNotifyJobDone(key, false, entry.job || job);
+      bufPump();
+      return;
+    }
+    const started = Date.now();
+    let lastSize = -1, lastChange = Date.now(), missingPid = 0;
+    const poll = async () => {
+      if (!bufIsLive(entry)) return;
+      try {
+        if (await bufFileOk(cp)) {
+          if (!bufIsLive(entry)) return;
+          bufRunning.delete(key);
+          bufReady.add(name);
+          bufRemember(job.url, cp, job.meta);
+          if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(key);
+          if (bufPriorityKey === key) bufReleasePriority(key);
+          bufNotifyJobDone(key, true, entry.job || job);
+          bufPump();
+          bufScheduleSubstitute();
+          bufEvict().catch(() => {});
+          return;
+        }
+        if (!bufIsLive(entry)) return;
+        const pi = await call('file.getInfo', { path: cp + '.part' });
+        if (!bufIsLive(entry)) return;
+        const sz = pi && pi.exists ? pi.size : -1;
+        if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); missingPid = 0; }
+        if (!(pi && pi.exists)) {
+          const pfi = await call('file.getInfo', { path: cp + '.pid' });
+          if (!bufIsLive(entry)) return;
+          if (!(pfi && pfi.exists)) missingPid++;
+          else missingPid = 0;
+        } else missingPid = 0;
+        if (missingPid >= 2) {
+          if (bufRunning.get(key) === entry) bufRunning.delete(key);
+          if (bufPriorityKey === key) bufReleasePriority(key);
+          bufNotifyJobDone(key, false, entry.job || job);
+          bufPump();
+          return;
+        }
+      } catch (e) {
+        if (!bufIsLive(entry)) return;
+      }
       // give up if nothing progressed for 3 minutes, or after 30 minutes total
-      if (Date.now() - lastChange > 180000 || Date.now() - started > 1800000) { bufRunning.delete(job.key); bufPump(); return; }
+      if (Date.now() - lastChange > 180000 || Date.now() - started > 1800000) {
+        if (bufRunning.get(key) === entry) bufRunning.delete(key);
+        if (bufPriorityKey === key) bufReleasePriority(key);
+        bufNotifyJobDone(key, false, entry.job || job);
+        bufPump();
+        return;
+      }
       setTimeout(poll, 1200);
     };
     setTimeout(poll, 1000);
@@ -5691,33 +6244,24 @@ if __name__ == '__main__':
     const curRaw = track ? String(track.absolutePath || track.path || track.handle || '') : '';
     const curUrl = getOriginalUrl(curRaw);
     bufCurrentKey = isRemotePath(curUrl) ? iaKey(curUrl) : '';
+    // badge window (kept for the BUFFER x/y indicator and eviction guard)
     const win = new Set();
     if (bufCurrentKey) win.add(bufCurrentKey);
-    const wanted = [];
     const playingArchive = !!bufCurrentKey || (seq && seq.rows.some((r) => isRemotePath(r.url)));
     if (seq && playingArchive) {
       for (const off of BUF_ORDER) {
         const j = seq.index + off;
         if (j < 0 || j >= seq.rows.length) continue;
         const r = seq.rows[j];
-        if (!isRemotePath(r.url) || isBufPath(r.url)) continue; // local library files need no buffering
+        if (!isRemotePath(r.url) || isBufPath(r.url)) continue;
         const k = iaKey(r.url);
-        if (!k) continue;
-        win.add(k);
-        if (!wanted.some((w) => w.key === k)) wanted.push({ url: r.url, key: k, meta: bufMetaForUrl(r.url, r) });
+        if (k) win.add(k);
       }
     }
     bufWindowKeys = win;
-    // drop queued jobs that fell outside the new window
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (!win.has(bufQueued[i].key) && !(typeof upgPriority !== 'undefined' && upgPriority.has(bufQueued[i].key))) bufQueued.splice(i, 1);
-    // re-prioritize: new window order first
-    const keep = bufQueued.splice(0, bufQueued.length);
-    for (const w of wanted) {
-      if (bufRunning.has(w.key)) continue;
-      const qi = keep.findIndex((q) => q.key === w.key);
-      if (qi >= 0) keep.splice(qi, 1);
-      bufQueued.push(w);
-    }
+    // plan rolling batches of 5 through the whole current album
+    bufUpdateAlbumPlan(seq);
+    bufWindowStale = false;
     bufPump();
     bufScheduleSubstitute();
     bufEvict().catch(() => {});
@@ -5816,10 +6360,10 @@ if __name__ == '__main__':
       const ls = await call('file.list', { path: BUF_DIR });
       const entries = bufNormEntries(ls);
       const files = [];
-      // stale .part files older than 1 hour
+      // stale .part / .pid files older than 1 hour
       for (const e of entries) {
         const nm = e.name;
-        if (/\.part$/i.test(nm)) {
+        if (/\.(part|pid|abort)$/i.test(nm)) {
           const st = await bufFileStat(nm, e);
           if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
           continue;
@@ -5836,7 +6380,17 @@ if __name__ == '__main__':
       if (totalBytes <= BUF_MAX_BYTES) return;
       const curRaw = track ? String(track.absolutePath || track.path || '') : '';
       const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
-      const cand = files.filter((c) => c.nm !== curName && !(c.k && bufWindowKeys.has(c.k)) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
+      // protect the playing track, the current FLAC batch, the opened album's browse prefetch and all running/queued jobs
+      const protectedKeys = new Set();
+      if (bufCurrentKey) protectedKeys.add(bufCurrentKey);
+      if (bufAlbum.sig) {
+        if (bufAlbum.curKey) protectedKeys.add(bufAlbum.curKey);
+        for (const m of bufAlbum.batch || []) protectedKeys.add(m.key);
+      }
+      if (bufBrowse.id) for (const k of bufBrowse.keys) protectedKeys.add(k);
+      for (const q of bufQueued) if (q && q.key) protectedKeys.add(q.key);
+      for (const r of bufRunning.values()) if (r && r.key) protectedKeys.add(r.key);
+      const cand = files.filter((c) => c.nm !== curName && !(c.k && (bufWindowKeys.has(c.k) || protectedKeys.has(c.k))) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
       cand.sort((a, b) => a.at - b.at);
       const victims = [];
       for (const c of cand) {
@@ -6145,17 +6699,21 @@ if __name__ == '__main__':
     return list.some((v) => iaKey(v.url) === tk);
   }
 
-  async function upgStartPriorityDownload(url) {
+  function upgStartPriorityDownload(url) {
     const k = iaKey(url);
-    if (!k || await bufIsReady(url)) return true;
-    upgPriority.add(k);
-    if (!bufRunning.has(k)) {
-      const qi = bufQueued.findIndex((q) => q.key === k);
-      if (qi >= 0) bufQueued.splice(qi, 1);
-      bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url) });
-    }
-    bufPump();
-    return false;
+    if (!k) return Promise.resolve(true);
+    // switch to the playing track's target immediately and exclusively
+    bufSetPriority(url);
+    return (async () => {
+      let ready = false;
+      try { ready = await bufIsReady(url); } catch (e) { ready = false; }
+      if (!ready) return false;
+      if (bufPriorityKey === k) {
+        bufReleasePriority(k);
+        bufPump();
+      }
+      return true;
+    })();
   }
 
   // Called by play paths. Returns the playlist row path to play (may be low variant), after substitution.
@@ -6163,6 +6721,7 @@ if __name__ == '__main__':
     const rows = await readPlaylistPaths(guid);
     let p = rows[index];
     if (!p) return;
+    if (typeof bufTrackSwitchPreempt === 'function') bufTrackSwitchPreempt();
     const u = getOriginalUrl(p);
     if (!isRemotePath(u)) { upg = null; paintUpgBadge(); return; }
     const plan = iaQualityPlan(u);
@@ -6196,7 +6755,8 @@ if __name__ == '__main__':
   async function upgCheckReady() {
     if (!upg || upg.state !== 'waiting' || upgSwapping) return;
     if (!(await bufIsReady(upg.targetUrl))) return;
-    upgPriority.delete(iaKey(upg.targetUrl));
+    if (typeof bufReleasePriority === 'function') { bufReleasePriority(iaKey(upg.targetUrl)); bufPump(); }
+    else upgPriority.delete(iaKey(upg.targetUrl));
     await upgSmoothSwap();
   }
 
@@ -6840,7 +7400,7 @@ except Exception:
   let activeArchiveQueue = null;   // { items: [{ url, title, artist, album, duration, size, identifier, coverUrl, local }], index, name }
   let playRequestId = 0;
   let aqCurlOk = null;             // null unknown, true/false
-  const aqJobs = new Map();        // urlKey -> Promise<cachePath|null>
+  const aqJobs = new Map();        // urlKey -> { aborted, entry, promise }
 
   async function aqSpawnAvailable() {
     if (aqCurlOk !== null) return aqCurlOk;
@@ -6852,40 +7412,71 @@ except Exception:
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
     const k = iaKey(url);
-    if (aqJobs.has(k)) {
-      const p = aqJobs.get(k);
+    const existing = aqJobs.get(k);
+    if (existing && !existing.aborted) {
       if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
-      return p;
+      return existing.promise;
     }
+    const cp = bufCachePathFor(url);
+    const name = bufBase(cp);
+    const gen = ++bufGenSeq;
+    const token = bufTokenFor(gen);
+    const rec = { aborted: false, entry: null, promise: null };
+    const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec };
+    rec.entry = entry;
+    bufRunning.set(k, entry);
+    bufPaintIndicators();
     const job = (async () => {
-      if (await bufIsReady(url)) return bufCachePathFor(url);
-      const cp = bufCachePathFor(url);
-      const name = bufBase(cp);
-      bufRunning.set(k, { url, cachePath: cp });
-      bufPaintIndicators();
-      const sp = await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url] });
+      if (await bufIsReady(url)) {
+        if (!bufIsLive(entry)) return null;
+        bufRunning.delete(k);
+        if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+        if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+        bufPump();
+        return cp;
+      }
+      if (!bufIsLive(entry)) return null;
+      while (bufAborting.has(k)) { try { await bufAborting.get(k); } catch (e) {} }
+      if (!bufIsLive(entry)) return null;
+      let sp = null;
+      try {
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token] });
+        sp = await entry.spawnPromise;
+      } catch (e) { sp = null; }
+      if (!bufIsLive(entry)) return null;
       if (!sp) { bufRunning.delete(k); aqCurlOk = false; return null; }
       const started = Date.now();
       let lastSize = -1, lastChange = Date.now();
       while (Date.now() - started < 1800000) {
         await new Promise((r) => setTimeout(r, 200));
+        if (!bufIsLive(entry)) return null;
         if (await bufFileOk(cp)) {
+          if (!bufIsLive(entry)) return null;
           bufRunning.delete(k);
           bufReady.add(name);
           bufRemember(url, cp, bufMetaForUrl(url));
           if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
+          if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
+          if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
           bufPaintIndicators();
           return cp;
         }
+        if (!bufIsLive(entry)) return null;
         const pi = await call('file.getInfo', { path: cp + '.part' });
+        if (!bufIsLive(entry)) return null;
         const sz = pi && pi.exists ? pi.size : -1;
         if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); }
         if (Date.now() - lastChange > 60000) break;
       }
-      bufRunning.delete(k);
+      if (bufRunning.get(k) === entry) bufRunning.delete(k);
+      if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
       return null;
-    })().finally(() => { aqJobs.delete(k); bufPump(); });
-    aqJobs.set(k, job);
+    })().finally(() => {
+      if (aqJobs.get(k) === rec) aqJobs.delete(k);
+      bufPump();
+    });
+    rec.promise = job;
+    aqJobs.set(k, rec);
     if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
     return job;
   }
@@ -6938,8 +7529,8 @@ except Exception:
     if (await bufIsReady(target.url)) return { url: target.url, target: target.url, cached: true, size: iaNum(target.size) };
     let start = target;
     if (plan && plan.list) {
-      const small = iaPickVariant(plan.list, 'light');
-      if (small && iaKey(small.url) !== iaKey(target.url) && (!iaNum(target.size) || !iaNum(small.size) || iaNum(small.size) < iaNum(target.size))) start = small;
+      const fast = typeof bufFastStartVariant === 'function' ? bufFastStartVariant(url) : null;
+      if (fast && fast.url && iaKey(fast.url) !== iaKey(target.url)) start = fast;
     }
     if (iaKey(start.url) !== iaKey(target.url) && await bufIsReady(start.url)) return { url: start.url, target: target.url, cached: true, size: iaNum(start.size), upgrade: true };
     return { url: start.url, target: target.url, cached: false, size: iaNum(start.size), upgrade: iaKey(start.url) !== iaKey(target.url) };
@@ -6978,79 +7569,84 @@ except Exception:
     const targetAlbumKey = albumKeyForItem(item);
     q.index = index;
     const reqId = ++playRequestId;
-    if (item.local) {
-      // local library file inside a mixed favourites queue
-      if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
-      miniHide();
-      const guid = await ensureArchivePlaylist();
-      if (!guid) return false;
-      await call('playlist.clear', { playlistGuid: guid });
-      await call('playlist.addPaths', { playlistGuid: guid, paths: [item.local] });
-      await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-      return true;
-    }
-    const url = item.url;
-    if (!archiveMetaFor(url)) {
-      archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
-      saveArchiveMeta();
-    }
-    const plan = await aqPlanStart(url);
-    if (reqId !== playRequestId) return true;
-    let cp = null;
-    let miniBuffered = false;
-    if (plan.cached) {
-      miniHide();   // instant switch: no mini buffering CD
-      cp = bufCachePathFor(plan.url);
-    } else {
-      miniBuffered = true;
-      miniShow(item, reqId);
-      if (!(await aqSpawnAvailable())) { miniHide(reqId); return aqFallbackRemote(item, reqId); }
-      aqMarkRow(url, true);
-      aqShowLoading('Đang tải', -1);
-      cp = await aqDownload(plan.url, plan.size, (got, total) => {
-        if (reqId !== playRequestId) return;
-        if (total > 0 && got <= total) aqShowLoading('Đang tải', -1);
-        else if (got > 0) aqShowLoading('Đang tải', -1);
-        if (total > 0) miniProgressFor(reqId, got >= total ? 0.99 : Math.min(0.99, got / total));
-        else miniProgressFor(reqId, null);
-      }, reqId);
-      aqMarkRow(url, false);
-      if (reqId !== playRequestId) return true;
-      aqHideLoading();
-      if (!cp) { miniHide(reqId); return aqFallbackRemote(item, reqId); }
-    }
-    bufRemember(plan.url, cp, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
-    const sameAlbum = isSameAlbumTarget(targetAlbumKey);
-    if (sameAlbum) holdSameAlbum(targetAlbumKey);
-    let dockP = null;
-    if (miniBuffered) {
-      miniProgressFor(reqId, 1);
-      if (sameAlbum) {
-        // same album: no disc swap — fade out the mini CD and switch on the existing spinning disc
-        miniHide(reqId);
-      } else {
-        // full disc swap (arm parks → old disc slides right → new disc flies in on an arc) first,
-        // then start playback so the tonearm drops and the disc spins right as the audio begins
-        dockP = miniDock(reqId);
+    if (typeof bufBeginForeground === 'function') bufBeginForeground(reqId);
+    try {
+      if (item.local) {
+        // local library file inside a mixed favourites queue
+        if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
+        miniHide();
+        const guid = await ensureArchivePlaylist();
+        if (!guid) return false;
+        await call('playlist.clear', { playlistGuid: guid });
+        await call('playlist.addPaths', { playlistGuid: guid, paths: [item.local] });
+        await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
+        return true;
       }
-    }
-    if (dockP) {
-      await dockP;
+      const url = item.url;
+      if (!archiveMetaFor(url)) {
+        archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
+        saveArchiveMeta();
+      }
+      const plan = await aqPlanStart(url);
       if (reqId !== playRequestId) return true;
-      swapCtl.expectPath = bufNormPath(cp);
-      swapCtl.awaitSince = performance.now();
+      let cp = null;
+      let miniBuffered = false;
+      if (plan.cached) {
+        miniHide();   // instant switch: no mini buffering CD
+        cp = bufCachePathFor(plan.url);
+      } else {
+        miniBuffered = true;
+        miniShow(item, reqId);
+        if (!(await aqSpawnAvailable())) { miniHide(reqId); return await aqFallbackRemote(item, reqId); }
+        aqMarkRow(url, true);
+        aqShowLoading('Đang tải', -1);
+        cp = await aqDownload(plan.url, plan.size, (got, total) => {
+          if (reqId !== playRequestId) return;
+          if (total > 0 && got <= total) aqShowLoading('Đang tải', -1);
+          else if (got > 0) aqShowLoading('Đang tải', -1);
+          if (total > 0) miniProgressFor(reqId, got >= total ? 0.99 : Math.min(0.99, got / total));
+          else miniProgressFor(reqId, null);
+        }, reqId);
+        aqMarkRow(url, false);
+        if (reqId !== playRequestId) return true;
+        aqHideLoading();
+        if (!cp) { miniHide(reqId); return await aqFallbackRemote(item, reqId); }
+      }
+      bufRemember(plan.url, cp, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
+      const sameAlbum = isSameAlbumTarget(targetAlbumKey);
+      if (sameAlbum) holdSameAlbum(targetAlbumKey);
+      let dockP = null;
+      if (miniBuffered) {
+        miniProgressFor(reqId, 1);
+        if (sameAlbum) {
+          // same album: no disc swap — fade out the mini CD and switch on the existing spinning disc
+          miniHide(reqId);
+        } else {
+          // full disc swap (arm parks → old disc slides right → new disc flies in on an arc) first,
+          // then start playback so the tonearm drops and the disc spins right as the audio begins
+          dockP = miniDock(reqId);
+        }
+      }
+      if (dockP) {
+        await dockP;
+        if (reqId !== playRequestId) return true;
+        swapCtl.expectPath = bufNormPath(cp);
+        swapCtl.awaitSince = performance.now();
+      }
+      const ok = await aqPlayLocalFile(cp, item);
+      if (reqId !== playRequestId) return true;
+      if (!ok) { showToast('Không phát được file đệm', { ms: 3000 }); return true; }
+      // started on a lighter variant -> upgrade to target first, then prefetch neighbours
+      if (iaKey(plan.url) !== iaKey(plan.target)) {
+        upg = { targetUrl: plan.target, lowUrl: plan.url, state: 'waiting', at: Date.now() };
+        await upgStartPriorityDownload(plan.target);
+      } else upg = null;
+      paintUpgBadge();
+      scheduleBufWindow(300);
+      return true;
+    } finally {
+      if (typeof bufEndForeground === 'function') bufEndForeground(reqId);
     }
-    const ok = await aqPlayLocalFile(cp, item);
-    if (reqId !== playRequestId) return true;
-    if (!ok) { showToast('Không phát được file đệm', { ms: 3000 }); return true; }
-    // started on a lighter variant -> upgrade to target in background
-    if (iaKey(plan.url) !== iaKey(plan.target)) {
-      upg = { targetUrl: plan.target, lowUrl: plan.url, state: 'waiting', at: Date.now() };
-      upgStartPriorityDownload(plan.target);
-    } else upg = null;
-    paintUpgBadge();
-    scheduleBufWindow(300);
-    return true;
   }
 
   // Emergency fallback only when curl/spawn is unavailable or the download failed.
@@ -7097,7 +7693,8 @@ except Exception:
   function aqBufSequence() {
     const q = activeArchiveQueue;
     if (!q || !aqQueueActiveForCurrent()) return null;
-    return { guid: '', index: q.index, rows: q.items.map((it, j) => ({ index: j, path: it.url || it.local, url: it.url || it.local, title: it.title, artist: it.artist, album: it.album, duration: it.duration, size: it.size, identifier: it.identifier, coverUrl: it.coverUrl })) };
+    const first = q.items[0] || {};
+    return { guid: '', albumKey: first.identifier || q.name || '', index: q.index, rows: q.items.map((it, j) => ({ index: j, path: it.url || it.local, url: it.url || it.local, title: it.title, artist: it.artist, album: it.album, duration: it.duration, size: it.size, identifier: it.identifier, coverUrl: it.coverUrl })) };
   }
 
 
