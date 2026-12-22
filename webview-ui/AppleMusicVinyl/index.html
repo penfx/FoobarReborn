@@ -3923,7 +3923,11 @@ if __name__ == '__main__':
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab !== 'ia');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
     if (persist !== false) { try { localStorage.setItem('amv.sideTab', ia.tab); } catch (e) {} }
-    if (ia.tab === 'lib') { if (typeof bufBrowseCancel === 'function') bufBrowseCancel(); renderRows(true); updateJump(); }
+    if (ia.tab === 'lib') {
+      if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
+      if (typeof bufAlbumViewLeave === 'function') bufAlbumViewLeave();
+      renderRows(true); updateJump();
+    }
     else if (!ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
     else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);
   }
@@ -4246,13 +4250,17 @@ if __name__ == '__main__':
     ia.view = v;
     iaResultsView.classList.toggle('show', v === 'results');
     iaItemView.classList.toggle('show', v === 'item');
-    if (v !== 'item' && typeof bufBrowseCancel === 'function') bufBrowseCancel();
+    if (v !== 'item') {
+      if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
+      if (typeof bufAlbumViewLeave === 'function') bufAlbumViewLeave();
+    }
   }
 
   async function openIaItem(id, file, opts) {
     const seq = ++ia.seq;
-    // navigating to an album detail screen: cancel previous album's browse MP3 prefetch immediately
-    if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
+    // navigating to another album: cancel all previous album downloads (except currently playing track)
+    if (typeof bufOpenAlbum === 'function') bufOpenAlbum(id);
+    else if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
     if (ia.view === 'results') ia.lastResultsScroll = iaResults.scrollTop;
     showIaView('item');
     ia.item = null;
@@ -5582,6 +5590,192 @@ if __name__ == '__main__':
   let bufBrowseSeq = 0;
   let bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
   let bufTick = 0;
+  let bufOpenedAlbumKey = '';   // last Archive.org album detail opened in the UI
+  let bufAlbumViewKey = '';     // album detail currently on screen (empty outside item view)
+
+  function bufNormAlbumKey(v) {
+    let s = String(v || '').trim();
+    if (!s) return '';
+    if (/^ia:/i.test(s)) return 'ia:' + s.slice(3).trim().toLowerCase();
+    if (/^(album|playlist|seq):/i.test(s)) return s.toLowerCase();
+    if (typeof archiveIdFromUrl === 'function') {
+      const aid = archiveIdFromUrl(s);
+      if (aid) return 'ia:' + String(aid).toLowerCase();
+    }
+    if (!/^https?:/i.test(s) && !/[\/\\\s]/.test(s)) return 'ia:' + s.toLowerCase();
+    return s.toLowerCase();
+  }
+  function bufAlbumKeyFromUrl(u) {
+    const raw = String(u || '');
+    if (!raw) return '';
+    let orig = raw;
+    try { orig = getOriginalUrl(raw); } catch (e) {}
+    let aid = '';
+    try { if (typeof archiveIdFromUrl === 'function') aid = archiveIdFromUrl(orig) || archiveIdFromUrl(raw); } catch (e) {}
+    if (!aid) {
+      try {
+        const am = (typeof archiveMetaFor === 'function' ? archiveMetaFor(raw) : null) ||
+          (typeof archiveMetaFor === 'function' ? archiveMetaFor(orig) : null);
+        if (am && am.identifier) aid = am.identifier;
+      } catch (e) {}
+    }
+    return aid ? bufNormAlbumKey(aid) : '';
+  }
+  function bufJobAlbumKey(job) {
+    if (!job) return '';
+    if (job.albumKey) { const k = bufNormAlbumKey(job.albumKey); if (k) return k; }
+    if (job.sig) { const k = bufNormAlbumKey(String(job.sig).split('|')[0]); if (k) return k; }
+    if (job.targetUrl) { const k = bufAlbumKeyFromUrl(job.targetUrl); if (k) return k; }
+    if (job.url) { const k = bufAlbumKeyFromUrl(job.url); if (k) return k; }
+    return '';
+  }
+  function bufPlayingAlbumKey() {
+    const active = (typeof state === 'undefined' || state !== 'stopped') ||
+      (typeof bufForegroundReq !== 'undefined' && bufForegroundReq !== null);
+    if (active && typeof track !== 'undefined' && track) {
+      try {
+        const raw = String(track.absolutePath || track.path || track.handle || '');
+        let k = bufAlbumKeyFromUrl(raw);
+        if (!k && track.identifier) k = bufNormAlbumKey(track.identifier);
+        if (k) return k;
+      } catch (e) {}
+    }
+    try {
+      if (typeof upg !== 'undefined' && upg) {
+        const k = bufAlbumKeyFromUrl(upg.targetUrl || upg.lowUrl || '');
+        if (k) return k;
+      }
+    } catch (e) {}
+    if (active) {
+      try {
+        if (typeof activeArchiveQueue !== 'undefined' && activeArchiveQueue && Array.isArray(activeArchiveQueue.items)) {
+          const it = activeArchiveQueue.items[activeArchiveQueue.index];
+          if (it) {
+            const k = bufAlbumKeyFromUrl(it.url || '') || (it.identifier ? bufNormAlbumKey(it.identifier) : '');
+            if (k) return k;
+          }
+        }
+      } catch (e) {}
+    }
+    if (typeof bufAlbum !== 'undefined' && bufAlbum && bufAlbum.albumKey) {
+      const k = bufNormAlbumKey(bufAlbum.albumKey);
+      if (k) return k;
+    }
+    if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey) {
+      const k = bufAlbumKeyFromUrl(bufPriorityKey);
+      if (k) return k;
+    }
+    return '';
+  }
+  function bufPlayingProtectedKeys() {
+    const set = new Set();
+    const addUrl = (u) => {
+      const s = String(u || '');
+      if (!s) return;
+      let orig = s;
+      try { orig = getOriginalUrl(s); } catch (e) {}
+      try { const k = iaKey(orig) || iaKey(s); if (k) set.add(k); } catch (e) {}
+      try {
+        const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(orig) : null;
+        if (plan) {
+          if (plan.target && plan.target.url) { const tk = iaKey(plan.target.url); if (tk) set.add(tk); }
+          if (plan.low && plan.low.url) { const lk = iaKey(plan.low.url); if (lk) set.add(lk); }
+          if (Array.isArray(plan.list)) for (const v of plan.list) { const vk = iaKey(v && v.url); if (vk) set.add(vk); }
+        }
+      } catch (e) {}
+      try {
+        const list = typeof iaVariantsOf === 'function' ? iaVariantsOf(orig) : null;
+        if (list) for (const v of list) { const vk = iaKey(v && v.url); if (vk) set.add(vk); }
+      } catch (e) {}
+    };
+    const active = (typeof state === 'undefined' || state !== 'stopped') ||
+      (typeof bufForegroundReq !== 'undefined' && bufForegroundReq !== null);
+    if (active && typeof track !== 'undefined' && track) {
+      addUrl(String(track.absolutePath || track.path || track.handle || ''));
+    }
+    if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey) set.add(bufPriorityKey);
+    if (typeof bufPriorityUrl !== 'undefined' && bufPriorityUrl) addUrl(bufPriorityUrl);
+    try {
+      if (typeof upg !== 'undefined' && upg) {
+        if (upg.targetUrl) addUrl(upg.targetUrl);
+        if (upg.lowUrl) addUrl(upg.lowUrl);
+      }
+    } catch (e) {}
+    if (active) {
+      try {
+        if (typeof activeArchiveQueue !== 'undefined' && activeArchiveQueue && Array.isArray(activeArchiveQueue.items)) {
+          const it = activeArchiveQueue.items[activeArchiveQueue.index];
+          if (it && it.url && !it.local) addUrl(it.url);
+        }
+      } catch (e) {}
+    }
+    return set;
+  }
+  function bufCancelOtherAlbumDownloads(newKey) {
+    const keep = bufPlayingProtectedKeys();
+    let releasePriority = false;
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (!entry) continue;
+      const ek = entry.key || k;
+      if (keep.has(k) || keep.has(ek)) continue;
+      const ak = bufJobAlbumKey(entry.job) || bufAlbumKeyFromUrl(entry.url);
+      if (newKey && ak && ak === newKey) continue;
+      if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey && bufPriorityKey === ek) releasePriority = true;
+      if (entry.jobRec) {
+        try { if (typeof aqJobs !== 'undefined' && aqJobs.get(ek) === entry.jobRec) aqJobs.delete(ek); } catch (e) {}
+      }
+      bufAbortEntry(entry, { requeue: false });
+      try { if (typeof aqMarkRow === 'function' && entry.url) aqMarkRow(entry.url, false); } catch (e) {}
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const job = bufQueued[i];
+      if (!job) { bufQueued.splice(i, 1); continue; }
+      if (keep.has(job.key)) continue;
+      const ak = bufJobAlbumKey(job);
+      if (newKey && ak && ak === newKey) continue;
+      if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey && bufPriorityKey === job.key) releasePriority = true;
+      bufQueued.splice(i, 1);
+    }
+    if (releasePriority) { try { bufReleasePriority(''); } catch (e) {} }
+    const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
+    const hasPlan = !!(bufAlbum.sig || (bufAlbum.rows && bufAlbum.rows.length) || (bufAlbum.order && bufAlbum.order.length) || (bufAlbum.batch && bufAlbum.batch.length) || bufAlbum.albumKey);
+    if (hasPlan && planKey !== newKey) {
+      bufAlbum = { sig: '', albumKey: '', rows: [], curKey: '', curTrack: '', order: [], done: new Set(), failed: new Set(), batch: [], batchId: bufAlbum.batchId + 1 };
+    }
+    const browseKey = bufBrowse && bufBrowse.albumKey ? bufNormAlbumKey(bufBrowse.albumKey) : '';
+    if ((bufBrowse && (bufBrowse.id || browseKey)) && browseKey !== newKey) {
+      bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
+    }
+    for (const k of [...bufProgress.keys()]) {
+      if (keep.has(k)) continue;
+      if (!bufRunning.has(k)) bufProgress.delete(k);
+    }
+    try {
+      if (typeof document !== 'undefined') {
+        for (const el of document.querySelectorAll('.aqLoading')) {
+          const u = el._bufUrl || '';
+          if (u && typeof iaKey === 'function' && keep.has(iaKey(u))) continue;
+          el.classList.remove('aqLoading');
+        }
+      }
+    } catch (e) {}
+    bufPaintIndicators();
+    bufPump();
+  }
+  function bufOpenAlbum(idKey) {
+    const newKey = bufNormAlbumKey(idKey);
+    if (!newKey) return false;
+    const prevOpen = bufOpenedAlbumKey || (bufBrowse && bufBrowse.albumKey ? bufNormAlbumKey(bufBrowse.albumKey) : '');
+    const playingKey = bufPlayingAlbumKey();
+    bufAlbumViewKey = newKey;
+    if (prevOpen && newKey === prevOpen) return false;
+    if (!prevOpen && playingKey && newKey === playingKey) return false;
+    bufOpenedAlbumKey = newKey;
+    bufCancelOtherAlbumDownloads(newKey);
+    if (playingKey && playingKey === newKey && typeof scheduleBufWindow === 'function') scheduleBufWindow(300);
+    return true;
+  }
+  function bufAlbumViewLeave() { bufAlbumViewKey = ''; }
 
   async function bufFileOk(path) {
     const r = await call('file.getInfo', { path });
@@ -5666,8 +5860,10 @@ if __name__ == '__main__':
     try { await call('file.delete', { path: BUF_DIR + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
   }
 
-  function bufJobStillValid(job) {
+  function bufJobStillValid(job, keepKeys) {
     if (!job || !job.key || !job.url) return false;
+    const keep = keepKeys || bufPlayingProtectedKeys();
+    if (keep.has(job.key)) return true;
     if (job.lane === 'flac') {
       return !!(bufAlbum.sig && job.sig === bufAlbum.sig &&
         bufAlbum.batch.some((m) => m.key === job.key) &&
@@ -5766,7 +5962,7 @@ if __name__ == '__main__':
     if (bufAlbum.sig && bufAlbum.batch && bufAlbum.batch.some((m) => m.key === k)) {
       bufAlbum.batch = bufAlbum.batch.filter((m) => m.key !== k);
     }
-    if (!bufRunning.has(k)) bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority' });
+    if (!bufRunning.has(k)) bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(url) });
     bufPump();
   }
 
@@ -5833,7 +6029,7 @@ if __name__ == '__main__':
       const idx = curIdx >= 0 ? (curIdx + k) % L : (k - 1);
       const r = rows[idx];
       if (!r || r.key === bufAlbum.curKey) continue;
-      out.push({ url: r.url, key: r.key, meta: r.meta, lane: 'flac', sig: bufAlbum.sig, order: k });
+      out.push({ url: r.url, key: r.key, meta: r.meta, lane: 'flac', sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, order: k });
     }
     bufAlbum.order = out;
   }
@@ -5845,7 +6041,7 @@ if __name__ == '__main__':
       if (m.key === bufPriorityKey) continue;
       if (bufRunning.has(m.key)) continue;
       if (bufQueued.some((q) => q.key === m.key)) continue;
-      bufQueued.push({ url: m.url, key: m.key, meta: m.meta, lane: 'flac', sig: bufAlbum.sig, order: m.order, batchId: m.batchId });
+      bufQueued.push({ url: m.url, key: m.key, meta: m.meta, lane: 'flac', sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, order: m.order, batchId: m.batchId });
     }
   }
 
@@ -5860,7 +6056,7 @@ if __name__ == '__main__':
     const pending = (bufAlbum.order || []).filter((j) => !bufAlbum.done.has(j.key) && !bufAlbum.failed.has(j.key) && j.key !== bufAlbum.curKey && j.key !== bufPriorityKey);
     if (!pending.length) return;
     const next = pending.slice(0, BUF_BATCH_SIZE).map((j) => ({
-      url: j.url, key: j.key, meta: j.meta, lane: 'flac', sig: bufAlbum.sig, order: j.order, batchId: bufAlbum.batchId + 1,
+      url: j.url, key: j.key, meta: j.meta, lane: 'flac', sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, order: j.order, batchId: bufAlbum.batchId + 1,
     }));
     bufAlbum.batchId++;
     bufAlbum.batch = next;
@@ -5922,6 +6118,23 @@ if __name__ == '__main__':
       return;
     }
     const ak = bufAlbumKeyOfRow(curRow, fallbackKey);
+    const viewKey = bufAlbumViewKey ? bufNormAlbumKey(bufAlbumViewKey) : '';
+    if (viewKey && ak && bufNormAlbumKey(ak) !== viewKey) {
+      // The user is viewing another album: never rebuild/resurrect rolling batches for the playing album.
+      const keepView = bufPlayingProtectedKeys();
+      for (let i = bufQueued.length - 1; i >= 0; i--) {
+        const q = bufQueued[i];
+        if (!q || q.lane !== 'flac' || keepView.has(q.key)) continue;
+        const qak = bufJobAlbumKey(q);
+        if (qak && qak === viewKey) continue;
+        bufQueued.splice(i, 1);
+      }
+      const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
+      if (planKey !== viewKey && (planKey || bufAlbum.sig || (bufAlbum.batch && bufAlbum.batch.length))) {
+        bufAlbum = { sig: '', albumKey: '', rows: [], curKey: '', curTrack: '', order: [], done: new Set(), failed: new Set(), batch: [], batchId: bufAlbum.batchId + 1 };
+      }
+      return;
+    }
     let albumRowsRaw = rows.filter((r) => r && r.url && isRemotePath(r.url) && !isBufPath(r.url) && bufAlbumKeyOfRow(r, fallbackKey) === ak);
     if (!albumRowsRaw.length) albumRowsRaw = rows.filter((r) => r && r.url && isRemotePath(r.url) && !isBufPath(r.url));
     const seen = new Set();
@@ -5965,10 +6178,11 @@ if __name__ == '__main__':
 
   // ======================= Browse album low-quality (MP3) prefetch =======================
   function bufBrowseCancel() {
+    const keep = bufPlayingProtectedKeys();
     for (const [k, entry] of [...bufRunning.entries()]) {
-      if (entry.job && entry.job.lane === 'browse') bufAbortEntry(entry, { requeue: false });
+      if (entry.job && entry.job.lane === 'browse' && !keep.has(k)) bufAbortEntry(entry, { requeue: false });
     }
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse') bufQueued.splice(i, 1);
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse' && !keep.has(bufQueued[i].key)) bufQueued.splice(i, 1);
     bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
     bufAlbumEnsureQueued();
     bufPump();
@@ -5993,12 +6207,21 @@ if __name__ == '__main__':
   function bufBrowseAlbum(it) {
     const tracks = it && Array.isArray(it.tracks) ? it.tracks : [];
     const aid = String((it && (it.id || it.key || it.identifier)) || '');
+    const aidKey = bufNormAlbumKey(aid);
+    if (aidKey) bufOpenAlbum(aidKey);
     if (!tracks.length) { bufBrowseCancel(); return; }
-    // cancel previous album's browse prefetch cleanly (never touches priority/FLAC lanes)
-    for (const [k, entry] of [...bufRunning.entries()]) {
-      if (entry.job && entry.job.lane === 'browse') bufAbortEntry(entry, { requeue: false });
+    // exact same album already planned/prefetching: never abort or restart it
+    if (bufBrowse.id && aidKey && bufNormAlbumKey(bufBrowse.albumKey) === aidKey) {
+      bufAlbumEnsureQueued();
+      bufPump();
+      return;
     }
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse') bufQueued.splice(i, 1);
+    // cancel any previous album's browse prefetch (never the protected playing track)
+    const keep = bufPlayingProtectedKeys();
+    for (const [k, entry] of [...bufRunning.entries()]) {
+      if (entry.job && entry.job.lane === 'browse' && !keep.has(k)) bufAbortEntry(entry, { requeue: false });
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse' && !keep.has(bufQueued[i].key)) bufQueued.splice(i, 1);
     bufAlbumEnsureQueued();
     const id = ++bufBrowseSeq;
     const jobs = [];
@@ -6016,10 +6239,10 @@ if __name__ == '__main__':
       keys.add(k);
       jobs.push({
         url: startUrl, key: k, meta: bufMetaForUrl(targetUrl, t),
-        lane: 'browse', browseId: id, albumKey: aid, order: i, targetUrl,
+        lane: 'browse', browseId: id, albumKey: aidKey, order: i, targetUrl,
       });
     }
-    bufBrowse = { id, albumKey: aid, keys, done: new Set(), failed: new Set(), jobs };
+    bufBrowse = { id, albumKey: aidKey, keys, done: new Set(), failed: new Set(), jobs };
     for (const job of jobs) {
       if (bufRunning.has(job.key) || bufQueued.some((q) => q.key === job.key)) continue;
       bufQueued.push(job);
@@ -6028,10 +6251,11 @@ if __name__ == '__main__':
   }
 
   function bufPickNextBackgroundJob() {
+    const keep = bufPlayingProtectedKeys();
     for (let i = bufQueued.length - 1; i >= 0; i--) {
       const job = bufQueued[i];
       if (job.lane === 'priority') continue;
-      if (!bufJobStillValid(job) || bufRunning.has(job.key)) bufQueued.splice(i, 1);
+      if (!bufJobStillValid(job, keep) || bufRunning.has(job.key)) bufQueued.splice(i, 1);
     }
     const flacQ = [];
     const browseQ = [];
@@ -6060,7 +6284,7 @@ if __name__ == '__main__':
       const k = bufPriorityKey;
       let qi = bufQueued.findIndex((q) => q.key === k);
       if (qi < 0 && !bufRunning.has(k) && bufPriorityUrl) {
-        bufQueued.unshift({ url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority' });
+        bufQueued.unshift({ url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(bufPriorityUrl) });
         qi = 0;
       } else if (qi > 0) {
         const pj = bufQueued.splice(qi, 1)[0];
