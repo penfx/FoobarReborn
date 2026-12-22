@@ -6629,7 +6629,7 @@ if __name__ == '__main__':
   const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
   const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
-  const BUF_MAX_CONCURRENT = 2;
+  const BUF_MAX_CONCURRENT = 5;
   const BUF_BATCH_SIZE = 5;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
