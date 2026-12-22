@@ -1426,6 +1426,52 @@
   const ARM_PARK = -2, ARM_OUTER = 4.6, ARM_INNER = 29.4;
   const swapCtl = { active: false, armHold: false, spinHold: false, phase: '', gen: 0, expectPath: '', awaitSince: 0 };
   function normAlbumName(a) { return String(a || '').trim().toLowerCase(); }
+  // album identity of the disc currently mounted on the platter ('' = empty platter / first playback)
+  let mountedAlbumKey = '';
+  let sameAlbumHoldKey = '', sameAlbumHoldUntil = 0;
+  function sameAlbumHoldActive() { return !!sameAlbumHoldKey && performance.now() < sameAlbumHoldUntil; }
+  function holdSameAlbum(key) { sameAlbumHoldKey = key || ''; sameAlbumHoldUntil = key ? performance.now() + 2500 : 0; }
+  function albumKeyForRemote(raw, metaHint) {
+    const rawS = String(raw || '');
+    const orig = getOriginalUrl(rawS);
+    const am = archiveMetaFor(rawS) || archiveMetaFor(orig) || null;
+    const m = metaHint || {};
+    const id = m.identifier || m.albumId || (am && (am.identifier || am.albumId)) || archiveIdFromUrl(orig) || archiveIdFromUrl(rawS) || '';
+    if (id) return 'ia:' + String(id).trim().toLowerCase();
+    // no identifier: fall back to the same album name + cover art
+    const album = normAlbumName(m.album || (am && am.album) || '');
+    const cover = String(m.coverUrl || (am && am.coverUrl) || '').trim();
+    return (album || cover) ? ('ia-album:' + album + '|' + cover) : '';
+  }
+  function albumKeyForCurrentTrack(t) {
+    if (!t) return '';
+    const raw = String(t.absolutePath || t.path || t.handle || '');
+    const orig = getOriginalUrl(raw);
+    if (isRemotePath(raw) || isRemotePath(orig)) {
+      const k = albumKeyForRemote(raw, null);
+      if (k) return k;
+    }
+    const alb = normAlbumName(t.album);
+    if (alb) return 'local:' + alb;
+    const dir = normAlbumName(parentFolder(raw));
+    return dir ? 'local-dir:' + dir : '';
+  }
+  function albumKeyForItem(item) {
+    if (!item) return '';
+    if (item.local) {
+      const alb = normAlbumName(item.album);
+      if (alb) return 'local:' + alb;
+      const dir = normAlbumName(parentFolder(String(item.local).replace(/\|subsong:\d+$/, '')));
+      return dir ? 'local-dir:' + dir : '';
+    }
+    const k = albumKeyForRemote(item.url, item);
+    if (k) return k;
+    const alb = normAlbumName(item.album);
+    return alb ? 'local:' + alb : '';
+  }
+  function isSameAlbumTarget(key) {
+    return !!(key && mountedAlbumKey && track && state !== 'stopped' && key === mountedAlbumKey);
+  }
   // → { idx0, total } of the current track inside its album, or null when unknown
   function albumTrackPos() {
     try {
@@ -2130,12 +2176,21 @@
     resetPalette();
   }
   function loadArt(force) {
-    if ((state === 'stopped' || !track) && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredArt(restoredLastTrack); return; }
-    if (state === 'stopped' || !track) { artKey = ''; showFallback(); return; }
+    if (state === 'stopped' || !track) {
+      if (!force && sameAlbumHoldActive() && mountedAlbumKey === sameAlbumHoldKey) return;   // keep the current disc/ambient during a same-album switch
+      if (typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredArt(restoredLastTrack); return; }
+      artKey = ''; showFallback(); return;
+    }
     const p = track.path || track.handle || '';
     if (!p) { showFallback(); return; }
     const key = p + '|' + (track.subsong || 0);
     if (!force && key === artKey) return;
+    const curAlbumKey = albumKeyForCurrentTrack(track);
+    if (!force && (isSameAlbumTarget(curAlbumKey) || (sameAlbumHoldActive() && sameAlbumHoldKey === curAlbumKey))) {
+      // same album: keep the disc cover and ambient palette (no radial background wipe)
+      artKey = key;
+      return;
+    }
     artKey = key;
     let url = '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=1400';
     if (track.subsong) url += '&subsong=' + encodeURIComponent(track.subsong);
@@ -2163,6 +2218,11 @@
     iaCapturePlaybackTag(track);
     refreshInfo();
     loadArt(forceArt);
+    if (track && state !== 'stopped') {
+      mountedAlbumKey = albumKeyForCurrentTrack(track);
+      if (sameAlbumHoldKey === mountedAlbumKey) { sameAlbumHoldKey = ''; sameAlbumHoldUntil = 0; }
+    }
+    else if (!(sameAlbumHoldActive() && mountedAlbumKey === sameAlbumHoldKey)) mountedAlbumKey = '';
     refreshLyrics(forceArt);
     syncPosition();
     ensureStream();
@@ -6155,10 +6215,12 @@ if __name__ == '__main__':
     const q = activeArchiveQueue;
     if (!q || index < 0 || index >= q.items.length) return false;
     const item = q.items[index];
+    const targetAlbumKey = albumKeyForItem(item);
     q.index = index;
     const reqId = ++playRequestId;
     if (item.local) {
       // local library file inside a mixed favourites queue
+      if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
       miniHide();
       const guid = await ensureArchivePlaylist();
       if (!guid) return false;
@@ -6198,12 +6260,19 @@ if __name__ == '__main__':
       if (!cp) { miniHide(reqId); return aqFallbackRemote(item, reqId); }
     }
     bufRemember(plan.url, cp, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
+    const sameAlbum = isSameAlbumTarget(targetAlbumKey);
+    if (sameAlbum) holdSameAlbum(targetAlbumKey);
     let dockP = null;
     if (miniBuffered) {
-      // run the turntable swap (arm parks → old disc slides right → new disc flies in on an arc) first,
-      // then start playback so the tonearm drops and the disc spins right as the audio begins
       miniProgressFor(reqId, 1);
-      dockP = miniDock(reqId);
+      if (sameAlbum) {
+        // same album: no disc swap — fade out the mini CD and switch on the existing spinning disc
+        miniHide(reqId);
+      } else {
+        // full disc swap (arm parks → old disc slides right → new disc flies in on an arc) first,
+        // then start playback so the tonearm drops and the disc spins right as the audio begins
+        dockP = miniDock(reqId);
+      }
     }
     if (dockP) {
       await dockP;
@@ -6550,7 +6619,7 @@ if __name__ == '__main__':
     });
   }
   function miniProgressFor(reqId, frac) { if (mini.state === 'buffering' && mini.owner === reqId) miniProgress(frac); }
-  window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl, swap: () => ({ active: swapCtl.active, phase: swapCtl.phase, armHold: swapCtl.armHold, spinHold: swapCtl.spinHold, expect: swapCtl.expectPath }), arm: () => armAngle, album: () => albumTrackPos() };
+  window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl, swap: () => ({ active: swapCtl.active, phase: swapCtl.phase, armHold: swapCtl.armHold, spinHold: swapCtl.spinHold, expect: swapCtl.expectPath }), arm: () => armAngle, album: () => albumTrackPos(), mounted: () => mountedAlbumKey };
 
   window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
 
