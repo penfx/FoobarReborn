@@ -12,6 +12,10 @@ curl -fsSL https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.sh 
 
 Chạy lại lệnh trên bất cứ lúc nào để **cập nhật** lên bản mới nhất. Bản cũ được tự động sao lưu vào `~/Library/foobar2000-v2/.backups/`.
 
+Installer tự cài **luôn cả hai component bắt buộc** nếu máy còn thiếu: Panels UI (reborn) `foo_ui_panels` **1.31.0** và JS Panel `foo_js_panel` **1.20.0** (gói gốc nằm sẵn trong `components/`). Component đã có sẽ được giữ nguyên; muốn cài lại/ghi đè thì chạy `FORCE_COMPONENTS=1 bash install.sh` (bản cũ được sao lưu trước).
+
+*The installer also installs both required components — Panels UI (reborn) `foo_ui_panels` 1.31.0 and JS Panel `foo_js_panel` 1.20.0 — from the bundled `components/` folder if missing, in one step. Existing components are kept unless `FORCE_COMPONENTS=1` is set (old ones are backed up first).*
+
 *Run the same command again at any time to update. The previous installation is backed up automatically.*
 
 Hoặc tải repo về rồi:
@@ -29,12 +33,13 @@ Biến môi trường · Environment variables:
 | --- | --- | --- |
 | `FOOBAR_DIR` | `$HOME/Library/foobar2000-v2` | Thư mục cấu hình của foobar2000 |
 | `REPO_REF` | `main` | Nhánh hoặc tag được tải khi cài qua `curl` |
+| `FORCE_COMPONENTS` | `0` | Đặt `1` để cài lại/ghi đè `foo_ui_panels` và `foo_js_panel` từ `components/` |
 
 ## Yêu cầu · Requirements
 
-- foobar2000 for Mac (đã kiểm thử với v2.26.3)
-- Component **Panels UI (reborn)** — `foo_ui_panels`
-- Component **JS Panel** — `foo_js_panel` (cần cho giao diện WebView Liquid Glass)
+- foobar2000 for Mac (đã kiểm thử với v2.26.3) — cài trước khi chạy installer
+- Component **Panels UI (reborn)** — `foo_ui_panels` 1.31.0 (installer tự cài)
+- Component **JS Panel** — `foo_js_panel` 1.20.0 (cần cho giao diện WebView Liquid Glass; installer tự cài)
 
 ## Sau khi cài · After installing
 
@@ -47,6 +52,8 @@ Các file được cài vào:
 ```
 ~/Library/foobar2000-v2/AppleMusicCD/                         ← skin cho Panels UI
 ~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html ← giao diện WebView
+~/Library/foobar2000-v2/user-components/foo_ui_panels/foo_ui_panels.component/
+~/Library/foobar2000-v2/user-components/foo_js_panel/foo_js_panel.component/
 ```
 
 ## Tính năng · Features
@@ -68,6 +75,7 @@ Các file được cài vào:
 
 - `AppleMusicCD/` — skin cho Panels UI (`main.txt`, `foo_ui_panels.ini`, `js/`, `images/`, `preview.png`)
 - `webview-ui/AppleMusicVinyl/index.html` — giao diện WebView (bản sao giống hệt nằm trong `AppleMusicCD/webview-ui/`)
-- `install.sh` — script cài đặt / cập nhật
+- `components/` — gói component gốc `foo_ui_panels_1.31.0.fb2k-component`, `foo_js_panel_1.20.0.fb2k-component` (kèm `README.md`, `SHA256SUMS`)
+- `install.sh` — script cài đặt / cập nhật (skin + component)
 - `Install.command` — bản nhấp đúp cho macOS
 - `INSTALL.txt` — hướng dẫn cài thủ công

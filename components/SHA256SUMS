@@ -1,0 +1,4 @@
+4c5fb6168376bbcf6d68d54f6b04a8ac44e9fd9b70fd13f5572e386d10b0c407  foo_ui_panels_1.31.0.fb2k-component
+4ff9ff18e9ecf43f29ab9917bc8ce29ac70329ca6d7d1b93dca61e8b94d6d0da  foo_js_panel_1.20.0.fb2k-component
+5805e345c5133ae0cc556439557767a12c03d65c0372b5063dcd7ba0f28b6d22  foo_ui_panels.component/Contents/MacOS/foo_ui_panels (từ foo_ui_panels_1.31.0.fb2k-component)
+96bef1420fc71b96f4e3c96496f3bcc9bbd4d7a2e09ba3fa478fe9b865763462  foo_js_panel.component/Contents/MacOS/foo_js_panel (từ foo_js_panel_1.20.0.fb2k-component)

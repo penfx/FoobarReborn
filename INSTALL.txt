@@ -9,4 +9,7 @@ AppleMusicCD — cài skin cho foobar2000 macOS (Panels UI reborn)
 3. Cần cài thêm component JS Panel (foo_js_panel, cùng tác giả với Panels UI reborn) để có
    đĩa CD, badge bitrate và đồng hồ VU analog. Không có JS Panel thì vùng bên phải tự hiện
    panel Album Art + Peakmeter gốc của Panels UI, thanh dưới vẫn hiện codec/bitrate/sample rate/bit depth.
+   Cách nhanh nhất: chạy ./install.sh (hoặc Install.command) — script tự cài Panels UI (reborn)
+   foo_ui_panels 1.31.0 và JS Panel foo_js_panel 1.20.0 từ thư mục components/ nếu máy còn thiếu.
+   Muốn cài lại/ghi đè: FORCE_COMPONENTS=1 ./install.sh.
 4. preview.png chỉ là ảnh minh hoạ bố cục (dựng bằng PIL), không phải ảnh chụp từ foobar2000.

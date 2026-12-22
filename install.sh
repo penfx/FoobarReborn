@@ -5,8 +5,10 @@
 #   ./install.sh
 #
 # Environment variables:
-#   FOOBAR_DIR   foobar2000 profile folder (default: $HOME/Library/foobar2000-v2)
-#   REPO_REF     branch or tag to download when piped (default: main)
+#   FOOBAR_DIR       foobar2000 profile folder (default: $HOME/Library/foobar2000-v2)
+#   REPO_REF         branch or tag to download when piped (default: main)
+#   FORCE_COMPONENTS set to 1 to reinstall/replace foo_ui_panels and foo_js_panel
+#                    from components/ (the existing ones are backed up first)
 #
 # Compatible with the macOS default bash 3.2.
 
@@ -15,6 +17,7 @@ set -euo pipefail
 REPO="penfx/FoobarReborn"
 FOOBAR_DIR="${FOOBAR_DIR:-$HOME/Library/foobar2000-v2}"
 REPO_REF="${REPO_REF:-main}"
+FORCE_COMPONENTS="${FORCE_COMPONENTS:-0}"
 SKIN="AppleMusicCD"
 
 if [ -t 1 ]; then
@@ -29,7 +32,11 @@ warn() { printf '%s⚠%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 fail() { printf '%s✗ %s%s\n' "$C_RED" "$*" "$C_RESET" >&2; exit 1; }
 
 TMP_DIR=""
-cleanup() { if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi; }
+COMP_TMP=""
+cleanup() {
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi
+  if [ -n "$COMP_TMP" ] && [ -d "$COMP_TMP" ]; then rm -rf "$COMP_TMP"; fi
+}
 trap cleanup EXIT
 
 printf '\n%s%sFoobarReborn · AppleMusicCD%s — cài đặt / cập nhật skin cho foobar2000 macOS\n\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
@@ -64,11 +71,19 @@ fi
 
 # ---- 2. Check the foobar2000 profile --------------------------------------------------------
 if [ ! -d "$FOOBAR_DIR" ]; then
-  warn "Chưa thấy thư mục cấu hình foobar2000: $FOOBAR_DIR"
-  warn "Nếu bạn đã cài foobar2000 for Mac, hãy mở app một lần rồi chạy lại. Vẫn tiếp tục tạo thư mục."
+  info "Chưa có thư mục cấu hình foobar2000: $FOOBAR_DIR — sẽ tạo mới."
 fi
 mkdir -p "$FOOBAR_DIR"
+mkdir -p "$FOOBAR_DIR/user-components"
 info "Thư mục foobar2000: ${C_DIM}$FOOBAR_DIR${C_RESET}"
+
+FOUND_APP=0
+for app in "/Applications/foobar2000.app" "$HOME/Applications/foobar2000.app"; do
+  if [ -d "$app" ]; then FOUND_APP=1; fi
+done
+if [ "$FOUND_APP" -eq 0 ]; then
+  info "${C_YELLOW}Lưu ý:${C_RESET} chưa thấy foobar2000.app trong /Applications hoặc ~/Applications — hãy cài foobar2000 for Mac trước khi mở skin."
+fi
 
 # ---- 3. Back up the existing installation ---------------------------------------------------
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -91,6 +106,51 @@ else
 fi
 
 # ---- 4. Install -----------------------------------------------------------------------------
+has_component() { # $1 = component name
+  if [ -d "$FOOBAR_DIR/user-components/$1" ] && [ -d "$FOOBAR_DIR/user-components/$1/$1.component" ]; then return 0; fi
+  for app in "/Applications/foobar2000.app" "$HOME/Applications/foobar2000.app"; do
+    if [ -d "$app" ] && find "$app" -maxdepth 6 -name "$1.component" 2>/dev/null | grep -q .; then return 0; fi
+  done
+  return 1
+}
+
+install_component() { # $1 = name, $2 = version, $3 = package filename in components/
+  c_name="$1"; c_ver="$2"; c_pkg="$SRC/components/$3"
+  c_dest="$FOOBAR_DIR/user-components/$c_name"
+  if [ ! -f "$c_pkg" ]; then
+    warn "Thiếu gói component $3 trong components/ — bỏ qua cài tự động $c_name."
+    return 1
+  fi
+  COMP_TMP="$(mktemp -d "${TMPDIR:-/tmp}/foobarreborn-comp.XXXXXX")"
+  if ! unzip -q "$c_pkg" "mac/$c_name.component/*" -d "$COMP_TMP" 2>/dev/null; then
+    rm -rf "$COMP_TMP"; COMP_TMP=""
+    warn "Không giải nén được $3 — bỏ qua cài tự động $c_name."
+    return 1
+  fi
+  c_src="$COMP_TMP/mac/$c_name.component"
+  if [ ! -f "$c_src/Contents/MacOS/$c_name" ]; then
+    rm -rf "$COMP_TMP"; COMP_TMP=""
+    warn "Gói $3 không chứa mac/$c_name.component hợp lệ — bỏ qua cài tự động $c_name."
+    return 1
+  fi
+  if [ "$FORCE_COMPONENTS" = "1" ] && [ -d "$c_dest/$c_name.component" ]; then
+    backup_path "user-components/$c_name"
+    ok "Đã sao lưu component cũ $c_name vào ${C_DIM}$BACKUP_DIR/user-components/$c_name${C_RESET}"
+  fi
+  mkdir -p "$c_dest"
+  rm -rf "$c_dest/$c_name.component"
+  cp -Rp "$c_src" "$c_dest/$c_name.component"
+  rm -rf "$COMP_TMP"; COMP_TMP=""
+  chmod +x "$c_dest/$c_name.component/Contents/MacOS/$c_name"
+  xattr -dr com.apple.quarantine "$c_dest" 2>/dev/null || true
+  if [ -x "$c_dest/$c_name.component/Contents/MacOS/$c_name" ]; then
+    ok "Component $c_name $c_ver: $c_dest/$c_name.component/"
+    return 0
+  fi
+  warn "Cài $c_name chưa đầy đủ — thiếu $c_dest/$c_name.component/Contents/MacOS/$c_name"
+  return 1
+}
+
 # Panels UI (reborn) on macOS loads skins straight from the profile folder:
 #   $FOOBAR_DIR/AppleMusicCD   (verified in foo_ui_panels.log: "loading skin .../foobar2000-v2/AppleMusicCD")
 rm -rf "$FOOBAR_DIR/$SKIN"
@@ -112,15 +172,23 @@ ok "Giao diện WebView: $FOOBAR_DIR/webview-ui/AppleMusicVinyl/index.html"
 [ -f "$FOOBAR_DIR/$SKIN/main.txt" ] || fail "Cài đặt không thành công: thiếu $SKIN/main.txt"
 [ -s "$FOOBAR_DIR/webview-ui/AppleMusicVinyl/index.html" ] || fail "Cài đặt không thành công: thiếu index.html"
 
-# ---- 5. Component checks --------------------------------------------------------------------
+# ---- 5. Install bundled components (foo_ui_panels, foo_js_panel) -----------------------------
+for spec in \
+  "foo_ui_panels|1.31.0|foo_ui_panels_1.31.0.fb2k-component" \
+  "foo_js_panel|1.20.0|foo_js_panel_1.20.0.fb2k-component"; do
+  c_name="${spec%%|*}"
+  c_rest="${spec#*|}"
+  c_ver="${c_rest%%|*}"
+  c_pkg="${c_rest#*|}"
+  if [ "$FORCE_COMPONENTS" = "1" ] || ! has_component "$c_name"; then
+    install_component "$c_name" "$c_ver" "$c_pkg" || true
+  else
+    info "Component $c_name đã có — giữ nguyên (dùng FORCE_COMPONENTS=1 để cài lại)."
+  fi
+done
+
+# ---- 6. Component checks --------------------------------------------------------------------
 printf '\n%sThành phần cần thiết:%s\n' "$C_BOLD" "$C_RESET"
-has_component() { # $1 = component name
-  if [ -d "$FOOBAR_DIR/user-components/$1" ]; then return 0; fi
-  for app in "/Applications/foobar2000.app" "$HOME/Applications/foobar2000.app"; do
-    if [ -d "$app" ] && find "$app" -maxdepth 6 -name "$1.component" 2>/dev/null | grep -q .; then return 0; fi
-  done
-  return 1
-}
 MISSING=0
 if has_component foo_ui_panels; then
   ok "Panels UI (reborn) — foo_ui_panels đã cài"
@@ -135,7 +203,7 @@ else
   MISSING=1
 fi
 
-# ---- 6. Next steps --------------------------------------------------------------------------
+# ---- 7. Next steps --------------------------------------------------------------------------
 printf '\n%sHoàn tất.%s Các bước tiếp theo:\n' "$C_BOLD$C_GREEN" "$C_RESET"
 info "  1. Mở (hoặc khởi động lại) foobar2000."
 info "  2. Preferences → Display → Panels UI (reborn) → chọn skin ${C_BOLD}$SKIN${C_RESET}."
