@@ -24,21 +24,27 @@
     position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
     background: #141417;
   }
-  #bgArt {
+  #bgLayer, .bgReveal { --bgc1: 42, 34, 54; --bgc2: 24, 30, 44; --bgc3: 68, 28, 42; }
+  .bgReveal {
+    position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background: #141417; will-change: clip-path;
+  }
+  #bgArt, .bgReveal .rvArt {
     position: absolute; inset: -18%; width: 136%; height: 136%; object-fit: cover;
     filter: blur(68px) saturate(1.65) brightness(0.46);
     transform: scale(1.08);
     opacity: 0; transition: opacity .95s ease;
   }
-  #bgArt.visible { opacity: 0.72; }
-  #bgMesh {
+  .bgReveal .rvArt { transition: none; }
+  #bgArt.visible, .bgReveal .rvArt.visible { opacity: 0.72; }
+  #bgMesh, .bgReveal .rvMesh {
     position: absolute; inset: 0;
     background:
-      radial-gradient(ellipse 78% 68% at 24% 18%, rgba(var(--c1), 0.72) 0%, rgba(var(--c1), 0) 68%),
-      radial-gradient(ellipse 74% 66% at 82% 24%, rgba(var(--c2), 0.62) 0%, rgba(var(--c2), 0) 70%),
-      radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--c3), 0.56) 0%, rgba(var(--c3), 0) 72%),
+      radial-gradient(ellipse 78% 68% at 24% 18%, rgba(var(--bgc1), 0.72) 0%, rgba(var(--bgc1), 0) 68%),
+      radial-gradient(ellipse 74% 66% at 82% 24%, rgba(var(--bgc2), 0.62) 0%, rgba(var(--bgc2), 0) 70%),
+      radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), 0.56) 0%, rgba(var(--bgc3), 0) 72%),
       linear-gradient(180deg, rgba(16,16,20,0.34) 0%, rgba(12,12,16,0.68) 100%);
-    transition: background .9s ease;
+    transition: none;
   }
 
   /* ---- Shared Liquid Glass utility ---- */
@@ -885,8 +891,7 @@
     position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
     box-shadow: 0 0 0 1px rgba(255,255,255,.2), inset 0 0 0 1px rgba(0,0,0,.4);
   }
-  #miniCd .miniSpin { position: absolute; inset: 0; border-radius: 50%; animation: miniCdSpin 3.4s linear infinite; will-change: transform; }
-  @keyframes miniCdSpin { to { transform: rotate(360deg); } }
+  #miniCd .miniSpin { position: absolute; inset: 0; border-radius: 50%; /* stationary: the mini CD never spins before playback */ }
   #miniCd .miniArt, #miniCd .miniFallback { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   #miniCd .miniArt { display: none; transition: opacity .22s ease; }
   #miniCd .miniFallback {
@@ -901,10 +906,10 @@
     box-shadow: 0 0 0 1.2px #c3c6ce, 0 0 0 2.2px rgba(40,40,46,.9), 0 0 0 3px rgba(255,255,255,.10), inset 0 1px 1px rgba(0,0,0,.9); }
   #miniCd .miniRing { position: absolute; left: -7%; top: -7%; width: 114%; height: 114%; overflow: visible; transition: opacity .2s ease; }
   #miniCd .miniRing circle { fill: none; }
-  #miniCd .miniRing .trk { stroke: rgba(255,255,255,.14); stroke-width: 3.2; }
+  #miniCd .miniRing .trk { stroke: rgba(255,255,255,0.18); stroke-width: 3.2; }
   #miniCd .miniRing .prg {
     stroke: rgba(120, 225, 255, 0.92); stroke-width: 3.6; stroke-linecap: round;
-    transform: rotate(-90deg); transform-origin: 50% 50%;
+    transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box;
     transition: stroke-dashoffset .3s linear;
     filter: drop-shadow(0 0 4px rgba(120,225,255,.55));
   }
@@ -912,7 +917,6 @@
   @keyframes miniCdIndet { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
   #miniCd.dock { z-index: 3; transition: none; }
   #miniCd.dock .miniRing { opacity: 0; }
-  #miniCd.dock .miniSpin { animation-play-state: running; }
   #miniCd .miniPct {
     position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
     font-size: 9.5px; font-weight: 700; line-height: 13px; padding: 0 5px; border-radius: 999px;
@@ -1183,7 +1187,7 @@
       </div>
       <svg class="miniRing" viewBox="0 0 100 100" aria-hidden="true">
         <circle class="trk" cx="50" cy="50" r="46.4"/>
-        <circle class="prg" cx="50" cy="50" r="46.4"/>
+        <circle class="prg" cx="50" cy="50" r="46.4" stroke-dasharray="291.54 291.54" stroke-dashoffset="291.54"/>
       </svg>
       <span class="miniPct"></span>
     </div>
@@ -1415,10 +1419,55 @@
   }
 
   // ---------- tonearm animation ----------
-  let armAngle = -2;   // parked outside vinyl rim; playing sweeps ~19 deg (outer) -> ~35 deg (inner)
+  let armAngle = -2;   // parked outside vinyl rim
+  // playing: album-proportional tracking, ~4.6deg (stylus on the outer grooves, r≈0.46R) → ~29.4deg (just outside the centre label, r≈0.19R)
+  const ARM_PARK = -2, ARM_OUTER = 4.6, ARM_INNER = 29.4;
+  const swapCtl = { active: false, armHold: false, spinHold: false, phase: '', gen: 0, expectPath: '', awaitSince: 0 };
+  function normAlbumName(a) { return String(a || '').trim().toLowerCase(); }
+  // → { idx0, total } of the current track inside its album, or null when unknown
+  function albumTrackPos() {
+    try {
+      if (typeof activeArchiveQueue !== 'undefined' && activeArchiveQueue && activeArchiveQueue.items && activeArchiveQueue.items.length
+          && typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) {
+        return { idx0: Math.max(0, activeArchiveQueue.index | 0), total: activeArchiveQueue.items.length };
+      }
+    } catch (e) {}
+    if (!track) return null;
+    const tn = parseInt(track.trackNumber, 10), tt = parseInt(track.totalTracks, 10);
+    if (tn >= 1 && tt >= 1 && tn <= tt) return { idx0: tn - 1, total: tt };
+    try {
+      if (typeof pl !== 'undefined' && pl.rows && pl.rows.length > 1) {
+        const alb = normAlbumName(track.album);
+        if (!alb) return null;
+        const cur = bufNormSafe(track.absolutePath || track.path || '');
+        const same = [];
+        let idx0 = -1;
+        for (const r of pl.rows) {
+          if (normAlbumName(r.album) !== alb) continue;
+          const rp = bufNormSafe(r.absolutePath || r.path || '');
+          if (idx0 < 0 && (rp === cur || (pl.playingGuid === pl.guid && r.index === pl.playingIndex))) idx0 = same.length;
+          same.push(r);
+        }
+        if (same.length > 1 && idx0 >= 0) return { idx0, total: same.length };
+      }
+    } catch (e) {}
+    return null;
+  }
+  function bufNormSafe(p) { try { return bufNormPath(p); } catch (e) { return String(p || ''); } }
+  function albumArmFrac(progress) {
+    const tp = Math.max(0, Math.min(1, progress || 0));
+    const ap = albumTrackPos();
+    if (!ap || ap.total <= 1) return tp;
+    return Math.max(0, Math.min(1, (ap.idx0 + tp) / ap.total));
+  }
   function tonearmStep(dt, progress) {
-    const target = state === 'playing' ? (19 + Math.max(0, Math.min(1, progress)) * 16) : -2;
-    const tau = state === 'playing' ? 0.28 : 0.34;
+    if (swapCtl.armHold) {   // disc swap in progress: arm stays parked off the disc
+      armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
+      return;
+    }
+    let target = ARM_PARK;
+    if (state === 'playing') target = ARM_OUTER + albumArmFrac(progress) * (ARM_INNER - ARM_OUTER);
+    const tau = state === 'playing' ? 0.32 : 0.34;
     armAngle += (target - armAngle) * (1 - Math.exp(-dt / tau));
     armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
   }
@@ -1925,8 +1974,97 @@
       Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
     ];
   }
+  // ---------- radial background reveal: the new CD's ambient colour expands from the disc centre ----------
+  const bgLayerEl = $('bgLayer');
+  const BG_DEFAULT = { src: '', visible: false, c: ['42, 34, 54', '24, 30, 44', '68, 28, 42'] };
+  const bgState = { cur: { src: '', visible: false, c: BG_DEFAULT.c.slice() }, pending: null, hold: false, layers: [], seq: 0, inited: false };
+  function bgSame(a, b) { return !!a && !!b && a.src === b.src && a.visible === b.visible && a.c.join('|') === b.c.join('|'); }
+  function bgPaint(layer, img, st) {
+    layer.style.setProperty('--bgc1', st.c[0]); layer.style.setProperty('--bgc2', st.c[1]); layer.style.setProperty('--bgc3', st.c[2]);
+    if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
+    img.classList.toggle('visible', !!st.visible);
+  }
+  function bgCentre() {
+    const r = discWrap.getBoundingClientRect();
+    if (r.width > 0) return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    return { cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
+  }
+  function bgClearLayers() {
+    for (const L of bgState.layers) { clearTimeout(L.timer); L.el.remove(); }
+    bgState.layers = [];
+  }
+  function bgRevealTo(next) {
+    const top = bgState.layers.length ? bgState.layers[bgState.layers.length - 1].st : bgState.cur;
+    if (bgSame(top, next)) return;
+    if (!bgState.inited) {   // very first paint: nothing to reveal over
+      bgState.inited = true;
+      bgState.cur = next; bgPaint(bgLayerEl, bgArtEl, next);
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'bgReveal'; el.setAttribute('aria-hidden', 'true');
+    const img = document.createElement('img'); img.alt = ''; img.className = 'rvArt';
+    const mesh = document.createElement('div'); mesh.className = 'rvMesh';
+    el.appendChild(img); el.appendChild(mesh);
+    bgPaint(el, img, next);
+    const { cx, cy } = bgCentre();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 40;
+    el.style.clipPath = 'circle(0px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)';
+    // stack: base, older overlays, newest on top
+    let anchor = bgLayerEl;
+    for (const L of bgState.layers) anchor = L.el;
+    anchor.parentNode.insertBefore(el, anchor.nextSibling);
+    const L = { el, st: next, timer: 0 };
+    bgState.layers.push(L);
+    void el.offsetWidth;
+    el.style.transition = 'clip-path 940ms cubic-bezier(0.22, 1, 0.36, 1)';
+    requestAnimationFrame(() => { el.style.clipPath = 'circle(' + maxR.toFixed(1) + 'px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)'; });
+    const finish = () => {
+      if (!bgState.layers.includes(L)) return;
+      if (bgState.layers[bgState.layers.length - 1] !== L) return;   // superseded by a newer reveal on top
+      bgState.cur = L.st;
+      bgPaint(bgLayerEl, bgArtEl, bgState.cur);
+      bgClearLayers();
+    };
+    el.addEventListener('transitionend', (e) => { if (e.propertyName === 'clip-path') finish(); });
+    L.timer = setTimeout(finish, 1300);
+  }
+  function bgRequest(next) {
+    next = { src: next.src || '', visible: !!next.visible && !!next.src, c: next.c.slice() };
+    if (bgState.hold) { bgState.pending = next; return; }
+    bgRevealTo(next);
+  }
+  function bgHoldStart() { bgState.hold = true; bgState.pending = null; }
+  function bgHoldRelease() {
+    if (!bgState.hold) return;
+    bgState.hold = false;
+    const p = bgState.pending; bgState.pending = null;
+    if (p) bgRevealTo(p);
+  }
+  window.__amvBg = { state: bgState, cur: () => bgState.cur };
+
+  // ---------- disc artwork: held back while the outgoing disc slides away during a swap ----------
+  const artHold = { on: false, pending: null };
+  function discArtApply(src) {
+    if (src) { artEl.src = src; artEl.style.display = 'block'; fallbackEl.style.display = 'none'; }
+    else { artEl.style.display = 'none'; fallbackEl.style.display = 'flex'; artEl.removeAttribute('src'); }
+  }
+  function discArtSet(src) {
+    if (artHold.on) { artHold.pending = { src: src || '' }; return; }
+    discArtApply(src);
+  }
+  function discArtHoldStart() { artHold.on = true; artHold.pending = null; }
+  function discArtHoldRelease(adoptSrc) {
+    if (!artHold.on) return;
+    artHold.on = false;
+    const p = artHold.pending; artHold.pending = null;
+    if (p) discArtApply(p.src);
+    else if (adoptSrc) discArtApply(adoptSrc);
+  }
+
   function resetPalette() {
-    bgArtEl.classList.remove('visible');
+    bgRequest({ src: '', visible: false, c: BG_DEFAULT.c.slice() });
     rootStyle.setProperty('--c1', '42, 34, 54');
     rootStyle.setProperty('--c2', '24, 30, 44');
     rootStyle.setProperty('--c3', '68, 28, 42');
@@ -1967,6 +2105,7 @@
       rootStyle.setProperty('--c1', c1.join(', '));
       rootStyle.setProperty('--c2', c2.join(', '));
       rootStyle.setProperty('--c3', c3.join(', '));
+      bgRequest({ src: img.src, visible: true, c: [c1.join(', '), c2.join(', '), c3.join(', ')] });
 
       // Luminous accent for seekbar & active lyrics
       const [ah, as] = rgbToHsl(c1[0], c1[1], c1[2]);
@@ -1979,8 +2118,8 @@
   }
 
   function showFallback() {
-    artEl.style.display = 'none'; fallbackEl.style.display = 'flex'; artEl.removeAttribute('src');
-    bgArtEl.removeAttribute('src'); resetPalette();
+    discArtSet('');
+    resetPalette();
   }
   function loadArt(force) {
     if ((state === 'stopped' || !track) && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredArt(restoredLastTrack); return; }
@@ -1995,8 +2134,7 @@
     const img = new Image();
     img.onload = () => {
       if (key !== artKey) return;
-      artEl.src = img.src; artEl.style.display = 'block'; fallbackEl.style.display = 'none';
-      bgArtEl.src = img.src; bgArtEl.classList.add('visible');
+      discArtSet(img.src);
       extractPalette(img);
     };
     img.onerror = () => {
@@ -2029,6 +2167,8 @@
   }
 
   on('playback:trackChanged', (t) => {
+    // a foreign track change while the turntable swap is running (and before we start the new track) aborts it cleanly
+    try { if (typeof swapCtl !== 'undefined' && swapCtl.active && typeof swapAbort === 'function') { swapAbort(); if (mini.state === 'swapping' || mini.state === 'docking') { mini.state = 'hidden'; mini.artKey = ''; miniCdEl.classList.remove('on', 'show', 'dock', 'out', 'indet'); miniCdEl.style.transform = ''; } } } catch (e) {}
     if (typeof bufTouchCurrent === 'function') setTimeout(() => { try { bufTouchCurrent(); } catch (e) {} }, 200);
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
@@ -2055,7 +2195,7 @@
   const SPIN_DEG_PER_S = 36;
   let angle = 0, spin = 0, lastFrame = performance.now();
   function spinStep(dt) {
-    const want = state === 'playing' ? SPIN_DEG_PER_S : 0;
+    const want = (state === 'playing' && !swapCtl.spinHold) ? SPIN_DEG_PER_S : 0;
     const tau = want > spin ? 0.45 : 0.9;
     spin += (want - spin) * (1 - Math.exp(-dt / tau));
     if (want === 0 && spin < 0.15) spin = 0;
@@ -2290,6 +2430,7 @@
     const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
     try {
+      swapReleaseCheck(now);
       spinStep(dt);
       const tInfo = updateSeekUI(now);
       tonearmStep(dt, tInfo.progress);
@@ -2417,7 +2558,7 @@
     for (let guard = 0; guard < 200; guard++) {
       const r = await call('playlist.getTracks', {
         playlistGuid: guid, start, count: 500,
-        fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'duration'],
+        fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'duration', 'trackNumber', 'totalTracks'],
         formats: { folder: '[$directory(%path%,1)]' },
       });
       if (seq !== pl.loadSeq) return;
@@ -3794,8 +3935,7 @@
     const img = new Image();
     img.onload = () => {
       if (key !== artKey) return;
-      artEl.src = img.src; artEl.style.display = 'block'; fallbackEl.style.display = 'none';
-      bgArtEl.src = img.src; bgArtEl.classList.add('visible');
+      discArtSet(img.src);
       extractPalette(img);
     };
     img.onerror = () => { if (key === artKey) showFallback(); };
@@ -5660,12 +5800,18 @@
     bufRemember(plan.url, cp, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
     let dockP = null;
     if (miniBuffered) {
-      // start the flight into the main CD together with the playback switch
+      // run the turntable swap (arm parks → old disc slides right → new disc flies in on an arc) first,
+      // then start playback so the tonearm drops and the disc spins right as the audio begins
       miniProgressFor(reqId, 1);
       dockP = miniDock(reqId);
     }
+    if (dockP) {
+      await dockP;
+      if (reqId !== playRequestId) return true;
+      swapCtl.expectPath = bufNormPath(cp);
+      swapCtl.awaitSince = performance.now();
+    }
     const ok = await aqPlayLocalFile(cp, item);
-    if (dockP) await dockP;
     if (reqId !== playRequestId) return true;
     if (!ok) { showToast('Không phát được file đệm', { ms: 3000 }); return true; }
     // started on a lighter variant -> upgrade to target in background
@@ -5728,7 +5874,7 @@
 
   // ======================= Mini buffering CD (selected track buffering → dock into main CD) =======================
   const miniCdEl = document.getElementById('miniCd');
-  const mini = { state: 'hidden', owner: 0, artSeq: 0, artKey: '', hideTimer: 0, dockResolve: null, C: 2 * Math.PI * 46.4 };
+  const mini = { state: 'hidden', owner: 0, artSeq: 0, artKey: '', hideTimer: 0, dockResolve: null, swapResolve: null, C: 2 * Math.PI * 46.4 };
   function miniPlace() {
     if (!miniCdEl) return;
     const dl = parseFloat(discWrap.style.left) || 0, dt = parseFloat(discWrap.style.top) || 0;
@@ -5772,7 +5918,10 @@
   }
   function miniProgress(frac) {
     const prg = miniCdEl.querySelector('.prg'), pct = miniCdEl.querySelector('.miniPct');
-    prg.style.strokeDasharray = mini.C.toFixed(2) + ' ' + mini.C.toFixed(2);
+    // SVG presentation attributes (not CSS px styles) so WKWebView honours the dash lengths
+    const C = prg.getTotalLength() || mini.C;
+    prg.style.removeProperty('stroke-dasharray'); prg.style.removeProperty('stroke-dashoffset');
+    prg.setAttribute('stroke-dasharray', C.toFixed(2) + ' ' + C.toFixed(2));
     if (frac == null || !isFinite(frac) || frac < 0) {
       miniCdEl.classList.add('indet');
       pct.textContent = '';
@@ -5780,18 +5929,74 @@
     }
     miniCdEl.classList.remove('indet');
     const f = Math.max(0, Math.min(1, frac));
-    prg.style.strokeDashoffset = (mini.C * (1 - f)).toFixed(2);
+    prg.setAttribute('stroke-dashoffset', (C * (1 - f)).toFixed(2));
     pct.textContent = Math.round(f * 100) + '%';
   }
+  const discEl = document.getElementById('disc');
+  const SWAP_ARM_MS = 240, SWAP_EJECT_MS = 300, SWAP_FLY_MS = 580;
+  function swapResetStage() {
+    // restore the main disc + tonearm/spin control to a clean state (abort or finish)
+    if (discEl) { discEl.style.transition = 'none'; discEl.style.transform = ''; discEl.style.opacity = ''; requestAnimationFrame(() => { if (discEl) discEl.style.transition = ''; }); }
+    discArtHoldRelease();
+    bgHoldRelease();
+  }
+  function swapAbort() {
+    if (!swapCtl.active && !mini.swapResolve) return;
+    swapCtl.gen++;
+    swapCtl.active = false;
+    swapCtl.armHold = false;
+    swapCtl.spinHold = false;
+    swapCtl.phase = '';
+    swapCtl.expectPath = '';
+    swapResetStage();
+    if (miniCdEl) {
+      miniCdEl.style.visibility = '';
+      miniCdEl.style.transform = '';
+      miniCdEl.classList.remove('dock');
+      const ring = miniCdEl.querySelector('.miniRing'), pct = miniCdEl.querySelector('.miniPct');
+      ring.style.transition = ''; ring.style.opacity = '';
+      pct.style.transition = ''; pct.style.opacity = '';
+    }
+    if (mini.swapResolve) { const r = mini.swapResolve; mini.swapResolve = null; r(false); }
+  }
+  // Called every frame: once the NEW track is really playing, release the tonearm + spin holds.
+  function swapReleaseCheck(now) {
+    if (!swapCtl.spinHold || swapCtl.active) return;
+    const p = track ? bufNormSafe(track.absolutePath || track.path || '') : '';
+    const onNew = !!swapCtl.expectPath && !!p && p === swapCtl.expectPath;
+    if ((onNew && (state === 'playing' || state === 'paused')) || now - swapCtl.awaitSince > 6000) {
+      swapCtl.spinHold = false;
+      swapCtl.armHold = false;
+      swapCtl.expectPath = '';
+    }
+  }
+  function swapTween(ms, gen, fn) {
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        if (gen !== swapCtl.gen) { resolve(false); return; }
+        const t = Math.max(0, Math.min(1, (now - t0) / ms));
+        fn(t);
+        if (t >= 1) { resolve(true); return; }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+
   function miniShow(item, reqId) {
     if (!miniCdEl) return;
     clearTimeout(mini.hideTimer);
+    if (mini.state === 'swapping' || mini.state === 'docking') swapAbort();
     const wasVisible = mini.state === 'buffering';
     mini.owner = reqId;
     mini.state = 'buffering';
     miniCdEl.classList.remove('dock', 'out');
     miniCdEl.style.transition = '';
     miniCdEl.style.transform = '';
+    miniCdEl.style.visibility = '';
     miniPlace();
     miniCdEl.classList.add('on');
     if (!wasVisible) {
@@ -5807,6 +6012,13 @@
   function miniHide(reqId) {
     if (!miniCdEl || mini.state === 'hidden') return;
     if (reqId !== undefined && reqId !== mini.owner) return;
+    if (mini.state === 'swapping' || mini.state === 'docking') {
+      swapAbort();
+      mini.state = 'hidden';
+      mini.artKey = '';
+      miniCdEl.classList.remove('on', 'show', 'dock', 'out', 'indet');
+      return;
+    }
     mini.state = 'hiding';
     mini.artSeq++;
     miniCdEl.classList.remove('show');
@@ -5819,63 +6031,126 @@
       miniCdEl.classList.remove('on', 'out', 'indet');
     }, 300);
   }
-  // Fly the mini CD onto the main disc. Resolves after the mini CD has been reset.
-  // The target rect is re-read every frame, so a layout change while flying (e.g. the Player Card
-  // growing when the new track's badges appear) never leaves the mini CD off-centre or mis-sized.
+  // Turntable disc swap, then playback starts (caller plays only after this resolves):
+  //  1) tonearm lifts to its parked rest  2) current main disc slides right and fades out
+  //  3) the stationary mini CD flies along a parabolic arc into the centre  4) hand-off to the main disc (still)
+  // The target rect (discWrap = main disc slot) is re-read every frame so layout shifts stay pixel-exact.
   function miniDock(reqId) {
     return new Promise((resolve) => {
       if (!miniCdEl || mini.state !== 'buffering' || reqId !== mini.owner) { resolve(false); return; }
-      if (mini.dockResolve) { const r = mini.dockResolve; mini.dockResolve = null; r(false); }
-      mini.state = 'docking';
-      mini.dockResolve = resolve;
+      if (mini.swapResolve) { const r = mini.swapResolve; mini.swapResolve = null; r(false); }
+      mini.swapResolve = resolve;
+      mini.state = 'swapping';
       miniProgress(1);
-      miniCdEl.classList.add('dock');
+      const gen = ++swapCtl.gen;
+      swapCtl.active = true;
+      swapCtl.phase = 'arm';
+      swapCtl.armHold = true;
+      swapCtl.spinHold = true;
+      swapCtl.expectPath = '';
+      discArtHoldStart();
+      bgHoldStart();
       const ring = miniCdEl.querySelector('.miniRing'), pct = miniCdEl.querySelector('.miniPct');
-      ring.style.transition = 'none'; ring.style.opacity = '0';
-      pct.style.transition = 'none'; pct.style.opacity = '0';
-      const S0 = miniCdEl.offsetWidth || 70;
-      const stageLeft = () => stageEl.getBoundingClientRect().left, stageTop = () => stageEl.getBoundingClientRect().top;
-      const dur = 580;
-      const ease = (t) => 1 - Math.pow(1 - t, 4); // close to cubic-bezier(.22, 1, .36, 1)
-      const t0 = performance.now();
-      let finished = false;
-      const settle = (ok) => {
-        if (finished) return;
-        finished = true;
-        if (mini.state === 'docking') {
-          // hide instantly while exactly covering the main disc, then reset with no visible jump
-          miniCdEl.style.visibility = 'hidden';
-          miniCdEl.classList.remove('on', 'show', 'dock', 'indet');
-          miniCdEl.style.transform = '';
-          mini.state = 'hidden';
-          mini.artKey = '';
-          requestAnimationFrame(() => {
-            miniCdEl.style.visibility = '';
-            ring.style.transition = ''; ring.style.opacity = '';
-            pct.style.transition = ''; pct.style.opacity = '';
+      const alive = () => gen === swapCtl.gen && (mini.state === 'swapping' || mini.state === 'docking');
+      const finishResolve = (ok) => { if (mini.swapResolve) { const r = mini.swapResolve; mini.swapResolve = null; r(ok); } };
+      (async () => {
+        // ---- Phase 1: park the tonearm ----
+        const armFrom = armAngle;
+        let ok = await swapTween(SWAP_ARM_MS, gen, (t) => {
+          armAngle = armFrom + (ARM_PARK - armFrom) * easeInOut(t);
+          armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
+        });
+        if (!ok || !alive()) return;
+        armAngle = ARM_PARK;
+        // ---- Phase 2: eject the current main disc to the right ----
+        swapCtl.phase = 'eject';
+        const hadDisc = !!(track && state !== 'stopped') || artEl.style.display !== 'none' || fallbackEl.style.display !== 'none';
+        if (hadDisc && discEl) {
+          const wr = discWrap.getBoundingClientRect();
+          const dx = Math.round(Math.max(wr.width * 1.15, window.innerWidth - wr.left + 24));
+          discEl.style.transition = 'none';
+          ok = await swapTween(SWAP_EJECT_MS, gen, (t) => {
+            const e = t * t * (3 - 2 * t);
+            discEl.style.transform = 'translateX(' + (dx * e).toFixed(2) + 'px)';
+            discEl.style.opacity = (1 - Math.pow(e, 1.4)).toFixed(3);
           });
+          if (!ok || !alive()) return;
+          discEl.style.opacity = '0';
         }
-        if (mini.dockResolve) { const r = mini.dockResolve; mini.dockResolve = null; r(ok); }
-      };
-      const step = (now) => {
-        if (finished) return;
-        if (mini.state !== 'docking') { settle(false); return; }
-        const t = Math.max(0, Math.min(1, (now - t0) / dur));
-        const e = ease(t);
-        const d = document.getElementById('disc').getBoundingClientRect();
-        const tx = d.left - stageLeft() - miniCdEl.offsetLeft, ty = d.top - stageTop() - miniCdEl.offsetTop;
-        const sc = d.width / S0;
-        const x = tx * e, y = ty * e, sc2 = 1 + (sc - 1) * e;
-        miniCdEl.style.transform = 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px) scale(' + sc2.toFixed(4) + ')';
-        if (t >= 1) { settle(true); return; }
-        requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-      setTimeout(() => settle(true), dur + 600);
+        // outgoing disc is gone: the new cover may now be applied to the (invisible) main disc
+        discArtHoldRelease();
+        // ---- Phase 3: parabolic flight of the stationary mini CD ----
+        swapCtl.phase = 'fly';
+        mini.state = 'docking';
+        miniCdEl.classList.add('dock');
+        ring.style.transition = 'none'; ring.style.opacity = '0';
+        pct.style.transition = 'none'; pct.style.opacity = '0';
+        const S0 = miniCdEl.offsetWidth || 70;
+        const stageLeft = () => stageEl.getBoundingClientRect().left, stageTop = () => stageEl.getBoundingClientRect().top;
+        const ease = (t) => 1 - Math.pow(1 - t, 3.2);
+        ok = await new Promise((res) => {
+          const t0 = performance.now();
+          const step = (now) => {
+            if (gen !== swapCtl.gen || mini.state !== 'docking') { res(false); return; }
+            const t = Math.max(0, Math.min(1, (now - t0) / SWAP_FLY_MS));
+            const e = ease(t);
+            const d = discWrap.getBoundingClientRect();
+            const tx = d.left - stageLeft() - miniCdEl.offsetLeft, ty = d.top - stageTop() - miniCdEl.offsetTop;
+            const sc = d.width / S0;
+            const dist = Math.hypot(tx, ty);
+            // centre-to-centre travel (the mini CD grows while flying, so its centre travels much farther than its corner)
+            const cdist = Math.hypot(tx + (d.width - S0) / 2, ty + (d.width - S0) / 2);
+            const arc = Math.max(50, Math.min(96, cdist * 0.34));
+            // prefer bowing upward; the mini CD sits near the top edge, so whatever upward bow does not fit
+            // is redirected sideways (away from the disc centre) to keep an unmistakable parabolic curve
+            const miniTopVp = stageEl.getBoundingClientRect().top + miniCdEl.offsetTop;
+            const room = miniTopVp + ty * 0.5 - 6;
+            const arcY = Math.max(0, Math.min(arc, room));
+            const rest = Math.sqrt(Math.max(0, arc * arc - arcY * arcY));
+            const miniLeftVp = stageEl.getBoundingClientRect().left + miniCdEl.offsetLeft;
+            let arcX = tx > 0 ? -rest : rest;   // bulge to the left when flying rightwards
+            if (arcX < 0) arcX = -Math.min(rest, Math.max(0, miniLeftVp + tx * 0.5 - 4));
+            const bow = 4 * e * (1 - e);
+            const x = tx * e + arcX * bow, y = ty * e - arcY * bow, sc2 = 1 + (sc - 1) * e;
+            miniCdEl.style.transform = 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px) scale(' + sc2.toFixed(4) + ')';
+            if (t >= 1) { res(true); return; }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
+        if (!ok || !alive()) return;
+        // ---- Phase 4: settle onto the spindle, still, until the new track plays ----
+        swapCtl.phase = 'landed';
+        const miniArt = miniCdEl.querySelector('.miniArt');
+        const adopt = miniArt && miniArt.getAttribute('src') && miniArt.style.display !== 'none' ? miniArt.src : '';
+        if (discEl) {
+          // bring the main disc back under the landed mini CD; adopt the mini cover if the new art is not loaded yet
+          if (!artHold.pending && adopt && artEl.getAttribute('src') !== adopt) discArtApply(adopt);
+          discArtHoldRelease();
+          discEl.style.transition = 'none';
+          discEl.style.transform = '';
+          discEl.style.opacity = '';
+        }
+        miniCdEl.style.visibility = 'hidden';
+        miniCdEl.classList.remove('on', 'show', 'dock', 'indet');
+        miniCdEl.style.transform = '';
+        mini.state = 'hidden';
+        mini.artKey = '';
+        swapCtl.active = false;
+        swapCtl.awaitSince = performance.now();
+        bgHoldRelease();   // new ambient colour expands from the disc centre as the new CD lands
+        requestAnimationFrame(() => {
+          miniCdEl.style.visibility = '';
+          ring.style.transition = ''; ring.style.opacity = '';
+          pct.style.transition = ''; pct.style.opacity = '';
+          if (discEl) discEl.style.transition = '';
+        });
+        finishResolve(true);
+      })().catch((e) => { console.error(e); swapAbort(); finishResolve(false); });
     });
   }
   function miniProgressFor(reqId, frac) { if (mini.state === 'buffering' && mini.owner === reqId) miniProgress(frac); }
-  window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl };
+  window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl, swap: () => ({ active: swapCtl.active, phase: swapCtl.phase, armHold: swapCtl.armHold, spinHold: swapCtl.spinHold, expect: swapCtl.expectPath }), arm: () => armAngle, album: () => albumTrackPos() };
 
   window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
 
@@ -5986,7 +6261,7 @@
       let url = '/~art/track?path=' + encodeURIComponent(lt.path) + '&type=front&maxSize=1400';
       if (lt.subsong) url += '&subsong=' + encodeURIComponent(lt.subsong);
       const img = new Image();
-      img.onload = () => { if (key !== artKey) return; artEl.src = img.src; artEl.style.display = 'block'; fallbackEl.style.display = 'none'; bgArtEl.src = img.src; bgArtEl.classList.add('visible'); extractPalette(img); };
+      img.onload = () => { if (key !== artKey) return; discArtSet(img.src); extractPalette(img); };
       img.onerror = () => { if (key === artKey) showFallback(); };
       img.src = url;
       return;
