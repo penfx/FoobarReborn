@@ -851,6 +851,14 @@
   .iaTrk.aqLoading, .favRow.aqLoading { background: rgba(125,211,252,.12); box-shadow: inset 0 0 0 1px rgba(125,211,252,.35); }
   .iaTrk.aqLoading .tt::after, .favRow.aqLoading .tt::after { content: ' ⏳'; }
 
+  /* ==== buffer progress inside the format pill ==== */
+  .iaFmt { position: relative; overflow: hidden; }
+  .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
+  .iaFmt .bufFill { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: var(--buf-pct, 0%); background: linear-gradient(90deg, rgba(56,189,248,.45), rgba(56,189,248,.22)); transition: width .28s linear; z-index: 0; pointer-events: none; }
+  .iaFmt.buf-loading .bufFill { display: block; }
+  .iaFmt.buf-loading.buf-indet .bufFill { width: 35%; animation: bufIndet 1.2s ease-in-out infinite; }
+  @keyframes bufIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+
 </style>
 </head>
 <body>
@@ -1122,7 +1130,7 @@
   }
   function currentPos(now) {
     if (time.dragging) return time.dragPos;
-    if (state === 'stopped') return 0;
+    if (state === 'stopped') return (typeof lsRestoredShowing === 'function' && lsRestoredShowing()) ? (restoredLastTrack.position || 0) : 0;
     let p = time.pos;
     if (state === 'playing' && time.at > 0) p += (now - time.at) / 1000;
     if (time.dur > 0) p = Math.min(time.dur, p);
@@ -1193,7 +1201,7 @@
   let lastCurStr = '', lastDurStr = '';
   function updateSeekUI(now) {
     const pos = currentPos(now);
-    const dur = state === 'stopped' ? 0 : time.dur;
+    const dur = state === 'stopped' ? ((typeof lsRestoredShowing === 'function' && lsRestoredShowing()) ? (restoredLastTrack.duration || 0) : 0) : time.dur;
     const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
     seekFill.style.width = pct.toFixed(2) + '%';
     seekThumb.style.left = pct.toFixed(2) + '%';
@@ -1638,6 +1646,7 @@
   let infoSeq = 0;
   async function refreshInfo() {
     const seq = ++infoSeq;
+    if (state === 'stopped' && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredCard(); return; }
     if (state === 'stopped') {
       subEl.classList.remove('iaLink'); subEl.removeAttribute('title');
       titleEl.textContent = 'Không phát nhạc';
@@ -1770,6 +1779,7 @@
     bgArtEl.removeAttribute('src'); resetPalette();
   }
   function loadArt(force) {
+    if ((state === 'stopped' || !track) && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredArt(restoredLastTrack); return; }
     if (state === 'stopped' || !track) { artKey = ''; showFallback(); return; }
     const p = track.path || track.handle || '';
     if (!p) { showFallback(); return; }
@@ -2540,12 +2550,23 @@
   }
   on('playback:orderChanged', () => syncOrder());
 
-  btnPlay.addEventListener('click', () => call('playback.playOrPause'));
+  btnPlay.addEventListener('click', () => {
+    if (state === 'stopped' && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsResumeRestored(); return; }
+    call('playback.playOrPause');
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.code !== 'Space' && ev.key !== ' ') return;
+    const t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (state === 'stopped' && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { ev.preventDefault(); lsResumeRestored(); }
+  });
   btnPrev.addEventListener('click', async () => {
+    if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.max(0, activeArchiveQueue.index - 1)); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(-1))) call('playback.previous'); return; }
     if (typeof bufStep === 'function') bufStep(-1); else call('playback.previous');
   });
   btnNext.addEventListener('click', async () => {
+    if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) call('playback.next'); return; }
     if (typeof bufStep === 'function') bufStep(1); else call('playback.next');
   });
@@ -3180,7 +3201,10 @@
       idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
       idx.querySelector('.num').textContent = String(i + 1);
       const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = t.title;
-      const fm = document.createElement('span'); fm.className = 'iaFmt' + (t.lossless ? ' ll' : ''); fm.textContent = t.fmt;
+      const fm = document.createElement('span'); fm.className = 'iaFmt' + (t.lossless ? ' ll' : '');
+      const fmFill = document.createElement('i'); fmFill.className = 'bufFill'; fm.appendChild(fmFill);
+      const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = t.fmt; fm.appendChild(fmLbl);
+      fm._bufLabel = t.fmt; fm._size = t.size || 0;
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln'; ln.textContent = fmtLen(t.duration);
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);
@@ -3447,10 +3471,14 @@
   }
   function isFavKey(k) { return !!k && favKeys.has(k); }
   function currentKey() {
+    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) return restoredLastTrack.key || '';
     if (!track || state === 'stopped') return '';
     return favKeyOf(track.path, track.absolutePath || track.handle, track.subsong);
   }
-  function currentPath() { return track ? String(track.path || track.absolutePath || track.handle || '') : ''; }
+  function currentPath() {
+    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) return restoredLastTrack.originalUrl || restoredLastTrack.path || '';
+    return track ? String(track.path || track.absolutePath || track.handle || '') : '';
+  }
 
   // ---- toast ----
   const amvToast = $('amvToast'), toastMsg = $('toastMsg'), toastAct = $('toastAct');
@@ -4056,8 +4084,9 @@
     try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
   }
   function currentArchiveRef() {
-    if (!track || state === 'stopped') return null;
-    const p = String(track.path || track.absolutePath || track.handle || '');
+    const restored = (!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing();
+    if ((!track || state === 'stopped') && !restored) return null;
+    const p = restored ? String(restoredLastTrack.originalUrl || '') : String(track.path || track.absolutePath || track.handle || '');
     if (!isRemotePath(p)) return null;
     const am = archiveMetaFor(p);
     let id = (am && am.identifier) || archiveIdFromUrl(p);
@@ -4479,7 +4508,23 @@
     const k = iaKey(u);
     if (bufReady.has(bufBase(bufCachePathFor(u)))) return 'ready';
     if (bufRunning.has(k)) return 'loading';
+    // a different variant of the same track (e.g. fast-start MP3) is downloading
+    const list = typeof iaVariantsOf === 'function' ? iaVariantsOf(u) : null;
+    if (list && list.some((v) => bufRunning.has(iaKey(v.url)))) return 'loading';
     return '';
+  }
+  function bufRunningKeyFor(url) {
+    const u = getOriginalUrl(url);
+    const k = iaKey(u);
+    if (bufRunning.has(k)) return k;
+    const list = typeof iaVariantsOf === 'function' ? iaVariantsOf(u) : null;
+    const v = list && list.find((x) => bufRunning.has(iaKey(x.url)));
+    return v ? iaKey(v.url) : k;
+  }
+  function bufRunningUrlFor(url) {
+    const rk = bufRunningKeyFor(url);
+    const job = bufRunning.get(rk);
+    return job ? job.url : getOriginalUrl(url);
   }
   // Buffer state is shown on the row's format pill (no separate dot).
   function paintBufPill(pill, url) {
@@ -4487,9 +4532,63 @@
     const st = url ? bufStateForUrl(url) : '';
     pill.classList.toggle('buf-ready', st === 'ready');
     pill.classList.toggle('buf-loading', st === 'loading');
+    const lbl = pill.querySelector('.iaFmtLbl');
+    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
     if (st === 'ready') pill.title = 'Đã buffer sẵn';
-    else if (st === 'loading') pill.title = 'Đang buffer trước…';
+    else if (st === 'loading') {
+      const ru = bufRunningUrlFor(url);
+      const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
+      const txt = pct === null ? '…' : pct + '%';
+      if (lbl && lbl.textContent !== base + ' ' + txt) lbl.textContent = base + ' ' + txt;
+      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
+      pill.classList.toggle('buf-indet', pct === null);
+      pill.title = 'Đang buffer trước… ' + txt;
+      bufEnsureProgressPoll();
+      return;
+    }
     else if (pill.dataset.bufTitle !== undefined) { if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle; else pill.removeAttribute('title'); }
+    if (lbl && lbl.textContent !== base) lbl.textContent = base;
+    pill.style.removeProperty('--buf-pct');
+    pill.classList.remove('buf-indet');
+  }
+  // ---- live progress of background pre-buffer downloads (.part size / expected size) ----
+  const bufProgress = new Map(); // urlKey -> bytes downloaded so far
+  function bufExpectedSize(url, hint) {
+    if (hint > 0) return hint;
+    const k = iaKey(url);
+    if (ia.item && Array.isArray(ia.item.tracks)) {
+      const t = ia.item.tracks.find((x) => iaKey(x.url) === k);
+      if (t && t.size > 0) return t.size;
+    }
+    const list = typeof iaVariantsOf === 'function' ? iaVariantsOf(url) : null;
+    const v = list && list.find((x) => iaKey(x.url) === k);
+    if (v && v.size > 0) return v.size;
+    if (activeArchiveQueue && Array.isArray(activeArchiveQueue.items)) {
+      const q = activeArchiveQueue.items.find((x) => x.url && iaKey(x.url) === k);
+      if (q && q.size > 0) return q.size;
+    }
+    const rec = bufMap.byUrl[k];
+    if (rec && rec.size > 0) return rec.size;
+    return 0;
+  }
+  function bufProgressPct(url, hint) {
+    const k = iaKey(getOriginalUrl(url));
+    const total = bufExpectedSize(getOriginalUrl(url), hint);
+    const got = bufProgress.get(k);
+    if (!(total > 0) || got === undefined) return null;
+    return Math.max(0, Math.min(99, Math.floor((got / total) * 100)));
+  }
+  let bufProgTimer = 0;
+  function bufEnsureProgressPoll() {
+    if (bufProgTimer) return;
+    bufProgTimer = setInterval(async () => {
+      if (!bufRunning.size) { clearInterval(bufProgTimer); bufProgTimer = 0; bufProgress.clear(); return; }
+      for (const [k, job] of [...bufRunning.entries()]) {
+        const pi = await call('file.getInfo', { path: job.cachePath + '.part' });
+        if (pi && pi.exists && typeof pi.size === 'number') bufProgress.set(k, pi.size);
+      }
+      bufPaintIndicators();
+    }, 280);
   }
   function bufPaintIndicators() {
     for (const d of document.querySelectorAll('.bufDot')) d.remove(); // clean up any legacy dots
@@ -4693,6 +4792,7 @@
       const ct = await call('playback.getCurrentTrack');
       const curRaw = ct && ct.found && ct.track ? String(ct.track.absolutePath || ct.track.path || '') : '';
       if (!curRaw || !iaSameTrackGroup(getOriginalUrl(curRaw), target)) { upg = null; return; }
+      if (typeof restoredPendingSeek !== 'undefined' && restoredPendingSeek) { await lsApplyPendingSeek(); }
       const posR = await call('playback.getPosition');
       const pos = posR && typeof posR.position === 'number' ? posR.position : 0;
       const dur = posR && typeof posR.duration === 'number' ? posR.duration : 0;
@@ -4992,6 +5092,249 @@
 
   window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
 
+
+  // ======================= Session state persistence & restore =======================
+  const LAST_STATE_KEY = 'appleMusicCD_lastState_v1';
+  let restoredLastTrack = null;     // shown on the card while foobar2000 is stopped
+  let restoredPendingSeek = null;   // { key, position }
+  let lsSaveTimer = 0;
+  let lsRestoring = true;
+  let lsLastTrackCache = null;
+
+  function lsRestoredShowing() { return !!restoredLastTrack && (state === 'stopped' || !track); }
+
+  function lsTrimQueue() {
+    const q = activeArchiveQueue;
+    if (!q || !Array.isArray(q.items)) return null;
+    return {
+      index: q.index, sourceLabel: q.name || '',
+      tracks: q.items.slice(0, 2000).map((it) => ({ url: it.url || '', local: it.local || '', title: it.title || '', artist: it.artist || '', album: it.album || '', duration: it.duration || 0, size: it.size || 0, identifier: it.identifier || '', coverUrl: it.coverUrl || '' })),
+    };
+  }
+  function lsCaptureTrack() {
+    if (!track || state === 'stopped') return lsLastTrackCache;
+    const raw = String(track.absolutePath || track.path || track.handle || '');
+    const orig = getOriginalUrl(raw);
+    const remote = isRemotePath(orig);
+    const am = remote ? archiveMetaFor(orig) : null;
+    const pos = state === 'playing' ? time.pos + (time.at > 0 ? (performance.now() - time.at) / 1000 : 0) : time.pos;
+    const lt = {
+      key: favKeyOf(track.path, track.absolutePath || track.handle, track.subsong),
+      originalUrl: remote ? orig : '', path: remote ? orig : raw, subsong: track.subsong || 0,
+      title: titleEl.textContent || track.title || '', artist: '', album: '',
+      coverUrl: am ? (am.coverUrl || '') : '', identifier: am ? (am.identifier || '') : (remote ? archiveIdFromUrl(orig) : ''),
+      subText: subEl.textContent || '',
+      position: Math.max(0, Math.round((pos || 0) * 10) / 10), duration: time.dur || track.duration || 0,
+      badges: [...badgesEl.children].filter((b) => !/bufBadge|upgBadge|aqPill/.test(b.id || '')).map((b) => ({ t: b.textContent, hot: b.classList.contains('hot') })),
+      source: remote ? 'archive' : 'local',
+      playlistGuid: '', trackIndex: -1, savedAt: Date.now(),
+    };
+    lsLastTrackCache = lt;
+    lsFillLocation(lt);
+    return lt;
+  }
+  async function lsFillLocation(lt) {
+    try {
+      const loc = await call('playback.getCurrentTrackIndex');
+      if (loc && loc.found) { lt.playlistGuid = loc.playlistGuid || ''; lt.trackIndex = typeof loc.index === 'number' ? loc.index : -1; }
+    } catch (e) {}
+  }
+  function lsSnapshot() {
+    const iaAlbum = ia.view === 'item' ? (ia.item ? ia.item.id : ($('iaItemId').textContent || '')) : '';
+    const last = lsRestoredShowing() ? restoredLastTrack : lsCaptureTrack();
+    return {
+      v: 1,
+      activeTab: ia.tab === 'ia' ? 'ia' : 'lib',
+      favMode: !!favMode,
+      playlistGuid: pl.guid || '', playlistName: pl.name || '',
+      libSearch: favMode ? '' : (searchInput.value || ''), libScrollTop: plList.scrollTop || 0,
+      iaQuery: iaSearch.value || '', iaAlbumId: iaAlbum || '',
+      iaScrollTop: (ia.view === 'item' ? iaTracks.scrollTop : iaResults.scrollTop) || 0,
+      sideWidth: sideW || 0,
+      lyricsOpen: !!lyricsOpen,
+      archiveQueue: lsTrimQueue(),
+      lastTrack: last || null,
+      savedAt: Date.now(),
+    };
+  }
+  function lsSaveNow() {
+    if (lsRestoring) return;
+    try { localStorage.setItem(LAST_STATE_KEY, JSON.stringify(lsSnapshot())); } catch (e) {}
+  }
+  function lsScheduleSave() {
+    if (lsRestoring) return;
+    if (lsSaveTimer) clearTimeout(lsSaveTimer);
+    lsSaveTimer = setTimeout(() => { lsSaveTimer = 0; lsSaveNow(); }, 400);
+  }
+  document.addEventListener('click', () => lsScheduleSave(), true);
+  document.addEventListener('input', () => lsScheduleSave(), true);
+  document.addEventListener('dblclick', () => lsScheduleSave(), true);
+  window.addEventListener('pagehide', () => lsSaveNow());
+  window.addEventListener('beforeunload', () => lsSaveNow());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lsSaveNow(); });
+  setInterval(() => { if (!lsRestoring && state === 'playing') lsSaveNow(); }, 3000);
+  on('playback:trackChanged', () => setTimeout(() => { if (restoredLastTrack && state !== 'stopped') restoredLastTrack = null; lsScheduleSave(); }, 300));
+  on('playback:stopped', () => setTimeout(() => lsScheduleSave(), 300));
+
+  // ---- restored card rendering (only while stopped) ----
+  function lsRenderRestoredCard() {
+    const lt = restoredLastTrack;
+    if (!lt || !lsRestoredShowing()) return;
+    titleEl.textContent = lt.title || '';
+    titleEl.style.color = '#f5f5f7';
+    subEl.textContent = lt.subText || '';
+    stateEl.textContent = '';
+    badgesEl.innerHTML = '';
+    for (const b of (lt.badges || [])) badge(b.t, b.hot);
+    setBadgeFonts();
+    if (typeof updateArchiveLinkUI === 'function') updateArchiveLinkUI();
+    updateCardActs();
+    lsRenderRestoredArt(lt);
+    layout();
+  }
+  async function lsRenderRestoredArt(lt) {
+    const key = 'restored|' + (lt.key || lt.path);
+    artKey = key;
+    if (lt.source === 'local' && lt.path) {
+      let url = '/~art/track?path=' + encodeURIComponent(lt.path) + '&type=front&maxSize=1400';
+      if (lt.subsong) url += '&subsong=' + encodeURIComponent(lt.subsong);
+      const img = new Image();
+      img.onload = () => { if (key !== artKey) return; artEl.src = img.src; artEl.style.display = 'block'; fallbackEl.style.display = 'none'; bgArtEl.src = img.src; bgArtEl.classList.add('visible'); extractPalette(img); };
+      img.onerror = () => { if (key === artKey) showFallback(); };
+      img.src = url;
+      return;
+    }
+    const am = lt.originalUrl ? archiveMetaFor(lt.originalUrl) : null;
+    let data = null;
+    const cu = lt.coverUrl || (am && am.coverUrl) || '';
+    if (cu) data = await iaCoverDataUrl(cu);
+    if (!data && lt.identifier) data = await iaCoverDataUrl(iaThumbUrl(lt.identifier));
+    if (key !== artKey) return;
+    if (data) iaApplyArt(key, data); else showFallback();
+  }
+
+  // ---- smart Play ----
+  async function lsResumeRestored() {
+    const lt = restoredLastTrack;
+    if (!lt) return false;
+    restoredLastTrack = null;
+    const seekTo = lt.position > 1 ? lt.position : 0;
+    if (lt.source === 'archive' && lt.originalUrl) {
+      if (!activeArchiveQueue || !activeArchiveQueue.items.length) {
+        aqSetQueue([{ url: lt.originalUrl, title: lt.title, artist: '', album: '', duration: lt.duration, identifier: lt.identifier, coverUrl: lt.coverUrl }], 0, 'Archive.org');
+      }
+      let idx = activeArchiveQueue.index;
+      const cur = activeArchiveQueue.items[idx];
+      const matches = (it) => it && it.url && (iaKey(it.url) === iaKey(lt.originalUrl) || ((iaVariantsOf(it.url) || []).some((v) => iaKey(v.url) === iaKey(lt.originalUrl))));
+      if (!matches(cur)) { const j = activeArchiveQueue.items.findIndex(matches); if (j >= 0) idx = j; }
+      restoredPendingSeek = seekTo ? { position: seekTo } : null;
+      await aqPlayIndex(idx);
+    } else {
+      let done = false;
+      if (lt.playlistGuid && lt.trackIndex >= 0) {
+        const rows = await readPlaylistPaths(lt.playlistGuid);
+        const p = rows[lt.trackIndex];
+        if (p && bufNormPath(p).replace(/^file:\/\//, '') === bufNormPath(lt.path).replace(/^file:\/\//, '')) {
+          await call('playlist.playTrack', { playlistGuid: lt.playlistGuid, index: lt.trackIndex });
+          done = true;
+        }
+      }
+      if (!done) {
+        const all = await call('playlist.getAll');
+        const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+        for (const l of lists) {
+          const rows = await readPlaylistPaths(l.guid);
+          const j = rows.findIndex((p) => bufNormPath(p).replace(/^file:\/\//, '') === bufNormPath(lt.path).replace(/^file:\/\//, ''));
+          if (j >= 0) { await call('playlist.playTrack', { playlistGuid: l.guid, index: j }); done = true; break; }
+        }
+      }
+      if (!done) {
+        const guid = pl.guid || (lt.playlistGuid || '');
+        if (guid) {
+          const before = (await readPlaylistPaths(guid)).length;
+          await call('playlist.addPaths', { playlistGuid: guid, paths: [lt.path] });
+          const after = await readPlaylistPaths(guid);
+          if (after.length > before) { await call('playlist.playTrack', { playlistGuid: guid, index: after.length - 1 }); done = true; }
+        }
+      }
+      if (!done) { restoredLastTrack = lt; return false; }
+      if (seekTo) { await new Promise((r) => setTimeout(r, 350)); await call('playback.setPosition', { position: seekTo }); }
+    }
+    lsScheduleSave();
+    return true;
+  }
+  async function lsApplyPendingSeek() {
+    if (!restoredPendingSeek) return;
+    const ps = restoredPendingSeek;
+    restoredPendingSeek = null;
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const st = await call('playback.getState');
+      if (st && (st.state === 'playing' || st.state === 'paused')) { await call('playback.setPosition', { position: ps.position }); return; }
+    }
+  }
+  on('playback:trackChanged', () => { if (restoredPendingSeek) lsApplyPendingSeek(); });
+
+  // ---- restore on startup ----
+  async function lsRestore() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(LAST_STATE_KEY) || 'null'); } catch (e) { s = null; }
+    try {
+      if (!s || typeof s !== 'object') return;
+      if (s.sideWidth > 0) { sideW = s.sideWidth; try { localStorage.setItem('amv.sideW', String(sideW)); } catch (e) {} layout(); }
+      if (s.archiveQueue && Array.isArray(s.archiveQueue.tracks) && s.archiveQueue.tracks.length) {
+        activeArchiveQueue = { items: s.archiveQueue.tracks.map((x) => Object.assign({}, x)), index: Math.max(0, Math.min(s.archiveQueue.tracks.length - 1, s.archiveQueue.index | 0)), name: s.archiveQueue.sourceLabel || '' };
+      }
+      if (s.favMode) setFavMode(true, false); else setFavMode(false, false);
+      if (s.playlistGuid && !s.favMode) {
+        await refreshPlaylistList();
+        const x = pl.lists.find((l) => l && l.guid === s.playlistGuid);
+        if (x && x.guid !== pl.guid) {
+          pl.guid = x.guid; pl.index = x.index; pl.selected = -1;
+          await call('playlist.setActive', { playlistGuid: x.guid });
+          await refreshPlaylistList();
+          await loadPlaylistRows();
+        }
+      }
+      if (s.libSearch) {
+        searchInput.value = s.libSearch;
+        pl.query = s.libSearch;
+        searchClear.classList.toggle('show', true);
+        applyFilter();
+      }
+      setSideTab(s.activeTab === 'ia' ? 'ia' : 'lib', false);
+      if (s.iaQuery) { iaSearch.value = s.iaQuery; iaClear.classList.add('show'); }
+      if (s.iaAlbumId) {
+        if (s.iaQuery && !/archive\.org\//i.test(s.iaQuery)) { try { await iaSearchResults(s.iaQuery, 1); } catch (e) {} }
+        await openIaItem(s.iaAlbumId, '');
+        setTimeout(() => { iaTracks.scrollTop = s.iaScrollTop || 0; }, 200);
+      } else if (s.iaQuery) {
+        await iaSearchResults(s.iaQuery, 1);
+        setTimeout(() => { iaResults.scrollTop = s.iaScrollTop || 0; }, 200);
+      }
+      if (s.activeTab === 'ia') setSideTab('ia', false);
+      setTimeout(() => { if (s.activeTab !== 'ia') plList.scrollTop = s.libScrollTop || 0; }, 400);
+      if (s.lyricsOpen) setLyricsOpen(true);
+
+      const st = await call('playback.getState');
+      const live = st && (st.state === 'playing' || st.state === 'paused');
+      if (!live && s.lastTrack && (s.lastTrack.path || s.lastTrack.originalUrl)) {
+        restoredLastTrack = s.lastTrack;
+        lsLastTrackCache = s.lastTrack;
+        await syncAll();
+        lsRenderRestoredCard();
+      } else if (s.lastTrack) {
+        lsLastTrackCache = null;
+      }
+    } catch (e) {
+      // restore is best-effort
+    } finally {
+      lsRestoring = false;
+      lsScheduleSave();
+    }
+  }
+  window.__amvState = { snapshot: lsSnapshot, save: lsSaveNow, restored: () => restoredLastTrack };
+
   // expose for tests
   window.__amvUpg = { store: () => iaVarStore, plan: iaQualityPlan, pending: () => upg, check: upgCheckReady };
   window.__amvBuf = { order: BUF_ORDER, getMap: () => bufMap, window: () => [...bufWindowKeys], queue: () => bufQueued.map((q) => q.key), running: () => [...bufRunning.keys()], orig: getOriginalUrl, update: bufUpdateWindow };
@@ -5013,7 +5356,7 @@
   syncOrder().catch(() => {});
   ensureStream();
   syncAll().catch(() => {});
-  initPlaylist().catch(() => {});
+  initPlaylist().catch(() => {}).then(() => lsRestore());
   if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => layout()).observe(infoEl); } catch (e) {} }
   requestAnimationFrame(frame);
 })();
