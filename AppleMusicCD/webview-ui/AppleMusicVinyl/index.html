@@ -3253,11 +3253,11 @@
   });
   on('playlist.changed', () => schedulePlaylistReload(null, true));
 
-  // ---------- files/folders dropped from Finder (foo_js_panel WKWebView bridge) ----------
-  async function handleExternalFilesDropped(data) {
-    const raw = Array.isArray(data) ? data : (data && Array.isArray(data.paths) ? data.paths : (data && data.path ? [data.path] : []));
+  // ---------- files/folders dropped from Finder / desktop ----------
+  function externalDropPaths(raw) {
     const paths = [];
     const seen = new Set();
+    if (!Array.isArray(raw)) raw = [];
     for (const item of raw) {
       let p = typeof item === 'string' ? item : (item && (item.path || item.url)) || '';
       if (typeof p !== 'string') continue;
@@ -3269,7 +3269,83 @@
       if (seen.has(p)) continue;
       seen.add(p); paths.push(p);
     }
+    return paths;
+  }
+  function externalDropDataPaths(data) {
+    const raw = Array.isArray(data) ? data : (data && Array.isArray(data.paths) ? data.paths : (data && data.path ? [data.path] : []));
+    return externalDropPaths(raw);
+  }
+  function externalDropDndPaths(dnd) {
+    if (!dnd || !Array.isArray(dnd.paths)) return [];
+    const resolved = Array.isArray(dnd.resolvedPaths) ? dnd.resolvedPaths : [];
+    return externalDropPaths(dnd.paths.map((p, i) => {
+      const r = resolved[i];
+      return typeof r === 'string' && r ? r : p;
+    }));
+  }
+  function externalDropHtmlPaths(dt) {
+    const raw = [];
+    if (!dt) return raw;
+    try {
+      const files = dt.files;
+      if (files) for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (f && typeof f.path === 'string' && f.path) raw.push(f.path);
+      }
+    } catch (e) {}
+    try {
+      const items = dt.items;
+      if (items) for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it || typeof it.getAsFile !== 'function') continue;
+        const f = it.getAsFile();
+        if (f && typeof f.path === 'string' && f.path) raw.push(f.path);
+      }
+    } catch (e) {}
+    try {
+      const uri = dt.getData('text/uri-list') || '';
+      for (const line of uri.split(/\r?\n/)) {
+        const s = line.trim();
+        if (s && /^file:\/\//i.test(s)) raw.push(s);
+      }
+    } catch (e) {}
+    return externalDropPaths(raw);
+  }
+  function externalDropHasFiles(e) {
+    const types = e && e.dataTransfer && e.dataTransfer.types;
+    if (!types) return false;
+    if (typeof types.includes === 'function') return types.includes('Files');
+    if (typeof types.contains === 'function') return types.contains('Files');
+    for (let i = 0; i < types.length; i++) if (types[i] === 'Files') return true;
+    return false;
+  }
+  let externalDropSession = '';
+  let externalDropSig = '';
+  let externalDropAt = 0;
+  function claimExternalDrop(sessionId, paths) {
+    const now = Date.now();
+    const sig = paths.join('\n');
+    if (sessionId) {
+      if (sessionId === externalDropSession) return false;
+      externalDropSession = sessionId;
+      externalDropSig = sig;
+      externalDropAt = now;
+      return true;
+    }
+    if (sig && sig === externalDropSig && now - externalDropAt < 1500) return false;
+    externalDropSig = sig;
+    externalDropAt = now;
+    return true;
+  }
+  async function handleExternalFilesDropped(data, htmlPaths) {
+    let dnd = null;
+    try { dnd = await call('dnd.getPathsAsync'); } catch (e) {}
+    const sessionId = dnd && typeof dnd.sessionId === 'string' ? dnd.sessionId : '';
+    let paths = externalDropDndPaths(dnd);
+    if (!paths.length) paths = externalDropDataPaths(data);
+    if (!paths.length && Array.isArray(htmlPaths)) paths = externalDropPaths(htmlPaths);
     if (!paths.length) return;
+    if (!claimExternalDrop(sessionId, paths)) return;
     const all = await call('playlist.getAll');
     const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
     const active = lists.find((x) => x && x.isActive);
@@ -3281,12 +3357,26 @@
     showToast('Đã thêm ' + added + ' mục vào playlist', { ms: 2600 });
     if (guid === pl.guid || !pl.guid) schedulePlaylistReload({ playlistGuid: guid }, !pl.guid);
   }
-  on('window.filesDropped', (data) => {
-    handleExternalFilesDropped(data).catch((e) => {
+  function runExternalDrop(data, htmlPaths) {
+    handleExternalFilesDropped(data, htmlPaths).catch((e) => {
       console.error(e);
       showToast('Lỗi thêm file vào playlist', { err: true });
     });
-  });
+  }
+  on('window.filesDropped', (data) => { runExternalDrop(data); });
+  function onFileDragOver(e) {
+    if (!externalDropHasFiles(e)) return;
+    e.preventDefault();
+    try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+  }
+  window.addEventListener('dragenter', onFileDragOver, true);
+  window.addEventListener('dragover', onFileDragOver, true);
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (!e.dataTransfer) return;
+    const htmlPaths = externalDropHtmlPaths(e.dataTransfer);
+    runExternalDrop(null, htmlPaths);
+  }, true);
 
   async function initPlaylist() {
     await refreshPlaylistList();
