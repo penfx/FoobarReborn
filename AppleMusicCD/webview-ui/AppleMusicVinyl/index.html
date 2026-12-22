@@ -922,10 +922,112 @@
   }
   #miniCd .miniPct:empty { display: none; }
   #miniCd.dock .miniPct, #miniCd.out .miniPct { opacity: 0; }
+
+  /* ==== Album images: action-bar button + Liquid Glass slideshow modal ==== */
+  #iaImgsBtn { display: none; padding: 0 10px 0 4px; }
+  #iaImgsBtn.show { display: inline-flex; }
+  #iaImgsBtn .iaImgsThumb {
+    position: relative; width: 18px; height: 18px; border-radius: 6px; overflow: hidden; flex: none;
+    background: rgba(255,255,255,.12); box-shadow: 0 0 0 1px rgba(255,255,255,.28), 0 1px 3px rgba(0,0,0,.35);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  #iaImgsBtn .iaImgsThumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #iaImgsBtn .iaImgsThumb svg { width: 11px; height: 11px; opacity: .85; }
+  #iaImgsBtn:hover .iaImgsThumb { box-shadow: 0 0 0 1px rgba(255,255,255,.5), 0 1px 4px rgba(0,0,0,.4); }
+
+  #iaGallery {
+    position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
+    padding: 18px; box-sizing: border-box; opacity: 0; pointer-events: none;
+    background: rgba(6,6,10,.58); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+    transition: opacity .24s ease;
+  }
+  #iaGallery.open { opacity: 1; pointer-events: auto; }
+  #iaGallery .galCard {
+    position: relative; width: min(980px, 100%); height: min(680px, 100%); box-sizing: border-box;
+    display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; color: #fff;
+    background: linear-gradient(155deg, rgba(52,48,58,.72), rgba(18,17,22,.82));
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.22);
+    -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+    transform: scale(.96) translateY(8px); transition: transform .26s cubic-bezier(.2,.8,.2,1);
+  }
+  #iaGallery.open .galCard { transform: none; }
+  #iaGallery .galTop { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  #iaGallery .galCount {
+    flex: none; font-size: 11.5px; font-weight: 750; font-variant-numeric: tabular-nums; padding: 3px 9px; border-radius: 999px;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.16);
+  }
+  #iaGallery .galCap { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #iaGallery .galClose {
+    flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); cursor: pointer;
+    background: rgba(255,255,255,.10); color: #fff; font-size: 19px; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+    transition: background .15s ease;
+  }
+  #iaGallery .galClose:hover { background: rgba(255,255,255,.22); }
+  #iaGallery .galStage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: rgba(0,0,0,.22); }
+  #iaGallery .galImg {
+    position: absolute; max-width: calc(100% - 112px); max-height: calc(100% - 24px); object-fit: contain; border-radius: 8px;
+    box-shadow: 0 12px 36px rgba(0,0,0,.5); opacity: 0; transition: opacity .26s ease, transform .3s cubic-bezier(.2,.8,.2,1);
+    transform: translateX(0); user-select: none; -webkit-user-drag: none;
+  }
+  #iaGallery .galImg.show { opacity: 1; transform: translateX(0); }
+  #iaGallery .galImg.fromR { transform: translateX(36px); }
+  #iaGallery .galImg.fromL { transform: translateX(-36px); }
+  #iaGallery .galImg.toL { transform: translateX(-36px); opacity: 0; }
+  #iaGallery .galImg.toR { transform: translateX(36px); opacity: 0; }
+  #iaGallery .galSpin {
+    position: absolute; width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(255,255,255,.16); border-top-color: rgba(255,255,255,.85);
+    opacity: 0; transition: opacity .2s ease; pointer-events: none; animation: galSpin .8s linear infinite;
+  }
+  #iaGallery.loading .galSpin { opacity: 1; }
+  @keyframes galSpin { to { transform: rotate(360deg); } }
+  #iaGallery .galErr { position: absolute; font-size: 12.5px; color: rgba(255,255,255,.6); display: none; }
+  #iaGallery.err .galErr { display: block; }
+  #iaGallery .galNav {
+    position: absolute; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border-radius: 50%; cursor: pointer; z-index: 2;
+    border: 1px solid rgba(255,255,255,.2); color: #fff; font-size: 26px; line-height: 1; padding: 0 0 3px;
+    background: rgba(30,28,36,.55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    display: inline-flex; align-items: center; justify-content: center; transition: background .15s ease, transform .15s ease;
+  }
+  #iaGallery .galNav:hover { background: rgba(255,255,255,.2); }
+  #iaGallery .galNav.prev { left: 12px; }
+  #iaGallery .galNav.next { right: 12px; }
+  #iaGallery.single .galNav { display: none; }
+  #iaGallery .galStrip {
+    display: flex; gap: 8px; padding: 10px 14px 12px; overflow-x: auto; overflow-y: hidden; border-top: 1px solid rgba(255,255,255,.08);
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; justify-content: safe center;
+  }
+  #iaGallery .galStrip::-webkit-scrollbar { height: 5px; }
+  #iaGallery .galStrip::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
+  #iaGallery .galTh {
+    position: relative; flex: none; width: 58px; height: 58px; border-radius: 10px; overflow: hidden; cursor: pointer; padding: 0;
+    border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.08); opacity: .62; transition: opacity .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  #iaGallery .galTh:hover { opacity: .9; transform: translateY(-1px); }
+  #iaGallery .galTh.on { opacity: 1; border-color: transparent; box-shadow: 0 0 0 2px rgba(255,255,255,.95), 0 0 14px rgba(var(--accent-rgb), .7); }
+  #iaGallery .galTh img { width: 100%; height: 100%; object-fit: cover; display: block; }
 </style>
 </head>
 <body>
   <div id="bgLayer"><img id="bgArt" alt=""><div id="bgMesh"></div></div>
+<div id="iaGallery" aria-hidden="true" role="dialog" aria-label="Ảnh trong album">
+  <div class="galCard glass">
+    <div class="galTop">
+      <span class="galCount" id="galCount">1 / 1</span>
+      <span class="galCap" id="galCap"></span>
+      <button class="galClose" id="galClose" type="button" title="Đóng (Esc)">&#215;</button>
+    </div>
+    <div class="galStage" id="galStage">
+      <img class="galImg" id="galImgA" alt="" draggable="false">
+      <img class="galImg" id="galImgB" alt="" draggable="false">
+      <div class="galSpin"></div>
+      <div class="galErr">Không tải được ảnh này</div>
+      <button class="galNav prev" id="galPrev" type="button" title="Ảnh trước (&#8592;)">&#8249;</button>
+      <button class="galNav next" id="galNext" type="button" title="Ảnh sau (&#8594;)">&#8250;</button>
+    </div>
+    <div class="galStrip" id="galStrip"></div>
+  </div>
+</div>
 <div id="app">
   <aside id="side" class="glass">
     <div id="sideHead">
@@ -983,6 +1085,7 @@
               <div class="iaBtns">
                 <button id="iaPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>Phát cả album</button>
                 <button id="iaAddAll" class="iaBtn glass" type="button">+ Thêm vào Playlist</button>
+                <button id="iaImgsBtn" class="iaBtn glass" type="button" title="Xem ảnh trong album"><span class="iaImgsThumb" id="iaImgsThumb"></span><span id="iaImgsLbl">Ảnh</span></button>
               </div>
             </div>
           </div>
@@ -3234,6 +3337,8 @@
     if (ia.view === 'results') ia.lastResultsScroll = iaResults.scrollTop;
     showIaView('item');
     ia.item = null;
+    if (typeof closeIaGallery === 'function') closeIaGallery();
+    if (typeof iaImgsBtn !== 'undefined') iaImgsBtn.classList.remove('show');
     $('iaItemId').textContent = id;
     $('iaItemTitle').textContent = 'Đang tải...';
     $('iaItemCreator').textContent = '';
@@ -3269,6 +3374,7 @@
       files,
       tracks,
     };
+    item.images = iaCollectImages(realId, files);
     ia.item = item;
     if (typeof iaRegisterVariants === 'function') iaRegisterVariants(item);
     renderIaItem(file);
@@ -3291,6 +3397,7 @@
     $('iaItemSub').title = single ? ('Album chỉ có một định dạng (' + [...fmts].join(', ') + ') — dùng định dạng này cho mọi mức chất lượng') : ('Chất lượng: ' + iaQualityLabel(iaQuality));
     if (single && it.tracks.length) $('iaItemSub').textContent += ' · chỉ 1 định dạng';
     iaPlayAll.disabled = iaAddAll.disabled = !it.tracks.length;
+    iaRenderImgsBtn(it);
     iaTracks.innerHTML = '';
     if (!it.tracks.length) {
       iaTracks.appendChild(iaMsgEl(it.mediatype && it.mediatype !== 'audio' ? ('Mục này không phải audio (' + it.mediatype + ')') : 'Mục này không có file nhạc phát được'));
@@ -3483,6 +3590,189 @@
   }
   iaPlayAll.addEventListener('click', () => { if (ia.item) playIaTracks(ia.item.tracks, true); });
   iaAddAll.addEventListener('click', () => { if (ia.item) playIaTracks(ia.item.tracks, false); });
+
+  // ==== Album images (Archive.org metadata.files) + slideshow modal ====
+  const iaImgsBtn = $('iaImgsBtn'), iaImgsThumb = $('iaImgsThumb'), iaImgsLbl = $('iaImgsLbl');
+  const iaGallery = $('iaGallery'), galCount = $('galCount'), galCap = $('galCap'), galStrip = $('galStrip');
+  const galImgs = [$('galImgA'), $('galImgB')];
+  const gal = { list: [], idx: 0, open: false, cur: 0, seq: 0, albumId: '' };
+  const IA_IMG_EXT = /\.(jpe?g|png|webp|gif)$/i;
+  const IA_PHOTO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="M5 17l5-5 3.5 3.5 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+
+  function iaIsThumbDup(f) {
+    const base = String(f.name || '').split('/').pop();
+    return /^__ia_thumb\./i.test(base) || /_thumb\.[a-z0-9]+$/i.test(base) || /_itemimage\.[a-z0-9]+$/i.test(base)
+      || ['JPEG Thumb', 'Item Tile', 'Thumbnail'].includes(f.format) || /\.thumbs\//i.test(f.name || '');
+  }
+  function iaImageCaption(name) {
+    let s = String(name || '').split('/').pop().replace(IA_IMG_EXT, '');
+    s = s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s || String(name || '');
+  }
+  function iaImageKindRank(name) {
+    const b = String(name || '').split('/').pop().toLowerCase();
+    if (/(^|[^a-z])(front|cover|folder|jacket|bia|bìa)([^a-z]|$)/.test(b) && !/back/.test(b)) return 0;
+    if (/back|rear|tray/.test(b)) return 2;
+    if (/(^|[^a-z])(cd|disc|disk|label)([^a-z]|$)/.test(b)) return 3;
+    if (/booklet|book|inside|inlay|insert|scan|page/.test(b)) return 4;
+    return 1;
+  }
+  function iaNatCmp(a, b) {
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  }
+  function iaCollectImages(id, files) {
+    const all = (files || []).filter((f) => f && f.name && IA_IMG_EXT.test(f.name)
+      && !/spectrogram/i.test(f.name) && f.format !== 'Spectrogram');
+    let real = all.filter((f) => !iaIsThumbDup(f));
+    // Archive.org generates a small waveform PNG (derivative) per audio track: not an album photo.
+    const photos = real.filter((f) => !(f.source === 'derivative' && f.format === 'PNG'));
+    if (photos.length) real = photos;
+    else if (real.length && all.some((f) => /^__ia_thumb\.jpe?g$/i.test(String(f.name).split('/').pop()))) real = [];
+    if (!real.length) {
+      const tile = all.find((f) => /^__ia_thumb\.jpe?g$/i.test(String(f.name).split('/').pop()));
+      if (tile) real = [tile];
+    }
+    const seen = new Set();
+    const list = [];
+    for (const f of real) {
+      if (seen.has(f.name)) continue;
+      seen.add(f.name);
+      list.push({ name: f.name, url: iaFileUrl(id, f.name), caption: iaImageCaption(f.name), size: parseInt(f.size, 10) || 0, rank: iaImageKindRank(f.name) });
+    }
+    list.sort((a, b) => (a.rank - b.rank) || iaNatCmp(a.name, b.name));
+    // No explicit front/cover name: lead with the largest image (usually the cover scan).
+    if (list.length > 1 && !list.some((x) => x.rank === 0)) {
+      let big = 0;
+      for (let i = 1; i < list.length; i++) if (list[i].size > list[big].size) big = i;
+      if (big > 0) list.unshift(list.splice(big, 1)[0]);
+    }
+    return list.map((x) => ({ name: x.name, url: x.url, caption: x.caption }));
+  }
+
+  async function galImageSrc(url) {
+    try {
+      const d = await iaCoverDataUrl(url);
+      if (d) return d;
+    } catch (e) {}
+    return url; // last resort: let the <img> try the remote URL directly
+  }
+  function iaRenderImgsBtn(it) {
+    const imgs = (it && it.images) || [];
+    if (!imgs.length) { iaImgsBtn.classList.remove('show'); iaImgsThumb.innerHTML = ''; return; }
+    iaImgsLbl.textContent = 'Ảnh (' + imgs.length + ')';
+    iaImgsBtn.title = 'Xem ' + imgs.length + ' ảnh trong album';
+    iaImgsBtn.classList.add('show');
+    iaImgsThumb.innerHTML = IA_PHOTO_ICON;
+    const albumId = it.id;
+    const img = document.createElement('img');
+    img.alt = ''; img.decoding = 'async';
+    img.onload = () => { if (ia.item && ia.item.id === albumId) { iaImgsThumb.innerHTML = ''; iaImgsThumb.appendChild(img); } };
+    img.onerror = () => { img.remove(); };
+    galImageSrc(imgs[0].url).then((src) => { if (ia.item && ia.item.id === albumId) img.src = src; });
+  }
+
+  function galRenderStrip() {
+    galStrip.innerHTML = '';
+    gal.list.forEach((im, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'galTh' + (i === gal.idx ? ' on' : ''); b.title = im.caption;
+      const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.loading = 'lazy';
+      b.appendChild(img);
+      galImageSrc(im.url).then((src) => { img.src = src; });
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); galGo(i, i >= gal.idx ? 1 : -1); });
+      galStrip.appendChild(b);
+    });
+  }
+  function galSyncStrip() {
+    const ths = galStrip.children;
+    for (let i = 0; i < ths.length; i++) ths[i].classList.toggle('on', i === gal.idx);
+    const on = ths[gal.idx];
+    if (on && on.scrollIntoView) { try { on.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
+  }
+  async function galShow(i, dir) {
+    const im = gal.list[i];
+    if (!im) return;
+    const seq = ++gal.seq;
+    galCount.textContent = (i + 1) + ' / ' + gal.list.length;
+    galCap.textContent = im.caption;
+    galCap.title = im.name;
+    iaGallery.classList.remove('err');
+    const spinT = setTimeout(() => { if (seq === gal.seq) iaGallery.classList.add('loading'); }, 160);
+    const src = await galImageSrc(im.url);
+    const probe = new Image();
+    await new Promise((res) => { probe.onload = res; probe.onerror = res; probe.src = src; });
+    clearTimeout(spinT);
+    if (seq !== gal.seq || !gal.open) return;
+    iaGallery.classList.remove('loading');
+    const ok = probe.naturalWidth > 0;
+    if (!ok) { iaGallery.classList.add('err'); }
+    const next = galImgs[1 - gal.cur], prev = galImgs[gal.cur];
+    next.classList.remove('show', 'fromR', 'fromL', 'toL', 'toR');
+    if (ok) next.src = src; else next.removeAttribute('src');
+    if (dir) next.classList.add(dir > 0 ? 'fromR' : 'fromL');
+    void next.offsetWidth;
+    if (ok) next.classList.add('show');
+    next.classList.remove('fromR', 'fromL');
+    if (prev !== next && (prev.classList.contains('show') || prev.getAttribute('src'))) {
+      prev.classList.remove('show');
+      if (dir) prev.classList.add(dir > 0 ? 'toL' : 'toR');
+    }
+    gal.cur = 1 - gal.cur;
+    // Preload neighbours
+    const n = gal.list.length;
+    if (n > 1) { galImageSrc(gal.list[(i + 1) % n].url); galImageSrc(gal.list[(i - 1 + n) % n].url); }
+  }
+  function galGo(i, dir) {
+    const n = gal.list.length;
+    if (!n) return;
+    i = ((i % n) + n) % n;
+    if (i === gal.idx && galImgs[gal.cur].classList.contains('show')) return;
+    if (dir == null) dir = 1;
+    gal.idx = i;
+    galSyncStrip();
+    galShow(i, n > 1 ? dir : 0);
+  }
+  function galStep(d) { galGo(gal.idx + d, d); }
+  function openIaGallery(start) {
+    const it = ia.item;
+    if (!it || !it.images || !it.images.length) return;
+    gal.list = it.images; gal.albumId = it.id;
+    gal.idx = Math.max(0, Math.min(start || 0, gal.list.length - 1));
+    gal.open = true;
+    iaGallery.classList.toggle('single', gal.list.length <= 1);
+    iaGallery.classList.remove('err', 'loading');
+    for (const g of galImgs) { g.classList.remove('show', 'fromR', 'fromL', 'toL', 'toR'); g.removeAttribute('src'); }
+    galRenderStrip();
+    iaGallery.classList.add('open');
+    iaGallery.setAttribute('aria-hidden', 'false');
+    galShow(gal.idx, 0);
+    galSyncStrip();
+    try { $('galClose').focus({ preventScroll: true }); } catch (e) {}
+  }
+  function closeIaGallery() {
+    if (!gal.open) return;
+    gal.open = false; gal.seq++;
+    iaGallery.classList.remove('open', 'loading');
+    iaGallery.setAttribute('aria-hidden', 'true');
+    try { if (document.activeElement && iaGallery.contains(document.activeElement)) document.activeElement.blur(); } catch (e) {}
+  }
+  iaImgsBtn.addEventListener('click', () => openIaGallery(0));
+  $('galClose').addEventListener('click', (ev) => { ev.stopPropagation(); closeIaGallery(); });
+  $('galPrev').addEventListener('click', (ev) => { ev.stopPropagation(); galStep(-1); });
+  $('galNext').addEventListener('click', (ev) => { ev.stopPropagation(); galStep(1); });
+  iaGallery.addEventListener('click', (ev) => { if (!ev.target.closest('.galCard')) closeIaGallery(); });
+  iaGallery.addEventListener('dblclick', (ev) => ev.stopPropagation());
+  // While the slideshow is open it owns the keyboard: arrows navigate, Esc closes, nothing reaches playback shortcuts.
+  document.addEventListener('keydown', (ev) => {
+    if (!gal.open) return;
+    if (ev.key === 'Escape' || ev.key === 'Esc') closeIaGallery();
+    else if (ev.key === 'ArrowLeft') galStep(-1);
+    else if (ev.key === 'ArrowRight') galStep(1);
+    else if (ev.key === 'Home') galGo(0, -1);
+    else if (ev.key === 'End') galGo(gal.list.length - 1, 1);
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
 
   // ---- stage integration: cover art + palette via native http.get (base64, no CORS) ----
   const iaArtCache = new Map(); // coverUrl -> dataURL | null
