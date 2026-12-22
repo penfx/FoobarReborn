@@ -104,8 +104,10 @@
   #tonearm {
     position: absolute; pointer-events: none; overflow: visible;
     filter: drop-shadow(0 8px 14px rgba(0,0,0,.55));
-    z-index: 3;
+    z-index: 6;
+    transition: opacity .28s ease, transform .28s ease;
   }
+  #discWrap.dimmed + #tonearm { opacity: 0.12; transform: scale(0.96); }
   #armGroup { will-change: transform; }
 
   /* ---- Lyrics toggle pill (Liquid Glass) ---- */
@@ -1124,8 +1126,9 @@
       <div class="sheen"></div>
       <div class="hole"></div>
     </div>
-    <!-- Realistic audiophile tonearm overlaid at upper-right of the turntable -->
-    <svg id="tonearm" viewBox="0 0 160 280" aria-hidden="true">
+  </div>
+  <!-- Realistic audiophile tonearm overlaid at upper-right of the turntable (sibling of #discWrap so it stays above stage layers) -->
+  <svg id="tonearm" viewBox="-80 0 240 280" aria-hidden="true">
       <defs>
         <linearGradient id="armMetal" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stop-color="#8b8e96"/>
@@ -1167,8 +1170,7 @@
         <circle cx="116" cy="48" r="10.5" fill="url(#pivotCap)" stroke="#23252a" stroke-width="1.5"/>
         <circle cx="116" cy="48" r="3.2" fill="#2c2e34"/>
       </g>
-    </svg>
-  </div>
+  </svg>
 
 
   <!-- Mini buffering CD: appears at the lower-left of the main disc while a newly selected Archive.org track buffers, then docks into the main CD -->
@@ -1819,19 +1821,25 @@
     const cx = Math.round(W / 2) - Math.round(D * 0.04); // slight left offset so tonearm sits balanced on the right
     const cy = cdTop + Math.round(cdArea / 2);
 
-    discWrap.style.left = (cx - D / 2) + 'px';
-    discWrap.style.top = (cy - D / 2) + 'px';
+    const discLeft = cx - D / 2, discTop = cy - D / 2;
+    discWrap.style.left = discLeft + 'px';
+    discWrap.style.top = discTop + 'px';
     discWrap.style.width = D + 'px';
     discWrap.style.height = D + 'px';
     fallbackEl.firstChild.style.fontSize = Math.round(D * 0.22) + 'px';
 
-    // Position tonearm SVG cleanly at upper-right of disc
+    // Position tonearm SVG cleanly at upper-right of disc (sibling of #discWrap in #stage).
+    // viewBox is "-80 0 240 280": L=80 extra width on the left keeps the swung-in headshell unclipped;
+    // subtract L*scale from left so the pivot (116,48) stays at the exact same screen position.
     const armH = Math.round(D * 0.86);
-    const armW = Math.round(armH * (160 / 280));
-    tonearmEl.style.width = armW + 'px';
+    const armScale = armH / 280;
+    const armLeft = Math.round(D * 0.72);
+    const armTop = Math.round(-D * 0.03);
+    tonearmEl.style.width = (240 * armScale) + 'px';
     tonearmEl.style.height = armH + 'px';
-    tonearmEl.style.left = Math.round(D * 0.72) + 'px';
-    tonearmEl.style.top = Math.round(-D * 0.03) + 'px';
+    tonearmEl.style.left = (discLeft + armLeft - 80 * armScale) + 'px';
+    tonearmEl.style.top = (discTop + armTop) + 'px';
+    tonearmEl.style.transformOrigin = ((D / 2 - armLeft + 80 * armScale) + 'px ' + (D / 2 - armTop) + 'px');
 
     // Lyrics overlay sits neatly over the disc area
     lyricsOverlay.style.left = '4px';
