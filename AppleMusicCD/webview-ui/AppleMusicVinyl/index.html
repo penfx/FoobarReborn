@@ -3027,6 +3027,41 @@
   });
   on('playlist.changed', () => schedulePlaylistReload(null, true));
 
+  // ---------- files/folders dropped from Finder (foo_js_panel WKWebView bridge) ----------
+  async function handleExternalFilesDropped(data) {
+    const raw = Array.isArray(data) ? data : (data && Array.isArray(data.paths) ? data.paths : (data && data.path ? [data.path] : []));
+    const paths = [];
+    const seen = new Set();
+    for (const item of raw) {
+      let p = typeof item === 'string' ? item : (item && (item.path || item.url)) || '';
+      if (typeof p !== 'string') continue;
+      p = p.trim();
+      if (/^file:\/\//i.test(p)) { try { p = decodeURIComponent(p.replace(/^file:\/\//i, '')); } catch (e) { p = p.replace(/^file:\/\//i, ''); } }
+      if (!p || p.charAt(0) !== '/' || p.indexOf('\0') >= 0) continue;
+      const base = p.split('/').pop() || '';
+      if (base === '.DS_Store' || base.indexOf('._') === 0) continue;
+      if (seen.has(p)) continue;
+      seen.add(p); paths.push(p);
+    }
+    if (!paths.length) return;
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    const active = lists.find((x) => x && x.isActive);
+    const guid = (active && active.guid) || pl.guid;
+    if (!guid) { showToast('Không tìm thấy playlist để thêm', { err: true }); return; }
+    const r = await call('playlist.addPaths', { playlistGuid: guid, paths });
+    const added = r && typeof r.addedCount === 'number' ? r.addedCount : (r ? paths.length : 0);
+    if (!r || added <= 0) { showToast('Không thêm được file vào playlist', { err: true }); return; }
+    showToast('Đã thêm ' + added + ' mục vào playlist', { ms: 2600 });
+    if (guid === pl.guid || !pl.guid) schedulePlaylistReload({ playlistGuid: guid }, !pl.guid);
+  }
+  on('window.filesDropped', (data) => {
+    handleExternalFilesDropped(data).catch((e) => {
+      console.error(e);
+      showToast('Lỗi thêm file vào playlist', { err: true });
+    });
+  });
+
   async function initPlaylist() {
     await refreshPlaylistList();
     await loadPlaylistRows();
