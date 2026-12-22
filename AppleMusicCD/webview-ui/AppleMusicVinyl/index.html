@@ -3162,6 +3162,7 @@
 
   // ======================= Archive.org online music =======================
   const IA_PL_NAME = 'Archive.org';
+  const IA_ADD_PL_NAME = 'Danh sách Archive.org';
   const sideTabsEl = $('sideTabs');
   const iaPanel = $('iaPanel'), iaSearch = $('iaSearch'), iaClear = $('iaClear'), iaChips = $('iaChips');
   const iaResultsView = $('iaResultsView'), iaResults = $('iaResults');
@@ -3847,7 +3848,7 @@ if __name__ == '__main__':
   // ---- state ----
   const ia = {
     tab: 'lib', view: 'results', seq: 0, query: '', page: 1, total: 0, docs: [],
-    item: null, lastResultsScroll: 0, busy: false,
+    item: null, lastResultsScroll: 0, busy: false, addBusy: false,
     filters: { cd: false, album: false }, resultsDirty: false,
   };
 
@@ -4291,7 +4292,8 @@ if __name__ == '__main__':
     const single = it.tracks.length > 0 && it.tracks.every((t) => (t.variants || 1) <= 1) && fmts.size <= 1;
     $('iaItemSub').title = single ? ('Album chỉ có một định dạng (' + [...fmts].join(', ') + ') — dùng định dạng này cho mọi mức chất lượng') : ('Chất lượng: ' + iaQualityLabel(iaQuality));
     if (single && it.tracks.length) $('iaItemSub').textContent += ' · chỉ 1 định dạng';
-    iaPlayAll.disabled = iaAddAll.disabled = !it.tracks.length;
+    iaPlayAll.disabled = !it.tracks.length;
+    if (!ia.addBusy) iaResetAddBtn(); else iaAddAll.disabled = true;
     iaRenderImgsBtn(it);
     iaTracks.innerHTML = '';
     if (!it.tracks.length) {
@@ -4388,12 +4390,28 @@ if __name__ == '__main__':
   iaClear.addEventListener('click', () => { iaSearch.value = ''; iaClear.classList.remove('show'); iaSearch.focus(); });
 
   // ---- foobar2000 playlist "Archive.org" ----
+  const IA_ADD_LABEL = '+ Thêm vào Playlist';
+  let iaAddTimer = 0;
+  function iaResetAddBtn() {
+    if (iaAddTimer) { clearTimeout(iaAddTimer); iaAddTimer = 0; }
+    iaAddAll.textContent = IA_ADD_LABEL;
+    iaAddAll.disabled = !(ia.item && ia.item.tracks.length) || ia.addBusy;
+  }
   async function ensureArchivePlaylist() {
     const all = await call('playlist.getAll');
     const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
     const found = lists.find((x) => x && x.name === IA_PL_NAME && !x.isAutoplaylist && !x.isLocked);
     if (found) return found.guid;
     const c = await call('playlist.create', { name: IA_PL_NAME });
+    return c && c.guid ? c.guid : '';
+  }
+  // Dedicated persistent playlist for "+ Thêm vào Playlist" (never used for playback or cleared).
+  async function ensureIaAddPlaylist() {
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    const found = lists.find((x) => x && x.name === IA_ADD_PL_NAME && !x.isAutoplaylist && !x.isLocked);
+    if (found) return found.guid;
+    const c = await call('playlist.create', { name: IA_ADD_PL_NAME });
     return c && c.guid ? c.guid : '';
   }
   async function readPlaylistPaths(guid) {
@@ -4464,18 +4482,81 @@ if __name__ == '__main__':
     return call(sequential ? 'playlist.addPathsSequential' : 'playlist.addPaths', { playlistGuid: guid, paths: list.map((x) => x.path) });
   }
 
+  async function addIaAlbumToPlaylist(it, tracks) {
+    if (!it || !tracks || !tracks.length || ia.addBusy) return false;
+    ia.addBusy = true;
+    if (iaAddTimer) { clearTimeout(iaAddTimer); iaAddTimer = 0; }
+    iaAddAll.disabled = true;
+    iaAddAll.textContent = 'Đang thêm...';
+    let ok = false;
+    try {
+      iaSetFoot('Đang thêm ' + tracks.length + ' bài vào playlist “' + IA_ADD_PL_NAME + '”...');
+      rememberIaTracks(it, tracks);
+      if (typeof iaRegisterVariants === 'function') iaRegisterVariants(it);
+      const guid = await ensureIaAddPlaylist();
+      if (!guid) {
+        iaSetFoot('Không tạo được playlist “' + IA_ADD_PL_NAME + '”', true);
+        if (typeof showToast === 'function') showToast('Không tạo được playlist “' + IA_ADD_PL_NAME + '”', { err: true });
+        return false;
+      }
+      // Append to the end of the dedicated persistent playlist through the local .m3u8 helper
+      // (sequential order, no Processing Files probing; existing tracks are kept).
+      const before = (await readPlaylistPaths(guid)).length;
+      const r = await addTracksSmart(guid, tracks.map((t) => ({ path: t.url, duration: t.duration, title: t.title })), true);
+      const after = (await readPlaylistPaths(guid)).length;
+      // Trust the real playlist growth (the bridge may omit addedCount on fallback paths).
+      const added = after > before ? after - before : (r && r.addedCount ? r.addedCount : 0);
+      if (!added) {
+        iaSetFoot('Không thêm được bài nào vào playlist “' + IA_ADD_PL_NAME + '”', true);
+        if (typeof showToast === 'function') showToast('Không thêm được bài nào vào playlist “' + IA_ADD_PL_NAME + '”', { err: true });
+        return false;
+      }
+      ok = true;
+      const msg = 'Đã thêm ' + added + ' bài vào playlist “' + IA_ADD_PL_NAME + '”';
+      iaSetFoot(msg);
+      if (typeof showToast === 'function') showToast(msg, { ms: 2600 });
+      iaAddAll.textContent = 'Đã thêm ✓';
+      // Show the dedicated playlist in the left panel (panel selection only; no setActive, no playback change),
+      // unless the favourites view is active.
+      try {
+        if (typeof refreshPlaylistList === 'function') await refreshPlaylistList();
+        const favShowing = typeof favMode !== 'undefined' && favMode;
+        if (!favShowing && typeof pl !== 'undefined' && pl) {
+          pl.guid = guid;
+          pl.selected = -1;
+          if (typeof plList !== 'undefined' && plList) plList.scrollTop = 0;
+          if (typeof refreshPlaylistList === 'function') await refreshPlaylistList();
+          if (typeof loadPlaylistRows === 'function') await loadPlaylistRows();
+        }
+      } catch (e) {}
+      return true;
+    } catch (e) {
+      const msg = 'Lỗi thêm vào playlist “' + IA_ADD_PL_NAME + '”: ' + ((e && e.message) || e || '');
+      iaSetFoot(msg, true);
+      if (typeof showToast === 'function') showToast(msg, { err: true, ms: 4200 });
+      return false;
+    } finally {
+      ia.addBusy = false;
+      if (ok && ia.item === it) {
+        iaAddAll.disabled = true;
+        iaAddTimer = setTimeout(() => { iaAddTimer = 0; if (!ia.addBusy) iaResetAddBtn(); }, 1500);
+      } else {
+        iaResetAddBtn();
+      }
+    }
+  }
+
   async function playIaTracks(tracks, play) {
     const it = ia.item;
     if (!it || !tracks.length) return;
+    if (!play) {
+      // "Thêm vào Playlist": append the album to the dedicated foobar2000 playlist "Danh sách Archive.org".
+      await addIaAlbumToPlaylist(it, tracks);
+      return;
+    }
     rememberIaTracks(it, it.tracks);
     if (typeof iaRegisterVariants === 'function') iaRegisterVariants(it);
     const all = it.tracks;
-    if (!play) {
-      // "Thêm vào Playlist": keep the album in the JS queue only; never hand https:// URLs to foobar2000.
-      if (!activeArchiveQueue) aqSetQueue(all.map((t) => aqItemFromIa(t, it)), 0, it.title);
-      iaSetFoot('Đã đưa ' + all.length + ' bài vào hàng đợi Archive.org — bấm một bài để phát (tải về máy trước, không hiện Processing Files)');
-      return;
-    }
     let idx = all.indexOf(tracks[0]);
     if (idx < 0) idx = all.findIndex((t) => iaKey(t.url) === iaKey(tracks[0].url));
     if (idx < 0) idx = 0;
