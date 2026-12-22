@@ -1,0 +1,12 @@
+AppleMusicCD — cài skin cho foobar2000 macOS (Panels UI reborn)
+
+1. Chép nguyên thư mục  AppleMusicCD  vào:
+   /Users/utninh/Library/foobar2000-v2/foo_ui_panels/
+   (kết quả: /Users/utninh/Library/foobar2000-v2/foo_ui_panels/AppleMusicCD/main.txt)
+   Nếu thư mục đó không có, xem đường dẫn "skins folder" trong Preferences › Display › Panels UI (reborn) › General.
+2. Mở foobar2000 › Preferences › Display › Panels UI (reborn) › General, chọn skin AppleMusicCD
+   (main script: main.txt).
+3. Cần cài thêm component JS Panel (foo_js_panel, cùng tác giả với Panels UI reborn) để có
+   đĩa CD, badge bitrate và đồng hồ VU analog. Không có JS Panel thì vùng bên phải tự hiện
+   panel Album Art + Peakmeter gốc của Panels UI, thanh dưới vẫn hiện codec/bitrate/sample rate/bit depth.
+4. preview.png chỉ là ảnh minh hoạ bố cục (dựng bằng PIL), không phải ảnh chụp từ foobar2000.

@@ -1,0 +1,9 @@
+// AppleMusicCD — Apple Music style Liquid Glass skin for Panels UI (reborn) on foobar2000 macOS.
+// Full-window Web Panel "Stage" (foo_js_panel's macOS WebKit web view) showing the template
+// <profile>/webview-ui/AppleMusicVinyl/index.html: one seamless dynamic album-color ambient background with
+// a Liquid Glass playlist panel (left), the spinning vinyl picture disc + tonearm, track info + seekbar,
+// Liquid Glass player card with seekbar, transport + volume controls, and Liquid Glass VU meters (right column). No bottom bar.
+
+$drawrect(0,0,%_width%,%_height%,brushcolor-20-20-23 pencolor-null)
+
+$panel(Stage,Web Panel,0,0,%_width%,%_height%)
