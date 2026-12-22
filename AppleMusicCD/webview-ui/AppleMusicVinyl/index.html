@@ -842,6 +842,15 @@
 
   .badge.upgBadge { color: #fde68a; border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.14); }
 
+  /* ==== local-first loading pill ==== */
+  .badge.aqPill { display: inline-flex; align-items: center; gap: 6px; color: #e0f2fe; border-color: rgba(125,211,252,.45); background: rgba(125,211,252,.14); }
+  .aqPill .aqBar { display: inline-block; width: 46px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; position: relative; }
+  .aqPill .aqBar i { display: block; height: 100%; width: 0; border-radius: 3px; background: #7dd3fc; transition: width .2s linear; }
+  .aqPill .aqBar.indet i { width: 40%; animation: aqIndet 1.1s ease-in-out infinite; }
+  @keyframes aqIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+  .iaTrk.aqLoading, .favRow.aqLoading { background: rgba(125,211,252,.12); box-shadow: inset 0 0 0 1px rgba(125,211,252,.35); }
+  .iaTrk.aqLoading .tt::after, .favRow.aqLoading .tt::after { content: ' ⏳'; }
+
 </style>
 </head>
 <body>
@@ -1814,7 +1823,14 @@
   });
   on('playback:stateChanged', () => syncAll());
   on('playback:paused', () => syncAll());
-  on('playback:stopped', (e) => { if (e && e.reason === 'starting_another') return; syncAll(); });
+  on('playback:stopped', (e) => {
+    if (e && e.reason === 'starting_another') return;
+    if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+      const qi = activeArchiveQueue.index;
+      setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
+    }
+    syncAll();
+  });
   on('playback:starting', () => syncAll());
   on('playback:edited', () => syncAll(true));
 
@@ -2345,6 +2361,19 @@
 
   async function playRow(index) {
     if (!pl.guid) return;
+    const row = pl.rows[index];
+    const rp = row ? String(row.absolutePath || row.path || '') : '';
+    if (row && (isBufPath(rp) || /^https?:\/\//i.test(rp))) {
+      const items = pl.rows.map((r) => {
+        const p = String(r.absolutePath || r.path || '');
+        const u = getOriginalUrl(p);
+        if (isRemotePath(u)) return { url: u, title: r.title, artist: r.artist, album: r.album, duration: r.duration || 0 };
+        return { url: '', local: p + (r.subsong ? '|subsong:' + r.subsong : ''), title: r.title, artist: r.artist, album: r.album, duration: r.duration || 0 };
+      });
+      aqSetQueue(items, index, 'Playlist');
+      await aqPlayIndex(index);
+      return;
+    }
     if (typeof bufPlayPlaylistRow === 'function') { await bufPlayPlaylistRow(pl.guid, index); return; }
     await call('playlist.playTrack', { playlistGuid: pl.guid, index });
   }
@@ -2512,8 +2541,14 @@
   on('playback:orderChanged', () => syncOrder());
 
   btnPlay.addEventListener('click', () => call('playback.playOrPause'));
-  btnPrev.addEventListener('click', () => { if (typeof bufStep === 'function') bufStep(-1); else call('playback.previous'); });
-  btnNext.addEventListener('click', () => { if (typeof bufStep === 'function') bufStep(1); else call('playback.next'); });
+  btnPrev.addEventListener('click', async () => {
+    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(-1))) call('playback.previous'); return; }
+    if (typeof bufStep === 'function') bufStep(-1); else call('playback.previous');
+  });
+  btnNext.addEventListener('click', async () => {
+    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) call('playback.next'); return; }
+    if (typeof bufStep === 'function') bufStep(1); else call('playback.next');
+  });
   btnShuffle.addEventListener('click', async () => {
     const sh = /^shuffle|^random/.test(order.name);
     const target = sh ? (order.beforeShuffle && !/^shuffle|^random/.test(order.beforeShuffle) ? order.beforeShuffle : 'default') : 'shuffle-tracks';
@@ -3299,38 +3334,24 @@
 
   async function playIaTracks(tracks, play) {
     const it = ia.item;
-    if (!it || !tracks.length || ia.busy) return;
-    ia.busy = true;
-    iaPlayAll.disabled = iaAddAll.disabled = true;
-    try {
-      iaSetFoot(play ? 'Đang mở luồng Archive.org...' : 'Đang thêm vào playlist Archive.org...');
-      rememberIaTracks(it, it.tracks);
-      const guid = await ensureArchivePlaylist();
-      if (!guid) { iaSetFoot('Không tạo được playlist Archive.org', true); return; }
-      let paths = await readPlaylistPaths(guid);
-      const have = new Set(paths.map(iaKey));
-      const missing = tracks.filter((t) => !have.has(iaKey(t.url)));
-      if (missing.length) {
-        const r = await addTracksSmart(guid, missing.map((t) => ({ path: t.url, duration: t.duration, title: t.title })), false);
-        if (!r || !r.addedCount) { iaSetFoot('foobar2000 không mở được link Archive.org', true); return; }
-        paths = await readPlaylistPaths(guid);
-      }
-      if (!play) {
-        iaSetFoot('Đã thêm ' + tracks.length + ' bài vào playlist “Archive.org”' + (missing.length < tracks.length ? ' (' + (tracks.length - missing.length) + ' bài đã có sẵn)' : ''));
-        return;
-      }
-      const wantKey = iaKey(tracks[0].url);
-      let idx = paths.findIndex((p) => iaKey(p) === wantKey);
-      if (idx < 0) idx = paths.findIndex((p) => { const k = iaKey(p); return k && (k.indexOf(wantKey) === 0 || wantKey.indexOf(k) === 0); });
-      if (idx < 0) { iaSetFoot('Không tìm thấy bài trong playlist Archive.org', true); return; }
-      if (typeof bufPlayPlaylistRow === 'function') await bufPlayPlaylistRow(guid, idx);
-      else await call('playlist.playTrack', { playlistGuid: guid, index: idx });
-      iaSetFoot('Đang phát: ' + tracks[0].title);
-      setTimeout(updateIaPlayingMarks, 400);
-    } finally {
-      ia.busy = false;
-      iaPlayAll.disabled = iaAddAll.disabled = !(ia.item && ia.item.tracks.length);
+    if (!it || !tracks.length) return;
+    rememberIaTracks(it, it.tracks);
+    if (typeof iaRegisterVariants === 'function') iaRegisterVariants(it);
+    const all = it.tracks;
+    if (!play) {
+      // "Thêm vào Playlist": keep the album in the JS queue only; never hand https:// URLs to foobar2000.
+      if (!activeArchiveQueue) aqSetQueue(all.map((t) => aqItemFromIa(t, it)), 0, it.title);
+      iaSetFoot('Đã đưa ' + all.length + ' bài vào hàng đợi Archive.org — bấm một bài để phát (tải về máy trước, không hiện Processing Files)');
+      return;
     }
+    let idx = all.indexOf(tracks[0]);
+    if (idx < 0) idx = all.findIndex((t) => iaKey(t.url) === iaKey(tracks[0].url));
+    if (idx < 0) idx = 0;
+    aqSetQueue(all.map((t) => aqItemFromIa(t, it)), idx, it.title);
+    iaSetFoot('Đang chuẩn bị: ' + all[idx].title);
+    await aqPlayIndex(idx);
+    iaSetFoot('Đang phát: ' + all[idx].title);
+    setTimeout(updateIaPlayingMarks, 400);
   }
   iaPlayAll.addEventListener('click', () => { if (ia.item) playIaTracks(ia.item.tracks, true); });
   iaAddAll.addEventListener('click', () => { if (ia.item) playIaTracks(ia.item.tracks, false); });
@@ -3601,8 +3622,17 @@
       const guid = await findFavPlaylist(create !== false);
       if (!guid) return '';
       await call('playlist.clear', { playlistGuid: guid });
-      const paths = favorites.map(favPlayablePath).filter(Boolean);
-      if (paths.length) await addTracksSmart(guid, favorites.map((f) => ({ path: favPlayablePath(f), duration: f.duration, title: f.title })), true);
+      const items = [];
+      for (const f of favorites) {
+        const pth = favPlayablePath(f);
+        if (!pth) continue;
+        if (f.source === 'archive' || isRemotePath(pth)) {
+          if (await bufIsReady(pth)) { const cp = bufCachePathFor(pth); bufRemember(pth, cp, bufMetaForUrl(pth)); items.push({ path: bufNormPath(cp) }); }
+          continue;
+        }
+        items.push({ path: pth, duration: f.duration, title: f.title });
+      }
+      if (items.length) await call('playlist.addPathsSequential', { playlistGuid: guid, paths: items.map((x) => x.path) });
       return guid;
     } finally {
       favSyncing = false;
@@ -3732,25 +3762,18 @@
 
   let favPlayBusy = false;
   async function playFavorite(f) {
-    if (!f || favPlayBusy) return;
-    favPlayBusy = true;
-    try {
-      if (f.source === 'archive' || isRemotePath(f.path)) {
-        const k = iaKey(f.path);
-        if (!archiveMetaFor(f.path)) {
-          archiveMetaByUrl[k] = { title: f.title, artist: f.artist, album: f.album, year: '', coverUrl: f.coverUrl || (f.archiveIdentifier ? iaThumbUrl(f.archiveIdentifier) : ''), identifier: f.archiveIdentifier || '', format: f.format || '', at: Date.now() };
-          saveArchiveMeta();
-        }
+    if (!f) return;
+    const remote = f.source === 'archive' || isRemotePath(f.path);
+    if (remote) {
+      const k = iaKey(f.path);
+      if (!archiveMetaFor(f.path)) {
+        archiveMetaByUrl[k] = { title: f.title, artist: f.artist, album: f.album, year: '', coverUrl: f.coverUrl || (f.archiveIdentifier ? iaThumbUrl(f.archiveIdentifier) : ''), identifier: f.archiveIdentifier || '', format: f.format || '', at: Date.now() };
+        saveArchiveMeta();
       }
-      const guid = await syncFavPlaylist(true);
-      if (!guid) { favFootL.textContent = 'Không tạo được playlist “Yêu thích”'; favFootL.classList.add('err'); return; }
-      const r = await call('playlist.getTracks', { playlistGuid: guid, start: 0, count: 5000, fields: ['path', 'absolutePath', 'subsong'] });
-      const rows = r && Array.isArray(r.tracks) ? r.tracks : [];
-      const idx = rows.findIndex((t) => favKeyOf(t.path, t.absolutePath, t.subsong) === f.key);
-      if (idx < 0) { favFootL.textContent = 'Không mở được bài này trong playlist “Yêu thích”'; favFootL.classList.add('err'); return; }
-      if (typeof bufPlayPlaylistRow === 'function') await bufPlayPlaylistRow(guid, idx);
-      else await call('playlist.playTrack', { playlistGuid: guid, index: idx });
-    } finally { favPlayBusy = false; }
+    }
+    const idx = favorites.indexOf(f);
+    aqSetQueue(favorites.map(aqItemFromFav), Math.max(0, idx), 'Yêu thích');
+    await aqPlayIndex(Math.max(0, idx));
   }
   favPlayAll.addEventListener('click', async () => {
     if (!favorites.length) return;
@@ -4220,6 +4243,7 @@
   // Ordered list around the playing track: [{ path, url, index, title, ... }]
   async function bufSequence() {
     if (!track || state === 'stopped') return null;
+    if (typeof aqBufSequence === 'function') { const qs = aqBufSequence(); if (qs) return qs; }
     const curRaw = String(track.absolutePath || track.path || track.handle || '');
     const curUrl = getOriginalUrl(curRaw);
     const curK = isRemotePath(curUrl) ? iaKey(curUrl) : '';
@@ -4327,6 +4351,7 @@
     return true;
   }
   async function bufSubstitute() {
+    return; // local-first queue handles playback; do not rewrite playlists
     if (bufSubBusy) return;
     bufSubBusy = true;
     try {
@@ -4345,7 +4370,7 @@
           const k = iaKey(orig);
           const gone = !(await bufFileOk(bufNormPath(p)));
           if (gone) {
-            if (gone) await bufReplaceRow(guid, i, orig);
+            // never re-add the remote URL (would trigger Processing Files); drop nothing, just leave it
           }
           continue;
         }
@@ -4724,6 +4749,248 @@
     }
   }
   setInterval(() => { upgCheckReady().catch(() => {}); }, 1500);
+
+
+  // ======================= Local-first Archive.org queue (no https:// ever passed to playlist.addPaths) =======================
+  // Every Archive.org track is downloaded with curl into /tmp/amv-buffer-cache first; foobar2000 only
+  // ever receives the local cached file, so its native "Processing Files" dialog is not triggered.
+  let activeArchiveQueue = null;   // { items: [{ url, title, artist, album, duration, size, identifier, coverUrl, local }], index, name }
+  let playRequestId = 0;
+  let aqCurlOk = null;             // null unknown, true/false
+  const aqJobs = new Map();        // urlKey -> Promise<cachePath|null>
+
+  async function aqSpawnAvailable() {
+    if (aqCurlOk !== null) return aqCurlOk;
+    const r = await call('file.exists', { path: '/usr/bin/curl' });
+    aqCurlOk = !!(r && (r.exists === true || r === true));
+    return aqCurlOk;
+  }
+
+  // Download url into cache (deduplicated). onProgress(got, total).
+  function aqDownload(url, expectedSize, onProgress, reqId) {
+    const k = iaKey(url);
+    if (aqJobs.has(k)) {
+      const p = aqJobs.get(k);
+      if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
+      return p;
+    }
+    const job = (async () => {
+      if (await bufIsReady(url)) return bufCachePathFor(url);
+      const cp = bufCachePathFor(url);
+      const name = bufBase(cp);
+      bufRunning.set(k, { url, cachePath: cp });
+      bufPaintIndicators();
+      const sp = await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url] });
+      if (!sp) { bufRunning.delete(k); aqCurlOk = false; return null; }
+      const started = Date.now();
+      let lastSize = -1, lastChange = Date.now();
+      while (Date.now() - started < 1800000) {
+        await new Promise((r) => setTimeout(r, 200));
+        if (await bufFileOk(cp)) {
+          bufRunning.delete(k);
+          bufReady.add(name);
+          bufRemember(url, cp, bufMetaForUrl(url));
+          bufPaintIndicators();
+          return cp;
+        }
+        const pi = await call('file.getInfo', { path: cp + '.part' });
+        const sz = pi && pi.exists ? pi.size : -1;
+        if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); }
+        if (Date.now() - lastChange > 60000) break;
+      }
+      bufRunning.delete(k);
+      return null;
+    })().finally(() => { aqJobs.delete(k); bufPump(); });
+    aqJobs.set(k, job);
+    if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
+    return job;
+  }
+  function aqWatchProgress(url, expectedSize, onProgress, reqId) {
+    const cp = bufCachePathFor(url);
+    const tick = async () => {
+      if (reqId !== undefined && reqId !== playRequestId) return;
+      if (await bufFileOk(cp)) { onProgress(1, 1); return; }
+      const pi = await call('file.getInfo', { path: cp + '.part' });
+      onProgress(pi && pi.exists ? pi.size : 0, expectedSize || 0);
+      if (aqJobs.has(iaKey(url))) setTimeout(tick, 200);
+    };
+    setTimeout(tick, 200);
+  }
+
+  // ---- loading UI ----
+  function aqPill() {
+    let p = document.getElementById('aqPill');
+    if (!p) {
+      p = document.createElement('span');
+      p.id = 'aqPill';
+      p.className = 'badge aqPill';
+      p.innerHTML = '<span class="aqTxt"></span><span class="aqBar"><i></i></span>';
+    }
+    return p;
+  }
+  function aqShowLoading(text, frac) {
+    const p = aqPill();
+    p.querySelector('.aqTxt').textContent = text;
+    const bar = p.querySelector('.aqBar');
+    const i = bar.querySelector('i');
+    if (frac >= 0) { bar.classList.remove('indet'); i.style.width = Math.round(Math.min(1, frac) * 100) + '%'; }
+    else { bar.classList.add('indet'); i.style.width = ''; }
+    if (p.parentNode !== badgesEl) badgesEl.insertBefore(p, badgesEl.firstChild);
+    if (typeof setBadgeFonts === 'function') setBadgeFonts();
+    p.style.height = ''; p.style.lineHeight = '';
+  }
+  function aqHideLoading() { const p = document.getElementById('aqPill'); if (p) p.remove(); }
+  function aqMarkRow(url, on) {
+    for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+      const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
+      const hit = on && t && (t.names || [t.name]).some((n) => iaKey(iaFileUrl(ia.item.id, n)) === iaKey(url)) ;
+      el.classList.toggle('aqLoading', !!hit);
+    }
+    for (const el of favList.querySelectorAll('.favRow')) {
+      el.classList.toggle('aqLoading', !!(on && el._bufUrl && iaKey(el._bufUrl) === iaKey(url)));
+    }
+  }
+
+  // Choose: target if cached; otherwise smallest fast variant (or target) to download first.
+  async function aqPlanStart(url) {
+    const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(url) : null;
+    const target = plan ? plan.target : { url, size: 0 };
+    if (await bufIsReady(target.url)) return { url: target.url, target: target.url, cached: true, size: iaNum(target.size) };
+    let start = target;
+    if (plan && plan.list) {
+      const small = iaPickVariant(plan.list, 'light');
+      if (small && iaKey(small.url) !== iaKey(target.url) && (!iaNum(target.size) || !iaNum(small.size) || iaNum(small.size) < iaNum(target.size))) start = small;
+    }
+    if (iaKey(start.url) !== iaKey(target.url) && await bufIsReady(start.url)) return { url: start.url, target: target.url, cached: true, size: iaNum(start.size), upgrade: true };
+    return { url: start.url, target: target.url, cached: false, size: iaNum(start.size), upgrade: iaKey(start.url) !== iaKey(target.url) };
+  }
+
+  // Put exactly one local file into the Archive.org playlist and play it.
+  async function aqPlayLocalFile(cp, item) {
+    const guid = await ensureArchivePlaylist();
+    if (!guid) return false;
+    const path = bufNormPath(cp);
+    await call('playlist.clear', { playlistGuid: guid });
+    const r = await call('playlist.addPaths', { playlistGuid: guid, paths: [path] });
+    if (!r || !r.addedCount) return false;
+    await call('playlist.setActive', { playlistGuid: guid });
+    await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
+    return true;
+  }
+
+  function aqSetQueue(items, index, name) {
+    activeArchiveQueue = { items: items.map((x) => Object.assign({}, x)), index, name: name || 'Archive.org' };
+  }
+  function aqItemFromIa(t, it) {
+    return { url: t.url, title: t.title, artist: t.artist || it.creator || '', album: t.album || it.guessAlbum || it.title || '', duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
+  }
+  function aqItemFromFav(f) {
+    const remote = f.source === 'archive' || isRemotePath(f.path);
+    return { url: remote ? f.path : '', local: remote ? '' : favPlayablePath(f), title: f.title, artist: f.artist, album: f.album, duration: f.duration || 0, size: f.size || 0, identifier: f.archiveIdentifier || '', coverUrl: f.coverUrl || '' };
+  }
+
+  // Play queue item index through the local cache. Returns true if handled.
+  async function aqPlayIndex(index, opts) {
+    const q = activeArchiveQueue;
+    if (!q || index < 0 || index >= q.items.length) return false;
+    const item = q.items[index];
+    q.index = index;
+    const reqId = ++playRequestId;
+    if (item.local) {
+      // local library file inside a mixed favourites queue
+      const guid = await ensureArchivePlaylist();
+      if (!guid) return false;
+      await call('playlist.clear', { playlistGuid: guid });
+      await call('playlist.addPaths', { playlistGuid: guid, paths: [item.local] });
+      await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
+      return true;
+    }
+    const url = item.url;
+    if (!archiveMetaFor(url)) {
+      archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
+      saveArchiveMeta();
+    }
+    const plan = await aqPlanStart(url);
+    if (reqId !== playRequestId) return true;
+    let cp = null;
+    if (plan.cached) {
+      cp = bufCachePathFor(plan.url);
+    } else {
+      if (!(await aqSpawnAvailable())) return aqFallbackRemote(item, reqId);
+      aqMarkRow(url, true);
+      aqShowLoading('⏳ Đang đệm bài…', plan.size ? 0 : -1);
+      cp = await aqDownload(plan.url, plan.size, (got, total) => {
+        if (reqId !== playRequestId) return;
+        if (total > 0 && got <= total) aqShowLoading('⏳ Đang đệm bài… ' + Math.round((got / total) * 100) + '%', got / total);
+        else if (got > 0) aqShowLoading('⏳ Đang đệm bài… ' + (Math.round(got / 104857.6) / 10) + ' MB', -1);
+      }, reqId);
+      aqMarkRow(url, false);
+      if (reqId !== playRequestId) return true;
+      aqHideLoading();
+      if (!cp) return aqFallbackRemote(item, reqId);
+    }
+    bufRemember(plan.url, cp, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
+    const ok = await aqPlayLocalFile(cp, item);
+    if (reqId !== playRequestId) return true;
+    if (!ok) { showToast('Không phát được file đệm', { ms: 3000 }); return true; }
+    // started on a lighter variant -> upgrade to target in background
+    if (iaKey(plan.url) !== iaKey(plan.target)) {
+      upg = { targetUrl: plan.target, lowUrl: plan.url, state: 'waiting', at: Date.now() };
+      upgStartPriorityDownload(plan.target);
+    } else upg = null;
+    paintUpgBadge();
+    scheduleBufWindow(300);
+    return true;
+  }
+
+  // Emergency fallback only when curl/spawn is unavailable or the download failed.
+  async function aqFallbackRemote(item, reqId) {
+    if (reqId !== playRequestId) return true;
+    aqHideLoading();
+    const guid = await ensureArchivePlaylist();
+    if (!guid) return false;
+    showToast('Không tải được bộ đệm, mở trực tiếp link Archive.org', { ms: 4000 });
+    await call('playlist.addPaths', { playlistGuid: guid, paths: [item.url] });
+    const rows = await readPlaylistPaths(guid);
+    const idx = rows.findIndex((p) => iaKey(p) === iaKey(item.url));
+    if (idx >= 0) await call('playlist.playTrack', { playlistGuid: guid, index: idx });
+    return true;
+  }
+
+  function aqQueueActiveForCurrent() {
+    if (!activeArchiveQueue || !track || state === 'stopped') return false;
+    const cur = String(track.absolutePath || track.path || '');
+    if (isBufPath(cur)) {
+      const u = getOriginalUrl(cur);
+      const it = activeArchiveQueue.items[activeArchiveQueue.index];
+      if (!it) return false;
+      if (it.local) return false;
+      const list = iaVariantsOf(it.url);
+      if (iaKey(u) === iaKey(it.url)) return true;
+      return !!(list && list.some((v) => iaKey(v.url) === iaKey(u)));
+    }
+    const it = activeArchiveQueue.items[activeArchiveQueue.index];
+    return !!(it && it.local && bufNormPath(it.local).replace(/\|subsong:\d+$/, '') === bufNormPath(cur).replace(/^file:\/\//, ''));
+  }
+
+  async function aqStep(dir) {
+    const q = activeArchiveQueue;
+    if (!q) return false;
+    let j = q.index + dir;
+    if (/^(shuffle|random)/.test(order.name || '') && q.items.length > 1) j = Math.floor(Math.random() * q.items.length);
+    if (j < 0 || j >= q.items.length) return false;
+    await aqPlayIndex(j);
+    return true;
+  }
+
+  // ±5 pre-buffer from the JS queue
+  function aqBufSequence() {
+    const q = activeArchiveQueue;
+    if (!q || !aqQueueActiveForCurrent()) return null;
+    return { guid: '', index: q.index, rows: q.items.map((it, j) => ({ index: j, path: it.url || it.local, url: it.url || it.local, title: it.title, artist: it.artist, album: it.album, duration: it.duration, size: it.size, identifier: it.identifier, coverUrl: it.coverUrl })) };
+  }
+
+  window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
 
   // expose for tests
   window.__amvUpg = { store: () => iaVarStore, plan: iaQualityPlan, pending: () => upg, check: upgCheckReady };
