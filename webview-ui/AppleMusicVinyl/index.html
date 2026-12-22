@@ -1844,6 +1844,7 @@
   }
 
   on('playback:trackChanged', (t) => {
+    if (typeof bufTouchCurrent === 'function') setTimeout(() => { try { bufTouchCurrent(); } catch (e) {} }, 200);
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
     time.pos = 0; time.at = performance.now();
@@ -4147,7 +4148,7 @@
   // ======================= Archive.org pre-buffer cache (±5 adjacent tracks) =======================
   const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
-  const BUF_KEEP = 15;
+  const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
   const BUF_MAX_CONCURRENT = 2;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
@@ -4435,54 +4436,102 @@
     bufPaintIndicators();
   }
 
-  // ---- eviction: keep <= 15 cached files, oldest first, never current / window ----
-  async function bufEvict() {
-    const ls = await call('file.list', { path: BUF_DIR });
-    const entries = ls && Array.isArray(ls.entries) ? ls.entries.filter((e) => e && !e.dir) : [];
-    const files = entries.filter((e) => !/\.part$/i.test(e.path || e.name || ''));
-    // stale .part files older than 1 hour
-    for (const e of entries) {
-      const nm = String(e.path || e.name || '').split('/').pop();
-      if (/\.part$/i.test(nm) && e.modified && Date.now() - e.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
-    }
-    if (files.length <= BUF_KEEP) return;
-    const curRaw = track ? String(track.absolutePath || track.path || '') : '';
-    const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
-    const cand = files.map((e) => {
-      const nm = String(e.path || e.name || '').split('/').pop();
-      const url = bufMap.byCache[nm] || '';
-      const k = url ? iaKey(url) : '';
-      const rec = k ? bufMap.byUrl[k] : null;
-      return { nm, k, at: (rec && rec.cachedAt) || e.modified || 0 };
-    }).filter((c) => c.nm !== curName && !(c.k && bufWindowKeys.has(c.k)) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
-    cand.sort((a, b) => a.at - b.at);
-    let total = files.length;
-    // restore playlist rows pointing at files we are about to delete
-    const victims = [];
-    for (const c of cand) { if (total <= BUF_KEEP) break; victims.push(c); total--; }
-    if (!victims.length) return;
-    const names = new Set(victims.map((v) => v.nm));
-    const all = await call('playlist.getAll');
-    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
-    const loc = await call('playback.getCurrentTrackIndex');
-    for (const l of lists) {
-      const rows = await readPlaylistPaths(l.guid);
-      for (let i = rows.length - 1; i >= 0; i--) {
-        if (!isBufPath(rows[i]) || !names.has(bufBase(rows[i]))) continue;
-        if (loc && loc.found && loc.playlistGuid === l.guid && loc.index === i) continue;
-        const orig = getOriginalUrl(rows[i]);
-        if (isRemotePath(orig)) await bufReplaceRow(l.guid, i, orig);
+  // ---- eviction: keep cache <= 5 GB, least-recently used first, never current / window / running ----
+  function bufNormEntries(ls) {
+    if (!ls) return [];
+    if (Array.isArray(ls.entries)) return ls.entries.filter((e) => e && !e.dir).map((e) => ({ name: String(e.path || e.name || '').split('/').pop(), size: e.size, modified: e.modified }));
+    // foo_js_panel file.list returns { files: [names], directories, items }
+    const arr = Array.isArray(ls.files) ? ls.files : (Array.isArray(ls.items) ? ls.items : []);
+    return arr.map((x) => (typeof x === 'string' ? { name: x.split('/').pop() } : { name: String((x && (x.path || x.name)) || '').split('/').pop(), size: x && x.size, modified: x && x.modified, dir: x && x.dir })).filter((e) => e.name && !e.dir);
+  }
+  async function bufFileStat(nm, e) {
+    let size = Number(e && e.size), modified = Number(e && e.modified) || 0;
+    if (!(Number.isFinite(size) && size > 0) || !modified) {
+      const gi = await call('file.getInfo', { path: BUF_DIR + '/' + nm });
+      if (gi && gi.exists) {
+        if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
+        if (!modified) modified = Number(gi.modified) || 0;
       }
     }
-    for (const v of victims) {
-      await call('file.delete', { path: BUF_DIR + '/' + v.nm, moveToTrash: false });
-      bufReady.delete(v.nm);
-      const url = bufMap.byCache[v.nm];
-      delete bufMap.byCache[v.nm];
-      if (url) { const k = iaKey(url); if (bufMap.byUrl[k]) delete bufMap.byUrl[k].cachePath; }
+    return { size: Number.isFinite(size) && size > 0 ? size : 0, modified };
+  }
+  let bufEvictBusy = false;
+  async function bufEvict() {
+    if (bufEvictBusy) return;
+    bufEvictBusy = true;
+    try {
+      const ls = await call('file.list', { path: BUF_DIR });
+      const entries = bufNormEntries(ls);
+      const files = [];
+      // stale .part files older than 1 hour
+      for (const e of entries) {
+        const nm = e.name;
+        if (/\.part$/i.test(nm)) {
+          const st = await bufFileStat(nm, e);
+          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
+          continue;
+        }
+        const st = await bufFileStat(nm, e);
+        const url = bufMap.byCache[nm] || '';
+        const k = url ? iaKey(url) : '';
+        const rec = k ? bufMap.byUrl[k] : null;
+        let size = st.size;
+        if (!(size > 0) && rec && Number(rec.size) > 0) size = Number(rec.size);
+        files.push({ nm, k, size, at: (rec && rec.cachedAt) || st.modified || 0 });
+      }
+      let totalBytes = files.reduce((a, f) => a + f.size, 0);
+      if (totalBytes <= BUF_MAX_BYTES) return;
+      const curRaw = track ? String(track.absolutePath || track.path || '') : '';
+      const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
+      const cand = files.filter((c) => c.nm !== curName && !(c.k && bufWindowKeys.has(c.k)) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
+      cand.sort((a, b) => a.at - b.at);
+      const victims = [];
+      for (const c of cand) {
+        if (totalBytes <= BUF_MAX_BYTES) break;
+        victims.push(c);
+        totalBytes -= c.size;
+      }
+      if (!victims.length) return;
+      const names = new Set(victims.map((v) => v.nm));
+      const all = await call('playlist.getAll');
+      const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+      const loc = await call('playback.getCurrentTrackIndex');
+      for (const l of lists) {
+        const rows = await readPlaylistPaths(l.guid);
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (!isBufPath(rows[i]) || !names.has(bufBase(rows[i]))) continue;
+          if (loc && loc.found && loc.playlistGuid === l.guid && loc.index === i) continue;
+          const orig = getOriginalUrl(rows[i]);
+          if (isRemotePath(orig)) await bufReplaceRow(l.guid, i, orig);
+        }
+      }
+      for (const v of victims) {
+        await call('file.delete', { path: BUF_DIR + '/' + v.nm, moveToTrash: false });
+        bufReady.delete(v.nm);
+        const url = bufMap.byCache[v.nm];
+        delete bufMap.byCache[v.nm];
+        if (url) { const k = iaKey(url); if (bufMap.byUrl[k]) delete bufMap.byUrl[k].cachePath; }
+      }
+      saveBufMap();
+      bufPaintIndicators();
+    } finally { bufEvictBusy = false; }
+  }
+  // LRU touch: a cached file that is played is marked as recently used
+  function bufTouchCurrent() {
+    if (!track || state === 'stopped') return;
+    const raw = String(track.absolutePath || track.path || '');
+    let nm = '';
+    if (isBufPath(raw)) nm = bufBase(raw);
+    else {
+      const u = getOriginalUrl(raw);
+      if (!isRemotePath(u)) return;
+      const rec = bufMap.byUrl[iaKey(u)];
+      if (rec && rec.cachePath) nm = bufBase(rec.cachePath);
     }
-    saveBufMap();
-    bufPaintIndicators();
+    const url = nm && bufMap.byCache[nm];
+    if (!url) return;
+    const k = iaKey(url);
+    if (bufMap.byUrl[k]) { bufMap.byUrl[k].cachedAt = Date.now(); saveBufMap(); }
   }
 
   // ---- play a specific playlist row, preferring the cached copy ----
