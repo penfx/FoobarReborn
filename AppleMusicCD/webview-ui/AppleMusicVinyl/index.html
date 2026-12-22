@@ -217,7 +217,14 @@
   }
   #seekTrack:hover #seekThumb, #seekTrack.dragging #seekThumb { opacity: 1; transform: scale(1); }
 
-  #badges { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  #badges {
+    display: flex; justify-content: center; align-items: center; gap: 6px 8px; flex-wrap: wrap;
+    max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;
+  }
+  #badges > .badge { flex: none; max-width: 100%; box-sizing: border-box; }
+  #badges > .badge.aqPill { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .aqPill .aqTxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .aqPill .aqBar { flex: none; width: 44px; }
   .badge {
     background: rgba(255,255,255,.10);
     border: 1px solid rgba(255,255,255,.18);
@@ -5030,11 +5037,11 @@
     } else {
       if (!(await aqSpawnAvailable())) return aqFallbackRemote(item, reqId);
       aqMarkRow(url, true);
-      aqShowLoading('⏳ Đang đệm bài…', plan.size ? 0 : -1);
+      aqShowLoading('⏳ Đang đệm', plan.size ? 0 : -1);
       cp = await aqDownload(plan.url, plan.size, (got, total) => {
         if (reqId !== playRequestId) return;
-        if (total > 0 && got <= total) aqShowLoading('⏳ Đang đệm bài… ' + Math.round((got / total) * 100) + '%', got / total);
-        else if (got > 0) aqShowLoading('⏳ Đang đệm bài… ' + (Math.round(got / 104857.6) / 10) + ' MB', -1);
+        if (total > 0 && got <= total) aqShowLoading('⏳ Đang đệm ' + Math.round((got / total) * 100) + '%', got / total);
+        else if (got > 0) aqShowLoading('⏳ Đang đệm ' + (Math.round(got / 104857.6) / 10) + ' MB', -1);
       }, reqId);
       aqMarkRow(url, false);
       if (reqId !== playRequestId) return true;
