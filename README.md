@@ -4,7 +4,11 @@
 
 *AppleMusicCD is a Liquid Glass skin for foobar2000 on macOS, built on Panels UI (reborn) and JS Panel (WebView).*
 
+![FoobarReborn AppleMusicCD — đĩa than, cần kim và hai đồng hồ VU trên skin Liquid Glass đang phát album lossless từ Archive.org · AppleMusicCD vinyl turntable, tonearm and dual VU meters with an Archive.org lossless album](screenshots/archive-turntable.jpg)
+
 ## Cài đặt nhanh · Quick install
+
+**Bước 1 · Step 1:** Chạy lệnh cài đặt · Run the install command
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.sh | bash
@@ -30,6 +34,10 @@ Hoặc tải repo về rồi:
 *Or clone the repo, then double-click `Install.command`, or run `./install.sh`.*
 
 > **Lưu ý · Note:** nếu repo ở chế độ riêng tư (private), lệnh `curl` ở trên cần quyền truy cập. Khi đó hãy tải repo về và dùng `Install.command` hoặc `./install.sh`.
+
+**Bước 2 · Step 2:** Mở foobar2000 → **Preferences → Display → User interface module** → chọn **Panels UI (reborn)** → khởi động lại (restart) foobar2000.
+
+![Bước 2: Preferences → Display → User interface module → Panels UI (reborn), rồi khởi động lại foobar2000 · Step 2: select Panels UI (reborn), then restart foobar2000](screenshots/preferences-display-panels-ui.jpg)
 
 Biến môi trường · Environment variables:
 
