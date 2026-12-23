@@ -25,7 +25,7 @@
     pill.classList.toggle('buf-ready', state === 'cached');
     pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
     const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
+    const base = pill._bufLabel || '';
     if (state === 'cached') pill.title = T('buf.bufferedTitle');
     else if (state === 'downloading' || state === 'queued') {
       let pct = st.pct;
@@ -34,11 +34,13 @@
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
       }
       const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
+      const label = pct === null ? '…' : txt;
       if (lbl && lbl.textContent !== label) lbl.textContent = label;
       pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
       pill.classList.toggle('buf-indet', pct === null);
-      pill.title = T('buf.preBuffering', { txt: txt });
+      pill.title = pct === null
+        ? T('buf.loadingEllipsis')
+        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + txt);
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
       return;
     }
