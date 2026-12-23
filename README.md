@@ -36,7 +36,7 @@ irm https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1 | iex
 - Phát mượt từ bộ đệm trên máy, tự đệm trước tối đa 5 bài song song, tự chuyển sang lossless khi tải xong.
 - Tải bài Archive.org về máy.
 - **Downcode & G-Drive**: nhập mã downcode.org hoặc dán trực tiếp link Google Drive / transfer.it / archive.org; đọc danh sách bài trong file `.zip` lớn trên Drive mà không cần tải hết cả file, hỗ trợ thư mục Drive công khai, nghe và tải từng bài về máy (`~/Music/Downcode/<Album>/`).
-- Duyệt **Thư viện nhạc** (album, bài hát, tìm kiếm).
+- Tab **Playlist** mặc định mở **Tất cả** bài từ mọi playlist (bỏ trùng, ẩn bản gương `Yêu thích`), kèm thanh lọc theo nguồn: Tất cả / Yêu thích / Máy / Archive.org / Downcode.
 - Kéo-thả file/thư mục từ Finder vào playlist; xoá bài trong playlist.
 - **♥ Yêu thích** trong dropdown playlist, đồng bộ playlist `Yêu thích`.
 - **Hẹn giờ tắt nhạc** 15 phút, 30 phút, 1/3/5/6 giờ hoặc tuỳ ý.
