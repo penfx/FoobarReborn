@@ -128,6 +128,7 @@ Khung gồm ba phần:
 
 - Một tên "Hàng đợi" và một nút đóng mở; bỏ nút `☰` trong khung. Nút sáng khi **đang mở**. Số trên nút là số bài trong "Phát tiếp theo", bằng 0 thì ẩn.
 - Menu chuột phải và `⋯` của bài có "Phát tiếp theo" (chèn đầu) và "Thêm vào hàng đợi" (thêm cuối).
+- Hết các bài tự thêm thì phát tiếp bài kế sau chỗ đang nghe dở trong danh sách. foobar2000 có thể nhảy theo vị trí của bài được chèn nếu chèn dưới dạng mục playlist, nên dự định chèn theo đường dẫn file (`queue.addPaths`) và thử trên máy thật.
 - Component chỉ có `get`, `add`, `addPaths`, `clear`. Chèn đầu, bỏ một bài và đổi thứ tự là xoá hàng đợi rồi thêm lại.
 - Khung cập nhật theo `playback:queueChanged` và `playback:trackChanged`, nên thay đổi làm ngay trong foobar2000 cũng hiện ra.
 - Khi "Phát tiếp theo" có bài, nút Bài sau và lúc hết bài phải theo foobar2000, không đi qua `aqStep` (đường riêng hiện dùng cho nhạc online).
