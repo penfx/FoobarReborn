@@ -1351,6 +1351,12 @@
     if (typeof bufPlayPlaylistRow === 'function') { await bufPlayPlaylistRow(guid, idx); return; }
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (state === 'playing') amvFadePendingIn = true;
+    // NB-74: the clicked playlist becomes the Now Playing queue (panel only; playback below).
+    try {
+      if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
+        window.__amvNowPlaying.adoptPlaylist(guid, idx, pl.allMode ? undefined : (pl.name || undefined)).catch(() => {});
+      }
+    } catch (e) {}
     await call('playlist.playTrack', { playlistGuid: guid, index: idx });
   }
 

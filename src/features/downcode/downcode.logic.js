@@ -3466,6 +3466,17 @@ if __name__ == '__main__':
     }
     if (!dc.queue || dc.queue.album !== album) dc.queue = { album, tracks: album.tracks, index };
     dc.queue.index = index;
+    // NB-74: Downcode album becomes the Now Playing queue (panel only).
+    try {
+      if ((!opts || !opts.fromQueue) && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+        const npItems = (album.tracks || []).map((x) => ({
+          path: x.localPath || x.path || '', local: x.localPath || '', url: '',
+          title: x.title || x.name || '', artist: x.artist || album.artist || '', album: album.title || album.name || '',
+          duration: x.duration || 0,
+        }));
+        window.__amvNowPlaying.adoptQueue(npItems, index, { title: album.title || album.name || 'Downcode' });
+      }
+    } catch (e) {}
     const t = album.tracks[index];
     const req = ++dc.playReq;
     if (album === dc.album) {

@@ -24,10 +24,10 @@
   ],
   "mainScript": [
     "src/core/devtools-guard.js",
+    "src/core/bridge.js",
     "src/features/app/preamble.view.js",
     "src/core/store.js",
     "src/core/event-bus.js",
-    "src/core/bridge.js",
     "src/features/playlist/playlist.view.js",
     "src/features/playlist/custom-playlists.view.js",
     "src/components/player-controls/player-controls.view.js",

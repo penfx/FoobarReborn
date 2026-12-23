@@ -269,6 +269,7 @@
     const n = q && q.name ? String(q.name) : '';
     return n === 'Playlist' || n === 'Tất cả';
   }
+  let aqNpAdopting = false;
   function aqSetQueue(items, index, name) {
     const prevName = activeArchiveQueue ? String(activeArchiveQueue.name || '') : '';
     const nm = name || 'Archive.org';
@@ -280,6 +281,12 @@
       })),
       index, name: nm,
     };
+    // NB-74: mirror the active playback queue into the independent Now Playing panel (no replay).
+    try {
+      if (!aqNpAdopting && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+        window.__amvNowPlaying.adoptQueue(activeArchiveQueue.items, index, { title: nm });
+      }
+    } catch (e) {}
     if (prevName !== nm) {
       if (typeof syncStatusOnQueueSourceChange === 'function') syncStatusOnQueueSourceChange(prevName, nm);
       else nowPlayingInvalidate();

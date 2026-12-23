@@ -98,6 +98,7 @@
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(startIndex, list.length) : 0;
+      userCleared = false;
       store.sourceMeta = Object.assign({ title: queueName() }, sourceMeta || {});
       applyToActiveQueue(store.index);
       emit('queue:active', { tracks: store.tracks.slice(), index: store.index, sourceMeta: store.sourceMeta });
@@ -164,6 +165,7 @@
     }
 
     function clearQueue() {
+      userCleared = true;
       store.tracks = [];
       store.index = 0;
       applyToActiveQueue(0);
@@ -172,6 +174,141 @@
 
     function getQueue() {
       return { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) };
+    }
+
+
+    // ---- NB-74: adopt queues without restarting playback + follow the live track ----
+    let userCleared = false;
+    function adoptQueue(tracks, index, sourceMeta) {
+      const list = (tracks || []).map(normTrack).filter(Boolean);
+      store.tracks = list;
+      store.index = list.length ? clampIndex(index, list.length) : 0;
+      const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
+      store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
+      if (list.length) userCleared = false;
+      persist();
+      emit('queue:changed', getQueue());
+      return getQueue();
+    }
+
+    async function fbInvoke(method, params) {
+      try {
+        const fb = window.fb2k;
+        if (!fb || typeof fb.invoke !== 'function') return null;
+        const r = await fb.invoke(method, params || {});
+        if (r && r.success === false) return null;
+        return r || null;
+      } catch (e) { return null; }
+    }
+
+    function pathKey(p) {
+      let s = String(p || '');
+      try { s = decodeURI(s); } catch (e) {}
+      return s.replace(/^file:\/\//i, '').toLowerCase();
+    }
+    function baseName(p) {
+      const s = pathKey(p).split('?')[0];
+      return s.slice(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1);
+    }
+    function trackPaths(t) {
+      return [t.path, t.url, t.local].filter(Boolean).map((x) => String(x).replace(/\|subsong:\d+$/, ''));
+    }
+    function findInQueue(paths) {
+      const keys = paths.filter(Boolean).map(pathKey);
+      if (!keys.length) return -1;
+      for (let i = 0; i < store.tracks.length; i++) {
+        const tp = trackPaths(store.tracks[i]).map(pathKey);
+        if (tp.some((x) => keys.includes(x))) return i;
+      }
+      // cached buffer copies / proxy URLs: fall back to identical file names
+      const bases = paths.filter(Boolean).map(baseName).filter((b) => b.length > 3);
+      for (let i = 0; i < store.tracks.length; i++) {
+        const tb = trackPaths(store.tracks[i]).map(baseName);
+        if (tb.some((x) => bases.includes(x))) return i;
+      }
+      return -1;
+    }
+
+    async function readPlaylistTracks(guid) {
+      const out = [];
+      let start = 0;
+      for (let guard = 0; guard < 100; guard++) {
+        const r = await fbInvoke('playlist.getTracks', {
+          playlistGuid: guid, start, count: 500,
+          fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'duration'],
+        });
+        if (!r || !Array.isArray(r.tracks)) break;
+        for (const t of r.tracks) {
+          const p = String(t.absolutePath || t.path || '');
+          out.push({
+            path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
+            duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
+          });
+        }
+        start += r.tracks.length;
+        if (!r.tracks.length || start >= (r.total || 0)) break;
+      }
+      return out;
+    }
+
+    async function playlistName(guid) {
+      const r = await fbInvoke('playlist.getAll', {});
+      const list = r && Array.isArray(r.playlists) ? r.playlists : [];
+      const hit = list.find((x) => x && x.guid === guid);
+      return hit && hit.name ? String(hit.name) : 'Playlist';
+    }
+
+    // Adopt a foobar2000 playlist as the Now Playing queue (does not start playback).
+    async function adoptPlaylist(guid, index, name) {
+      if (!guid) return false;
+      const tracks = await readPlaylistTracks(guid);
+      if (!tracks.length) return false;
+      let idx = typeof index === 'number' && index >= 0 ? index : 0;
+      adoptQueue(tracks, idx, { title: name || (await playlistName(guid)), playlistGuid: guid });
+      return true;
+    }
+
+    async function currentLocation() {
+      const loc = await fbInvoke('playback.getCurrentTrackIndex', {});
+      return loc && loc.found ? loc : null;
+    }
+
+    async function liveTrackPaths() {
+      const ct = await fbInvoke('playback.getCurrentTrack', {});
+      const t = ct && ct.found && ct.track ? ct.track : null;
+      if (!t) return [];
+      return [t.absolutePath, t.path, t.handle].filter(Boolean).map(String);
+    }
+
+    let followSeq = 0;
+    async function followLiveTrack() {
+      const seq = ++followSeq;
+      const paths = await liveTrackPaths();
+      if (seq !== followSeq || !paths.length) return;
+      const hit = findInQueue(paths);
+      if (hit >= 0) {
+        if (hit !== store.index) { store.index = hit; persist(); emit('queue:changed', getQueue()); }
+        return;
+      }
+      // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
+      const loc = await currentLocation();
+      if (seq !== followSeq || !loc || !loc.playlistGuid) return;
+      await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+    }
+
+    // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
+    async function startupPopulate() {
+      if (store.tracks.length || userCleared) return;
+      const loc = await currentLocation();
+      if (store.tracks.length) return;
+      if (loc && loc.playlistGuid) {
+        await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+        return;
+      }
+      // stopped: fall back to the active playlist so the panel is not empty
+      const act = await fbInvoke('playlist.getActive', {});
+      const guid = act && (act.guid || act.playlistGuid);
+      if (guid && !store.tracks.length) await adoptPlaylist(guid, 0);
     }
 
     loadPersisted();
@@ -185,11 +322,25 @@
       clearQueue,
       getQueue,
       reload: loadPersisted,
+      adoptQueue,
+      adoptPlaylist,
+      followLiveTrack,
+      startupPopulate,
       _store: () => store,
     };
 
     if (window.__amvNowPlaying) Object.assign(window.__amvNowPlaying, api);
     else window.__amvNowPlaying = api;
+
+    try {
+      const fb = window.fb2k;
+      if (fb && typeof fb.on === 'function') {
+        fb.on('playback:trackChanged', () => { setTimeout(() => { followLiveTrack().catch(() => {}); }, 150); });
+      }
+    } catch (e) {}
+    const startupTimer = () => { setTimeout(() => { startupPopulate().catch(() => {}); }, 1800); };
+    if (document.readyState === 'complete') startupTimer();
+    else window.addEventListener('load', startupTimer);
 
     if (window.__amvBus && typeof window.__amvBus.on === 'function') {
       window.__amvBus.on('sync:status', () => emit('queue:changed', getQueue()));

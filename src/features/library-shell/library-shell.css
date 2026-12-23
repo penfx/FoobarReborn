@@ -282,3 +282,28 @@
     }
     #libNav { display: none; }
   }
+  /* ==== NB-74: bottom bar live sync + clearance for the VI/EN + version pill ==== */
+  #app.amv-lib-mode #libShell { padding-bottom: 34px; }
+  .libBarThumb { position: relative; }
+  .libBarThumb:not(.hasArt)::after {
+    content: '\266B'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: rgba(255, 255, 255, .55);
+  }
+  .libBarSeek { display: flex; align-items: center; gap: 8px; margin-top: 5px; min-width: 0; max-width: 520px; }
+  .libBarTime { font-size: 10.5px; color: rgba(255, 255, 255, .6); font-variant-numeric: tabular-nums; flex: none; min-width: 30px; }
+  .libBarSeekTrack { position: relative; flex: 1 1 auto; height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; min-width: 60px; }
+  .libBarSeekBg { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .16); }
+  .libBarSeekFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: linear-gradient(90deg, rgba(var(--accent-rgb), .95), rgba(var(--accent-rgb), .65)); }
+  .libBarSeekThumb { position: absolute; top: 50%; left: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s ease; }
+  .libBarSeekTrack:hover .libBarSeekThumb { opacity: 1; }
+  #libBarFav.on { color: var(--accent, #fa465f); background: rgba(var(--accent-rgb), .18); }
+  #libBarFmt:empty { display: none; }
+  .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
+  .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+  /* Now Playing stage: collapse button and Vinyl/Square switch side by side */
+  #app.amv-stage-mode #artModeSwitch { left: 52px !important; top: 5px !important; }
+  #app.amv-stage-mode .npCollapseBtn { top: 0; left: 0; }
+
+  /* VI / EN + version pill: keep fully inside the viewport, above stage content edges */
+  #langSwitch, #amvVersion { z-index: 60; }

@@ -2073,7 +2073,33 @@
       grid-template-areas: "main" "player";
     }
     #libNav { display: none; }
-  }  /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
+  }
+  /* ==== NB-74: bottom bar live sync + clearance for the VI/EN + version pill ==== */
+  #app.amv-lib-mode #libShell { padding-bottom: 34px; }
+  .libBarThumb { position: relative; }
+  .libBarThumb:not(.hasArt)::after {
+    content: '\266B'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: rgba(255, 255, 255, .55);
+  }
+  .libBarSeek { display: flex; align-items: center; gap: 8px; margin-top: 5px; min-width: 0; max-width: 520px; }
+  .libBarTime { font-size: 10.5px; color: rgba(255, 255, 255, .6); font-variant-numeric: tabular-nums; flex: none; min-width: 30px; }
+  .libBarSeekTrack { position: relative; flex: 1 1 auto; height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; min-width: 60px; }
+  .libBarSeekBg { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .16); }
+  .libBarSeekFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: linear-gradient(90deg, rgba(var(--accent-rgb), .95), rgba(var(--accent-rgb), .65)); }
+  .libBarSeekThumb { position: absolute; top: 50%; left: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s ease; }
+  .libBarSeekTrack:hover .libBarSeekThumb { opacity: 1; }
+  #libBarFav.on { color: var(--accent, #fa465f); background: rgba(var(--accent-rgb), .18); }
+  #libBarFmt:empty { display: none; }
+  .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
+  .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+  /* Now Playing stage: collapse button and Vinyl/Square switch side by side */
+  #app.amv-stage-mode #artModeSwitch { left: 52px !important; top: 5px !important; }
+  #app.amv-stage-mode .npCollapseBtn { top: 0; left: 0; }
+
+  /* VI / EN + version pill: keep fully inside the viewport, above stage content edges */
+  #langSwitch, #amvVersion { z-index: 60; }
+  /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
   .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: right; font-variant-numeric: tabular-nums; }
   .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }</style>
 </head>
@@ -2307,6 +2333,11 @@
       <div class="libBarMeta">
         <div id="libBarTitle" class="libBarTitle">—</div>
         <div class="libBarSub"><span id="libBarArtist"></span><span id="libBarFmt" class="libBarFmt"></span></div>
+        <div class="libBarSeek" id="libBarSeek">
+          <span id="libBarCur" class="libBarTime">0:00</span>
+          <div id="libBarSeekTrack" class="libBarSeekTrack" role="slider" aria-label="Seek"><div class="libBarSeekBg"><div id="libBarSeekFill" class="libBarSeekFill"></div><div id="libBarSeekThumb" class="libBarSeekThumb"></div></div></div>
+          <span id="libBarDur" class="libBarTime">0:00</span>
+        </div>
       </div>
       <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
       <div class="libBarTransport" id="libBarTransport"></div>
@@ -3444,6 +3475,35 @@
       || (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'u');
     if (dev) { e.preventDefault(); e.stopPropagation(); }
   }, true);
+  // ---------- safe bridge ----------
+  const FB = window.fb2k;
+  async function call(method, params) {
+    try {
+      if (!FB || typeof FB.invoke !== 'function') return null;
+      const r = await FB.invoke(method, params || {});
+      if (r && r.success === false) return null;
+      return r || null;
+    } catch (e) { return null; }
+  }
+  // Same bridge call, but keeps the error code/message so callers can explain failures.
+  async function callResult(method, params) {
+    try {
+      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: T('common.bridgeMissing') };
+      const r = await FB.invoke(method, params || {});
+      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: T('common.bridgeEmpty') };
+      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || T('common.bridgeError') };
+      return { ok: true, data: r };
+    } catch (e) {
+      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || T('dc.unknownErr')) };
+    }
+  }
+  function on(event, fn) {
+    try { if (FB && typeof FB.on === 'function') FB.on(event, (d) => { try { fn(d); } catch (e) { console.error(e); } }); } catch (e) {}
+  }
+  async function tf(pattern) {
+    const r = await call('titleformat.eval', { pattern: pattern });
+    return r && typeof r.result === 'string' ? r.result : '';
+  }
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -4815,36 +4875,7 @@
     };
   })();
   window.__amvBus = AMVBus;
-  try { window.AMVBus = AMVBus; } catch (e) {}  // ---------- safe bridge ----------
-  const FB = window.fb2k;
-  async function call(method, params) {
-    try {
-      if (!FB || typeof FB.invoke !== 'function') return null;
-      const r = await FB.invoke(method, params || {});
-      if (r && r.success === false) return null;
-      return r || null;
-    } catch (e) { return null; }
-  }
-  // Same bridge call, but keeps the error code/message so callers can explain failures.
-  async function callResult(method, params) {
-    try {
-      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: T('common.bridgeMissing') };
-      const r = await FB.invoke(method, params || {});
-      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: T('common.bridgeEmpty') };
-      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || T('common.bridgeError') };
-      return { ok: true, data: r };
-    } catch (e) {
-      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || T('dc.unknownErr')) };
-    }
-  }
-  function on(event, fn) {
-    try { if (FB && typeof FB.on === 'function') FB.on(event, (d) => { try { fn(d); } catch (e) { console.error(e); } }); } catch (e) {}
-  }
-  async function tf(pattern) {
-    const r = await call('titleformat.eval', { pattern: pattern });
-    return r && typeof r.result === 'string' ? r.result : '';
-  }
-  // ======================= Playlist panel (Liquid Glass) =======================
+  try { window.AMVBus = AMVBus; } catch (e) {}  // ======================= Playlist panel (Liquid Glass) =======================
   const plPicker = $('plPicker'), plPickBtn = $('plPickBtn'), plPickName = $('plPickName'), plPickCount = $('plPickCount');
   const plMenu = $('plMenu'), searchInput = $('searchInput'), searchClear = $('searchClear');
   const srcFilterEl = $('srcFilter');
@@ -6403,6 +6434,12 @@
     if (typeof bufPlayPlaylistRow === 'function') { await bufPlayPlaylistRow(guid, idx); return; }
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (state === 'playing') amvFadePendingIn = true;
+    // NB-74: the clicked playlist becomes the Now Playing queue (panel only; playback below).
+    try {
+      if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
+        window.__amvNowPlaying.adoptPlaylist(guid, idx, pl.allMode ? undefined : (pl.name || undefined)).catch(() => {});
+      }
+    } catch (e) {}
     await call('playlist.playTrack', { playlistGuid: guid, index: idx });
   }
 
@@ -12422,6 +12459,17 @@ if __name__ == '__main__':
     }
     if (!dc.queue || dc.queue.album !== album) dc.queue = { album, tracks: album.tracks, index };
     dc.queue.index = index;
+    // NB-74: Downcode album becomes the Now Playing queue (panel only).
+    try {
+      if ((!opts || !opts.fromQueue) && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+        const npItems = (album.tracks || []).map((x) => ({
+          path: x.localPath || x.path || '', local: x.localPath || '', url: '',
+          title: x.title || x.name || '', artist: x.artist || album.artist || '', album: album.title || album.name || '',
+          duration: x.duration || 0,
+        }));
+        window.__amvNowPlaying.adoptQueue(npItems, index, { title: album.title || album.name || 'Downcode' });
+      }
+    } catch (e) {}
     const t = album.tracks[index];
     const req = ++dc.playReq;
     if (album === dc.album) {
@@ -16033,6 +16081,11 @@ exit 0
 
   // ---- play a specific playlist row, preferring the cached copy ----
   async function bufPlayPlaylistRow(guid, index) {
+    try {
+      if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
+        window.__amvNowPlaying.adoptPlaylist(guid, index).catch(() => {});
+      }
+    } catch (e) {}
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (typeof upgPrepareRow === 'function') { try { await upgPrepareRow(guid, index); } catch (e) {} }
     const rows = await readPlaylistPaths(guid);
@@ -17271,6 +17324,7 @@ except Exception:
     const n = q && q.name ? String(q.name) : '';
     return n === 'Playlist' || n === 'Tất cả';
   }
+  let aqNpAdopting = false;
   function aqSetQueue(items, index, name) {
     const prevName = activeArchiveQueue ? String(activeArchiveQueue.name || '') : '';
     const nm = name || 'Archive.org';
@@ -17282,6 +17336,12 @@ except Exception:
       })),
       index, name: nm,
     };
+    // NB-74: mirror the active playback queue into the independent Now Playing panel (no replay).
+    try {
+      if (!aqNpAdopting && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+        window.__amvNowPlaying.adoptQueue(activeArchiveQueue.items, index, { title: nm });
+      }
+    } catch (e) {}
     if (prevName !== nm) {
       if (typeof syncStatusOnQueueSourceChange === 'function') syncStatusOnQueueSourceChange(prevName, nm);
       else nowPlayingInvalidate();
@@ -19412,6 +19472,7 @@ except Exception:
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(startIndex, list.length) : 0;
+      userCleared = false;
       store.sourceMeta = Object.assign({ title: queueName() }, sourceMeta || {});
       applyToActiveQueue(store.index);
       emit('queue:active', { tracks: store.tracks.slice(), index: store.index, sourceMeta: store.sourceMeta });
@@ -19478,6 +19539,7 @@ except Exception:
     }
 
     function clearQueue() {
+      userCleared = true;
       store.tracks = [];
       store.index = 0;
       applyToActiveQueue(0);
@@ -19486,6 +19548,141 @@ except Exception:
 
     function getQueue() {
       return { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) };
+    }
+
+
+    // ---- NB-74: adopt queues without restarting playback + follow the live track ----
+    let userCleared = false;
+    function adoptQueue(tracks, index, sourceMeta) {
+      const list = (tracks || []).map(normTrack).filter(Boolean);
+      store.tracks = list;
+      store.index = list.length ? clampIndex(index, list.length) : 0;
+      const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
+      store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
+      if (list.length) userCleared = false;
+      persist();
+      emit('queue:changed', getQueue());
+      return getQueue();
+    }
+
+    async function fbInvoke(method, params) {
+      try {
+        const fb = window.fb2k;
+        if (!fb || typeof fb.invoke !== 'function') return null;
+        const r = await fb.invoke(method, params || {});
+        if (r && r.success === false) return null;
+        return r || null;
+      } catch (e) { return null; }
+    }
+
+    function pathKey(p) {
+      let s = String(p || '');
+      try { s = decodeURI(s); } catch (e) {}
+      return s.replace(/^file:\/\//i, '').toLowerCase();
+    }
+    function baseName(p) {
+      const s = pathKey(p).split('?')[0];
+      return s.slice(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1);
+    }
+    function trackPaths(t) {
+      return [t.path, t.url, t.local].filter(Boolean).map((x) => String(x).replace(/\|subsong:\d+$/, ''));
+    }
+    function findInQueue(paths) {
+      const keys = paths.filter(Boolean).map(pathKey);
+      if (!keys.length) return -1;
+      for (let i = 0; i < store.tracks.length; i++) {
+        const tp = trackPaths(store.tracks[i]).map(pathKey);
+        if (tp.some((x) => keys.includes(x))) return i;
+      }
+      // cached buffer copies / proxy URLs: fall back to identical file names
+      const bases = paths.filter(Boolean).map(baseName).filter((b) => b.length > 3);
+      for (let i = 0; i < store.tracks.length; i++) {
+        const tb = trackPaths(store.tracks[i]).map(baseName);
+        if (tb.some((x) => bases.includes(x))) return i;
+      }
+      return -1;
+    }
+
+    async function readPlaylistTracks(guid) {
+      const out = [];
+      let start = 0;
+      for (let guard = 0; guard < 100; guard++) {
+        const r = await fbInvoke('playlist.getTracks', {
+          playlistGuid: guid, start, count: 500,
+          fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'duration'],
+        });
+        if (!r || !Array.isArray(r.tracks)) break;
+        for (const t of r.tracks) {
+          const p = String(t.absolutePath || t.path || '');
+          out.push({
+            path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
+            duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
+          });
+        }
+        start += r.tracks.length;
+        if (!r.tracks.length || start >= (r.total || 0)) break;
+      }
+      return out;
+    }
+
+    async function playlistName(guid) {
+      const r = await fbInvoke('playlist.getAll', {});
+      const list = r && Array.isArray(r.playlists) ? r.playlists : [];
+      const hit = list.find((x) => x && x.guid === guid);
+      return hit && hit.name ? String(hit.name) : 'Playlist';
+    }
+
+    // Adopt a foobar2000 playlist as the Now Playing queue (does not start playback).
+    async function adoptPlaylist(guid, index, name) {
+      if (!guid) return false;
+      const tracks = await readPlaylistTracks(guid);
+      if (!tracks.length) return false;
+      let idx = typeof index === 'number' && index >= 0 ? index : 0;
+      adoptQueue(tracks, idx, { title: name || (await playlistName(guid)), playlistGuid: guid });
+      return true;
+    }
+
+    async function currentLocation() {
+      const loc = await fbInvoke('playback.getCurrentTrackIndex', {});
+      return loc && loc.found ? loc : null;
+    }
+
+    async function liveTrackPaths() {
+      const ct = await fbInvoke('playback.getCurrentTrack', {});
+      const t = ct && ct.found && ct.track ? ct.track : null;
+      if (!t) return [];
+      return [t.absolutePath, t.path, t.handle].filter(Boolean).map(String);
+    }
+
+    let followSeq = 0;
+    async function followLiveTrack() {
+      const seq = ++followSeq;
+      const paths = await liveTrackPaths();
+      if (seq !== followSeq || !paths.length) return;
+      const hit = findInQueue(paths);
+      if (hit >= 0) {
+        if (hit !== store.index) { store.index = hit; persist(); emit('queue:changed', getQueue()); }
+        return;
+      }
+      // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
+      const loc = await currentLocation();
+      if (seq !== followSeq || !loc || !loc.playlistGuid) return;
+      await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+    }
+
+    // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
+    async function startupPopulate() {
+      if (store.tracks.length || userCleared) return;
+      const loc = await currentLocation();
+      if (store.tracks.length) return;
+      if (loc && loc.playlistGuid) {
+        await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+        return;
+      }
+      // stopped: fall back to the active playlist so the panel is not empty
+      const act = await fbInvoke('playlist.getActive', {});
+      const guid = act && (act.guid || act.playlistGuid);
+      if (guid && !store.tracks.length) await adoptPlaylist(guid, 0);
     }
 
     loadPersisted();
@@ -19499,11 +19696,25 @@ except Exception:
       clearQueue,
       getQueue,
       reload: loadPersisted,
+      adoptQueue,
+      adoptPlaylist,
+      followLiveTrack,
+      startupPopulate,
       _store: () => store,
     };
 
     if (window.__amvNowPlaying) Object.assign(window.__amvNowPlaying, api);
     else window.__amvNowPlaying = api;
+
+    try {
+      const fb = window.fb2k;
+      if (fb && typeof fb.on === 'function') {
+        fb.on('playback:trackChanged', () => { setTimeout(() => { followLiveTrack().catch(() => {}); }, 150); });
+      }
+    } catch (e) {}
+    const startupTimer = () => { setTimeout(() => { startupPopulate().catch(() => {}); }, 1800); };
+    if (document.readyState === 'complete') startupTimer();
+    else window.addEventListener('load', startupTimer);
 
     if (window.__amvBus && typeof window.__amvBus.on === 'function') {
       window.__amvBus.on('sync:status', () => emit('queue:changed', getQueue()));
@@ -19763,34 +19974,113 @@ except Exception:
       });
     }
 
+    // ---- bottom player bar: live mirror of the stage (#info / #seekRow / transport) ----
+    const clonedRoots = [];
+    function uniquifyClone(root) {
+      for (const el of root.querySelectorAll('[id]')) el.id = 'libClone_' + el.id;
+      if (root.id) root.id = 'libClone_' + root.id;
+    }
+
     function cloneControls() {
       const ctlSrc = document.querySelector('#info .ctlGroup');
       if (libBarTransport && ctlSrc && !libBarTransport.childElementCount) {
         const clone = ctlSrc.cloneNode(true);
         for (const srcBtn of ctlSrc.querySelectorAll('button[id]')) {
           const cBtn = clone.querySelector('#' + srcBtn.id);
-          if (cBtn) {
-            cBtn.id = 'libClone_' + srcBtn.id;
-            cBtn.addEventListener('click', (ev) => { ev.preventDefault(); srcBtn.click(); });
-          }
+          if (cBtn) cBtn.addEventListener('click', (ev) => { ev.preventDefault(); srcBtn.click(); });
         }
+        uniquifyClone(clone);
         libBarTransport.appendChild(clone);
+        clonedRoots.push(clone);
       }
       const volSrc = document.querySelector('#info .volGroup');
       if (volMount && volSrc && !volMount.childElementCount) {
         const vClone = volSrc.cloneNode(true);
-        const mapIds = ['btnMute', 'volTrack', 'volFill', 'volThumb', 'volDb'];
-        for (const id of mapIds) {
-          const s = volSrc.querySelector('#' + id);
-          const c = vClone.querySelector('#' + id);
-          if (s && c) {
-            c.id = 'libClone_' + id;
-            if (id === 'btnMute') c.addEventListener('click', (ev) => { ev.preventDefault(); s.click(); });
-          }
-        }
+        const muteSrc = volSrc.querySelector('#btnMute');
+        const muteC = vClone.querySelector('#btnMute');
+        if (muteSrc && muteC) muteC.addEventListener('click', (ev) => { ev.preventDefault(); muteSrc.click(); });
+        const trackC = vClone.querySelector('#volTrack');
+        uniquifyClone(vClone);
         volMount.appendChild(vClone);
+        clonedRoots.push(vClone);
+        if (trackC) wireCloneVolume(trackC);
       }
     }
+
+    function bridgeInvoke(method, params) {
+      try {
+        if (window.fb2k && typeof window.fb2k.invoke === 'function') return window.fb2k.invoke(method, params || {}).catch(() => null);
+      } catch (e) {}
+      return Promise.resolve(null);
+    }
+
+    function wireCloneVolume(trackC) {
+      let dragging = false;
+      const pctFrom = (ev) => {
+        const rect = trackC.getBoundingClientRect();
+        if (!rect.width) return 0;
+        return Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
+      };
+      let lastSent = 0;
+      const send = (pct) => { lastSent = performance.now(); bridgeInvoke('playback.setVolume', { volume: Math.round(pct * 10) / 10 }); };
+      trackC.addEventListener('pointerdown', (ev) => {
+        dragging = true;
+        try { trackC.setPointerCapture(ev.pointerId); } catch (e) {}
+        send(pctFrom(ev));
+        ev.preventDefault();
+      });
+      trackC.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        if (performance.now() - lastSent > 30) send(pctFrom(ev));
+      });
+      const end = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        send(pctFrom(ev));
+        scheduleSync();
+      };
+      trackC.addEventListener('pointerup', end);
+      trackC.addEventListener('pointercancel', () => { dragging = false; });
+      trackC.addEventListener('wheel', (ev) => {
+        ev.preventDefault();
+        const fill = document.getElementById('volFill');
+        const cur = fill ? parseFloat(fill.style.width) || 0 : 0;
+        send(Math.max(0, Math.min(100, cur + (ev.deltaY < 0 ? 3 : -3))));
+      }, { passive: false });
+    }
+
+    function wireBarSeek() {
+      const tr = document.getElementById('libBarSeekTrack');
+      if (!tr) return;
+      let dragging = false;
+      const ratio = (ev) => {
+        const rect = tr.getBoundingClientRect();
+        if (!rect.width) return 0;
+        return Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      };
+      const paint = (r) => {
+        const f = document.getElementById('libBarSeekFill'), th = document.getElementById('libBarSeekThumb');
+        if (f) f.style.width = (r * 100).toFixed(2) + '%';
+        if (th) th.style.left = (r * 100).toFixed(2) + '%';
+      };
+      tr.addEventListener('pointerdown', (ev) => {
+        if (!(barDur > 0)) return;
+        dragging = true;
+        try { tr.setPointerCapture(ev.pointerId); } catch (e) {}
+        paint(ratio(ev));
+        ev.preventDefault();
+      });
+      tr.addEventListener('pointermove', (ev) => { if (dragging) paint(ratio(ev)); });
+      tr.addEventListener('pointerup', (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        if (barDur > 0) bridgeInvoke('playback.setPosition', { position: ratio(ev) * barDur });
+        setTimeout(syncBarMeta, 120);
+      });
+      tr.addEventListener('pointercancel', () => { dragging = false; });
+      tr._dragging = () => dragging;
+    }
+    let barDur = 0;
 
     function wireBarButtons() {
       const map = [
@@ -19807,27 +20097,151 @@ except Exception:
       const q = document.getElementById('libBarQueue');
       if (q) q.addEventListener('click', () => { openNowPlaying(); const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); });
       const fav = document.getElementById('libBarFav');
-      if (fav) fav.addEventListener('click', () => { const b = document.getElementById('favNowBtn'); if (b) b.click(); });
+      if (fav) fav.addEventListener('click', () => { const b = document.getElementById('favNowBtn'); if (b) b.click(); setTimeout(syncBarMeta, 250); });
       const out = document.getElementById('libBarOutDev');
       if (out) out.addEventListener('click', () => { const b = document.getElementById('outDevBtn'); if (b) b.click(); });
+    }
+
+    function liveArtSrc() {
+      for (const id of ['art', 'coverArt']) {
+        const el = document.getElementById(id);
+        if (el && el.getAttribute('src') && el.style.display !== 'none') return el.getAttribute('src');
+      }
+      return '';
+    }
+
+    function badgeText() {
+      const badges = document.getElementById('badges');
+      if (!badges) return '';
+      const parts = [];
+      for (const b of badges.children) {
+        if (/bufBadge|upgBadge|aqPill/.test(b.id || '')) continue;
+        const t = (b.textContent || '').trim();
+        if (t) parts.push(t);
+      }
+      if (!parts.length) {
+        const t = (badges.textContent || '').trim();
+        return t;
+      }
+      return parts.join(' \u00b7 ');
+    }
+
+    function mirrorAttrs(src, dst) {
+      if (!src || !dst) return;
+      if (dst.className !== src.className) dst.className = src.className;
+      for (const a of ['title', 'aria-pressed', 'aria-label', 'disabled']) {
+        const v = src.getAttribute(a);
+        if (v == null) { if (dst.hasAttribute(a)) dst.removeAttribute(a); }
+        else if (dst.getAttribute(a) !== v) dst.setAttribute(a, v);
+      }
+    }
+
+    function mirrorStyles(srcRoot, cloneRoot) {
+      // mirror inline display of svg icons + inline width/left of fills/thumbs + text of readouts
+      const srcIds = srcRoot.querySelectorAll('[id]');
+      for (const s of srcIds) {
+        const c = cloneRoot.querySelector('#libClone_' + s.id);
+        if (!c) continue;
+        if (c.style.display !== s.style.display) c.style.display = s.style.display;
+        if (c.style.width !== s.style.width) c.style.width = s.style.width;
+        if (c.style.left !== s.style.left) c.style.left = s.style.left;
+        if (s.children.length === 0 && c.textContent !== s.textContent) c.textContent = s.textContent;
+        const sc = s.getAttribute('class') || '', cc = c.getAttribute('class') || '';
+        if (cc !== sc && s.tagName !== 'BUTTON') { if (sc) c.setAttribute('class', sc); else c.removeAttribute('class'); }
+      }
+      for (const s of srcRoot.querySelectorAll('button[id]')) {
+        const c = cloneRoot.querySelector('#libClone_' + s.id);
+        mirrorAttrs(s, c);
+      }
+      if (srcRoot.tagName === 'BUTTON') {
+        // n/a
+      }
     }
 
     function syncBarMeta() {
       const t = document.getElementById('title');
       const sub = document.getElementById('sub');
-      const art = document.getElementById('coverArt');
       const bt = document.getElementById('libBarTitle');
       const ba = document.getElementById('libBarArtist');
       const thumb = document.getElementById('libBarThumb');
       const fmt = document.getElementById('libBarFmt');
       const outName = document.getElementById('libBarOutName');
       const od = document.getElementById('outDevName');
-      if (bt && t) bt.textContent = t.textContent || '—';
-      if (ba && sub) ba.textContent = sub.textContent || '';
-      if (thumb && art && art.getAttribute('src')) thumb.style.backgroundImage = 'url("' + art.getAttribute('src') + '")';
-      const badges = document.getElementById('badges');
-      if (fmt && badges) fmt.textContent = badges.textContent.trim().slice(0, 24);
-      if (outName && od) outName.textContent = od.textContent || '';
+      if (bt && t && bt.textContent !== (t.textContent || '\u2014')) bt.textContent = t.textContent || '\u2014';
+      if (ba && sub && ba.textContent !== (sub.textContent || '')) ba.textContent = sub.textContent || '';
+      if (thumb) {
+        const src = liveArtSrc();
+        const want = src ? 'url("' + src.replace(/"/g, '%22') + '")' : '';
+        if ((thumb.dataset.artSrc || '') !== src) {
+          thumb.dataset.artSrc = src;
+          thumb.style.backgroundImage = want;
+          thumb.classList.toggle('hasArt', !!src);
+        }
+      }
+      if (fmt) {
+        const txt = badgeText();
+        if (fmt.textContent !== txt) fmt.textContent = txt;
+        fmt.style.display = txt ? '' : 'none';
+      }
+      if (outName && od) {
+        const nm = (od.textContent || '').trim();
+        if (outName.textContent !== nm) outName.textContent = nm;
+        const ob = document.getElementById('outDevBtn'), lb = document.getElementById('libBarOutDev');
+        if (ob && lb && ob.title && lb.title !== ob.title) lb.title = ob.title;
+      }
+      const fav = document.getElementById('libBarFav'), favSrc = document.getElementById('favNowBtn');
+      if (fav && favSrc) {
+        const on = favSrc.classList.contains('on');
+        fav.classList.toggle('on', on);
+        const glyph = on ? '\u2665' : '\u2661';
+        if (fav.textContent !== glyph) fav.textContent = glyph;
+        fav.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (favSrc.title && fav.title !== favSrc.title) fav.title = favSrc.title;
+      }
+      const ctlSrc = document.querySelector('#info .ctlGroup');
+      const volSrc = document.querySelector('#info .volGroup');
+      if (libBarTransport && ctlSrc && libBarTransport.firstElementChild) mirrorStyles(ctlSrc, libBarTransport.firstElementChild);
+      if (volMount && volSrc && volMount.firstElementChild) mirrorStyles(volSrc, volMount.firstElementChild);
+      // seek / time
+      const tr = document.getElementById('libBarSeekTrack');
+      const dragging = tr && tr._dragging ? tr._dragging() : false;
+      const sf = document.getElementById('seekFill');
+      const tc = document.getElementById('tCur'), td = document.getElementById('tDur');
+      const pct = sf ? (parseFloat(sf.style.width) || 0) : 0;
+      if (!dragging) {
+        const f = document.getElementById('libBarSeekFill'), th = document.getElementById('libBarSeekThumb');
+        if (f) f.style.width = pct.toFixed(2) + '%';
+        if (th) th.style.left = pct.toFixed(2) + '%';
+      }
+      const bc = document.getElementById('libBarCur'), bd = document.getElementById('libBarDur');
+      if (bc && tc && bc.textContent !== tc.textContent) bc.textContent = tc.textContent;
+      if (bd && td) {
+        if (bd.textContent !== td.textContent) bd.textContent = td.textContent;
+        barDur = parseTime(td.textContent);
+      }
+    }
+
+    function parseTime(s) {
+      const parts = String(s || '').trim().split(':').map((x) => parseInt(x, 10));
+      if (!parts.length || parts.some((x) => !Number.isFinite(x))) return 0;
+      return parts.reduce((a, x) => a * 60 + x, 0);
+    }
+
+    let syncQueued = false;
+    function scheduleSync() {
+      if (syncQueued) return;
+      syncQueued = true;
+      requestAnimationFrame(() => { syncQueued = false; try { syncBarMeta(); } catch (e) { console.error(e); } });
+    }
+
+    function observeStage() {
+      if (typeof MutationObserver !== 'function') return;
+      const mo = new MutationObserver(scheduleSync);
+      const opts = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'src', 'title', 'aria-pressed'] };
+      for (const id of ['info', 'seekRow', 'art', 'coverArt', 'outDevBtn']) {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, id === 'art' || id === 'coverArt' ? { attributes: true, attributeFilter: ['style', 'src'] } : opts);
+      }
     }
 
     document.addEventListener('keydown', (ev) => {
@@ -19858,8 +20272,10 @@ except Exception:
     window.addEventListener('load', () => {
       cloneControls();
       wireBarButtons();
+      wireBarSeek();
       syncBarMeta();
-      setInterval(syncBarMeta, 1200);
+      observeStage();
+      setInterval(syncBarMeta, 500);
       refreshLibPlaylists();
     });
 

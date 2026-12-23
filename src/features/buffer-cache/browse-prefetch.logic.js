@@ -508,6 +508,11 @@
 
   // ---- play a specific playlist row, preferring the cached copy ----
   async function bufPlayPlaylistRow(guid, index) {
+    try {
+      if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
+        window.__amvNowPlaying.adoptPlaylist(guid, index).catch(() => {});
+      }
+    } catch (e) {}
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (typeof upgPrepareRow === 'function') { try { await upgPrepareRow(guid, index); } catch (e) {} }
     const rows = await readPlaylistPaths(guid);

@@ -189,6 +189,140 @@ async function run() {
     return !!(row && (row.classList.contains('buf-loading') || row.querySelector('.bufFill')));
   }), 'sync pill on np queue row');
 
+
+  // ---- NB-74: live playback sync (stage + bottom bar), badge separators, queue auto-populate ----
+  {
+    const ctx2 = await browser.newContext({ viewport: { width: 1500, height: 900 } });
+    await ctx2.addInitScript(() => {
+      window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+      window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+      const L = {};
+      window.__L = L;
+      const mk = (i) => ({ path: '/m/t' + i + '.flac', absolutePath: '/m/t' + i + '.flac', subsong: 0, title: 'Track ' + i, artist: 'Artist ' + i, album: 'Al', duration: 200 + i });
+      const M = { st: 'stopped', cur: 0, pos: 0, tracks: [mk(1), mk(2), mk(3)] };
+      window.__m = M;
+      window.fb2k = {
+        async invoke(m, params) {
+          params = params || {};
+          if (m === 'playback.getState') return { success: true, state: M.st };
+          if (m === 'playback.getCurrentTrack') return M.st === 'stopped' ? { success: true, found: false } : { success: true, found: true, track: M.tracks[M.cur] };
+          if (m === 'playback.getCurrentTrackIndex') return M.st === 'stopped' ? { success: true, found: false } : { success: true, found: true, playlistGuid: 'g1', index: M.cur };
+          if (m === 'playback.getPosition') return { success: true, position: M.pos, duration: 203 };
+          if (m === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -1.2, muted: false };
+          if (m === 'titleformat.eval') {
+            const t = M.tracks[M.cur];
+            const pt = String(params.pattern || '');
+            if (pt.includes('codec')) return { success: true, result: 'FLAC' };
+            if (pt.includes('bitrate')) return { success: true, result: '941' };
+            if (pt.includes('samplerate')) return { success: true, result: '44100' };
+            if (pt.includes('artist')) return { success: true, result: t.artist };
+            if (pt.includes('title')) return { success: true, result: t.title };
+            return { success: true, result: '' };
+          }
+          if (m === 'config.getOutputDevices') return { success: true, devices: [{ name: 'Default', id: 'd0', isCurrent: false }, { name: 'FOSTEX HP-A3', id: 'd1', isCurrent: true }] };
+          if (m === 'playlist.getAll') return { success: true, playlists: [{ guid: 'g1', name: 'Quan' }] };
+          if (m === 'playlist.getTracks') return { success: true, tracks: M.tracks, total: M.tracks.length };
+          if (m === 'playlist.getActive') return { success: true, guid: 'g1' };
+          return { success: true };
+        },
+        on(ev, fn) { (L[ev] = L[ev] || []).push(fn); },
+      };
+    });
+    const p2 = await ctx2.newPage();
+    const errs = [];
+    p2.on('pageerror', (e) => errs.push(String(e)));
+    await p2.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p2.waitForFunction(() => window.__amvShell && window.__amvNowPlaying, null, { timeout: 30000 });
+    await sleep(2600);
+
+    const snap = () => p2.evaluate(() => {
+      const g = (id) => document.getElementById(id);
+      const t = (id) => (g(id) ? g(id).textContent : null);
+      const rect = (id) => { const b = g(id).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      const ids = {};
+      for (const e of document.querySelectorAll('[id]')) ids[e.id] = (ids[e.id] || 0) + 1;
+      return {
+        title: t('title'), tCur: t('tCur'), tDur: t('tDur'),
+        stagePause: g('icoPause').style.display, clonePause: g('libClone_icoPause') ? g('libClone_icoPause').style.display : null,
+        barTitle: t('libBarTitle'), barArtist: t('libBarArtist'), fmt: t('libBarFmt'),
+        barCur: t('libBarCur'), barDur: t('libBarDur'), barOut: t('libBarOutName'), outDev: t('outDevName'),
+        shuffleOn: g('btnShuffle').classList.contains('on'), cloneShuffleOn: g('libClone_btnShuffle') ? g('libClone_btnShuffle').classList.contains('on') : null,
+        npRows: document.querySelectorAll('#npQueueList .npQRow').length,
+        npPlaying: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+        dups: Object.values(ids).filter((n) => n > 1).length,
+        bar: rect('libPlayerBar'), lang: rect('langSwitch'), ver: rect('amvVersion'),
+      };
+    });
+    const fire = (ev, arg) => p2.evaluate(([ev, arg]) => { for (const f of window.__L[ev] || []) f(arg); }, [ev, arg]);
+
+    ok((await p2.evaluate(() => (window.__L['playback:trackChanged'] || []).length)) >= 4, 'NB-74: preamble playback listeners registered (bridge before preamble)');
+    ok((await p2.evaluate(() => (window.__L['playback:time'] || []).length)) >= 1, 'NB-74: playback:time listener registered');
+
+    let s0 = await snap();
+    ok(s0.npRows === 3, 'NB-74: empty Now Playing queue auto-populates from active playlist on startup (' + s0.npRows + ')');
+    ok(s0.dups === 0, 'NB-74: bottom bar clones have no duplicate DOM ids');
+
+    await p2.evaluate(() => { window.__m.st = 'playing'; window.__m.pos = 42; });
+    await fire('playback:trackChanged', null);
+    await sleep(1200);
+    let s1 = await snap();
+    ok(s1.title === 'Track 1', 'NB-74: stage title follows live track (' + s1.title + ')');
+    ok(s1.stagePause === 'block', 'NB-74: stage shows Pause while playing');
+    ok(s1.clonePause === 'block', 'NB-74: bottom bar shows Pause while playing');
+    ok(s1.barTitle === 'Track 1' && /Artist 1/.test(s1.barArtist || ''), 'NB-74: bottom bar title/artist follow live track');
+    ok(s1.tDur !== '0:00' && s1.barDur === s1.tDur && s1.barCur === s1.tCur, 'NB-74: bottom bar time mirrors stage (' + s1.barCur + '/' + s1.barDur + ')');
+    ok(s1.fmt === 'FLAC \u00b7 941 kbps \u00b7 44.1 kHz', 'NB-74: format badge joined with " \u00b7 " (' + s1.fmt + ')');
+    ok(!/FLAC\d/.test(s1.fmt || ''), 'NB-74: format badge never glued');
+    ok(s1.outDev === 'FOSTEX HP-A3' && s1.barOut === 'FOSTEX HP-A3', 'NB-74: output device live on stage + bottom bar (' + s1.barOut + ')');
+    ok(s1.bar.b <= s1.lang.t + 0.5, 'NB-74: VI/EN pill does not overlap bottom bar (bar bottom ' + Math.round(s1.bar.b) + ', pill top ' + Math.round(s1.lang.t) + ')');
+
+    await p2.evaluate(() => { window.__m.cur = 1; });
+    await fire('playback:trackChanged', null);
+    await sleep(1200);
+    let s2 = await snap();
+    ok(s2.title === 'Track 2' && s2.barTitle === 'Track 2', 'NB-74: track change updates stage + bottom bar');
+    ok(s2.npPlaying === 1, 'NB-74: Now Playing queue highlights live track (' + s2.npPlaying + ')');
+
+    await p2.evaluate(() => { window.__m.st = 'paused'; });
+    await fire('playback:paused', null);
+    await fire('playback:stateChanged', null);
+    await sleep(900);
+    let s3 = await snap();
+    ok(s3.stagePause === 'none' && s3.clonePause === 'none', 'NB-74: paused shows Play on stage + bottom bar');
+
+    // artwork mirror
+    await p2.evaluate(() => {
+      const px = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+      for (const id of ['art', 'coverArt']) { const e = document.getElementById(id); e.src = px; e.style.display = 'block'; }
+    });
+    await sleep(700);
+    ok(await p2.evaluate(() => /data:image/.test(document.getElementById('libBarThumb').style.backgroundImage)), 'NB-74: bottom bar artwork mirrors live art');
+
+    // favorite heart mirror
+    await p2.evaluate(() => { document.getElementById('favNowBtn').classList.add('on'); });
+    await sleep(700);
+    ok(await p2.evaluate(() => document.getElementById('libBarFav').classList.contains('on')), 'NB-74: bottom bar heart mirrors favorite state');
+
+    // shuffle mirror
+    await p2.evaluate(() => { document.getElementById('btnShuffle').classList.add('on'); });
+    await sleep(700);
+    ok(await p2.evaluate(() => document.getElementById('libClone_btnShuffle').classList.contains('on')), 'NB-74: bottom bar shuffle mirrors stage');
+
+    // collapse button vs art mode switch in stage
+    await p2.evaluate(() => window.__amvShell.openNowPlaying());
+    await sleep(700);
+    const ov = await p2.evaluate(() => {
+      const a = document.getElementById('npCollapseBtn').getBoundingClientRect();
+      const b = document.getElementById('artModeSwitch').getBoundingClientRect();
+      const lang = document.getElementById('langSwitch').getBoundingClientRect();
+      return { overlap: !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top), langRight: lang.right, vw: innerWidth };
+    });
+    ok(!ov.overlap, 'NB-74: collapse button does not overlap Vinyl/Square switch');
+    ok(ov.langRight <= ov.vw, 'NB-74: VI/EN pill fully inside viewport on stage');
+    ok(errs.length === 0, 'NB-74: no page errors (' + errs.join(' | ') + ')');
+    await ctx2.close();
+  }
+
   await context.close();
   await browser.close();
   srv.close();
