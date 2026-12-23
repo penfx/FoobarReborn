@@ -8,7 +8,9 @@ cd "$ROOT"
 
 A="AppleMusicCD/webview-ui/AppleMusicVinyl/index.html"
 B="webview-ui/AppleMusicVinyl/index.html"
+SRC_VER="src/core/store.version.js"
 MARKER="AMV_VERSION (synced by scripts/update-ota-manifest.sh)"
+BUILD_SKIN="node scripts/build-skin.mjs"
 
 TODAY=$(date +%Y.%m.%d)
 VERSION=${1:-}
@@ -44,6 +46,28 @@ HTML_TMP_B="$ROOT/.amv-version-b.tmp.$$"
 JSON_TMP="$ROOT/version.json.tmp.$$"
 trap 'rm -f "$HTML_TMP_A" "$HTML_TMP_B" "$JSON_TMP"' EXIT HUP INT TERM
 
+if [ ! -f "$SRC_VER" ]; then
+  echo "error: missing $SRC_VER (edit src/ and build-skin.mjs)" >&2
+  exit 1
+fi
+COUNT_SRC=$(grep -cF "$MARKER" "$SRC_VER" || true)
+if [ "$COUNT_SRC" -ne 1 ]; then
+  echo "error: expected exactly one AMV_VERSION marker in $SRC_VER (found $COUNT_SRC)" >&2
+  exit 1
+fi
+
+REPL="$VERSION_LINE" awk -v marker="$MARKER" '
+  index($0, marker) { print ENVIRON["REPL"]; next }
+  { print }
+' "$SRC_VER" > "$HTML_TMP_A"
+cat "$HTML_TMP_A" > "$SRC_VER"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "error: node is required to run scripts/build-skin.mjs" >&2
+  exit 1
+fi
+$BUILD_SKIN
+
 for f in "$A" "$B"; do
   COUNT=$(grep -cF "$MARKER" "$f" || true)
   if [ "$COUNT" -ne 1 ]; then
@@ -51,18 +75,6 @@ for f in "$A" "$B"; do
     exit 1
   fi
 done
-
-REPL="$VERSION_LINE" awk -v marker="$MARKER" '
-  index($0, marker) { print ENVIRON["REPL"]; next }
-  { print }
-' "$A" > "$HTML_TMP_A"
-REPL="$VERSION_LINE" awk -v marker="$MARKER" '
-  index($0, marker) { print ENVIRON["REPL"]; next }
-  { print }
-' "$B" > "$HTML_TMP_B"
-
-cat "$HTML_TMP_A" > "$A"
-cat "$HTML_TMP_B" > "$B"
 
 if ! cmp -s "$A" "$B"; then
   echo "error: $A and $B differ; both copies must stay byte-for-byte identical" >&2

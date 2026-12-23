@@ -1,0 +1,132 @@
+  #iaPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  #side.iaMode #iaPanel { display: flex; }
+  #iaSearchWrap { position: relative; padding: 8px 12px 6px; }
+  #iaSearchWrap .mag { position: absolute; left: 22px; top: 16px; width: 16px; height: 16px; color: rgba(255,255,255,.55); pointer-events: none; }
+  #iaSearch {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 30px 0 32px; border-radius: 10px;
+    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+    color: #fff; font: inherit; font-size: 12.5px; outline: none; -webkit-user-select: text; user-select: text; cursor: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  #iaSearch::placeholder { color: rgba(255,255,255,.45); }
+  #iaSearch:focus { background: rgba(255,255,255,.14); border-color: rgba(var(--accent-rgb), .65); }
+  #iaClear {
+    position: absolute; right: 18px; top: 14px; width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer;
+    background: rgba(255,255,255,.18); color: #fff; font-size: 12px; line-height: 20px; padding: 0; display: none;
+  }
+  #iaClear.show { display: block; }
+  #iaChips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+  .iaChip {
+    height: 24px; padding: 0 10px; border-radius: 999px; cursor: pointer; color: rgba(255,255,255,.86);
+    font: inherit; font-size: 11.5px; font-weight: 600;
+    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+    transition: background .14s ease;
+  }
+  .iaChip:hover { background: rgba(255,255,255,.18); }
+  .iaChip.demo { border-color: rgba(var(--accent-rgb), .55); color: #fff; }
+  .iaChip.on { border-color: rgba(var(--accent-rgb), .65); color: #fff; background: rgba(var(--accent-rgb), .22); }
+  .iaChip.on:hover { background: rgba(var(--accent-rgb), .32); }
+  #iaBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid rgba(255,255,255,.08); }
+  .iaView { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .iaView.show { display: flex; }
+  .iaScroll {
+    flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 6px 8px;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.24) transparent;
+  }
+  .iaScroll::-webkit-scrollbar { width: 6px; }
+  .iaScroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
+  .iaMsg {
+    padding: 28px 18px; text-align: center; color: rgba(255,255,255,.55); font-size: 12.5px; line-height: 1.5;
+  }
+  .iaMsg b { color: rgba(255,255,255,.85); font-weight: 650; }
+  .iaSpin {
+    display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.22); border-top-color: rgba(255,255,255,.85); animation: iaspin .8s linear infinite;
+  }
+  @keyframes iaspin { to { transform: rotate(360deg); } }
+  .iaRes {
+    display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 5px 8px 5px 6px; border-radius: 12px;
+    cursor: pointer; border: 1px solid transparent; transition: background .14s ease;
+  }
+  .iaRes:hover { background: rgba(255,255,255,.09); }
+  .iaRes .cov {
+    width: 46px; height: 46px; flex: none; border-radius: 8px; overflow: hidden; position: relative;
+    background: rgba(255,255,255,.08); box-shadow: 0 1px 4px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.12);
+  }
+  .iaRes .cov img, .iaHead .cov img, .iaTrk .cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .iaRes .cov .ph, .iaHead .cov .ph, .iaTrk .cov .ph {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.30); font-size: 18px;
+  }
+  .iaRes .meta { flex: 1; min-width: 0; }
+  .iaRes .tt { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iaRes .ar { font-size: 11.5px; color: rgba(255,255,255,.60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .iaRes .dl { flex: none; font-size: 10.5px; color: rgba(255,255,255,.48); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #iaMore {
+    display: none; margin: 6px auto 4px; height: 28px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    color: #fff; font: inherit; font-size: 12px; font-weight: 600;
+  }
+  #iaMore.show { display: block; }
+
+  .iaItemTop { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
+  #iaBack {
+    height: 26px; padding: 0 10px 0 8px; border-radius: 999px; cursor: pointer; color: #fff; font: inherit; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .iaItemId { flex: 1; min-width: 0; text-align: right; font-size: 10.5px; color: rgba(255,255,255,.45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iaHead { display: flex; gap: 12px; padding: 10px 12px 10px; align-items: flex-start; }
+  .iaHead .cov {
+    width: 84px; height: 84px; flex: none; border-radius: 12px; overflow: hidden; position: relative;
+    background: rgba(255,255,255,.08); box-shadow: 0 6px 18px rgba(0,0,0,.40), inset 0 0 0 1px rgba(255,255,255,.16);
+  }
+  .iaHead .meta { flex: 1; min-width: 0; }
+  .iaHead .tt {
+    font-size: 15px; font-weight: 750; color: #fff; line-height: 1.25;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .iaHead .ar { font-size: 12px; color: var(--accent2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iaHead .sm { font-size: 11px; color: rgba(255,255,255,.55); margin-top: 2px; }
+  .iaBtns { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .iaBtn {
+    height: 26px; padding: 0 11px; border-radius: 999px; cursor: pointer; color: #fff; font: inherit; font-size: 11.5px; font-weight: 650;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .iaBtn.primary {
+    background: linear-gradient(160deg, rgba(255,255,255,.34), rgba(255,255,255,.12) 55%, rgba(var(--accent-rgb), .62));
+    border-color: rgba(255,255,255,.30);
+  }
+  .iaBtn:disabled { opacity: .55; cursor: default; }
+  .iaBtn svg { width: 10px; height: 10px; }
+  .iaTrk {
+    display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 6px; border-radius: 11px; cursor: default;
+    border: 1px solid transparent; transition: background .14s ease, box-shadow .3s ease;
+  }
+  .iaTrk:hover { background: rgba(255,255,255,.09); }
+  .iaTrk.playing {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
+    border-color: rgba(255,255,255,.26);
+    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255,255,255,.30);
+  }
+  .iaTrk.hl { animation: iahl 2.2s ease; }
+  @keyframes iahl { 0%, 60% { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .9), 0 0 22px rgba(var(--accent-rgb), .55); } 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); } }
+  .iaTrk .idx { width: 24px; flex: none; text-align: center; font-size: 11.5px; color: rgba(255,255,255,.48); position: relative; height: 24px; line-height: 24px; font-variant-numeric: tabular-nums; }
+  .iaTrk .idx .playMini { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; border-radius: 50%; background: rgba(255,255,255,.20); color: #fff; cursor: pointer; }
+  .iaTrk .idx .playMini svg { width: 11px; height: 11px; }
+  .iaTrk:hover .idx .num { visibility: hidden; }
+  .iaTrk:hover .idx .playMini { display: flex; }
+  .iaTrk.playing .idx .num { color: #fff; }
+  .iaTrk .tt { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iaFmt {
+    flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px;
+    color: rgba(255,255,255,.82); background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.16);
+  }
+  .iaFmt.ll { color: #fff; border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .22); }
+  .iaTrk .sz { width: 52px; flex: none; text-align: right; font-size: 10.5px; color: rgba(255,255,255,.48); font-variant-numeric: tabular-nums; }
+  .iaTrk .ln { width: 40px; flex: none; text-align: right; font-size: 11.5px; color: rgba(255,255,255,.66); font-variant-numeric: tabular-nums; }
+  #iaFoot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px;
+    border-top: 1px solid rgba(255,255,255,.10); font-size: 11px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums;
+  }
+  #iaFootMsg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #iaFootMsg.err { color: #ff9aab; }
+
+  /* ---- Downcode panel ---- */

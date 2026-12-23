@@ -1,0 +1,4026 @@
+  // ======================= Downcode =======================
+  const DC_SCRIPT_HASH_KEY = 'amv.dcScriptHash.v1';
+  const DC_CACHE = amvDcCacheRoot();
+  const DC_STATUS_DIR = amvDcStatusRoot();
+  const DC_PLAY_PL_NAME = 'Downcode — Đang phát';
+  const DC_ADD_PL_NAME = 'Danh sách Downcode';
+  const DC_RECENT_KEY = 'amv.dcRecent';
+  const DC_RECENT_LABEL_KEY = 'amv.dcRecentLabels';
+  const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'];
+  const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+  const DC_MAX_PARALLEL = 3;
+  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile
+from urllib.parse import urlsplit, parse_qs, urlencode, unquote
+
+s_box = (
+    0x63, 0x7C, 0x77, 0x7B, 0xF2, 0x6B, 0x6F, 0xC5, 0x30, 0x01, 0x67, 0x2B, 0xFE, 0xD7, 0xAB, 0x76,
+    0xCA, 0x82, 0xC9, 0x7D, 0xFA, 0x59, 0x47, 0xF0, 0xAD, 0xD4, 0xA2, 0xAF, 0x9C, 0xA4, 0x72, 0xC0,
+    0xB7, 0xFD, 0x93, 0x26, 0x36, 0x3F, 0xF7, 0xCC, 0x34, 0xA5, 0xE5, 0xF1, 0x71, 0xD8, 0x31, 0x15,
+    0x04, 0xC7, 0x23, 0xC3, 0x18, 0x96, 0x05, 0x9A, 0x07, 0x12, 0x80, 0xE2, 0xEB, 0x27, 0xB2, 0x75,
+    0x09, 0x83, 0x2C, 0x1A, 0x1B, 0x6E, 0x5A, 0xA0, 0x52, 0x3B, 0xD6, 0xB3, 0x29, 0xE3, 0x2F, 0x84,
+    0x53, 0xD1, 0x00, 0xED, 0x20, 0xFC, 0xB1, 0x5B, 0x6A, 0xCB, 0xBE, 0x39, 0x4A, 0x4C, 0x58, 0xCF,
+    0xD0, 0xEF, 0xAA, 0xFB, 0x43, 0x4D, 0x33, 0x85, 0x45, 0xF9, 0x02, 0x7F, 0x50, 0x3C, 0x9F, 0xA8,
+    0x51, 0xA3, 0x40, 0x8F, 0x92, 0x9D, 0x38, 0xF5, 0xBC, 0xB6, 0xDA, 0x21, 0x10, 0xFF, 0xF3, 0xD2,
+    0xCD, 0x0C, 0x13, 0xEC, 0x5F, 0x97, 0x44, 0x17, 0xC4, 0xA7, 0x7E, 0x3D, 0x64, 0x5D, 0x19, 0x73,
+    0x60, 0x81, 0x4F, 0xDC, 0x22, 0x2A, 0x90, 0x88, 0x46, 0xEE, 0xB8, 0x14, 0xDE, 0x5E, 0x0B, 0xDB,
+    0xE0, 0x32, 0x3A, 0x0A, 0x49, 0x06, 0x24, 0x5C, 0xC2, 0xD3, 0xAC, 0x62, 0x91, 0x95, 0xE4, 0x79,
+    0xE7, 0xC8, 0x37, 0x6D, 0x8D, 0xD5, 0x4E, 0xA9, 0x6C, 0x56, 0xF4, 0xEA, 0x65, 0x7A, 0xAE, 0x08,
+    0xBA, 0x78, 0x25, 0x2E, 0x1C, 0xA6, 0xB4, 0xC6, 0xE8, 0xDD, 0x74, 0x1F, 0x4B, 0xBD, 0x8B, 0x8A,
+    0x70, 0x3E, 0xB5, 0x66, 0x48, 0x03, 0xF6, 0x0E, 0x61, 0x35, 0x57, 0xB9, 0x86, 0xC1, 0x1D, 0x9E,
+    0xE1, 0xF8, 0x98, 0x11, 0x69, 0xD9, 0x8E, 0x94, 0x9B, 0x1E, 0x87, 0xE9, 0xCE, 0x55, 0x28, 0xDF,
+    0x8C, 0xA1, 0x89, 0x0D, 0xBF, 0xE6, 0x42, 0x68, 0x41, 0x99, 0x2D, 0x0F, 0xB0, 0x54, 0xBB, 0x16,
+)
+
+inv_s_box = (
+    0x52, 0x09, 0x6A, 0xD5, 0x30, 0x36, 0xA5, 0x38, 0xBF, 0x40, 0xA3, 0x9E, 0x81, 0xF3, 0xD7, 0xFB,
+    0x7C, 0xE3, 0x39, 0x82, 0x9B, 0x2F, 0xFF, 0x87, 0x34, 0x8E, 0x43, 0x44, 0xC4, 0xDE, 0xE9, 0xCB,
+    0x54, 0x7B, 0x94, 0x32, 0xA6, 0xC2, 0x23, 0x3D, 0xEE, 0x4C, 0x95, 0x0B, 0x42, 0xFA, 0xC3, 0x4E,
+    0x08, 0x2E, 0xA1, 0x66, 0x28, 0xD9, 0x24, 0xB2, 0x76, 0x5B, 0xA2, 0x49, 0x6D, 0x8B, 0xD1, 0x25,
+    0x72, 0xF8, 0xF6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xD4, 0xA4, 0x5C, 0xCC, 0x5D, 0x65, 0xB6, 0x92,
+    0x6C, 0x70, 0x48, 0x50, 0xFD, 0xED, 0xB9, 0xDA, 0x5E, 0x15, 0x46, 0x57, 0xA7, 0x8D, 0x9D, 0x84,
+    0x90, 0xD8, 0xAB, 0x00, 0x8C, 0xBC, 0xD3, 0x0A, 0xF7, 0xE4, 0x58, 0x05, 0xB8, 0xB3, 0x45, 0x06,
+    0xD0, 0x2C, 0x1E, 0x8F, 0xCA, 0x3F, 0x0F, 0x02, 0xC1, 0xAF, 0xBD, 0x03, 0x01, 0x13, 0x8A, 0x6B,
+    0x3A, 0x91, 0x11, 0x41, 0x4F, 0x67, 0xDC, 0xEA, 0x97, 0xF2, 0xCF, 0xCE, 0xF0, 0xB4, 0xE6, 0x73,
+    0x96, 0xAC, 0x74, 0x22, 0xE7, 0xAD, 0x35, 0x85, 0xE2, 0xF9, 0x37, 0xE8, 0x1C, 0x75, 0xDF, 0x6E,
+    0x47, 0xF1, 0x1A, 0x71, 0x1D, 0x29, 0xC5, 0x89, 0x6F, 0xB7, 0x62, 0x0E, 0xAA, 0x18, 0xBE, 0x1B,
+    0xFC, 0x56, 0x3E, 0x4B, 0xC6, 0xD2, 0x79, 0x20, 0x9A, 0xDB, 0xC0, 0xFE, 0x78, 0xCD, 0x5A, 0xF4,
+    0x1F, 0xDD, 0xA8, 0x33, 0x88, 0x07, 0xC7, 0x31, 0xB1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xEC, 0x5F,
+    0x60, 0x51, 0x7F, 0xA9, 0x19, 0xB5, 0x4A, 0x0D, 0x2D, 0xE5, 0x7A, 0x9F, 0x93, 0xC9, 0x9C, 0xEF,
+    0xA0, 0xE0, 0x3B, 0x4D, 0xAE, 0x2A, 0xF5, 0xB0, 0xC8, 0xEB, 0xBB, 0x3C, 0x83, 0x53, 0x99, 0x61,
+    0x17, 0x2B, 0x04, 0x7E, 0xBA, 0x77, 0xD6, 0x26, 0xE1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0C, 0x7D,
+)
+
+
+def sub_bytes(s):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] = s_box[s[i][j]]
+
+
+def inv_sub_bytes(s):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] = inv_s_box[s[i][j]]
+
+
+def shift_rows(s):
+    s[0][1], s[1][1], s[2][1], s[3][1] = s[1][1], s[2][1], s[3][1], s[0][1]
+    s[0][2], s[1][2], s[2][2], s[3][2] = s[2][2], s[3][2], s[0][2], s[1][2]
+    s[0][3], s[1][3], s[2][3], s[3][3] = s[3][3], s[0][3], s[1][3], s[2][3]
+
+
+def inv_shift_rows(s):
+    s[0][1], s[1][1], s[2][1], s[3][1] = s[3][1], s[0][1], s[1][1], s[2][1]
+    s[0][2], s[1][2], s[2][2], s[3][2] = s[2][2], s[3][2], s[0][2], s[1][2]
+    s[0][3], s[1][3], s[2][3], s[3][3] = s[1][3], s[2][3], s[3][3], s[0][3]
+
+def add_round_key(s, k):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] ^= k[i][j]
+
+
+# learned from https://web.archive.org/web/20100626212235/http://cs.ucsb.edu/~koc/cs178/projects/JT/aes.c
+xtime = lambda a: (((a << 1) ^ 0x1B) & 0xFF) if (a & 0x80) else (a << 1)
+
+
+def mix_single_column(a):
+    # see Sec 4.1.2 in The Design of Rijndael
+    t = a[0] ^ a[1] ^ a[2] ^ a[3]
+    u = a[0]
+    a[0] ^= t ^ xtime(a[0] ^ a[1])
+    a[1] ^= t ^ xtime(a[1] ^ a[2])
+    a[2] ^= t ^ xtime(a[2] ^ a[3])
+    a[3] ^= t ^ xtime(a[3] ^ u)
+
+
+def mix_columns(s):
+    for i in range(4):
+        mix_single_column(s[i])
+
+
+def inv_mix_columns(s):
+    # see Sec 4.1.3 in The Design of Rijndael
+    for i in range(4):
+        u = xtime(xtime(s[i][0] ^ s[i][2]))
+        v = xtime(xtime(s[i][1] ^ s[i][3]))
+        s[i][0] ^= u
+        s[i][1] ^= v
+        s[i][2] ^= u
+        s[i][3] ^= v
+
+    mix_columns(s)
+
+
+r_con = (
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40,
+    0x80, 0x1B, 0x36, 0x6C, 0xD8, 0xAB, 0x4D, 0x9A,
+    0x2F, 0x5E, 0xBC, 0x63, 0xC6, 0x97, 0x35, 0x6A,
+    0xD4, 0xB3, 0x7D, 0xFA, 0xEF, 0xC5, 0x91, 0x39,
+)
+
+
+def bytes2matrix(text):
+    """ Converts a 16-byte array into a 4x4 matrix.  """
+    return [list(text[i:i+4]) for i in range(0, len(text), 4)]
+
+def matrix2bytes(matrix):
+    """ Converts a 4x4 matrix into a 16-byte array.  """
+    return bytes(sum(matrix, []))
+
+def xor_bytes(a, b):
+    """ Returns a new byte array with the elements xor'ed. """
+    return bytes(i^j for i, j in zip(a, b))
+
+def inc_bytes(a):
+    """ Returns a new byte array with the value increment by 1 """
+    out = list(a)
+    for i in reversed(range(len(out))):
+        if out[i] == 0xFF:
+            out[i] = 0
+        else:
+            out[i] += 1
+            break
+    return bytes(out)
+
+def pad(plaintext):
+    """
+    Pads the given plaintext with PKCS#7 padding to a multiple of 16 bytes.
+    Note that if the plaintext size is a multiple of 16,
+    a whole block will be added.
+    """
+    padding_len = 16 - (len(plaintext) % 16)
+    padding = bytes([padding_len] * padding_len)
+    return plaintext + padding
+
+def unpad(plaintext):
+    """
+    Removes a PKCS#7 padding, returning the unpadded text and ensuring the
+    padding was correct.
+    """
+    padding_len = plaintext[-1]
+    assert padding_len > 0
+    message, padding = plaintext[:-padding_len], plaintext[-padding_len:]
+    assert all(p == padding_len for p in padding)
+    return message
+
+def split_blocks(message, block_size=16, require_padding=True):
+        assert len(message) % block_size == 0 or not require_padding
+        return [message[i:i+16] for i in range(0, len(message), block_size)]
+
+
+class AES:
+    """
+    Class for AES-128 encryption with CBC mode and PKCS#7.
+
+    This is a raw implementation of AES, without key stretching or IV
+    management. Unless you need that, please use 'encrypt' and 'decrypt'.
+    """
+    rounds_by_key_size = {16: 10, 24: 12, 32: 14}
+    def __init__(self, master_key):
+        """
+        Initializes the object with a given key.
+        """
+        assert len(master_key) in AES.rounds_by_key_size
+        self.n_rounds = AES.rounds_by_key_size[len(master_key)]
+        self._key_matrices = self._expand_key(master_key)
+
+    def _expand_key(self, master_key):
+        """
+        Expands and returns a list of key matrices for the given master_key.
+        """
+        # Initialize round keys with raw key material.
+        key_columns = bytes2matrix(master_key)
+        iteration_size = len(master_key) // 4
+
+        i = 1
+        while len(key_columns) < (self.n_rounds + 1) * 4:
+            # Copy previous word.
+            word = list(key_columns[-1])
+
+            # Perform schedule_core once every "row".
+            if len(key_columns) % iteration_size == 0:
+                # Circular shift.
+                word.append(word.pop(0))
+                # Map to S-BOX.
+                word = [s_box[b] for b in word]
+                # XOR with first byte of R-CON, since the others bytes of R-CON are 0.
+                word[0] ^= r_con[i]
+                i += 1
+            elif len(master_key) == 32 and len(key_columns) % iteration_size == 4:
+                # Run word through S-box in the fourth iteration when using a
+                # 256-bit key.
+                word = [s_box[b] for b in word]
+
+            # XOR with equivalent word from previous iteration.
+            word = xor_bytes(word, key_columns[-iteration_size])
+            key_columns.append(word)
+
+        # Group key words in 4x4 byte matrices.
+        return [key_columns[4*i : 4*(i+1)] for i in range(len(key_columns) // 4)]
+
+    def encrypt_block(self, plaintext):
+        """
+        Encrypts a single block of 16 byte long plaintext.
+        """
+        assert len(plaintext) == 16
+
+        plain_state = bytes2matrix(plaintext)
+
+        add_round_key(plain_state, self._key_matrices[0])
+
+        for i in range(1, self.n_rounds):
+            sub_bytes(plain_state)
+            shift_rows(plain_state)
+            mix_columns(plain_state)
+            add_round_key(plain_state, self._key_matrices[i])
+
+        sub_bytes(plain_state)
+        shift_rows(plain_state)
+        add_round_key(plain_state, self._key_matrices[-1])
+
+        return matrix2bytes(plain_state)
+
+    def decrypt_block(self, ciphertext):
+        """
+        Decrypts a single block of 16 byte long ciphertext.
+        """
+        assert len(ciphertext) == 16
+
+        cipher_state = bytes2matrix(ciphertext)
+
+        add_round_key(cipher_state, self._key_matrices[-1])
+        inv_shift_rows(cipher_state)
+        inv_sub_bytes(cipher_state)
+
+        for i in range(self.n_rounds - 1, 0, -1):
+            add_round_key(cipher_state, self._key_matrices[i])
+            inv_mix_columns(cipher_state)
+            inv_shift_rows(cipher_state)
+            inv_sub_bytes(cipher_state)
+
+        add_round_key(cipher_state, self._key_matrices[0])
+
+        return matrix2bytes(cipher_state)
+
+def aes128_cbc_decrypt_nopad(ciphertext, key16, iv16=None):
+    iv16 = iv16 if iv16 is not None else b"\x00" * 16
+    aes = AES(key16)
+    out = bytearray()
+    prev = iv16
+    for off in range(0, len(ciphertext), 16):
+        blk = ciphertext[off : off + 16]
+        if len(blk) < 16:
+            blk = blk + b"\x00" * (16 - len(blk))
+        pt_blk = bytes(a ^ b for a, b in zip(aes.decrypt_block(blk), prev))
+        out.extend(pt_blk)
+        prev = blk
+    return bytes(out)
+
+
+def _inc_ctr(counter: bytearray) -> None:
+    for i in range(15, -1, -1):
+        counter[i] = (counter[i] + 1) & 0xFF
+        if counter[i]:
+            break
+
+
+def aes128_ctr_decrypt(ciphertext: bytes, key16: bytes, iv16: bytes) -> bytes:
+    aes = AES(key16)
+    ctr = bytearray(iv16)
+    out = bytearray()
+    pos = 0
+    stream = b""
+    while pos < len(ciphertext):
+        if not stream:
+            stream = aes.encrypt_block(bytes(ctr))
+            _inc_ctr(ctr)
+        n = min(len(stream), len(ciphertext) - pos)
+        for i in range(n):
+            out.append(ciphertext[pos + i] ^ stream[i])
+        stream = stream[n:]
+        pos += n
+    return bytes(out)
+
+
+
+def _openssl_bin():
+    import shutil
+    if os.environ.get('AMV_DOWNCODE_NO_OPENSSL', '') in ('1', 'true', 'yes'):
+        return ''
+    if os.name == 'nt':
+        for c in (os.environ.get('OPENSSL_BIN', '').strip(), shutil.which('openssl')):
+            if c and os.path.isfile(c):
+                return c
+        for p in (r'C:\Program Files\Git\usr\bin\openssl.exe', r'C:\Program Files\OpenSSL-Win64\bin\openssl.exe'):
+            if os.path.isfile(p):
+                return p
+        return ''
+    c = os.environ.get('OPENSSL_BIN', '').strip()
+    if c and os.path.isfile(c):
+        return c
+    w = shutil.which('openssl')
+    if w:
+        return w
+    for p in ('/opt/homebrew/bin/openssl', '/usr/local/bin/openssl', '/usr/bin/openssl'):
+        if os.path.isfile(p):
+            return p
+    return ''
+
+def _aes_cbc_nopad(ct, key16):
+    try:
+        ob = _openssl_bin()
+        if ob:
+            p = subprocess.run([ob, 'enc', '-d', '-aes-128-cbc', '-nopad', '-K', key16.hex(), '-iv', '00'*16], input=ct, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if p.returncode == 0:
+                return p.stdout
+    except Exception:
+        pass
+    return aes128_cbc_decrypt_nopad(ct, key16)
+
+class _MegaCtrDecryptor(object):
+    def __init__(self, key16, iv16):
+        self._aes = AES(key16)
+        self._ctr = bytearray(iv16)
+        self._stream = b''
+    def feed(self, data):
+        out = bytearray()
+        pos = 0
+        while pos < len(data):
+            if not self._stream:
+                self._stream = self._aes.encrypt_block(bytes(self._ctr))
+                for i in range(15, -1, -1):
+                    self._ctr[i] = (self._ctr[i] + 1) & 0xFF
+                    if self._ctr[i]:
+                        break
+            n = min(len(self._stream), len(data) - pos)
+            for i in range(n):
+                out.append(data[pos + i] ^ self._stream[i])
+            self._stream = self._stream[n:]
+            pos += n
+        return bytes(out)
+
+def _b64u(s):
+    s = str(s or '').replace('-', '+').replace('_', '/')
+    if len(s) % 4:
+        s += '=' * (4 - len(s) % 4)
+    return base64.b64decode(s)
+
+def _json_write(obj, outfile):
+    txt = json.dumps(obj, ensure_ascii=True)
+    if outfile:
+        try:
+            d = os.path.dirname(outfile)
+            if d:
+                os.makedirs(d, exist_ok=True)
+            tmp = outfile + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as w:
+                w.write(txt)
+            os.replace(tmp, outfile)
+        except Exception:
+            pass
+    print(txt)
+
+def _post_json(url, body, headers=None, timeout=25):
+    data = json.dumps(body, separators=(',', ':')).encode('utf-8')
+    h = {'User-Agent': 'Mozilla/5.0', 'Content-Type': 'application/json'}
+    if headers:
+        h.update(headers)
+    req = urllib.request.Request(url, data=data, headers=h, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.getcode(), r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, e.read()
+        except Exception:
+            return e.code, b''
+
+def _decode_text(data, default=''):
+    try:
+        return data.decode('utf-8', 'replace')
+    except Exception:
+        return default
+
+def _mega_err(code):
+    if code == -9:
+        return {'ok': False, 'code': 'not_found', 'error': 'Link đã hết hạn hoặc không tồn tại'}
+    if code == -14:
+        return {'ok': False, 'code': 'password', 'error': 'Link có mật khẩu, chưa hỗ trợ'}
+    if code == -3:
+        return {'ok': False, 'code': 'busy', 'error': 'Máy chủ bận, thử lại sau'}
+    return {'ok': False, 'code': 'api', 'error': 'Lỗi transfer.it (' + str(code) + ')'}
+
+def _cs(xh, seq, body, with_x=True):
+    url = 'https://bt7.api.mega.co.nz/cs?id=' + str(seq) + (('&x=' + xh) if with_x else '')
+    last = None
+    for i in range(4):
+        try:
+            code, raw = _post_json(url, body)
+            if code != 200:
+                return {'ok': False, 'code': 'network', 'error': 'Máy chủ transfer.it trả về mã ' + str(code)}
+            data = json.loads(raw.decode('utf-8', 'replace'))
+            if isinstance(data, list) and data:
+                first = data[0]
+                if isinstance(first, int):
+                    if first == -3 and i < 3:
+                        time.sleep(0.6)
+                        continue
+                    return _mega_err(first)
+                if isinstance(first, dict) and isinstance(first.get('e'), int):
+                    if first.get('e') == -3 and i < 3:
+                        time.sleep(0.6)
+                        continue
+                    return _mega_err(first.get('e'))
+                return {'ok': True, 'data': first}
+            if isinstance(data, int):
+                if data == -3 and i < 3:
+                    time.sleep(0.6)
+                    continue
+                return _mega_err(data)
+            return {'ok': False, 'code': 'api', 'error': 'Phản hồi transfer.it không hợp lệ'}
+        except Exception as e:
+            last = e
+            if i < 3:
+                time.sleep(0.5)
+    return {'ok': False, 'code': 'network', 'error': 'Không kết nối được transfer.it'}
+
+GD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'}
+GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
+GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
+
+def _gd_norm_rk(v):
+    s = str(v or '').strip()
+    return '' if s == '-' else s
+
+def _gd_err(code, msg):
+    return {'ok': False, 'code': code, 'error': msg}
+
+def _gd_ext(name):
+    base = str(name or '').replace('\\', '/').split('/')[-1]
+    if '.' not in base:
+        return ''
+    return base.rsplit('.', 1)[1].lower()
+
+def _gd_strip_ext(name):
+    base = str(name or '').replace('\\', '/').split('/')[-1]
+    if '.' in base:
+        return base.rsplit('.', 1)[0]
+    return base
+
+def _gd_nat_key(s):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r'(\d+)', str(s or ''))]
+
+def _gd_parse_link(link):
+    try:
+        u = urlsplit(link)
+    except Exception:
+        return None
+    host = (u.hostname or '').lower()
+    if host.startswith('www.'):
+        host = host[4:]
+    if host not in ('drive.google.com', 'docs.google.com'):
+        return None
+    q = parse_qs(u.query or '')
+    rk = (q.get('resourcekey') or [''])[0].strip()
+    path = u.path or ''
+    typ = 'file'
+    fid = ''
+    m = re.search(r'/folders/([A-Za-z0-9_-]{10,})', path)
+    if m:
+        fid = m.group(1)
+        typ = 'folder'
+    if not fid:
+        m = re.search(r'/file/d/([A-Za-z0-9_-]{10,})', path)
+        if m:
+            fid = m.group(1)
+    if not fid:
+        m = re.search(r'/(?:document|spreadsheets|presentation|drawings|forms)/d/([A-Za-z0-9_-]{10,})', path)
+        if m:
+            fid = m.group(1)
+    if not fid:
+        v = (q.get('id') or [''])[0].strip()
+        if re.match(r'^[A-Za-z0-9_-]{10,}$', v):
+            fid = v
+    if not fid or not re.match(r'^[A-Za-z0-9_-]{10,}$', fid):
+        return None
+    if re.search(r'/(?:drive/)?(?:u/\d+/)?folders/', path):
+        typ = 'folder'
+    return {'type': typ, 'id': fid, 'resourceKey': rk}
+
+def _gd_attr(tag, name):
+    m = re.search(r'\b' + name + r'\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))', tag, re.I)
+    if not m:
+        return ''
+    v = m.group(1)
+    if v is None:
+        v = m.group(2)
+    if v is None:
+        v = m.group(3)
+    return html.unescape(v or '')
+
+def _gd_headers(fid, rk='', extra=None):
+    h = {'User-Agent': GD_UA, 'Accept': '*/*', 'Accept-Language': 'vi,en;q=0.8'}
+    if fid and rk:
+        h['X-Goog-Drive-Resource-Keys'] = str(fid) + '/' + str(rk)
+    if extra:
+        h.update(extra)
+    return h
+
+def _gd_download_url(fid, rk=''):
+    q = [('id', fid), ('export', 'download'), ('confirm', 't')]
+    if rk:
+        q.append(('resourcekey', rk))
+    return 'https://drive.usercontent.google.com/download?' + urlencode(q)
+
+def _gd_cd_filename(cd):
+    if not cd:
+        return ''
+    m = re.search(r'filename\*\s*=\s*([^;]+)', cd, re.I)
+    if m:
+        v = m.group(1).strip().strip('"')
+        if "''" in v:
+            v = v.split("''", 1)[1]
+        try:
+            v = unquote(v)
+        except Exception:
+            pass
+        return v
+    m = re.search(r'filename\s*=\s*"((?:[^"\\]|\\.)*)"', cd, re.I)
+    if m:
+        return m.group(1).replace('\\"', '"')
+    m = re.search(r'filename\s*=\s*([^;]+)', cd, re.I)
+    if m:
+        return m.group(1).strip().strip('"')
+    return ''
+
+def _gd_confirm_url(body, fallback=''):
+    txt = _decode_text(body or b'', '')
+    if '<input' not in txt.lower():
+        return ''
+    inputs = {}
+    for m in re.finditer(r'<input\b[^>]*>', txt, re.I):
+        tag = m.group(0)
+        n = _gd_attr(tag, 'name')
+        if n:
+            inputs[n] = _gd_attr(tag, 'value')
+    if 'confirm' not in inputs:
+        return ''
+    action = ''
+    fm = re.search(r'<form\b[^>]*>', txt, re.I)
+    if fm:
+        action = _gd_attr(fm.group(0), 'action')
+    if not action:
+        action = 'https://drive.usercontent.google.com/download'
+    elif action.startswith('/'):
+        try:
+            u = urlsplit(fallback)
+            action = (u.scheme or 'https') + '://' + u.netloc + action
+        except Exception:
+            action = 'https://drive.usercontent.google.com/download'
+    elif not re.match(r'^https?://', action, re.I):
+        action = 'https://drive.usercontent.google.com/download'
+    sep = '&' if '?' in action else '?'
+    return action + sep + urlencode(inputs)
+
+def _gd_error_from(status, body, final_url='', fallback=True):
+    text = _decode_text(body or b'', '')
+    lc = text.lower()
+    fu = str(final_url or '').lower()
+    if status == 404 or 'file not found' in lc or '404. that' in lc or 'does not exist' in lc or 'không tìm thấy' in lc:
+        return _gd_err('not_found', 'File Google Drive không tồn tại hoặc đã bị xoá')
+    if status == 429 or 'quota exceeded' in lc or 'too many users have viewed or downloaded' in lc:
+        return _gd_err('quota', 'Google Drive tạm giới hạn lượt tải, thử lại sau')
+    if status in (401, 403) or 'accounts.google.com' in fu or 'you need access' in lc or 'request access' in lc or 'need permission' in lc:
+        return _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
+    if fallback:
+        return _gd_err('html', 'Google Drive không trả về file hợp lệ')
+    return None
+
+class _PReader(object):
+    def __init__(self, resp, prefix, final_url):
+        self._resp = resp
+        self._prefix = prefix or b''
+        self._final_url = final_url or ''
+        self.headers = resp.headers
+        self.status = getattr(resp, 'status', None) or resp.getcode()
+        self.url = self._final_url
+    def geturl(self):
+        return self._final_url
+    def read(self, n=-1):
+        if n is None:
+            n = -1
+        if not self._prefix:
+            return self._resp.read(n)
+        if n < 0:
+            data = self._prefix + self._resp.read()
+            self._prefix = b''
+            return data
+        if n == 0:
+            return b''
+        if n <= len(self._prefix):
+            data = self._prefix[:n]
+            self._prefix = self._prefix[n:]
+            return data
+        data = self._prefix + self._resp.read(n - len(self._prefix))
+        self._prefix = b''
+        return data
+    def close(self):
+        try:
+            self._resp.close()
+        except Exception:
+            pass
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        self.close()
+
+def _gd_open(fid, rk='', range_header=None, timeout=30):
+    url = _gd_download_url(fid, rk)
+    for attempt in range(4):
+        h = _gd_headers(fid, rk)
+        if range_header:
+            h['Range'] = range_header
+        req = urllib.request.Request(url, headers=h)
+        try:
+            raw = urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            body = b''
+            try:
+                body = e.read(200000) or b''
+            except Exception:
+                pass
+            final = e.geturl() if hasattr(e, 'geturl') else ''
+            return None, _gd_error_from(e.code, body, final, True)
+        except Exception:
+            return None, _gd_err('network', 'Không kết nối được Google Drive')
+        try:
+            status = getattr(raw, 'status', None) or raw.getcode()
+            final = raw.geturl() if hasattr(raw, 'geturl') else url
+            ctype = str(raw.headers.get('Content-Type') or '').lower()
+            first = raw.read(512) or b''
+            if 'text/html' in ctype or first.lstrip()[:1] == b'<':
+                body = first
+                try:
+                    while len(body) < 2000000:
+                        chunk = raw.read(65536)
+                        if not chunk:
+                            break
+                        body += chunk
+                except Exception:
+                    pass
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                err = _gd_error_from(status, body, final, False)
+                if err:
+                    return None, err
+                new_url = _gd_confirm_url(body, url)
+                if new_url:
+                    if rk and 'resourcekey=' not in new_url:
+                        new_url += ('&' if '?' in new_url else '?') + urlencode({'resourcekey': rk})
+                    url = new_url
+                    continue
+                return None, _gd_error_from(status, body, final, True)
+            if 'accounts.google.com' in str(final or '').lower():
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                return None, _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
+            return _PReader(raw, first, final), None
+        except Exception:
+            try:
+                raw.close()
+            except Exception:
+                pass
+            return None, _gd_err('network', 'Không kết nối được Google Drive')
+    return None, _gd_err('html', 'Google Drive yêu cầu xác nhận quá nhiều lần')
+
+def _gd_embedded_text(fid, rk=''):
+    q = [('id', fid)]
+    if rk:
+        q.append(('resourcekey', rk))
+    url = 'https://drive.google.com/embeddedfolderview?' + urlencode(q)
+    req = urllib.request.Request(url, headers=_gd_headers(fid, rk))
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            status = getattr(r, 'status', None) or r.getcode()
+            final = r.geturl() if hasattr(r, 'geturl') else url
+            raw = r.read(3000000) or b''
+    except urllib.error.HTTPError as e:
+        body = b''
+        try:
+            body = e.read(200000) or b''
+        except Exception:
+            pass
+        final = e.geturl() if hasattr(e, 'geturl') else ''
+        return None, _gd_error_from(e.code, body, final, True)
+    except Exception:
+        return None, _gd_err('network', 'Không kết nối được Google Drive')
+    if status >= 400 or 'accounts.google.com' in str(final or '').lower():
+        return None, _gd_error_from(status, raw, final, True)
+    text = _decode_text(raw, '')
+    low = text.lower()
+    if 'you need access' in low or 'request access' in low:
+        return None, _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
+    if 'quota exceeded' in low or 'too many users have viewed or downloaded' in low:
+        return None, _gd_err('quota', 'Google Drive tạm giới hạn lượt tải, thử lại sau')
+    return text, None
+
+def _gd_title_from_html(text):
+    m = re.search(r'<title[^>]*>(.*?)</title>', text or '', re.S | re.I)
+    if not m:
+        return ''
+    return html.unescape(re.sub(r'<[^>]+>', '', m.group(1))).strip()
+
+def _gd_title(fid, rk=''):
+    text, err = _gd_embedded_text(fid, rk)
+    if err:
+        return None, err
+    return _gd_title_from_html(text), None
+
+def _gd_parse_folder(text):
+    title = _gd_title_from_html(text)
+    entries = []
+    starts = list(re.finditer(r'<div\b[^>]*\bclass=["\'][^"\']*\bflip-entry\b(?![-\w])[^"\']*["\'][^>]*>', text or '', re.I))
+    for i, m in enumerate(starts):
+        chunk = text[m.end():starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        eid = _gd_attr(m.group(0), 'id')
+        if eid.startswith('entry-'):
+            eid = eid[6:]
+        hm = re.search(r'<a\b[^>]*\bhref\s*=\s*"([^"]*)"', chunk, re.I)
+        if not hm:
+            continue
+        href = html.unescape(hm.group(1))
+        tm = re.search(r'<div\b[^>]*class=["\'][^"\']*flip-entry-title[^"\']*["\'][^>]*>(.*?)</div>', chunk, re.S | re.I)
+        name = ''
+        if tm:
+            name = html.unescape(re.sub(r'<[^>]+>', '', tm.group(1))).strip()
+        typ = 'file'
+        fid = ''
+        if '/folders/' in href:
+            m2 = re.search(r'/folders/([A-Za-z0-9_-]{10,})', href)
+            if m2:
+                typ = 'folder'
+                fid = m2.group(1)
+        elif '/file/d/' in href:
+            m2 = re.search(r'/file/d/([A-Za-z0-9_-]{10,})', href)
+            if m2:
+                fid = m2.group(1)
+        if not fid and eid:
+            fid = eid
+        if not fid:
+            continue
+        rk = ''
+        try:
+            q = parse_qs(urlsplit(href).query or '')
+            rk = (q.get('resourcekey') or [''])[0]
+        except Exception:
+            pass
+        entries.append({'id': fid, 'name': name or fid, 'type': typ, 'resourceKey': rk})
+    return title, entries
+
+def _gd_list_folder(fid, rk=''):
+    seen = set()
+    nodes = []
+
+    def walk(cur_id, cur_rk, prefix, depth, root):
+        if not cur_id or cur_id in seen or depth > 4:
+            return '', None
+        seen.add(cur_id)
+        text, err = _gd_embedded_text(cur_id, cur_rk)
+        if err:
+            return None, err
+        title, entries = _gd_parse_folder(text)
+        for e in entries:
+            name = str(e.get('name') or '').strip() or e['id']
+            if e.get('type') == 'folder':
+                sub_rk = e.get('resourceKey') or cur_rk
+                _, sub_err = walk(e['id'], sub_rk, prefix + name + '/', depth + 1, False)
+                if sub_err and root:
+                    return None, sub_err
+                continue
+            ext = _gd_ext(name)
+            if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT:
+                continue
+            nodes.append({
+                'id': e['id'], 'name': name, 'path': prefix + name, 'size': 0,
+                'ext': ext, 'resourceKey': e.get('resourceKey') or '',
+            })
+        return title, None
+
+    root_title, err = walk(fid, rk, '', 0, True)
+    if err:
+        return None, None, err
+    nodes.sort(key=lambda n: _gd_nat_key(n.get('path') or n.get('name')))
+    out = []
+    for i, n in enumerate(nodes):
+        ext = n.get('ext') or _gd_ext(n.get('name'))
+        t = 0
+        gd = {'mode': 'file', 'id': n['id'], 'resourceKey': n.get('resourceKey') or ''}
+        out.append({
+            't': t, 'h': n['id'], 'id': n['id'], 'name': n['name'], 'path': n['path'],
+            'size': int(n.get('size') or 0), 'resourceKey': n.get('resourceKey') or '',
+            'gdrive': gd,
+        })
+    return root_title or 'Google Drive', out, None
+
+def _gd_probe(fid, rk='', title=''):
+    size = 0
+    filename = ''
+    head_ok = False
+    url = _gd_download_url(fid, rk)
+    req = urllib.request.Request(url, headers=_gd_headers(fid, rk), method='HEAD')
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            ctype = str(r.headers.get('Content-Type') or '').lower()
+            if 'text/html' not in ctype:
+                head_ok = True
+                cl = r.headers.get('Content-Length')
+                if cl and str(cl).isdigit():
+                    size = int(cl)
+                filename = _gd_cd_filename(r.headers.get('Content-Disposition') or '')
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404, 429):
+            body = b''
+            try:
+                body = e.read(200000) or b''
+            except Exception:
+                pass
+            final = e.geturl() if hasattr(e, 'geturl') else ''
+            return None, _gd_error_from(e.code, body, final, True)
+    except Exception:
+        pass
+    if not head_ok or not size:
+        reader, err = _gd_open(fid, rk, range_header='bytes=0-0')
+        if err:
+            return None, err
+        try:
+            cr = str(reader.headers.get('Content-Range') or '')
+            m = re.search(r'/(\d+)\s*$', cr)
+            if m:
+                size = int(m.group(1))
+            else:
+                cl = reader.headers.get('Content-Length')
+                if cl and str(cl).isdigit() and reader.status == 200:
+                    size = int(cl)
+            filename = filename or _gd_cd_filename(reader.headers.get('Content-Disposition') or '')
+        finally:
+            reader.close()
+    return {'size': size, 'filename': filename or title}, None
+
+def _gd_range_read(fid, rk, start, end, timeout=35):
+    if start < 0:
+        header = 'bytes=-' + str(-start)
+        want = -start
+    else:
+        header = 'bytes=' + str(start) + '-' + str(end)
+        want = end - start + 1
+    reader, err = _gd_open(fid, rk, range_header=header, timeout=timeout)
+    if err:
+        return None, 0, err
+    try:
+        status = reader.status
+        cl = reader.headers.get('Content-Length')
+        cl_int = int(cl) if cl and str(cl).isdigit() else 0
+        if status == 200 and start > 0 and cl_int > want:
+            reader.close()
+            return None, status, _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng')
+        try:
+            data = reader.read()
+        except Exception:
+            return None, status, _gd_err('network', 'Lỗi đọc dữ liệu từ Google Drive')
+        return data, status, None
+    finally:
+        reader.close()
+
+def _zip_decode_name(raw, flags):
+    if flags & 0x800:
+        return raw.decode('utf-8', 'replace')
+    try:
+        return raw.decode('cp437')
+    except Exception:
+        return raw.decode('utf-8', 'replace')
+
+def _gd_zip64_values(extra, need_uncomp, need_comp, need_off, need_disk):
+    p = 0
+    while p + 4 <= len(extra):
+        eid, esz = struct.unpack('<HH', extra[p:p + 4])
+        data = extra[p + 4:p + 4 + esz]
+        if eid == 0x0001:
+            q = 0
+            vals = []
+            for need, fmt, width in ((need_uncomp, '<Q', 8), (need_comp, '<Q', 8), (need_off, '<Q', 8), (need_disk, '<I', 4)):
+                if need:
+                    if q + width > len(data):
+                        return None
+                    vals.append(struct.unpack(fmt, data[q:q + width])[0])
+                    q += width
+                else:
+                    vals.append(None)
+            return vals
+        p += 4 + esz
+    return None
+
+def _gd_build_zip_list(fid, rk, archive_size, base_title):
+    archive_size = int(archive_size or 0)
+    if archive_size <= 0:
+        return _gd_err('zip', 'Không xác định được dung lượng file ZIP')
+    tail_n = min(archive_size, 65536)
+    tail, st, err = _gd_range_read(fid, rk, -tail_n, None)
+    if err:
+        return err
+    if tail is None:
+        return _gd_err('zip', 'Không đọc được cuối file ZIP')
+    eocd = tail.rfind(b'PK\x05\x06')
+    if eocd < 0 or len(tail) - eocd < 22:
+        tail_n = min(archive_size, 1048576)
+        tail, st, err = _gd_range_read(fid, rk, -tail_n, None)
+        if err:
+            return err
+        eocd = tail.rfind(b'PK\x05\x06')
+    if eocd < 0 or len(tail) - eocd < 22:
+        return _gd_err('zip', 'Không đọc được cấu trúc file ZIP')
+    disk, cd_disk, n_disk, n_total, cd_size, cd_off, clen = struct.unpack('<HHHHIIH', tail[eocd + 4:eocd + 22])
+    if n_total == 0xFFFF or n_disk == 0xFFFF or cd_size == 0xFFFFFFFF or cd_off == 0xFFFFFFFF or disk == 0xFFFF:
+        loc = tail.rfind(b'PK\x06\x07', 0, eocd)
+        if loc < 0 and eocd >= 20:
+            loc = eocd - 20 if tail[eocd - 20:eocd - 16] == b'PK\x06\x07' else -1
+        if loc < 0:
+            return _gd_err('zip', 'Không đọc được ZIP64 locator')
+        e64_off = struct.unpack('<Q', tail[loc + 8:loc + 16])[0]
+        e64, st, err = _gd_range_read(fid, rk, e64_off, e64_off + 55)
+        if err:
+            return err
+        if not e64 or len(e64) < 56 or e64[:4] != b'PK\x06\x06':
+            return _gd_err('zip', 'Không đọc được ZIP64 EOCD')
+        n_total = struct.unpack('<Q', e64[32:40])[0]
+        cd_size = struct.unpack('<Q', e64[40:48])[0]
+        cd_off = struct.unpack('<Q', e64[48:56])[0]
+    if cd_size <= 0 or cd_size > 200 * 1024 * 1024:
+        return _gd_err('zip', 'Central directory ZIP không hợp lệ')
+    cd, st, err = _gd_range_read(fid, rk, cd_off, cd_off + cd_size - 1, timeout=45)
+    if err:
+        return err
+    if cd is None or len(cd) < 46:
+        return _gd_err('zip', 'Không đọc được central directory ZIP')
+    p = 0
+    audio = []
+    images = []
+    while p + 46 <= len(cd):
+        if cd[p:p + 4] != b'PK\x01\x02':
+            break
+        (sig, vm, vn, flags, method, mt, md, crc, cs, us, nl, el, cl, disk_start, iattr, eattr, off) = struct.unpack('<IHHHHHHIIIHHHHHII', cd[p:p + 46])
+        raw_name = cd[p + 46:p + 46 + nl]
+        extra = cd[p + 46 + nl:p + 46 + nl + el]
+        p += 46 + nl + el + cl
+        if us == 0xFFFFFFFF or cs == 0xFFFFFFFF or off == 0xFFFFFFFF or disk_start == 0xFFFF:
+            need_u = us == 0xFFFFFFFF
+            need_c = cs == 0xFFFFFFFF
+            need_o = off == 0xFFFFFFFF
+            need_d = disk_start == 0xFFFF
+            vals = _gd_zip64_values(extra, need_u, need_c, need_o, need_d)
+            if not vals:
+                continue
+            if need_u:
+                us = vals[0]
+            if need_c:
+                cs = vals[1]
+            if need_o:
+                off = vals[2]
+        name = _zip_decode_name(raw_name, flags).replace('\\', '/')
+        if not name or name.endswith('/'):
+            continue
+        parts = [x for x in name.split('/') if x]
+        if not parts or '__MACOSX' in parts:
+            continue
+        base = parts[-1]
+        if base.startswith('._') or base.lower() == '.ds_store' or base.startswith('.'):
+            continue
+        ext = _gd_ext(base)
+        if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT:
+            continue
+        item = {'path': name, 'name': base, 'size': int(us), 'offset': int(off), 'compSize': int(cs), 'method': int(method), 'crc': int(crc)}
+        if ext in GD_AUDIO_EXT:
+            audio.append(item)
+        else:
+            images.append(item)
+    audio.sort(key=lambda n: _gd_nat_key(n['path']))
+    images.sort(key=lambda n: _gd_nat_key(n['path']))
+    nodes = []
+    idx = 0
+    for it in audio:
+        nodes.append({
+            't': 0, 'h': 'z' + str(idx), 'name': it['name'], 'path': it['path'], 'size': it['size'],
+            'gdrive': {'mode': 'zip', 'offset': it['offset'], 'compSize': it['compSize'], 'method': it['method'], 'crc': it['crc']},
+        })
+        idx += 1
+    for it in images:
+        nodes.append({
+            't': 0, 'h': 'z' + str(idx), 'name': it['name'], 'path': it['path'], 'size': it['size'],
+            'gdrive': {'mode': 'zip', 'offset': it['offset'], 'compSize': it['compSize'], 'method': it['method'], 'crc': it['crc']},
+        })
+        idx += 1
+    total = sum(it['size'] for it in audio)
+    return {
+        'ok': True, 'kind': 'gdrive', 'gdriveType': 'file', 'gdriveId': fid, 'resourceKey': rk,
+        'format': 'zip', 'title': base_title or 'Google Drive', 'total': total,
+        'archiveSize': archive_size, 'cacheKey': 'gdrive-' + fid, 'nodes': nodes,
+    }
+
+def _gd_find_tool(ext):
+    import shutil as _sh
+    if ext == 'rar':
+        names = ['unar', 'unrar', '7zz', '7z', '7za', '7z.exe', '7za.exe', '7zz.exe', 'WinRAR.exe']
+    else:
+        names = ['7zz', '7z', '7za', 'unar', '7z.exe', '7za.exe', '7zz.exe']
+    dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
+    if os.name == 'nt':
+        pf = os.environ.get('ProgramFiles', 'C:\\Program Files')
+        pf86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
+        dirs += [os.path.join(pf, '7-Zip'), os.path.join(pf86, '7-Zip'), os.path.join(pf, 'NanaZip'), os.path.join(pf, 'WinRAR')]
+    for nm in names:
+        w = _sh.which(nm)
+        if w and os.path.isfile(w):
+            return w
+    for d in dirs:
+        for nm in names:
+            p = os.path.join(d, nm)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+    return ''
+
+def _gd_list_extracted(extract_dir):
+    found = []
+    if not os.path.isdir(extract_dir):
+        return found
+    for root, dirs, files in os.walk(extract_dir):
+        dirs[:] = [d for d in dirs if d != '__MACOSX' and not d.startswith('.')]
+        for fn in files:
+            if fn.startswith('.') or fn.startswith('._'):
+                continue
+            ext = _gd_ext(fn)
+            if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT:
+                continue
+            full = os.path.join(root, fn)
+            rel = os.path.relpath(full, extract_dir).replace(os.sep, '/')
+            try:
+                sz = os.path.getsize(full)
+            except Exception:
+                sz = 0
+            found.append({'name': fn, 'path': rel, 'size': sz, 'localPath': full})
+    found.sort(key=lambda n: _gd_nat_key(n['path']))
+    out = []
+    for i, it in enumerate(found):
+        out.append({
+            't': 0, 'h': 'x' + str(i), 'name': it['name'], 'path': it['path'], 'size': it['size'],
+            'localPath': it['localPath'], 'gdrive': {'mode': 'local'},
+        })
+    return out
+
+def _gd_archive_ext(filename):
+    low = str(filename or '').lower()
+    if low.endswith('.tar.gz'):
+        return 'tar.gz'
+    if low.endswith('.tgz'):
+        return 'tar.gz'
+    if low.endswith('.tar'):
+        return 'tar'
+    if low.endswith('.zip'):
+        return 'zip'
+    if low.endswith('.rar'):
+        return 'rar'
+    if low.endswith('.7z'):
+        return '7z'
+    return _gd_ext(filename)
+
+def cmd_gdlist(fid, typ, rk):
+    fid = str(fid or '').strip()
+    typ = str(typ or 'file').strip().lower()
+    rk = _gd_norm_rk(rk)
+    if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid):
+        return _gd_err('invalid', 'Link Google Drive không hợp lệ')
+    if typ == 'folder':
+        title, nodes, err = _gd_list_folder(fid, rk)
+        if err:
+            return err
+        return {
+            'ok': True, 'kind': 'gdrive', 'gdriveType': 'folder', 'gdriveId': fid, 'resourceKey': rk,
+            'format': 'folder', 'title': title or 'Google Drive', 'total': 0,
+            'cacheKey': 'gdrive-folder-' + fid, 'nodes': nodes,
+        }
+    title, err = _gd_title(fid, rk)
+    if err:
+        return err
+    probe, err = _gd_probe(fid, rk, title or '')
+    if err:
+        return err
+    filename = title or probe.get('filename') or (fid + '.bin')
+    size = int(probe.get('size') or 0)
+    ext = _gd_archive_ext(filename)
+    base_title = _gd_strip_ext(filename) or 'Google Drive'
+    if ext == 'zip':
+        return _gd_build_zip_list(fid, rk, size, base_title)
+    if ext in GD_AUDIO_EXT:
+        nodes = [{
+            't': 0, 'h': fid, 'id': fid, 'name': filename, 'path': filename, 'size': size,
+            'resourceKey': rk,
+            'gdrive': {'mode': 'file', 'id': fid, 'resourceKey': rk},
+        }]
+        return {
+            'ok': True, 'kind': 'gdrive', 'gdriveType': 'file', 'gdriveId': fid, 'resourceKey': rk,
+            'format': 'file', 'title': base_title, 'total': size, 'archiveSize': size,
+            'cacheKey': 'gdrive-' + fid, 'nodes': nodes,
+        }
+    if ext in ('rar', '7z', 'tar', 'tar.gz'):
+        if ext in ('rar', '7z') and not _gd_find_tool(ext):
+            return _gd_err('unsupported', 'File .' + ext + ' cần cài thêm công cụ giải nén (unar hoặc 7z). Bạn có thể mở link để tải thủ công.')
+        cache_dir = GD_CACHE + '/gdrive-' + fid
+        extract_dir = cache_dir + '/extracted'
+        archive_path = cache_dir + '/archive.' + ext
+        marker = extract_dir + '/.amv-gd-complete'
+        if os.path.isfile(marker):
+            nodes = _gd_list_extracted(extract_dir)
+            total = sum(n['size'] for n in nodes if _gd_ext(n['name']) in GD_AUDIO_EXT)
+            return {
+                'ok': True, 'kind': 'gdrive', 'gdriveType': 'file', 'gdriveId': fid, 'resourceKey': rk,
+                'format': 'archive', 'title': base_title, 'total': total, 'archiveSize': size,
+                'cacheKey': 'gdrive-' + fid, 'nodes': nodes,
+            }
+        return {
+            'ok': True, 'kind': 'gdrive', 'pending': True, 'gdriveType': 'file', 'gdriveId': fid,
+            'resourceKey': rk, 'format': 'archive', 'title': base_title, 'archiveExt': ext,
+            'archiveSize': size, 'cacheKey': 'gdrive-' + fid, 'archivePath': archive_path,
+            'extractDir': extract_dir,
+        }
+    if ext:
+        msg = 'Định dạng file .' + ext + ' chưa được hỗ trợ. Bạn có thể mở link để tải thủ công.'
+    else:
+        msg = 'Định dạng file này chưa được hỗ trợ. Bạn có thể mở link để tải thủ công.'
+    return _gd_err('unsupported', msg)
+
+def _gd_check_abort(abort_path):
+    return bool(abort_path and os.path.exists(abort_path))
+
+def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, crc_expected, outpath, status_path):
+    rk = _gd_norm_rk(rk)
+    try:
+        archive_size = int(archive_size or 0)
+        offset = int(offset or 0)
+        comp_size = int(comp_size or 0)
+        uncomp_size = int(uncomp_size or 0)
+        method = int(method or 0)
+        crc_expected = int(crc_expected or 0)
+    except Exception:
+        return _gd_err('invalid', 'Yêu cầu tải không hợp lệ')
+    abort_path = status_path + '.abort' if status_path else ''
+    _status(status_path, {'state': 'running', 'got': 0, 'total': comp_size})
+    part = outpath + '.part'
+    reader = None
+    out_f = None
+    dec = None
+    try:
+        if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid) or not outpath:
+            raise ValueError('invalid')
+        if offset < 0 or comp_size < 0 or uncomp_size < 0:
+            raise ValueError('invalid')
+        if method not in (0, 8):
+            err = _gd_err('zip', 'Phương pháp nén ZIP chưa được hỗ trợ (' + str(method) + ')')
+            _status(status_path, {'state': 'error', 'code': 'zip', 'error': err['error']})
+            return err
+        os.makedirs(os.path.dirname(outpath) or '.', exist_ok=True)
+        if os.path.isfile(outpath) and os.path.getsize(outpath) > 0:
+            sz = os.path.getsize(outpath)
+            if uncomp_size <= 0 or sz == uncomp_size:
+                _status(status_path, {'state': 'done', 'size': sz})
+                return {'ok': True, 'out': outpath, 'size': sz, 'cached': True}
+        if _gd_check_abort(abort_path):
+            _status(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        try:
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        hdr, st, err = _gd_range_read(fid, rk, offset, offset + 29)
+        if err:
+            _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Không đọc được header ZIP')})
+            return err
+        if not hdr or len(hdr) < 30 or hdr[:4] != b'PK\x03\x04':
+            err = _gd_err('zip', 'Không đọc được header file trong ZIP')
+            _status(status_path, {'state': 'error', 'code': 'zip', 'error': err['error']})
+            return err
+        nl, el = struct.unpack('<HH', hdr[26:30])
+        data_start = offset + 30 + nl + el
+        if comp_size == 0:
+            data = b''
+            reader = None
+        else:
+            reader, err = _gd_open(fid, rk, range_header='bytes=' + str(data_start) + '-' + str(data_start + comp_size - 1), timeout=45)
+            if err:
+                _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+                return err
+            cl = reader.headers.get('Content-Length')
+            cl_i = int(cl) if cl and str(cl).isdigit() else 0
+            if reader.status != 206 and archive_size > comp_size and cl_i > comp_size:
+                reader.close()
+                reader = None
+                err = _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng')
+                _status(status_path, {'state': 'error', 'code': 'range', 'error': err['error']})
+                return err
+        out_f = open(part, 'wb')
+        if method == 8:
+            dec = zlib.decompressobj(-15)
+        got = 0
+        written = 0
+        crc = 0
+        last_report = 0.0
+        while True:
+            if _gd_check_abort(abort_path):
+                raise InterruptedError('cancelled')
+            if reader is not None:
+                chunk = reader.read(262144)
+            else:
+                chunk = b''
+            if not chunk:
+                break
+            got += len(chunk)
+            if method == 8:
+                data = dec.decompress(chunk)
+            else:
+                data = chunk
+            if data:
+                out_f.write(data)
+                written += len(data)
+                crc = zlib.crc32(data, crc) & 0xffffffff
+            now = time.time()
+            if now - last_report >= 0.35:
+                last_report = now
+                _status(status_path, {'state': 'running', 'got': got, 'total': comp_size or 1})
+        if dec is not None:
+            tail = dec.flush()
+            if tail:
+                out_f.write(tail)
+                written += len(tail)
+                crc = zlib.crc32(tail, crc) & 0xffffffff
+            if not dec.eof:
+                raise RuntimeError('deflate')
+        out_f.close()
+        out_f = None
+        if reader is not None:
+            reader.close()
+            reader = None
+        if comp_size > 0 and got != comp_size:
+            err = _gd_err('size', 'File tải về không đủ dung lượng')
+            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            try: os.remove(part)
+            except Exception: pass
+            return err
+        if uncomp_size > 0 and written != uncomp_size:
+            err = _gd_err('size', 'File giải nén không đúng dung lượng')
+            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            try: os.remove(part)
+            except Exception: pass
+            return err
+        if (crc & 0xffffffff) != (crc_expected & 0xffffffff):
+            err = _gd_err('crc', 'CRC file tải về không khớp')
+            _status(status_path, {'state': 'error', 'code': 'crc', 'error': err['error']})
+            try: os.remove(part)
+            except Exception: pass
+            return err
+        os.replace(part, outpath)
+        _status(status_path, {'state': 'done', 'size': written})
+        return {'ok': True, 'out': outpath, 'size': written}
+    except InterruptedError:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        _status(status_path, {'state': 'cancelled'})
+        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+    except Exception as e:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        msg = 'Tải file thất bại'
+        if str(e) == 'invalid':
+            msg = 'Yêu cầu tải không hợp lệ'
+        elif str(e) == 'deflate':
+            msg = 'Giải nén file trong ZIP thất bại'
+        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        return {'ok': False, 'code': 'network', 'error': msg}
+
+def _gd_get_file(fid, rk, outpath, status_path, expected_size):
+    rk = _gd_norm_rk(rk)
+    try:
+        expected = int(expected_size or 0)
+    except Exception:
+        expected = 0
+    abort_path = status_path + '.abort' if status_path else ''
+    _status(status_path, {'state': 'running', 'got': 0, 'total': expected})
+    part = outpath + '.part'
+    reader = None
+    out_f = None
+    try:
+        if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid) or not outpath:
+            raise ValueError('invalid')
+        os.makedirs(os.path.dirname(outpath) or '.', exist_ok=True)
+        if os.path.isfile(outpath) and os.path.getsize(outpath) > 0:
+            sz = os.path.getsize(outpath)
+            if expected <= 0 or sz == expected:
+                _status(status_path, {'state': 'done', 'size': sz})
+                return {'ok': True, 'out': outpath, 'size': sz, 'cached': True}
+        if _gd_check_abort(abort_path):
+            _status(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        try:
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        reader, err = _gd_open(fid, rk, timeout=45)
+        if err:
+            _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+            return err
+        cl = reader.headers.get('Content-Length')
+        if cl and str(cl).isdigit() and int(cl) > 0:
+            expected = int(cl)
+        out_f = open(part, 'wb')
+        got = 0
+        last_report = 0.0
+        while True:
+            if _gd_check_abort(abort_path):
+                raise InterruptedError('cancelled')
+            chunk = reader.read(262144)
+            if not chunk:
+                break
+            out_f.write(chunk)
+            got += len(chunk)
+            now = time.time()
+            if now - last_report >= 0.35:
+                last_report = now
+                _status(status_path, {'state': 'running', 'got': got, 'total': expected or got})
+        out_f.close()
+        out_f = None
+        reader.close()
+        reader = None
+        if got <= 0:
+            raise RuntimeError('empty')
+        if expected > 0 and got != expected:
+            err = _gd_err('size', 'File tải về không đủ dung lượng')
+            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            try: os.remove(part)
+            except Exception: pass
+            return err
+        os.replace(part, outpath)
+        _status(status_path, {'state': 'done', 'size': got})
+        return {'ok': True, 'out': outpath, 'size': got}
+    except InterruptedError:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        _status(status_path, {'state': 'cancelled'})
+        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+    except Exception as e:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        msg = 'Tải file thất bại'
+        if str(e) == 'empty':
+            msg = 'File tải về rỗng'
+        elif str(e) == 'invalid':
+            msg = 'Yêu cầu tải không hợp lệ'
+        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        return {'ok': False, 'code': 'network', 'error': msg}
+
+def _gd_extract_zip(archive_path, extract_dir, abort_path):
+    os.makedirs(extract_dir, exist_ok=True)
+    try:
+        with zipfile.ZipFile(archive_path, 'r') as zf:
+            for info in zf.infolist():
+                if _gd_check_abort(abort_path):
+                    return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                name = str(info.filename or '').replace('\\', '/')
+                if not name or name.endswith('/'):
+                    continue
+                parts = [x for x in name.split('/') if x and x not in ('.', '..')]
+                if not parts:
+                    continue
+                dest = os.path.join(extract_dir, *parts)
+                os.makedirs(os.path.dirname(dest) or extract_dir, exist_ok=True)
+                with zf.open(info, 'r') as src, open(dest, 'wb') as out:
+                    while True:
+                        if _gd_check_abort(abort_path):
+                            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                        buf = src.read(262144)
+                        if not buf:
+                            break
+                        out.write(buf)
+        return {'ok': True}
+    except Exception:
+        return _gd_err('extract', 'Giải nén file zip thất bại')
+
+def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
+    os.makedirs(extract_dir, exist_ok=True)
+    try:
+        tf = tarfile.open(archive_path, 'r:*')
+    except Exception:
+        return _gd_err('extract', 'Không mở được file nén')
+    try:
+        for m in tf:
+            if _gd_check_abort(abort_path):
+                return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+            name = str(m.name or '').replace('\\', '/')
+            parts = [x for x in name.split('/') if x and x not in ('.', '..')]
+            if not parts:
+                continue
+            dest = os.path.join(extract_dir, *parts)
+            if m.isdir():
+                os.makedirs(dest, exist_ok=True)
+                continue
+            if not m.isfile():
+                continue
+            os.makedirs(os.path.dirname(dest) or extract_dir, exist_ok=True)
+            src = tf.extractfile(m)
+            if not src:
+                continue
+            with open(dest, 'wb') as w:
+                while True:
+                    if _gd_check_abort(abort_path):
+                        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                    buf = src.read(262144)
+                    if not buf:
+                        break
+                    w.write(buf)
+        return {'ok': True}
+    except Exception:
+        return _gd_err('extract', 'Giải nén file thất bại')
+    finally:
+        try:
+            tf.close()
+        except Exception:
+            pass
+
+def _gd_extract_tool(ext, archive_path, extract_dir, abort_path):
+    tool = _gd_find_tool(ext)
+    if not tool:
+        return _gd_err('unsupported', 'File .' + ext + ' cần cài thêm công cụ giải nén (unar hoặc 7z). Bạn có thể mở link để tải thủ công.')
+    base = os.path.basename(tool)
+    if base == 'unar':
+        cmd = [tool, '-q', '-f', '-o', extract_dir, archive_path]
+    elif base == 'unrar':
+        cmd = [tool, 'x', '-o+', '-inul', archive_path, extract_dir + os.sep]
+    else:
+        cmd = [tool, 'x', '-y', '-bsp0', '-o' + extract_dir, archive_path]
+    os.makedirs(extract_dir, exist_ok=True)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        return _gd_err('extract', 'Không chạy được công cụ giải nén')
+    while p.poll() is None:
+        if _gd_check_abort(abort_path):
+            try:
+                p.terminate()
+            except Exception:
+                pass
+            try:
+                p.wait(timeout=5)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+        time.sleep(0.2)
+    if p.returncode != 0:
+        return _gd_err('extract', 'Giải nén file thất bại (mã ' + str(p.returncode) + ')')
+    return {'ok': True}
+
+def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_path):
+    rk = _gd_norm_rk(rk)
+    abort_path = status_path + '.abort' if status_path else ''
+    marker = os.path.join(extract_dir, '.amv-gd-complete')
+    try:
+        expected = int(archive_size or 0)
+    except Exception:
+        expected = 0
+    _status(status_path, {'state': 'running', 'phase': 'download', 'got': 0, 'total': expected})
+    part = archive_path + '.part'
+    reader = None
+    out_f = None
+    try:
+        if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid) or not archive_path or not extract_dir:
+            raise ValueError('invalid')
+        if os.path.isfile(marker):
+            _status(status_path, {'state': 'done', 'size': 0})
+            return {'ok': True, 'cached': True}
+        if _gd_check_abort(abort_path):
+            _status(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
+        need_dl = True
+        if os.path.isfile(archive_path) and os.path.getsize(archive_path) > 0:
+            sz0 = os.path.getsize(archive_path)
+            if expected <= 0 or sz0 == expected:
+                need_dl = False
+        if need_dl:
+            try:
+                if os.path.exists(part):
+                    os.remove(part)
+            except Exception:
+                pass
+            reader, err = _gd_open(fid, rk, timeout=45)
+            if err:
+                _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+                return err
+            cl = reader.headers.get('Content-Length')
+            if cl and str(cl).isdigit() and int(cl) > 0:
+                expected = int(cl)
+            out_f = open(part, 'wb')
+            got = 0
+            last_report = 0.0
+            while True:
+                if _gd_check_abort(abort_path):
+                    raise InterruptedError('cancelled')
+                chunk = reader.read(262144)
+                if not chunk:
+                    break
+                out_f.write(chunk)
+                got += len(chunk)
+                now = time.time()
+                if now - last_report >= 0.35:
+                    last_report = now
+                    _status(status_path, {'state': 'running', 'phase': 'download', 'got': got, 'total': expected or got})
+            out_f.close()
+            out_f = None
+            reader.close()
+            reader = None
+            if got <= 0:
+                raise RuntimeError('empty')
+            if expected > 0 and got != expected:
+                err = _gd_err('size', 'File nén tải về không đủ dung lượng')
+                _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+                try: os.remove(part)
+                except Exception: pass
+                return err
+            os.replace(part, archive_path)
+        if _gd_check_abort(abort_path):
+            _status(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        _status(status_path, {'state': 'running', 'phase': 'extract', 'got': 0, 'total': 1})
+        if os.path.isdir(extract_dir):
+            try:
+                shutil.rmtree(extract_dir)
+            except Exception:
+                pass
+        os.makedirs(extract_dir, exist_ok=True)
+        if ext in ('tar', 'tar.gz'):
+            r = _gd_extract_tar(archive_path, extract_dir, abort_path, status_path)
+        elif ext == 'zip':
+            r = _gd_extract_zip(archive_path, extract_dir, abort_path)
+        elif ext in ('rar', '7z'):
+            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
+        else:
+            r = _gd_err('unsupported', 'Định dạng file nén chưa được hỗ trợ')
+        if not r.get('ok'):
+            if r.get('code') == 'cancelled':
+                _status(status_path, {'state': 'cancelled'})
+            else:
+                _status(status_path, {'state': 'error', 'code': r.get('code', 'extract'), 'error': r.get('error', 'Giải nén file thất bại')})
+            return r
+        with open(marker, 'w', encoding='utf-8') as w:
+            w.write(str(ext or ''))
+        _status(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
+        return {'ok': True}
+    except InterruptedError:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        _status(status_path, {'state': 'cancelled'})
+        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+    except Exception as e:
+        if reader is not None:
+            try: reader.close()
+            except Exception: pass
+        if out_f is not None:
+            try: out_f.close()
+            except Exception: pass
+        try:
+            if os.path.exists(part): os.remove(part)
+        except Exception: pass
+        msg = 'Tải file nén thất bại'
+        if str(e) == 'empty':
+            msg = 'File nén tải về rỗng'
+        elif str(e) == 'invalid':
+            msg = 'Yêu cầu tải không hợp lệ'
+        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        return {'ok': False, 'code': 'network', 'error': msg}
+
+def _dc_url_candidate(s):
+    s = str(s or '').strip()
+    if not s:
+        return ''
+    if re.match(r'^https?://', s, re.I):
+        return s
+    if re.match(r'^(?:www\.)?(?:drive\.google\.com|docs\.google\.com|transfer\.it|(?:[a-z0-9-]+\.)*archive\.org)(?:[/?#:]|$)', s, re.I):
+        return 'https://' + s
+    return ''
+
+def cmd_resolve_input(raw):
+    s = str(raw or '').strip()
+    bad = {'ok': False, 'code': 'invalid', 'error': 'Mã code hoặc link không hợp lệ'}
+    if not s:
+        return bad
+    url = _dc_url_candidate(s)
+    if url:
+        try:
+            u = urlsplit(url)
+            host = (u.hostname or '').lower()
+        except Exception:
+            return bad
+        host_badge = host[4:] if host.startswith('www.') else host
+        res = {'ok': True, 'norm': s, 'kind': 'other', 'type': 0, 'link': url, 'host': host_badge, 'note': host_badge}
+        if host_badge == 'drive.google.com' or host_badge == 'docs.google.com':
+            gd = _gd_parse_link(url)
+            if gd:
+                res['kind'] = 'gdrive'
+                res['gdriveType'] = gd.get('type', 'file')
+                res['gdriveId'] = gd.get('id', '')
+                res['resourceKey'] = gd.get('resourceKey', '')
+                res['host'] = host_badge
+                return res
+            return bad
+        if host_badge == 'transfer.it' or host_badge.endswith('.transfer.it'):
+            mm = re.match(r'^/t/([A-Za-z0-9_-]{4,32})', u.path or '')
+            if mm:
+                res['kind'] = 'transfer'
+                res['xh'] = mm.group(1)
+                res['host'] = 'transfer.it'
+                return res
+            return bad
+        if host_badge == 'archive.org' or host_badge.endswith('.archive.org'):
+            res['kind'] = 'archive'
+            res['host'] = 'archive.org'
+            return res
+        return bad
+    if re.match(r'^[\d\s-]+$', s):
+        if len(re.sub(r'\D', '', s)) == 8:
+            return cmd_resolve(s)
+        return bad
+    return bad
+
+def cmd_resolve(code):
+    raw = str(code or '').strip()
+    if _dc_url_candidate(raw):
+        return cmd_resolve_input(raw)
+    digits = re.sub(r'\D', '', raw)
+    if len(digits) != 8:
+        return {'ok': False, 'code': 'invalid', 'error': 'Mã code không hợp lệ'}
+    norm = digits[:4] + '-' + digits[4:8]
+    body = json.dumps({'code': norm}).encode('utf-8')
+    req = urllib.request.Request(
+        'https://downcode.org/api/decode', data=body, method='POST',
+        headers={
+            'User-Agent': 'Mozilla/5.0',
+            'Content-Type': 'application/json',
+            'Origin': 'https://downcode.org',
+            'Referer': 'https://downcode.org/',
+        })
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            status, raw_data = r.getcode(), r.read()
+    except urllib.error.HTTPError as e:
+        try: raw_data = e.read()
+        except Exception: raw_data = b''
+        status = e.code
+    except Exception:
+        return {'ok': False, 'code': 'network', 'error': 'Không kết nối được downcode.org'}
+    try:
+        data = json.loads(raw_data.decode('utf-8', 'replace'))
+    except Exception:
+        return {'ok': False, 'code': 'network', 'error': 'Downcode trả về dữ liệu không hợp lệ (' + str(status) + ')'}
+    if status != 200:
+        msg = data.get('error') if isinstance(data, dict) else ''
+        return {'ok': False, 'code': 'network', 'error': msg or ('Downcode trả về mã ' + str(status))}
+    if isinstance(data, dict) and data.get('error'):
+        msg = str(data.get('error'))
+        lc = msg.lower()
+        c = 'not_found' if ('không tồn tại' in lc or 'not exist' in lc or 'not found' in lc) else ('invalid' if 'hợp lệ' in lc else 'api')
+        return {'ok': False, 'code': c, 'error': msg, 'norm': norm}
+    if not isinstance(data, dict) or 'success' not in data:
+        return {'ok': False, 'code': 'api', 'error': 'Downcode trả về dữ liệu không hợp lệ', 'norm': norm}
+    success = data.get('success')
+    typ = data.get('type', 0)
+    note = data.get('text_note') or ''
+    if typ != 0:
+        return {'ok': True, 'norm': norm, 'kind': 'text', 'type': typ, 'text': str(success or ''), 'note': str(note), 'link': ''}
+    link = str(success or '').strip()
+    if not re.match(r'^https?://', link, re.I):
+        return {'ok': True, 'norm': norm, 'kind': 'text', 'type': typ, 'text': link, 'note': str(note), 'link': ''}
+    m = re.match(r'^https?://([^/]+)(/.*)?$', link, re.I)
+    host = (m.group(1) if m else '').lower()
+    if host.startswith('www.'):
+        host_badge = host[4:]
+    else:
+        host_badge = host
+    path = m.group(2) if m else ''
+    res = {'ok': True, 'norm': norm, 'kind': 'other', 'type': typ, 'link': link, 'host': host_badge, 'note': str(note)}
+    if host_badge == 'drive.google.com' or host_badge == 'docs.google.com':
+        gd = _gd_parse_link(link)
+        if gd:
+            res['kind'] = 'gdrive'
+            res['gdriveType'] = gd.get('type', 'file')
+            res['gdriveId'] = gd.get('id', '')
+            res['resourceKey'] = gd.get('resourceKey', '')
+            res['host'] = host_badge
+            return res
+    if host == 'transfer.it' or host.endswith('.transfer.it'):
+        mm = re.match(r'^/t/([A-Za-z0-9_-]+)', path or '')
+        if mm:
+            res['kind'] = 'transfer'
+            res['xh'] = mm.group(1)
+            res['host'] = 'transfer.it'
+            return res
+    if host == 'archive.org' or host.endswith('.archive.org'):
+        res['kind'] = 'archive'
+        res['host'] = 'archive.org'
+        return res
+    return res
+
+def _decrypt_attr(a, key16):
+    ct = _b64u(a)
+    try:
+        pt = _aes_cbc_nopad(ct, key16)
+    except Exception:
+        return ''
+    pt = pt.rstrip(b'\x00')
+    if not pt.startswith(b'MEGA'):
+        return ''
+    try:
+        obj = json.loads(pt[4:].decode('utf-8', 'replace'))
+        return str(obj.get('n') or '')
+    except Exception:
+        return ''
+
+def cmd_list(xh):
+    xh = str(xh or '').strip()
+    if not re.match(r'^[A-Za-z0-9_-]{4,32}$', xh):
+        return {'ok': False, 'code': 'api', 'error': 'Mã transfer không hợp lệ'}
+    info = _cs(xh, 1, [{'a': 'xi', 'xh': xh}], False)
+    if not info.get('ok'):
+        return info
+    d = info.get('data') or {}
+    if d.get('pw') in (1, True):
+        return {'ok': False, 'code': 'password', 'error': 'Link có mật khẩu, chưa hỗ trợ'}
+    title = _decode_text(_b64u(d.get('t') or ''), '').strip('\x00 ')
+    if not title:
+        title = 'Transfer'
+    size = d.get('size') if isinstance(d.get('size'), list) else []
+    total = int(size[0] or 0) if len(size) > 0 else 0
+    files = int(size[1] or 0) if len(size) > 1 else 0
+    folders = int(size[2] or 0) if len(size) > 2 else 0
+    lst = _cs(xh, 2, [{'a': 'f', 'c': 1, 'r': 1}], True)
+    if not lst.get('ok'):
+        return lst
+    ld = lst.get('data') or {}
+    raw_nodes = ld.get('f') if isinstance(ld, dict) else None
+    if not isinstance(raw_nodes, list):
+        return {'ok': False, 'code': 'api', 'error': 'Không đọc được danh sách file'}
+    nodes = []
+    by_h = {}
+    for n in raw_nodes:
+        if not isinstance(n, dict) or not n.get('h'):
+            continue
+        h = str(n.get('h'))
+        t = int(n.get('t') or 0)
+        try:
+            k = _b64u(n.get('k') or '')
+            if len(k) < 16:
+                name = ''
+            elif t == 1:
+                name = _decrypt_attr(n.get('a') or '', k[:16])
+            else:
+                key16 = bytes(a ^ b for a, b in zip(k[:16], k[16:32]))
+                name = _decrypt_attr(n.get('a') or '', key16)
+        except Exception:
+            name = ''
+        if not name:
+            name = h
+        node = {
+            'h': h, 'p': str(n.get('p') or ''), 't': t, 'name': name,
+            'size': int(n.get('s') or 0), 'key': str(n.get('k') or ''),
+            'ts': int(n.get('ts') or 0), 'path': ''
+        }
+        nodes.append(node)
+        by_h[h] = node
+    for node in nodes:
+        parts = []
+        cur = node
+        seen = set()
+        while cur and cur['h'] not in seen:
+            seen.add(cur['h'])
+            parts.append(cur['name'])
+            p = cur.get('p') or ''
+            cur = by_h.get(p) if p else None
+        parts.reverse()
+        node['path'] = '/'.join(parts)
+    return {'ok': True, 'xh': xh, 'title': title, 'total': total, 'files': files, 'folders': folders, 'nodes': nodes}
+
+def _status(path, obj):
+    if not path:
+        return
+    try:
+        d = os.path.dirname(path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as w:
+            w.write(json.dumps(obj, ensure_ascii=True))
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+def _audio_magic_ok(path):
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(16)
+    except Exception:
+        return False
+    if len(head) >= 12 and head[:4] in (b'RIFF', b'RF64') and head[8:12] == b'WAVE':
+        return True
+    if head[:4] == b'fLaC':
+        return True
+    if head[:3] == b'ID3':
+        return True
+    if len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and (head[1] & 0x06) != 0:
+        return True
+    if head[:4] == b'OggS':
+        return True
+    if len(head) >= 8 and head[4:8] == b'ftyp':
+        return True
+    if head[:4] == b'FORM':
+        return len(head) < 12 or head[8:12] in (b'AIFF', b'AIFC')
+    return False
+
+class _RetryableCdnError(Exception):
+    pass
+
+def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
+    xh = str(xh or '').strip()
+    handle = str(handle or '').strip()
+    outpath = str(outpath or '').strip()
+    expected = int(expected_size or 0)
+    _status(status_path, {'state': 'running', 'got': 0, 'total': expected})
+    try:
+        if not re.match(r'^[A-Za-z0-9_-]{4,32}$', xh) or not re.match(r'^[A-Za-z0-9_-]{4,32}$', handle):
+            raise ValueError('invalid')
+        k = _b64u(key_b64)
+        if len(k) < 32:
+            raise ValueError('invalid')
+        if not outpath:
+            raise ValueError('invalid')
+        os.makedirs(os.path.dirname(outpath), exist_ok=True)
+        try:
+            if os.path.isfile(outpath) and os.path.getsize(outpath) > 0:
+                sz = os.path.getsize(outpath)
+                _status(status_path, {'state': 'done', 'size': sz})
+                return {'ok': True, 'out': outpath, 'size': sz, 'cached': True}
+        except Exception:
+            pass
+        key16 = bytes(a ^ b for a, b in zip(k[:16], k[16:32]))
+        iv = k[16:24].hex() + '00' * 8
+        part = outpath + '.part'
+        abort_path = status_path + '.abort' if status_path else ''
+        req_headers = {'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}
+        got = 0
+        last_report = 0.0
+        cancelled = False
+        url = ''
+        def _report(force=False):
+            nonlocal got, last_report
+            now = time.time()
+            if force or now - last_report >= 0.35:
+                last_report = now
+                _status(status_path, {'state': 'running', 'got': got, 'total': expected})
+        def _open_resp():
+            req = urllib.request.Request(url, headers=req_headers)
+            try:
+                return urllib.request.urlopen(req, timeout=35)
+            except urllib.error.HTTPError as e:
+                if e.code in (403, 429, 500, 502, 503, 504):
+                    raise _RetryableCdnError('Máy chủ tải trả về mã ' + str(e.code))
+                raise
+            except urllib.error.URLError:
+                raise _RetryableCdnError('Tải file thất bại')
+            except Exception:
+                raise _RetryableCdnError('Tải file thất bại')
+        def _try_openssl(ob):
+            nonlocal got, cancelled, expected
+            out_f = open(part, 'wb')
+            proc = None
+            try:
+                proc = subprocess.Popen([ob, 'enc', '-aes-128-ctr', '-d', '-nopad', '-K', key16.hex(), '-iv', iv], stdin=subprocess.PIPE, stdout=out_f, stderr=subprocess.DEVNULL)
+            except Exception:
+                try: out_f.close()
+                except Exception: pass
+                try: os.remove(part)
+                except Exception: pass
+                return False, False
+            try:
+                with _open_resp() as resp:
+                    cl = resp.headers.get('Content-Length') if hasattr(resp, 'headers') else None
+                    if cl and cl.isdigit() and int(cl) > 0:
+                        expected = int(cl)
+                    while True:
+                        if abort_path and os.path.exists(abort_path):
+                            cancelled = True
+                            break
+                        chunk = resp.read(262144)
+                        if not chunk:
+                            break
+                        try:
+                            proc.stdin.write(chunk)
+                            proc.stdin.flush()
+                        except Exception:
+                            break
+                        got += len(chunk)
+                        _report()
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
+                if cancelled:
+                    if proc.poll() is None:
+                        try:
+                            proc.terminate()
+                            proc.wait(timeout=5)
+                        except Exception:
+                            pass
+                    return False, True
+                try:
+                    rc = proc.wait(timeout=120)
+                except Exception:
+                    try: proc.kill()
+                    except Exception: pass
+                    rc = -1
+                if rc != 0:
+                    return False, False
+                return True, False
+            finally:
+                if proc and proc.poll() is None:
+                    try: proc.terminate()
+                    except Exception: pass
+                try: out_f.close()
+                except Exception: pass
+        def _try_pure():
+            nonlocal got, cancelled, expected
+            with _open_resp() as resp:
+                cl = resp.headers.get('Content-Length') if hasattr(resp, 'headers') else None
+                if cl and cl.isdigit() and int(cl) > 0:
+                    expected = int(cl)
+                out_f = open(part, 'wb')
+                dec = _MegaCtrDecryptor(key16, bytes.fromhex(iv))
+                try:
+                    while True:
+                        if abort_path and os.path.exists(abort_path):
+                            cancelled = True
+                            break
+                        chunk = resp.read(262144)
+                        if not chunk:
+                            break
+                        try:
+                            out_f.write(dec.feed(chunk))
+                        except Exception:
+                            break
+                        got += len(chunk)
+                        _report()
+                finally:
+                    try: out_f.close()
+                    except Exception: pass
+        def _cleanup_part():
+            try:
+                if os.path.exists(part):
+                    os.remove(part)
+            except Exception:
+                pass
+        def _sleep_backoff(sec):
+            end = time.time() + sec
+            while time.time() < end:
+                if abort_path and os.path.exists(abort_path):
+                    return False
+                time.sleep(min(0.1, max(0.0, end - time.time())))
+            return True
+        delays = (1.0, 2.0, 4.0)
+        for attempt in range(4):
+            g = _cs(xh, 3, [{'a': 'g', 'n': handle, 'g': 1, 'ssl': 1}], True)
+            if not g.get('ok'):
+                _status(status_path, {'state': 'error', 'code': g.get('code', 'api'), 'error': g.get('error', 'Lỗi tải file')})
+                return g
+            gd = g.get('data') or {}
+            url = str(gd.get('g') or '')
+            if url.startswith('//'):
+                url = 'https:' + url
+            if not url:
+                _status(status_path, {'state': 'error', 'code': 'api', 'error': 'Không lấy được link tải'})
+                return {'ok': False, 'code': 'api', 'error': 'Không lấy được link tải'}
+            if not expected:
+                try: expected = int(gd.get('s') or 0)
+                except Exception: expected = 0
+            _cleanup_part()
+            got = 0
+            last_report = 0.0
+            cancelled = False
+            kind = 'network'
+            msg = 'Tải file thất bại'
+            try:
+                ok = False
+                ob = _openssl_bin()
+                if ob:
+                    ok, cancelled = _try_openssl(ob)
+                    if not ok and not cancelled:
+                        _cleanup_part()
+                        got = 0
+                        last_report = 0.0
+                if not ok and not cancelled:
+                    _try_pure()
+                    ok = True
+                if cancelled:
+                    _cleanup_part()
+                    _status(status_path, {'state': 'cancelled'})
+                    return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+                if not os.path.isfile(part) or os.path.getsize(part) <= 0:
+                    kind = 'size'
+                    msg = 'File tải về không đủ dung lượng'
+                    raise _RetryableCdnError(msg)
+                if expected > 0 and os.path.getsize(part) != expected:
+                    kind = 'size'
+                    msg = 'File tải về không đủ dung lượng'
+                    raise _RetryableCdnError(msg)
+                if not _audio_magic_ok(part):
+                    _cleanup_part()
+                    _status(status_path, {'state': 'error', 'code': 'format', 'error': 'Tệp tải về không phải tệp âm thanh'})
+                    return {'ok': False, 'code': 'format', 'error': 'Tệp tải về không phải tệp âm thanh'}
+                os.replace(part, outpath)
+                sz = os.path.getsize(outpath)
+                _status(status_path, {'state': 'done', 'size': sz})
+                return {'ok': True, 'out': outpath, 'size': sz}
+            except urllib.error.HTTPError as e:
+                _cleanup_part()
+                msg = 'Máy chủ tải trả về mã ' + str(e.code)
+                _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+                return {'ok': False, 'code': 'network', 'error': msg}
+            except Exception as e:
+                if isinstance(e, _RetryableCdnError):
+                    if str(e):
+                        msg = str(e)
+                elif isinstance(e, urllib.error.HTTPError):
+                    msg = 'Máy chủ tải trả về mã ' + str(e.code)
+                else:
+                    msg = 'Tải file thất bại'
+                _cleanup_part()
+                got = 0
+                last_report = 0.0
+                if attempt < 3:
+                    if not _sleep_backoff(delays[attempt]):
+                        _cleanup_part()
+                        _status(status_path, {'state': 'cancelled'})
+                        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+                    continue
+                code = 'size' if kind == 'size' and msg == 'File tải về không đủ dung lượng' else 'network'
+                _status(status_path, {'state': 'error', 'code': code, 'error': msg})
+                return {'ok': False, 'code': code, 'error': msg}
+        _status(status_path, {'state': 'error', 'code': 'network', 'error': 'Tải file thất bại'})
+        return {'ok': False, 'code': 'network', 'error': 'Tải file thất bại'}
+    except Exception as e:
+        try:
+            if 'part' in locals() and os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        msg = 'Tải file thất bại'
+        if isinstance(e, urllib.error.HTTPError):
+            msg = 'Máy chủ tải trả về mã ' + str(e.code)
+        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        return {'ok': False, 'code': 'network', 'error': msg}
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(json.dumps({'ok': False, 'code': 'usage', 'error': 'Thiếu tham số'}))
+        return
+    cmd = args[0]
+    if cmd == 'resolve':
+        out = cmd_resolve(args[1] if len(args) > 1 else '')
+        _json_write(out, args[2] if len(args) > 2 else '')
+        return
+    if cmd == 'resolve_input':
+        out = cmd_resolve_input(args[1] if len(args) > 1 else '')
+        _json_write(out, args[2] if len(args) > 2 else '')
+        return
+    if cmd == 'list':
+        out = cmd_list(args[1] if len(args) > 1 else '')
+        _json_write(out, args[2] if len(args) > 2 else '')
+        return
+    if cmd == 'get':
+        out = cmd_get(
+            args[1] if len(args) > 1 else '',
+            args[2] if len(args) > 2 else '',
+            args[3] if len(args) > 3 else '',
+            args[4] if len(args) > 4 else '',
+            args[5] if len(args) > 5 else '',
+            args[6] if len(args) > 6 else '')
+        print(json.dumps(out))
+        return
+    if cmd == 'gdlist':
+        out = cmd_gdlist(args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else 'file', args[3] if len(args) > 3 else '')
+        _json_write(out, args[4] if len(args) > 4 else '')
+        return
+    if cmd == 'gdget':
+        mode = args[1] if len(args) > 1 else ''
+        if mode == 'zip':
+            out = _gd_get_zip(
+                args[2] if len(args) > 2 else '', args[3] if len(args) > 3 else '',
+                args[4] if len(args) > 4 else '0', args[5] if len(args) > 5 else '0',
+                args[6] if len(args) > 6 else '0', args[7] if len(args) > 7 else '0',
+                args[8] if len(args) > 8 else '0', args[9] if len(args) > 9 else '0',
+                args[10] if len(args) > 10 else '', args[11] if len(args) > 11 else '')
+        elif mode == 'file':
+            out = _gd_get_file(
+                args[2] if len(args) > 2 else '', args[3] if len(args) > 3 else '',
+                args[4] if len(args) > 4 else '', args[5] if len(args) > 5 else '',
+                args[6] if len(args) > 6 else '0')
+        else:
+            out = _gd_err('invalid', 'Lệnh tải không hợp lệ')
+        print(json.dumps(out))
+        return
+    if cmd == 'gdprepare':
+        out = cmd_gdprepare(
+            args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else '',
+            args[3] if len(args) > 3 else '', args[4] if len(args) > 4 else '',
+            args[5] if len(args) > 5 else '', args[6] if len(args) > 6 else '0',
+            args[7] if len(args) > 7 else '')
+        print(json.dumps(out))
+        return
+    print(json.dumps({'ok': False, 'code': 'usage', 'error': 'Lệnh không hợp lệ'}))
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        print(json.dumps({'ok': False, 'code': 'api', 'error': 'Lỗi xử lý'}))`;
+  const dcPanel = $('dcPanel'), dcCode = $('dcCode'), dcClear = $('dcClear'), dcSubmit = $('dcSubmit'), dcHint = $('dcHint');
+  const dcRecent = $('dcRecent'), dcHomeView = $('dcHomeView'), dcMsgView = $('dcMsgView'), dcMsg = $('dcMsg');
+  const dcItemView = $('dcItemView'), dcLinkCard = $('dcLinkCard'), dcCover = $('dcCover');
+  const dcTitle = $('dcTitle'), dcSub = $('dcSub'), dcNote = $('dcNote');
+  const dcPlayAll = $('dcPlayAll'), dcAddAll = $('dcAddAll'), dcSaveAll = $('dcSaveAll');
+  const dcTracks = $('dcTracks'), dcFootMsg = $('dcFootMsg'), dcFootR = $('dcFootR');
+  function dcLooksLikeUrlInput(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return false;
+    if (/^https?:\/\//i.test(s)) return true;
+    return /^(?:www\.)?(?:drive\.google\.com|docs\.google\.com|transfer\.it|(?:[a-z0-9-]+\.)*archive\.org)(?:[/?#:]|$)/i.test(s);
+  }
+  function dcIsRecentValue(raw) {
+    const s = String(raw || '').trim();
+    return /^\d{4}-\d{4}$/.test(s) || dcLooksLikeUrlInput(s);
+  }
+  const dc = {
+    view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
+    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, recent: [], recentMeta: {}, prepare: null,
+    streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
+  };
+  try {
+    const v = JSON.parse(localStorage.getItem(DC_RECENT_KEY) || '[]');
+    if (Array.isArray(v)) {
+      dc.recent = v.map((x) => (typeof x === 'string' ? x.trim() : (x && typeof x.v === 'string' ? x.v.trim() : '')))
+        .filter(dcIsRecentValue).slice(0, 6);
+    }
+  } catch (e) {}
+  try {
+    const m = JSON.parse(localStorage.getItem(DC_RECENT_LABEL_KEY) || '{}');
+    if (m && typeof m === 'object' && !Array.isArray(m)) dc.recentMeta = m;
+  } catch (e) {}
+
+  function dcSetFoot(msg, err) {
+    dcFootMsg.textContent = msg || '';
+    dcFootMsg.classList.toggle('err', !!err);
+  }
+  function dcSetHint(msg) { dcHint.textContent = msg || ''; }
+  function showDcView(v) {
+    dc.view = v;
+    if (dcHomeView) dcHomeView.classList.toggle('show', v === 'home');
+    if (dcMsgView) dcMsgView.classList.toggle('show', v === 'msg');
+    if (dcItemView) dcItemView.classList.toggle('show', v === 'item');
+  }
+  function dcOnShow() {
+    if (dc.view === 'item' && dc.album) {
+      dcUpdatePlayingMarks();
+      dcUpdateButtons();
+    } else if (dc.view === 'home' || (dc.view === 'item' && !dc.album)) {
+      showDcView('home');
+    }
+  }
+  function dcSaveRecent() {
+    try {
+      localStorage.setItem(DC_RECENT_KEY, JSON.stringify(dc.recent));
+      localStorage.setItem(DC_RECENT_LABEL_KEY, JSON.stringify(dc.recentMeta || {}));
+    } catch (e) {}
+  }
+  function dcAddRecent(code) {
+    const val = String(code || '').trim();
+    if (!dcIsRecentValue(val)) return;
+    dc.recent = [val].concat(dc.recent.filter((x) => x !== val)).slice(0, 6);
+    dcSaveRecent();
+    dcRenderRecent();
+  }
+  function dcShortChipLabel(s, max) {
+    let t = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    if (t.length > max) t = t.slice(0, max - 1).trimEnd() + '…';
+    return t;
+  }
+  function dcRecentLabelFor(value) {
+    const s = String(value || '').trim();
+    if (/^\d{4}-\d{4}$/.test(s)) return s;
+    const meta = dc.recentMeta && dc.recentMeta[s];
+    if (meta) return dcShortChipLabel(meta, 30);
+    let m = /drive\.google\.com\/(?:file\/d|drive\/(?:u\/\d+\/)?folders|open|uc)[^A-Za-z0-9_-]*([A-Za-z0-9_-]{6,})/i.exec(s);
+    if (m) return 'Drive · ' + m[1].slice(0, 6);
+    m = /docs\.google\.com\/[^/]+\/d\/([A-Za-z0-9_-]{6,})/i.exec(s);
+    if (m) return 'Drive · ' + m[1].slice(0, 6);
+    m = /transfer\.it\/t\/([A-Za-z0-9_-]+)/i.exec(s);
+    if (m) return 'transfer.it · ' + m[1];
+    if (/(?:^|\/\/|\.)archive\.org(?:\/|$)/i.test(s)) return 'Archive.org';
+    return dcShortChipLabel(s, 24);
+  }
+  function dcSetRecentMeta(value, label) {
+    const s = String(value || '').trim();
+    const l = String(label || '').trim();
+    if (!s || !l || /^\d{4}-\d{4}$/.test(s)) return;
+    if (dc.recentMeta[s] === l) return;
+    dc.recentMeta[s] = l;
+    try { localStorage.setItem(DC_RECENT_LABEL_KEY, JSON.stringify(dc.recentMeta)); } catch (e) {}
+    dcRenderRecent();
+  }
+  function dcRenderRecent() {
+    if (!dcRecent) return;
+    dcRecent.innerHTML = '';
+    for (const c of dc.recent) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'iaChip';
+      b.textContent = dcRecentLabelFor(c);
+      b.title = c;
+      b.addEventListener('click', () => { dcCode.value = c; dcClear.classList.toggle('show', true); dcSubmitCode(); });
+      dcRecent.appendChild(b);
+    }
+  }
+  function dcNormalizeCode(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (dcLooksLikeUrlInput(s)) return s;
+    if (/^[\d\s-]+$/.test(s)) {
+      const digits = s.replace(/\D/g, '');
+      if (digits.length !== 8) return null;
+      return digits.slice(0, 4) + '-' + digits.slice(4);
+    }
+    return null;
+  }
+  function dcFormatInput() {
+    const raw = String(dcCode.value || '');
+    if (/^[\d\s-]*$/.test(raw)) {
+      const digits = raw.replace(/\D/g, '').slice(0, 8);
+      dcCode.value = digits.length > 4 ? (digits.slice(0, 4) + '-' + digits.slice(4)) : digits;
+    }
+    dcClear.classList.toggle('show', !!String(dcCode.value || '').trim());
+  }
+  function dcMakeLinkCard(res) {
+    const card = document.createElement('div');
+    card.className = 'dcLinkCard';
+    const host = document.createElement('span');
+    host.className = 'dcHost'; host.textContent = res.host || 'link';
+    const meta = document.createElement('div');
+    meta.className = 'dcLinkMeta';
+    const a = document.createElement('a');
+    a.className = 'dcLink'; a.textContent = res.link || ''; a.href = res.link || '#'; a.title = res.link || '';
+    a.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      if (res.link) call('shell.openExternal', { url: res.link });
+    });
+    meta.appendChild(a);
+    const noteText = res.note && res.note !== res.host ? res.note : '';
+    if (noteText) {
+      const note = document.createElement('div');
+      note.className = 'dcNote'; note.textContent = noteText; note.title = noteText;
+      meta.appendChild(note);
+    }
+    card.appendChild(host); card.appendChild(meta);
+    return card;
+  }
+  function dcShowMsg(text, opts) {
+    opts = opts || {};
+    showDcView('msg');
+    dcMsg.innerHTML = '';
+    if (opts.card) dcMsg.appendChild(dcMakeLinkCard(opts.card));
+    const box = document.createElement('div');
+    box.className = 'iaMsg';
+    if (opts.spin) {
+      const s = document.createElement('span'); s.className = 'iaSpin'; box.appendChild(s);
+    }
+    const t = document.createElement('span'); t.textContent = text || ''; box.appendChild(t);
+    dcMsg.appendChild(box);
+  }
+  function dcShowTextResult(res) {
+    showDcView('msg');
+    dcMsg.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'dcTextCard';
+    card.textContent = res.text || '';
+    dcMsg.appendChild(card);
+    if (res.note) {
+      const n = document.createElement('div');
+      n.className = 'iaMsg'; n.style.paddingTop = '4px'; n.textContent = res.note;
+      dcMsg.appendChild(n);
+    }
+    dcSetFoot(T('dc.textContent'));
+    dcFootR.textContent = 'Downcode';
+  }
+  function dcSafeName(name, fallback) {
+    const base = String(name || '').split('/').pop() || '';
+    const s = safeFsName(base, fallback || 'file');
+    return s || fallback || 'file';
+  }
+  function dcExt(name) {
+    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || ''));
+    return m ? m[1].toLowerCase() : '';
+  }
+  function dcParent(path) {
+    const s = String(path || ''); const i = s.lastIndexOf('/');
+    return i >= 0 ? s.slice(0, i) : '';
+  }
+  function dcIsGenericName(s) {
+    const t = String(s || '').trim().toLowerCase();
+    return !t || /^(multiple files|files|transfer|download|downloads|music|audio|media|unknown|folder)$/.test(t);
+  }
+  function dcCommonDir(dirs) {
+    if (!dirs.length) return '';
+    let parts = String(dirs[0] || '').split('/').filter(Boolean);
+    for (const d of dirs.slice(1)) {
+      const p = String(d || '').split('/').filter(Boolean);
+      let i = 0;
+      while (i < parts.length && i < p.length && parts[i] === p[i]) i++;
+      parts = parts.slice(0, i);
+    }
+    return parts.join('/');
+  }
+  function dcAlbumTitle(transferTitle, dirs) {
+    const common = dcCommonDir(dirs);
+    const segs = common ? common.split('/') : [];
+    let base = segs.length ? segs[segs.length - 1] : '';
+    if (dcIsGenericName(base)) {
+      const tt = String(transferTitle || '').trim();
+      if (!dcIsGenericName(tt)) return tt;
+      for (let i = segs.length - 1; i >= 0; i--) if (!dcIsGenericName(segs[i])) return segs[i];
+      return tt || 'Downcode';
+    }
+    return base || 'Downcode';
+  }
+  function dcBuildAlbum(res, lx) {
+    const isGd = res.kind === 'gdrive' || lx.kind === 'gdrive';
+    const xh = isGd
+      ? String(lx.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + res.gdriveId) : ('gdrive-' + res.gdriveId)))
+      : String(res.xh || lx.xh || '');
+    const nodes = Array.isArray(lx.nodes) ? lx.nodes : [];
+    const audio = nodes.filter((n) => n && n.t === 0 && DC_AUDIO_EXT.includes(dcExt(n.name)) && !/^thumbs\.db$/i.test(n.name));
+    audio.sort((a, b) => iaNatCmp(a.path || a.name, b.path || b.name));
+    const dirs = audio.map((n) => dcParent(n.path || n.name));
+    const multiDir = new Set(dirs.filter(Boolean)).size > 1;
+    let title;
+    if (isGd) {
+      const tt = String(lx.title || '').trim();
+      title = !dcIsGenericName(tt) ? tt : dcAlbumTitle(lx.title, dirs);
+    } else {
+      title = dcAlbumTitle(lx.title, dirs);
+    }
+    title = decodeDisplayText(title);
+    const used = new Set();
+    const tracks = audio.map((n) => {
+      let nm = dcSafeName(n.name, 'track');
+      if (used.has(nm.toLowerCase())) {
+        const e = dcExt(nm), stem = e ? nm.slice(0, -(e.length + 1)) : nm;
+        nm = stem + ' (' + n.h + ')' + (e ? '.' + e : '');
+      }
+      used.add(nm.toLowerCase());
+      const gdMode = isGd && n.gdrive ? n.gdrive.mode : '';
+      const isLocal = gdMode === 'local' && !!n.localPath;
+      const gd = isGd ? (n.gdrive || { mode: 'file', id: n.id || res.gdriveId || '', resourceKey: n.resourceKey || '' }) : null;
+      let trackTitle = iaCleanTrackTitle(n.name).replace(/\u00ad/g, '');
+      if (isGd && multiDir) {
+        const seg = decodeDisplayText(dcParent(n.path || '').split('/').filter(Boolean).pop() || '');
+        if (seg) trackTitle = seg + ' · ' + trackTitle;
+      }
+      trackTitle = decodeDisplayText(trackTitle);
+      return {
+        kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
+        name: n.name, path: n.path || n.name,
+        title: trackTitle, size: n.size || 0,
+        ext: dcExt(n.name), fmt: iaFmtLabel({ name: n.name }),
+        gdrive: gd, source: isGd ? 'gdrive' : 'transfer',
+        localPath: isLocal ? String(n.localPath) : amvJoinPath(DC_CACHE, xh, nm),
+        state: isLocal ? 'ready' : 'idle', progress: isLocal ? 1 : 0, err: '', el: null, fmEl: null, lnEl: null,
+      };
+    });
+    const imgs = nodes.filter((n) => n && n.t === 0 && DC_IMG_EXT.includes(dcExt(n.name)));
+    const audioParents = new Set(dirs);
+    let pool = imgs.filter((n) => audioParents.has(dcParent(n.path || n.name)));
+    if (!pool.length) pool = imgs.slice();
+    const rank = (n) => {
+      const base = String(n.name || '').split('/').pop() || '';
+      if (/^(folder|cover|front|album|artwork)\.(jpe?g|png|webp)$/i.test(base)) return 0;
+      if (/(front|cover|folder|album|artwork)/i.test(base)) return 1;
+      return 2;
+    };
+    pool.sort((a, b) => (rank(a) - rank(b)) || ((b.size || 0) - (a.size || 0)));
+    let cover = null;
+    if (pool.length) {
+      const cn = pool[0];
+      const cgMode = isGd && cn.gdrive ? cn.gdrive.mode : '';
+      const cLocal = cgMode === 'local' && !!cn.localPath;
+      cover = {
+        kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '',
+        name: cn.name, path: cn.path || cn.name, size: cn.size || 0,
+        gdrive: isGd ? (cn.gdrive || { mode: 'file', id: cn.id || res.gdriveId || '', resourceKey: cn.resourceKey || '' }) : null,
+        localPath: cLocal ? String(cn.localPath) : amvJoinPath(DC_CACHE, xh, dcSafeName(cn.name, 'cover.jpg')),
+        state: cLocal ? 'ready' : 'idle', progress: cLocal ? 1 : 0, err: '',
+      };
+    }
+    return {
+      xh, code: res.norm || dc.code, link: res.link, host: res.host || (isGd ? 'drive.google.com' : 'transfer.it'),
+      note: res.note || '', transferTitle: decodeDisplayText(lx.title || ''), title, tracks, cover, total: lx.total || 0,
+      source: isGd ? 'gdrive' : 'transfer',
+      gdriveId: res.gdriveId || lx.gdriveId || '',
+      gdriveType: res.gdriveType || lx.gdriveType || '',
+      resourceKey: res.resourceKey || lx.resourceKey || '',
+      archiveSize: lx.archiveSize || 0,
+      format: lx.format || '',
+    };
+  }
+  function dcErrDetail(e) {
+    if (!e) return 'lỗi không rõ';
+    if (typeof e === 'string') return e;
+    const parts = [];
+    if (e.code) parts.push(String(e.code));
+    if (e.message) parts.push(String(e.message));
+    if (!parts.length && e.error) parts.push(String(e.error));
+    return parts.join(': ') || String(e);
+  }
+  function dcSpawnDiag(r) {
+    if (!r) return '';
+    if (r.success === false) {
+      return 'spawn lỗi' + (r.code ? ' ' + r.code : '') + (r.error ? ': ' + r.error : '');
+    }
+    const d = r.data || r;
+    const msg = d.message || d.error || '';
+    const ec = [d.exitCode, d.exit, d.status, d.code].find((v) => typeof v === 'number' && v !== 0);
+    if (typeof ec === 'number') return 'exit ' + ec + (msg ? ': ' + msg : '');
+    if (d.timedOut === true || d.timeout === true) return 'hết thời gian chờ';
+    return '';
+  }
+  async function dcRunJson(cmd, rest) {
+    const out = DC_STATUS_DIR + '/r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json';
+    try {
+      try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+      let sr;
+      try {
+        const built = await dcBuildPyArgs(cmd, rest, out);
+        sr = await dcSpawnPython(built.args.slice((built.py.args || []).length), 30000);
+      } catch (e) {
+        if (e && e.code === 'NO_PYTHON') return { ok: false, code: 'python', error: amvPythonMissingText() };
+        throw e;
+      }
+      let spawnNote = '';
+      if (!sr.ok) spawnNote = 'spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+      else spawnNote = dcSpawnDiag(sr.data);
+      const rr = await callResult('file.read', { path: out });
+      let txt = '';
+      let readDetail = '';
+      if (rr.ok) {
+        const data = rr.data;
+        txt = data && typeof data.content === 'string' ? data.content.trim() : '';
+      } else {
+        readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+      }
+      if (!txt) {
+        let detail = readDetail || 'file kết quả trống';
+        if (spawnNote) detail += '; ' + spawnNote;
+        return { ok: false, code: 'network', error: T('dc.readResultFail', { detail: detail }) };
+      }
+      try { return JSON.parse(txt); } catch (e) { return { ok: false, code: 'api', error: T('dc.invalidResponse', { detail: dcErrDetail(e) }) }; }
+    } catch (e) {
+      return { ok: false, code: 'network', error: T('dc.readResultFail', { detail: dcErrDetail(e) }) };
+    } finally {
+      try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+    }
+  }
+  function dcErrorText(res, fallback) {
+    if (!res) return fallback || T('dc.unknownErr');
+    if (res.error) return res.error;
+    if (res.code === 'invalid') return T('dc.codeInvalid');
+    if (res.code === 'not_found') return T('dc.linkExpired');
+    if (res.code === 'password') return T('dc.linkPassword');
+    return fallback || T('dc.unknownErr');
+  }
+  function dcSubmitCode() {
+    const raw = String(dcCode.value || '').trim();
+    const norm = dcNormalizeCode(raw);
+    if (!norm) {
+      dc.code = '';
+      showDcView('msg');
+      dcSetFoot(T('dc.codeInvalid'), true);
+      dcFootR.textContent = 'Downcode';
+      dcShowMsg(T('dc.codeInvalid'));
+      return;
+    }
+    dcCode.value = norm;
+    dcClear.classList.toggle('show', true);
+    dcOpenCode(norm);
+  }
+  async function dcOpenCode(raw, opts) {
+    const norm = dcNormalizeCode(String(raw || '').trim());
+    if (!norm) {
+      showDcView('msg'); dcSetFoot(T('dc.codeInvalid'), true); dcShowMsg(T('dc.codeInvalid'));
+      return;
+    }
+    const isLink = dcLooksLikeUrlInput(norm);
+    const fromRestore = !!(opts && opts.restore);
+    const seq = ++dc.seq;
+    if (dc.album) dcCancelAlbumDownloads(dc.album);
+    dcCancelGdrivePrepare();
+    dc.album = null; dc.res = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
+    dc.code = norm;
+    dcCode.value = norm;
+    dcClear.classList.toggle('show', true);
+    showDcView('msg');
+    dcShowMsg(isLink ? T('dc.processing') : T('dc.decoding'), { spin: true });
+    dcSetFoot(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
+    dcFootR.textContent = isLink ? 'Link' : 'Downcode';
+    dcSetHint(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
+    const res = await dcRunJson('resolve_input', [norm]);
+    if (seq !== dc.seq) return;
+    if (!res || !res.ok) {
+      const fallbackErr = isLink ? T('dc.processFail') : T('dc.decodeFail');
+      const errText = dcErrorText(res, fallbackErr);
+      dcSetFoot(errText, true);
+      dcSetHint(errText);
+      dcShowMsg(errText);
+      return;
+    }
+    dc.res = res;
+    dc.savedCode = norm;
+    dcAddRecent(norm);
+    if (!fromRestore && (res.kind === 'gdrive' || res.kind === 'transfer' || res.kind === 'archive') && typeof histRecordDc === 'function') {
+      histRecordDc(norm, {
+        url: res.link || (isLink ? norm : ''),
+        source: histSourceLabel(res, isLink, norm),
+        title: '',
+        trackCount: 0,
+        cover: '',
+      });
+    }
+    dcSetHint(isLink ? T('dc.processed') : T('dc.decodedCode', { code: norm }));
+    if (res.kind === 'text') {
+      dcShowTextResult(res);
+      return;
+    }
+    if (res.kind === 'archive') {
+      const p = parseArchiveInput(res.link || '');
+      let archTitle = '';
+      if (p && p.type === 'item') {
+        setSideTab('ia');
+        await openIaItem(p.id, p.file || '', { restore: fromRestore });
+        if (typeof ia !== 'undefined' && ia && ia.item && ia.item.title) archTitle = ia.item.title;
+        if (typeof showToast === 'function') showToast(T('dc.openedArchive'), { ms: 2600 });
+      } else {
+        iaSearch.value = res.link || '';
+        iaClear.classList.add('show');
+        setSideTab('ia');
+        submitIaSearch();
+      }
+      if (archTitle) dcSetRecentMeta(norm, archTitle);
+      if (!fromRestore && typeof histRecordDc === 'function') {
+        const it = (typeof ia !== 'undefined' && ia && ia.item) ? ia.item : null;
+        histRecordDc(norm, {
+          title: archTitle || '',
+          url: res.link || (isLink ? norm : ''),
+          source: 'Archive.org',
+          trackCount: it && Array.isArray(it.tracks) ? it.tracks.length : 0,
+          cover: it ? (it.coverUrl || '') : '',
+        });
+      }
+      dcSetFoot(T('dc.openedArchiveLink'));
+      dcFootR.textContent = 'archive.org';
+      return;
+    }
+    if (res.kind === 'gdrive') {
+      showDcView('msg');
+      dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+      dcSetFoot(T('dc.readingList'));
+      dcFootR.textContent = res.host || 'drive.google.com';
+      let lx = await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
+      if (seq !== dc.seq) return;
+      if (lx && lx.ok && lx.pending) {
+        lx = await dcPrepGdriveArchive(seq, res, lx);
+        if (seq !== dc.seq) return;
+        if (!lx) return;
+      }
+      if (!lx || !lx.ok) {
+        const msg = dcErrorText(lx, T('dc.readListFail'));
+        dcSetFoot(msg, true);
+        dcSetHint(msg);
+        dcShowMsg(msg, { card: res });
+        return;
+      }
+      const album = dcBuildAlbum(res, lx);
+      if (!album.tracks.length) {
+        dcSetFoot(T('dc.noPlayable'), true);
+        dcSetHint(T('dc.noPlayable'));
+        dcShowMsg(T('dc.noPlayableInLink'), { card: res });
+        return;
+      }
+      album.code = norm;
+      dc.album = album;
+      dcRenderAlbum();
+      dcSetRecentMeta(norm, album.title);
+      if (!fromRestore && typeof histRecordDc === 'function') {
+        histRecordDc(norm, {
+          title: album.title,
+          url: res.link || album.link || (isLink ? norm : ''),
+          source: histSourceLabel(res, isLink, norm),
+          trackCount: album.tracks.length,
+          cover: histDcCover(album),
+        });
+      }
+      if (res.gdriveType === 'folder') {
+        dc.autoCache = true;
+        dcPump();
+      }
+      dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
+      dcSetHint(album.title);
+      dcFootR.textContent = res.host || 'drive.google.com';
+      dcUpdateButtons();
+      if (album.cover) {
+        if (album.cover.state === 'ready') dcRenderCover();
+        else dcDownloadFile(album, album.cover).catch(() => {});
+      }
+      return;
+    }
+    if (res.kind !== 'transfer') {
+      const host = res.host || T('dc.thisHost');
+      dcShowMsg(T('dc.unsupportedHost', { host: host }), { card: res });
+      dcSetFoot(T('dc.unsupportedFoot', { host: host }), true);
+      dcFootR.textContent = res.host || 'Downcode';
+      return;
+    }
+    showDcView('msg');
+    dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+    dcSetFoot(T('dc.readingList'));
+    dcFootR.textContent = res.host || 'transfer.it';
+    const lx = await dcRunJson('list', [res.xh]);
+    if (seq !== dc.seq) return;
+    if (!lx || !lx.ok) {
+      const msg = dcErrorText(lx, T('dc.readListFail'));
+      dcSetFoot(msg, true);
+      dcSetHint(msg);
+      dcShowMsg(msg, { card: res });
+      return;
+    }
+    const album = dcBuildAlbum(res, lx);
+    if (!album.tracks.length) {
+      dcSetFoot(T('dc.noPlayable'), true);
+      dcSetHint(T('dc.noPlayable'));
+      dcShowMsg(T('dc.noPlayableInLink'), { card: res });
+      return;
+    }
+    album.code = norm;
+    dc.album = album;
+    dcRenderAlbum();
+    dcSetRecentMeta(norm, album.title);
+    if (!fromRestore && typeof histRecordDc === 'function') {
+      histRecordDc(norm, {
+        title: album.title,
+        url: res.link || album.link || (isLink ? norm : ''),
+        source: histSourceLabel(res, isLink, norm),
+        trackCount: album.tracks.length,
+        cover: histDcCover(album),
+      });
+    }
+    dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
+    dcSetHint(album.title);
+    dcFootR.textContent = res.host || 'transfer.it';
+    dcUpdateButtons();
+    if (album.cover) dcDownloadFile(album, album.cover).catch(() => {});
+  }
+  async function dcRestore(code) {
+    const norm = dcNormalizeCode(code);
+    if (!norm) return;
+    dcCode.value = norm;
+    dcClear.classList.toggle('show', true);
+    await dcOpenCode(norm, { restore: true });
+  }
+  function dcCancelGdrivePrepare() {
+    const job = dc.prepare;
+    if (!job) return;
+    dc.prepare = null;
+    job.cancelled = true;
+    try {
+      dcTouchAbort(job.abortPath).catch(() => {});
+    } catch (e) {}
+  }
+  async function dcPrepGdriveArchive(seq, res, lx) {
+    const statusPath = DC_STATUS_DIR + '/gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status';
+    const abortPath = statusPath + '.abort';
+    const job = { statusPath, abortPath, cancelled: false };
+    dc.prepare = job;
+    try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+    try { await call('file.mkdir', { path: lx.extractDir }); } catch (e) {}
+    showDcView('msg');
+    dcShowMsg(T('dc.downloadingZip'), { spin: true, card: res });
+    dcSetFoot(T('dc.downloadingZip'));
+    let spawnDiag = '';
+    dcBuildPyArgs('gdprepare', [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath]).then((built) => {
+      return dcSpawnPython(built.args.slice((built.py.args || []).length));
+    }).then((sr) => {
+      if (!sr.ok) spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+      else {
+        const note = dcSpawnDiag(sr.data);
+        if (note) spawnDiag = 'Tiến trình tải lỗi: ' + note;
+      }
+    }).catch((e) => { spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e); });
+    const started = Date.now();
+    let seen = false;
+    while (true) {
+      if (job.cancelled || seq !== dc.seq) {
+        try {
+          await dcTouchAbort(abortPath);
+        } catch (e) {}
+        if (dc.prepare === job) dc.prepare = null;
+        return null;
+      }
+      if (!seen && spawnDiag) {
+        if (dc.prepare === job) dc.prepare = null;
+        await dcCleanupStatus(statusPath, abortPath);
+        return { ok: false, code: 'spawn', error: spawnDiag };
+      }
+      const rr = await call('file.read', { path: statusPath });
+      const txt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
+      if (txt) {
+        seen = true;
+        let data = null;
+        try { data = JSON.parse(txt); } catch (e) {}
+        if (data) {
+          if (data.state === 'running') {
+            const phase = data.phase || 'download';
+            if (phase === 'extract') {
+              dcSetFoot(T('dc.extractingZip'));
+              dcShowMsg(T('dc.extractingZip'), { spin: true, card: res });
+            } else {
+              const total = Number(data.total || lx.archiveSize || 0);
+              const pct = total > 0 ? Math.min(99, Math.round((Number(data.got || 0) / total) * 100)) : 0;
+              const msg = T('dc.downloadingZipPct', { pct: (pct > 0 ? ' ' + pct + '%' : '…') });
+              dcSetFoot(msg);
+              dcShowMsg(msg, { spin: true, card: res });
+            }
+          } else if (data.state === 'done') {
+            if (dc.prepare === job) dc.prepare = null;
+            await dcCleanupStatus(statusPath, abortPath);
+            if (seq !== dc.seq) return null;
+            showDcView('msg');
+            dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+            dcSetFoot(T('dc.readingList'));
+            return await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
+          } else if (data.state === 'error') {
+            if (dc.prepare === job) dc.prepare = null;
+            await dcCleanupStatus(statusPath, abortPath);
+            return { ok: false, code: data.code || 'error', error: (data.error || T('dc.unzipFail')) + (spawnDiag ? '; ' + spawnDiag : '') };
+          } else if (data.state === 'cancelled') {
+            if (dc.prepare === job) dc.prepare = null;
+            await dcCleanupStatus(statusPath, abortPath);
+            return null;
+          }
+        }
+      }
+      if (!seen && Date.now() - started > 15000) {
+        if (dc.prepare === job) dc.prepare = null;
+        await dcCleanupStatus(statusPath, abortPath);
+        return { ok: false, code: 'status', error: spawnDiag || T('dc.statusMissing') };
+      }
+      await new Promise((r) => setTimeout(r, 450));
+    }
+  }
+  function dcFileUrl(path) {
+    return 'file://' + String(path || '').split('/').map((s, i) => (i === 0 ? '' : encodeURIComponent(s))).join('/');
+  }
+  function dcRenderCover() {
+    const album = dc.album;
+    if (!album || !dcCover) return;
+    dcCover.innerHTML = '';
+    const ph = document.createElement('span'); ph.className = 'ph'; ph.innerHTML = '&#9835;'; dcCover.appendChild(ph);
+    const c = album.cover;
+    if (!c) return;
+    if (c.state === 'downloading') {
+      const s = document.createElement('span'); s.className = 'iaSpin'; s.style.cssText = 'position:absolute;left:50%;top:50%;margin:-7px'; dcCover.appendChild(s);
+      return;
+    }
+    if (c.state !== 'ready') return;
+    const img = document.createElement('img');
+    img.alt = ''; img.decoding = 'async';
+    img.onload = () => { if (ph.parentNode) ph.remove(); };
+    img.onerror = () => {
+      if (img.dataset.tried) { img.remove(); return; }
+      img.dataset.tried = '1';
+      const ready = album.tracks.find((t) => t.state === 'ready' && t.localPath);
+      if (ready) img.src = '/~art/track?path=' + encodeURIComponent(ready.localPath) + '&type=front&maxSize=200';
+      else { c._fallbackWait = true; img.remove(); }
+    };
+    img.src = dcFileUrl(c.localPath);
+    dcCover.appendChild(img);
+  }
+  function dcUpdateButtons() {
+    const has = !!(dc.album && dc.album.tracks.length);
+    if (dcPlayAll) dcPlayAll.disabled = !has || dc.busy;
+    if (dcAddAll) dcAddAll.disabled = !has || dc.busy;
+    if (dcSaveAll) dcSaveAll.disabled = !has || dc.busy;
+  }
+  function dcUpdateTrackRow(t) {
+    if (!t || !t.el) return;
+    const el = t.el, fm = t.fmEl, ln = t.lnEl;
+    const loading = t.state === 'downloading' || t.state === 'queued';
+    el.classList.toggle('aqLoading', loading);
+    if (fm) {
+      fm.classList.toggle('buf-ready', t.state === 'ready');
+      fm.classList.toggle('buf-loading', t.state === 'downloading');
+      const pct = t.state === 'ready' ? 100 : Math.max(0, Math.min(99, Math.round((t.progress || 0) * 100)));
+      fm.style.setProperty('--buf-pct', pct + '%');
+      fm.classList.toggle('buf-indet', t.state === 'downloading' && !(t.progress > 0));
+    }
+    if (ln) {
+      ln.textContent = t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
+    }
+  }
+  function dcUpdatePlayingMarks() {
+    const album = dc.album;
+    if (!album) return;
+    const cur = (track && state !== 'stopped') ? bufNormPath(String(track.absolutePath || track.path || track.handle || '')) : '';
+    for (const t of album.tracks) {
+      if (!t.el) continue;
+      t.el.classList.toggle('playing', !!cur && bufNormPath(t.localPath) === cur);
+    }
+  }
+  function dcUpdateFootProgress() {
+    const q = dc.queue;
+    if (!q || q.album !== dc.album) return;
+    const t = q.tracks[q.index];
+    if (t && t.state === 'downloading') {
+      dcSetFoot(T('dc.downloadingPct', { pct: Math.round((t.progress || 0) * 100), title: t.title }));
+    }
+  }
+  function dcRenderAlbum() {
+    const album = dc.album;
+    if (!album) return;
+    showDcView('item');
+    dcLinkCard.innerHTML = '';
+    if (dc.res) dcLinkCard.appendChild(dcMakeLinkCard(dc.res));
+    dcTitle.textContent = decodeDisplayText(album.title);
+    dcTitle.title = decodeDisplayText(album.title);
+    const subParts = [T('common.tracks', { n: album.tracks.length }), album.total ? fmtSize(album.total) : ''];
+    const transferTitle = decodeDisplayText(album.transferTitle || '');
+    if (transferTitle && transferTitle !== decodeDisplayText(album.title)) subParts.push(transferTitle);
+    dcSub.textContent = subParts.filter(Boolean).join(' · ');
+    const notes = [album.host, album.note && album.note !== album.host ? album.note : ''].filter(Boolean).join(' · ');
+    dcNote.textContent = notes;
+    dcNote.title = notes;
+    dcRenderCover();
+    dcTracks.innerHTML = '';
+    album.tracks.forEach((t, i) => {
+      const el = document.createElement('div');
+      el.className = 'iaTrk dcTrk';
+      el.dataset.i = String(i);
+      const idx = document.createElement('div'); idx.className = 'idx';
+      idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
+      idx.querySelector('.num').textContent = String(i + 1);
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = decodeDisplayText(t.title);
+      const fm = document.createElement('span'); fm.className = 'iaFmt';
+      const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
+      const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = t.fmt; fm.appendChild(lbl);
+      const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
+      const ln = document.createElement('div'); ln.className = 'ln';
+      const addb = makeAddBtn();
+      addb._onAdd = () => {
+        const curAlbum = album, curT = t;
+        return openAddToPlaylist(async () => {
+          const cp = await dcDownloadFile(curAlbum, curT);
+          if (!cp) throw new Error(T('dc.dlTrackFail'));
+          return [{ path: bufNormPath(cp), title: curT.title || '', duration: curT.duration || 0 }];
+        }, addb);
+      };
+      const favb = makeFavBtn();
+      const favEntry = favEntryFromDcTrack(album, t);
+      favb._entry = favEntry;
+      paintFavBtn(favb, favEntry.key);
+      el._favBtn = favb;
+      el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln); el.appendChild(addb); el.appendChild(favb);
+      t.el = el; t.fmEl = fm; t.lnEl = ln;
+      el.title = decodeDisplayText(t.path);
+      el.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        if (ev.target.closest('.playMini')) return;
+        dcPlayAlbumIndex(album, i);
+      });
+      idx.querySelector('.playMini').addEventListener('click', (ev) => { ev.stopPropagation(); dcPlayAlbumIndex(album, i); });
+      idx.querySelector('.playMini').addEventListener('dblclick', (ev) => ev.stopPropagation());
+      el.addEventListener('dblclick', (ev) => ev.preventDefault());
+      dcTracks.appendChild(el);
+      dcUpdateTrackRow(t);
+    });
+    dcUpdatePlayingMarks();
+    dcUpdateButtons();
+    updateDcFavMarks();
+  }
+  async function dcFileReady(path) {
+    if (!path) return false;
+    try {
+      const r = await call('file.getInfo', { path });
+      return !!(r && r.exists && r.size > 0);
+    } catch (e) { return false; }
+  }
+  async function dcCleanupStatus(statusPath, abortPath) {
+    try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: statusPath + '.tmp', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {}
+  }
+  function dcAfterItemReady(album, item) {
+    if (item && item.kind === 'cover') {
+      if (album === dc.album) dcRenderCover();
+      return;
+    }
+    if (album === dc.album) {
+      dcUpdateTrackRow(item);
+      dcUpdatePlayingMarks();
+      dcUpdateFootProgress();
+      if (album.cover && album.cover._fallbackWait) {
+        album.cover._fallbackWait = false;
+        dcRenderCover();
+      }
+    }
+    dcPump();
+  }
+  function dcTransferXh(album) { return String((album && album.xh) || ''); }
+  function dcTransferStreamActive(album) {
+    const xh = dcTransferXh(album);
+    if (!xh || !dc.streamWatch) return false;
+    for (const w of dc.streamWatch.values()) {
+      if (w && !w.stopped && w.album && dcTransferXh(w.album) === xh) return true;
+    }
+    return false;
+  }
+  function dcTransferQ(album) {
+    const xh = dcTransferXh(album);
+    let q = dc.transferQueue.get(xh);
+    if (!q) { q = { active: false, owner: null, waiters: [] }; dc.transferQueue.set(xh, q); }
+    return q;
+  }
+  function dcTransferPause(album) {
+    dc.transferPending.add(dcTransferXh(album));
+  }
+  function dcTransferEndPending(album) {
+    if (!album) return;
+    dc.transferPending.delete(dcTransferXh(album));
+    dcTransferDrain(album);
+  }
+  function dcTransferDrain(album) {
+    if (!album) return;
+    const xh = dcTransferXh(album);
+    const q = dc.transferQueue.get(xh);
+    if (!q) return;
+    while (!q.active && !dc.transferPending.has(xh) && !dcTransferStreamActive(album) && q.waiters.length) {
+      const w = q.waiters.shift();
+      if (!w || w.cancelled) continue;
+      if (dc.transferWait.get(w.key) !== w) continue;
+      dc.transferWait.delete(w.key);
+      q.active = true;
+      q.owner = w;
+      w.resolve(() => {
+        if (!q.active || q.owner !== w) return;
+        q.active = false;
+        q.owner = null;
+        dcTransferDrain(album);
+      });
+    }
+  }
+  function dcTransferCancelWaiters(album) {
+    if (!album) return;
+    const xh = dcTransferXh(album);
+    const q = dc.transferQueue.get(xh);
+    if (!q) return;
+    const keep = [];
+    for (const w of q.waiters) {
+      if (w && w.album === album && !w.cancelled) {
+        w.cancelled = true;
+        if (dc.transferWait.get(w.key) === w) dc.transferWait.delete(w.key);
+        if (w.item && w.item.state === 'queued') w.item.state = 'idle';
+        w.resolve(null);
+      } else if (w) keep.push(w);
+    }
+    q.waiters = keep;
+  }
+  function dcTransferAcquire(album, item, opts) {
+    const key = dcTransferXh(album) + ':' + item.h;
+    const had = dc.transferWait.get(key);
+    if (had) return had;
+    const q = dcTransferQ(album);
+    const entry = { album, item, key, opts: opts || null, cancelled: false };
+    entry.gate = new Promise((resolve) => { entry.resolve = resolve; });
+    entry.promise = entry.gate;
+    dc.transferWait.set(key, entry);
+    q.waiters.push(entry);
+    if (item.state !== 'downloading' && item.state !== 'ready') {
+      item.state = 'queued';
+      if (album === dc.album) {
+        dcUpdateTrackRow(item);
+        if (item.kind === 'cover') dcRenderCover();
+      }
+    }
+    dcTransferDrain(album);
+    return entry;
+  }
+  function dcDownloadFile(album, item, opts) {
+    if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (item.state === 'ready') return Promise.resolve(item.localPath);
+    if (album.source !== 'transfer') return dcDownloadFileDirect(album, item, opts);
+    if (!item.gdrive && !item.key) return Promise.resolve(null);
+    const jk = dcTransferXh(album) + ':' + item.h;
+    const ex = dc.jobs.get(jk);
+    if (ex && !ex.cancelled) return ex.promise;
+    const waitHit = dc.transferWait.get(jk);
+    if (waitHit) return waitHit.promise;
+    const gen = album._dcCancelGen || 0;
+    const entry = dcTransferAcquire(album, item, opts);
+    const finalP = entry.gate.then((release) => {
+      if (!release) return null;
+      if ((album._dcCancelGen || 0) !== gen) { release(); return null; }
+      let job = null;
+      let p;
+      try {
+        p = dcDownloadFileDirect(album, item, opts);
+        job = dc.jobs.get(jk) || null;
+      } catch (e) {
+        release();
+        throw e;
+      }
+      return Promise.resolve(p).then((cp) => {
+        release();
+        if (cp === null && job && job.preempted && !(opts && opts.cancel) && (album._dcCancelGen || 0) === gen) {
+          return dcDownloadFile(album, item, opts);
+        }
+        return cp;
+      }, (e) => {
+        release();
+        throw e;
+      });
+    });
+    entry.promise = finalP;
+    return finalP;
+  }
+  function dcDownloadFileDirect(album, item, opts) {
+    if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (item.state === 'ready') return Promise.resolve(item.localPath);
+    const twKey = album.xh + ':' + item.h;
+    const tw = dc.streamWatch && dc.streamWatch.get(twKey);
+    if (tw && !tw.stopped) {
+      return new Promise((resolve) => {
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+          if (tw.stopped) {
+            clearInterval(iv);
+            if (item.state === 'ready') resolve(item.localPath);
+            else dcDownloadFile(album, item, opts).then(resolve).catch(() => resolve(null));
+          } else if (Date.now() - t0 > 600000) {
+            clearInterval(iv);
+            resolve(null);
+          }
+        }, 300);
+      });
+    }
+    if (item.gdrive) {
+      if (item.gdrive.mode === 'zip') { /* range fetch from archive */ }
+      else if (item.gdrive.mode === 'file') {
+        if (!(item.gdrive.id || album.gdriveId)) return Promise.resolve(null);
+      } else return Promise.resolve(null);
+    } else if (!item.key) return Promise.resolve(null);
+    const jk = album.xh + ':' + item.h;
+    const existing = dc.jobs.get(jk);
+    if (existing) {
+      if (existing.cancelled) {
+        return existing.promise.then(() => dcDownloadFile(album, item, opts));
+      }
+      return existing.promise;
+    }
+    const tok = album.xh + '-' + item.h + '-' + (++dc.jobSeq) + '-' + Date.now().toString(36);
+    const statusPath = DC_STATUS_DIR + '/' + tok + '.status';
+    const abortPath = statusPath + '.abort';
+    const job = { album, item, key: jk, statusPath, abortPath, outPath: item.localPath, cancelled: false, promise: null };
+    item.state = 'downloading'; item.progress = 0; item.err = '';
+    if (album === dc.album) {
+      dcUpdateTrackRow(item);
+      if (item.kind === 'cover') dcRenderCover();
+      dcUpdateFootProgress();
+    }
+    dc.jobs.set(jk, job);
+    job.promise = (async () => {
+      try {
+        if (await dcFileReady(item.localPath)) {
+          item.state = 'ready'; item.progress = 1; item.err = '';
+          if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+          await dcCleanupStatus(statusPath, abortPath);
+          dcAfterItemReady(album, item);
+          return item.localPath;
+        }
+        let jobArgs = null;
+        if (item.gdrive) {
+          if (item.gdrive.mode === 'zip') {
+            jobArgs = ['gdget', 'zip', album.gdriveId, album.resourceKey || '-', String(album.archiveSize || 0), String(item.gdrive.offset || 0), String(item.gdrive.compSize || 0), String(item.size || 0), String(item.gdrive.method || 0), String(item.gdrive.crc || 0), item.localPath, statusPath];
+          } else {
+            const fid = item.gdrive.id || album.gdriveId;
+            const rk = (item.gdrive.resourceKey !== undefined && item.gdrive.resourceKey !== null) ? item.gdrive.resourceKey : (album.resourceKey || '');
+            jobArgs = ['gdget', 'file', fid, rk || '-', item.localPath, statusPath, String(item.size || 0)];
+          }
+        } else {
+          jobArgs = ['get', album.xh, item.h, item.key, item.localPath, statusPath, String(item.size || '')];
+        }
+        try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+        let spawnDiag = '';
+        dcBuildPyArgs(jobArgs[0], jobArgs.slice(1)).then((built) => dcSpawnPython(built.args.slice((built.py.args || []).length))).then((sr) => {
+          if (!sr.ok) {
+            spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+          } else {
+            const note = dcSpawnDiag(sr.data);
+            if (note) spawnDiag = 'Tiến trình tải lỗi: ' + note;
+          }
+        }).catch((e) => {
+          spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e);
+        });
+        const started = Date.now();
+        let seen = false;
+        while (true) {
+          if (job.cancelled) {
+            let sawCancel = false;
+            for (let i = 0; i < 25; i++) {
+              const rr = await call('file.read', { path: statusPath });
+              const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
+              if (tt && tt.indexOf('cancelled') >= 0) { sawCancel = true; break; }
+              await new Promise((res) => setTimeout(res, 100));
+            }
+            if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+            if (sawCancel || !item.gdrive) {
+              await dcCleanupStatus(statusPath, abortPath);
+            } else {
+              try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
+            }
+            if (item.state === 'downloading') item.state = 'idle';
+            if (album === dc.album) {
+              dcUpdateTrackRow(item);
+              if (item.kind === 'cover') dcRenderCover();
+            }
+            dcPump();
+            return null;
+          }
+          if (!seen && spawnDiag) { item.state = 'error'; item.err = spawnDiag; break; }
+          const r = await call('file.read', { path: statusPath });
+          const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
+          if (txt) {
+            seen = true;
+            let data = null;
+            try { data = JSON.parse(txt); } catch (e) {}
+            if (data) {
+              if (data.state === 'running') {
+                const total = Number(data.total || item.size || 0);
+                item.progress = total > 0 ? Math.min(0.99, Number(data.got || 0) / total) : 0;
+                if (album === dc.album) {
+                  dcUpdateTrackRow(item);
+                  if (item.kind === 'cover') dcRenderCover();
+                  dcUpdateFootProgress();
+                }
+              } else if (data.state === 'done') {
+                const sz = Number(data.size || 0);
+                if (sz > 0 || await dcFileReady(item.localPath)) {
+                  item.state = 'ready'; item.progress = 1; item.err = '';
+                  if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+                  await dcCleanupStatus(statusPath, abortPath);
+                  dcAfterItemReady(album, item);
+                  return item.localPath;
+                }
+                item.state = 'error'; item.err = T('dc.dlErrEmpty');
+                break;
+              } else if (data.state === 'error') {
+                item.state = 'error'; item.err = (data.error || T('dc.dlErrFail')) + (spawnDiag ? '; ' + spawnDiag : '');
+                break;
+              } else if (data.state === 'cancelled') {
+                if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+                await dcCleanupStatus(statusPath, abortPath);
+                if (item.state === 'downloading') item.state = 'idle';
+                if (album === dc.album) {
+                  dcUpdateTrackRow(item);
+                  if (item.kind === 'cover') dcRenderCover();
+                }
+                dcPump();
+                return null;
+              }
+            }
+          }
+          if (!seen && Date.now() - started > 15000) {
+            item.state = 'error';
+            item.err = spawnDiag || T('dc.statusMissing');
+            break;
+          }
+          if (Date.now() - started > 1800000) { item.state = 'error'; item.err = T('dc.dlErrLong'); break; }
+          await new Promise((res) => setTimeout(res, 450));
+        }
+      } catch (e) {
+        item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) });
+      }
+      if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+      await dcCleanupStatus(statusPath, abortPath);
+      if (album === dc.album) {
+        dcUpdateTrackRow(item);
+        if (item.kind === 'cover') dcRenderCover();
+        dcUpdateFootProgress();
+      }
+      dcPump();
+      return null;
+    })();
+    return job.promise;
+  }
+  function dcCancelAlbumDownloads(album) {
+    if (!album) return;
+    album._dcCancelGen = (album._dcCancelGen || 0) + 1;
+    dcTransferCancelWaiters(album);
+    const keepPath = (track && state !== 'stopped') ? bufNormPath(String(track.absolutePath || track.path || track.handle || '')) : '';
+    for (const job of [...dc.jobs.values()]) {
+      if (!job || job.album !== album) continue;
+      if (job.outPath && keepPath && bufNormPath(job.outPath) === keepPath) continue;
+      job.cancelled = true;
+      if (job.item && job.item.state === 'downloading') job.item.state = 'idle';
+      dcTouchAbort(job.abortPath).catch(() => {});
+    }
+    if (album === dc.album) {
+      for (const t of album.tracks) dcUpdateTrackRow(t);
+      dcRenderCover();
+    }
+  }
+  function dcCacheOrder(album) {
+    const n = album.tracks.length;
+    const idx = (dc.queue && dc.queue.album === album) ? dc.queue.index : -1;
+    const out = [];
+    if (idx >= 0 && idx < n) {
+      for (let k = 1; k < n; k++) out.push(album.tracks[(idx + k) % n]);
+      out.push(album.tracks[idx]);
+    } else {
+      for (let i = 0; i < n; i++) out.push(album.tracks[i]);
+    }
+    return out;
+  }
+  function dcPump() {
+    const album = dc.album;
+    if (!album || !dc.autoCache) return;
+    let active = 0;
+    for (const job of dc.jobs.values()) {
+      if (job && job.album === album && job.item && job.item.kind === 'track' && !job.cancelled) active++;
+    }
+    if (active >= DC_MAX_PARALLEL) return;
+    for (const t of dcCacheOrder(album)) {
+      if (active >= DC_MAX_PARALLEL) break;
+      if (!t || t.state === 'ready' || t.state === 'downloading' || t.state === 'queued' || t.state === 'error') continue;
+      if (dc.jobs.has(album.xh + ':' + t.h)) continue;
+      dcDownloadFile(album, t).catch(() => {});
+      active++;
+    }
+  }
+  async function ensureDcPlaylist(name) {
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    const found = lists.find((x) => x && x.name === name && !x.isAutoplaylist && !x.isLocked);
+    if (found) return found.guid;
+    const c = await call('playlist.create', { name });
+    return c && c.guid ? c.guid : '';
+  }
+  function dcAlbumSig(album) {
+    return 'dc:' + String(album && (album.xh || album.gdriveId || album.title) || '');
+  }
+  async function dcResolveTrackPath(album, t, reqId, overridePath) {
+    if (album && album.source === 'transfer' && amvTransferStreamProxyOn()) {
+      if (overridePath) return overridePath;
+      if (t.localPath && await bufValidateFile(t.localPath, t.size || 0, false)) return bufNormPath(t.localPath);
+      if (t.localPath) return bufNormPath(t.localPath);
+      return '';
+    }
+    if (!amvStreamBufferOn()) {
+      // Direct Downcode download only: ready cache file, otherwise this track's own Downcode cache path
+      // (never a proxy URL, never the Drive/album link).
+      if (overridePath && !isStrPath(overridePath) && !isBufPath(overridePath)) return bufNormPath(overridePath);
+      if (t.localPath && await dcFileReady(t.localPath)) return bufNormPath(t.localPath);
+      // keep the row (album order / index) with the track's own Downcode cache path
+      if (t.localPath) return bufNormPath(t.localPath);
+      return '';
+    }
+    if (overridePath) return overridePath;
+    if (t.state === 'ready' && t.localPath && await dcFileReady(t.localPath)) return bufNormPath(t.localPath);
+    if (typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
+      try {
+        const hit = await strOpenStream(await strBuildDescDc(album, t), t.key || album.link || '', { title: t.title, artist: t.artist, album: album.title, size: t.size }, reqId);
+        if (hit && hit.mode === 'cache') return bufNormPath(hit.path);
+        if (hit && hit.mode === 'stream') return hit.url;
+      } catch (e) {}
+    }
+    if (t.localPath) return bufNormPath(t.localPath);
+    if (t.key && /^https?:\/\//i.test(String(t.key))) return String(t.key);
+    return '';
+  }
+  async function dcBuildNowPlayingPaths(album, reqId, overrides) {
+    const ov = overrides || {};
+    const paths = [];
+    for (let i = 0; i < (album.tracks || []).length; i++) {
+      paths.push(await dcResolveTrackPath(album, album.tracks[i], reqId, ov[i]));
+    }
+    return paths;
+  }
+  async function dcPlayLocalFile(cp, album, playIndex) {
+    const idx = typeof playIndex === 'number' ? playIndex : 0;
+    if (album && album.tracks && album.tracks.length) {
+      const overrides = {};
+      overrides[idx] = bufNormPath(cp);
+      const paths = await dcBuildNowPlayingPaths(album, dc.playReq, overrides);
+      if (paths.filter(Boolean).length) return nowPlayingActivate(dcAlbumSig(album), paths, idx);
+    }
+    return nowPlayingActivate('dc:single:' + bufNormPath(cp), [bufNormPath(cp)], 0);
+  }
+  function dcQueueActive() {
+    const q = dc.queue;
+    if (!q || !q.album || !track) return false;
+    const it = q.album.tracks[q.index];
+    if (!it) return false;
+    const cur = String(track.absolutePath || track.path || track.handle || '');
+    if (!cur) return false;
+    return bufNormPath(cur) === bufNormPath(it.localPath);
+  }
+  function dcTrackStreamWatch(album, item, stream) {
+    const key = album.xh + ':' + item.h;
+    const prev = dc.streamWatch.get(key);
+    if (prev && prev.timer) clearInterval(prev.timer);
+    item.state = 'downloading';
+    if (!(item.progress > 0)) item.progress = 0;
+    item.err = '';
+    const watch = { album, item, streamId: stream.id, cachePath: stream.cachePath || item.localPath, timer: 0, stopped: false };
+    const tick = async () => {
+      if (watch.stopped) return;
+      const st = await strStatus(stream.id, true);
+      if (watch.stopped) return;
+      if (!st || !st.ok) return;
+      const total = Number(st.total || item.size || 0);
+      if (total > 0) item.progress = st.complete ? 1 : Math.min(0.99, Number(st.buffered || 0) / total);
+      if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+      if (st.error && !st.complete) {
+        watch.stopped = true; clearInterval(watch.timer); dc.streamWatch.delete(key);
+        item.state = 'error'; item.err = T('dc.dlErrDetail', { err: st.error });
+        if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+        dcTransferEndPending(album);
+        return;
+      }
+      if (st.complete) {
+        watch.stopped = true; clearInterval(watch.timer); dc.streamWatch.delete(key);
+        const cp = watch.cachePath || item.localPath;
+        try {
+          const gi = cp ? await call('file.getInfo', { path: cp }) : null;
+          const exp = Number(item.size || 0);
+          if (gi && gi.exists && gi.size > 0 && (!exp || gi.size === exp)) {
+            item.state = 'ready'; item.progress = 1; item.err = '';
+            dcTransferEndPending(album);
+            dcAfterItemReady(album, item);
+            return;
+          }
+        } catch (e) {}
+        item.state = 'error'; item.err = T('dc.dlErrEmpty');
+        if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+        dcTransferEndPending(album);
+      }
+    };
+    watch.timer = setInterval(() => { tick().catch(() => {}); }, 500);
+    dc.streamWatch.set(key, watch);
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    tick().catch(() => {});
+  }
+  async function dcPlayAlbumIndex(album, index, opts) {
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
+    if (!album || !album.tracks || !album.tracks[index]) return false;
+    if (!opts || !opts.fromQueue) {
+      if (album === dc.album) dc.autoCache = true;
+    }
+    if (!dc.queue || dc.queue.album !== album) dc.queue = { album, tracks: album.tracks, index };
+    dc.queue.index = index;
+    const t = album.tracks[index];
+    const req = ++dc.playReq;
+    if (album === dc.album) {
+      dcSetFoot(T('dc.preparing', { title: t.title }));
+      dcUpdateTrackRow(t);
+    }
+    let transferGate = false;
+    if (album && album.source === 'transfer' && amvTransferStreamProxyOn()) {
+      transferGate = true;
+      dcTransferPause(album);
+      for (const [wk, w] of [...dc.streamWatch.entries()]) {
+        if (!w || w.stopped || w.album !== album || w.item === t) continue;
+        w.stopped = true;
+        if (w.timer) clearInterval(w.timer);
+        dc.streamWatch.delete(wk);
+        if (w.streamId) { try { await strCancel(w.streamId, true); } catch (e) {} }
+        if (w.item && w.item.state === 'downloading') w.item.state = 'idle';
+        if (album === dc.album && w.item) dcUpdateTrackRow(w.item);
+      }
+      const pre = [];
+      for (const j of [...dc.jobs.values()]) {
+        if (!j || j.album !== album || j.cancelled) continue;
+        j.preempted = true;
+        j.cancelled = true;
+        if (j.item && j.item.state === 'downloading') j.item.state = 'idle';
+        try { await dcTouchAbort(j.abortPath); } catch (e) {}
+        pre.push(j);
+      }
+      for (const j of pre) { try { await j.promise; } catch (e) {} }
+      if (pre.length) await new Promise((res) => setTimeout(res, 80));
+    }
+    const endTransferGate = () => { if (transferGate) { transferGate = false; dcTransferEndPending(album); } };
+    let cp = null;
+    let dcStream = null;
+    if (typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
+      try {
+        dcStream = await strOpenStream(await strBuildDescDc(album, t), t.key || album.link || '', { title: t.title, artist: t.artist, album: album.title, size: t.size }, req);
+      } catch (e) { dcStream = null; }
+    }
+    if (req !== dc.playReq) { endTransferGate(); return false; }
+    if (dcStream && dcStream.mode === 'stream') {
+      let okStream = false;
+      try {
+        const overrides = {};
+        overrides[index] = dcStream.url;
+        const paths = await dcBuildNowPlayingPaths(album, req, overrides);
+        if (!paths[index]) paths[index] = dcStream.url;
+        okStream = await nowPlayingActivate(dcAlbumSig(album), paths, index);
+      } catch (e) { okStream = false; }
+      if (req !== dc.playReq) { endTransferGate(); return false; }
+      if (dcStream.transfer) {
+        if (okStream) {
+          dcTrackStreamWatch(album, t, dcStream);
+          endTransferGate();
+          if (album === dc.album) { dcSetFoot(T('dc.playingNow', { title: t.title })); dcPump(); }
+          dcUpdatePlayingMarks();
+          return true;
+        }
+        try { await strCancel(dcStream.id, true); } catch (e) {}
+        t.state = 'idle'; t.progress = 0; t.err = '';
+        dcStream = null;
+        endTransferGate();
+      } else {
+        endTransferGate();
+        if (!okStream) {
+          if (album === dc.album) dcSetFoot(T('dc.streamFail'), true);
+          return false;
+        }
+        if (album === dc.album) { dcSetFoot(T('dc.playingNow', { title: t.title })); dcPump(); }
+        dcUpdatePlayingMarks();
+        return true;
+      }
+    }
+    endTransferGate();
+    if (dcStream && dcStream.mode === 'cache') {
+      cp = dcStream.path;
+      if (t.state !== 'ready') { t.state = 'ready'; t.progress = 1; t.err = ''; if (album === dc.album) { dcUpdateTrackRow(t); dcUpdateFootProgress(); } }
+    }
+    if (!cp) cp = await dcDownloadFile(album, t);
+    if (req !== dc.playReq) return false;
+    if (!cp) {
+      if (album === dc.album) {
+        dcSetFoot(T('dc.dlFail', { what: (t.err || t.title) }), true);
+        dcUpdateTrackRow(t);
+      }
+      if (typeof showToast === 'function') showToast(T('dc.dlFail', { what: (t.err || t.title) }), { err: true });
+      return false;
+    }
+    if (dc.queue && dc.queue.album === album) dc.queue.index = index;
+    const ok = await dcPlayLocalFile(cp, album, index);
+    if (req !== dc.playReq) return false;
+    if (!ok) {
+      if (album === dc.album) dcSetFoot(T('dc.fileFail'), true);
+      if (typeof showToast === 'function') showToast(T('dc.fileFail'), { err: true });
+      return false;
+    }
+    if (album === dc.album) {
+      dcSetFoot(T('dc.playingNow', { title: t.title }));
+      dcPump();
+    }
+    dcUpdatePlayingMarks();
+    return true;
+  }
+  async function dcStep(dir) {
+    const q = dc.queue;
+    if (!q) return false;
+    const j = q.index + dir;
+    if (j < 0 || j >= q.album.tracks.length) return false;
+    return await dcPlayAlbumIndex(q.album, j, { fromQueue: true });
+  }
+  function dcPoolDownload(album, items, onProgress) {
+    return new Promise((resolve) => {
+      const list = (items || []).filter(Boolean);
+      const results = new Map();
+      const total = list.length;
+      if (!total) { resolve(results); return; }
+      let idx = 0, done = 0, active = 0;
+      const next = () => {
+        while (active < DC_MAX_PARALLEL && idx < total) {
+          const item = list[idx++];
+          active++;
+          dcDownloadFile(album, item).then((cp) => {
+            results.set(item, cp);
+            active--; done++;
+            if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
+            if (done >= total) resolve(results); else next();
+          }).catch(() => {
+            results.set(item, null);
+            active--; done++;
+            if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
+            if (done >= total) resolve(results); else next();
+          });
+        }
+      };
+      next();
+    });
+  }
+  async function dcAddAllToPlaylist() {
+    const album = dc.album;
+    if (!album || dc.busy) return;
+    dc.busy = true; dc.autoCache = true;
+    dcUpdateButtons();
+    dcAddAll.textContent = T('dc.adding');
+    try {
+      dcSetFoot(T('dc.addLoadingTracks', { n: album.tracks.length }));
+      const res = await dcPoolDownload(album, album.tracks, (done, total) => {
+        if (album !== dc.album) return;
+        dcAddAll.textContent = T('dc.addProgress', { done: done, total: total });
+        dcSetFoot(T('dc.addProgressFoot', { done: done, total: total }));
+      });
+      const paths = [];
+      for (const t of album.tracks) {
+        const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
+        if (cp) paths.push(bufNormPath(cp));
+      }
+      if (!paths.length) {
+        dcSetFoot(T('dc.addNoTracks'), true);
+        if (typeof showToast === 'function') showToast(T('dc.addNoTracks'), { err: true });
+        return;
+      }
+      const guid = await ensureDcPlaylist(DC_ADD_PL_NAME);
+      if (!guid) {
+        dcSetFoot(T('dc.addCreateFail', { name: DC_ADD_PL_NAME }), true);
+        if (typeof showToast === 'function') showToast(T('dc.addCreateFail', { name: DC_ADD_PL_NAME }), { err: true });
+        return;
+      }
+      const before = (await readPlaylistPaths(guid)).length;
+      const r = await call('playlist.addPaths', { playlistGuid: guid, paths });
+      const after = (await readPlaylistPaths(guid)).length;
+      const added = after > before ? after - before : (r && r.addedCount ? r.addedCount : 0);
+      if (!added) {
+        dcSetFoot(T('dc.addNone'), true);
+        if (typeof showToast === 'function') showToast(T('dc.addNone'), { err: true });
+        return;
+      }
+      const msg = T('dc.added', { n: added, name: DC_ADD_PL_NAME });
+      dcSetFoot(msg);
+      if (typeof showToast === 'function') showToast(msg, { ms: 2600 });
+      dcAddAll.textContent = T('dc.addedDone');
+    } catch (e) {
+      dcSetFoot(T('dc.addError'), true);
+      if (typeof showToast === 'function') showToast(T('dc.addError'), { err: true });
+    } finally {
+      dc.busy = false;
+      dcUpdateButtons();
+      setTimeout(() => {
+        if (album === dc.album) dcAddAll.textContent = T('ia.addAll');
+      }, 1500);
+    }
+  }
+  async function dcSaveAllToDisk() {
+    const album = dc.album;
+    if (!album || dc.busy) return;
+    dc.busy = true; dc.autoCache = true;
+    dcUpdateButtons();
+    dcSaveAll.textContent = T('dc.saveBusy');
+    try {
+      const items = [];
+      if (album.cover) items.push(album.cover);
+      for (const t of album.tracks) items.push(t);
+      dcSetFoot(T('dc.savePreparing'));
+      const res = await dcPoolDownload(album, items, (done, total) => {
+        if (album !== dc.album) return;
+        dcSaveAll.textContent = T('dc.saveProgress', { done: done, total: total });
+        dcSetFoot(T('dc.saveProgressFoot', { done: done, total: total }));
+      });
+      const albumDir = safeFsName(album.title, 'Downcode');
+      const pairs = [];
+      for (const t of album.tracks) {
+        const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
+        if (cp) pairs.push(bufNormPath(cp), dcSafeName(t.name, 'track'));
+      }
+      if (album.cover) {
+        const cp = res.get(album.cover) || (album.cover.state === 'ready' ? album.cover.localPath : null);
+        if (cp) pairs.push(bufNormPath(cp), dcSafeName(album.cover.name, 'cover.jpg'));
+      }
+      if (!pairs.length) {
+        dcSetFoot(T('dc.saveNoFiles'), true);
+        return;
+      }
+      if (amvIsWindowsPlatform()) {
+        await dcSaveCopyPy(albumDir, pairs);
+      } else {
+        const script = [
+          'album="$1"; shift',
+          'base="$HOME/Music/Downcode"; dir="$base/$album"',
+          'mkdir -p "$dir" || exit 1',
+          'while [ "$#" -ge 2 ]; do',
+          '  src="$1"; name="$2"; shift 2',
+          '  cp -f "$src" "$dir/$name.part" && mv -f "$dir/$name.part" "$dir/$name" || exit 2',
+          'done',
+        ].join('\n');
+        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 60000 });
+      }
+      const first = pairs[1];
+      const full = '~/Music/Downcode/' + albumDir + '/' + first;
+      const info = await call('file.getInfo', { path: full });
+      if (info && info.exists && info.size > 0) {
+        const msg = T('dc.savedTo', { dir: albumDir });
+        dcSetFoot(msg);
+        if (typeof showToast === 'function') {
+          showToast(msg, { ms: 7000, actionLabel: T('dl.showInFinder'), action: () => { call('gf/shell.showFile', { path: full }); } });
+        }
+        dcSaveAll.textContent = T('dc.savedDone');
+      } else {
+        dcSetFoot(T('dc.saveFail'), true);
+        if (typeof showToast === 'function') showToast(T('dc.saveFail'), { err: true });
+      }
+    } catch (e) {
+      dcSetFoot(T('dc.saveError'), true);
+      if (typeof showToast === 'function') showToast(T('dc.saveError'), { err: true });
+    } finally {
+      dc.busy = false;
+      dcUpdateButtons();
+      setTimeout(() => {
+        if (album === dc.album) dcSaveAll.textContent = T('dc.downloadAll');
+      }, 1500);
+    }
+  }
+
+  dcCode.addEventListener('input', () => { dcFormatInput(); });
+  dcCode.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); dcSubmitCode(); dcCode.blur(); }
+    else if (ev.key === 'Escape') { dcCode.value = ''; dcClear.classList.remove('show'); dcCode.blur(); }
+    ev.stopPropagation();
+  });
+  dcCode.addEventListener('paste', () => setTimeout(dcFormatInput, 0));
+  dcClear.addEventListener('click', () => { dcCode.value = ''; dcClear.classList.remove('show'); dcCode.focus(); });
+  dcSubmit.addEventListener('click', () => dcSubmitCode());
+  dcPlayAll.addEventListener('click', () => { if (dc.album) dcPlayAlbumIndex(dc.album, 0); });
+  dcAddAll.addEventListener('click', (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const album = dc.album;
+    if (!album || dc.busy || !album.tracks.length) return;
+    const tracks = album.tracks.slice();
+    openAddToPlaylist(async () => {
+      dc.autoCache = true;
+      dc.busy = true; dcUpdateButtons();
+      try {
+        dcSetFoot(T('dc.addLoadingTracks', { n: tracks.length }));
+        const res = await dcPoolDownload(album, tracks, (done, total) => {
+          if (album === dc.album) dcSetFoot(T('dc.addProgressFoot', { done: done, total: total }));
+        });
+        const items = [];
+        for (const t of tracks) {
+          const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
+          if (cp) items.push({ path: bufNormPath(cp), title: t.title || '', duration: t.duration || 0 });
+        }
+        if (!items.length) throw new Error(T('dc.dlNoTracks'));
+        return items;
+      } finally {
+        dc.busy = false; dcUpdateButtons();
+      }
+    }, dcAddAll);
+  });
+  dcSaveAll.addEventListener('click', () => { dcSaveAllToDisk(); });
+
+  on('playback:trackChanged', () => setTimeout(() => { try { dcUpdatePlayingMarks(); } catch (e) {} }, 120));
+  on('playback:stopped', (e) => {
+    if (!e || e.reason !== 'eof') return;
+    const q = dc.queue;
+    if (!q || !dcQueueActive()) return;
+    const qi = q.index;
+    if (qi >= q.album.tracks.length - 1) return;
+    setTimeout(() => {
+      if (state !== 'stopped') return;
+      if (dc.queue !== q || q.index !== qi) return;
+      dcPlayAlbumIndex(q.album, qi + 1, { fromQueue: true });
+    }, 60);
+  });
+
+  dcRenderRecent();
+  dcUpdateButtons();
+  if (ia.tab === 'dc') showDcView('home');
+
+
+  // ==== Album images (Archive.org metadata.files) + slideshow modal ====
+  const iaImgsBtn = $('iaImgsBtn'), iaImgsThumb = $('iaImgsThumb'), iaImgsLbl = $('iaImgsLbl');
+  const iaGallery = $('iaGallery'), galCount = $('galCount'), galCap = $('galCap'), galStrip = $('galStrip');
+  const galImgs = [$('galImgA'), $('galImgB')];
+  const gal = { list: [], idx: 0, open: false, cur: 0, seq: 0, albumId: '' };
+  const IA_IMG_EXT = /\.(jpe?g|png|webp|gif)$/i;
+  const IA_PHOTO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="M5 17l5-5 3.5 3.5 2.5-2.5L20 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+
+  function iaIsThumbDup(f) {
+    const base = String(f.name || '').split('/').pop();
+    return /^__ia_thumb\./i.test(base) || /_thumb\.[a-z0-9]+$/i.test(base) || /_itemimage\.[a-z0-9]+$/i.test(base)
+      || ['JPEG Thumb', 'Item Tile', 'Thumbnail'].includes(f.format) || /\.thumbs\//i.test(f.name || '');
+  }
+  function iaImageCaption(name) {
+    let s = String(name || '').split('/').pop().replace(IA_IMG_EXT, '');
+    s = s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return s || String(name || '');
+  }
+  function iaImageKindRank(name) {
+    const b = String(name || '').split('/').pop().toLowerCase();
+    if (/(^|[^a-z])(front|cover|folder|jacket|bia|bìa)([^a-z]|$)/.test(b) && !/back/.test(b)) return 0;
+    if (/back|rear|tray/.test(b)) return 2;
+    if (/(^|[^a-z])(cd|disc|disk|label)([^a-z]|$)/.test(b)) return 3;
+    if (/booklet|book|inside|inlay|insert|scan|page/.test(b)) return 4;
+    return 1;
+  }
+  function iaNatCmp(a, b) {
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  }
+  function iaCollectImages(id, files) {
+    const all = (files || []).filter((f) => f && f.name && IA_IMG_EXT.test(f.name)
+      && !/spectrogram/i.test(f.name) && f.format !== 'Spectrogram');
+    let real = all.filter((f) => !iaIsThumbDup(f));
+    // Archive.org generates a small waveform PNG (derivative) per audio track: not an album photo.
+    const photos = real.filter((f) => !(f.source === 'derivative' && f.format === 'PNG'));
+    if (photos.length) real = photos;
+    else if (real.length && all.some((f) => /^__ia_thumb\.jpe?g$/i.test(String(f.name).split('/').pop()))) real = [];
+    if (!real.length) {
+      const tile = all.find((f) => /^__ia_thumb\.jpe?g$/i.test(String(f.name).split('/').pop()));
+      if (tile) real = [tile];
+    }
+    const seen = new Set();
+    const list = [];
+    for (const f of real) {
+      if (seen.has(f.name)) continue;
+      seen.add(f.name);
+      list.push({ name: f.name, url: iaFileUrl(id, f.name), caption: iaImageCaption(f.name), size: parseInt(f.size, 10) || 0, rank: iaImageKindRank(f.name) });
+    }
+    list.sort((a, b) => (a.rank - b.rank) || iaNatCmp(a.name, b.name));
+    // No explicit front/cover name: lead with the largest image (usually the cover scan).
+    if (list.length > 1 && !list.some((x) => x.rank === 0)) {
+      let big = 0;
+      for (let i = 1; i < list.length; i++) if (list[i].size > list[big].size) big = i;
+      if (big > 0) list.unshift(list.splice(big, 1)[0]);
+    }
+    return list.map((x) => ({ name: x.name, url: x.url, caption: x.caption }));
+  }
+
+  async function galImageSrc(url) {
+    try {
+      const d = await iaCoverDataUrl(url);
+      if (d) return d;
+    } catch (e) {}
+    return url; // last resort: let the <img> try the remote URL directly
+  }
+  function iaRenderImgsBtn(it) {
+    const imgs = (it && it.images) || [];
+    if (!imgs.length) { iaImgsBtn.classList.remove('show'); iaImgsThumb.innerHTML = ''; return; }
+    iaImgsLbl.textContent = T('ia.photosCount', { n: imgs.length });
+    iaImgsBtn.title = T('ia.photosTitleCount', { n: imgs.length });
+    iaImgsBtn.classList.add('show');
+    iaImgsThumb.innerHTML = IA_PHOTO_ICON;
+    const albumId = it.id;
+    const img = document.createElement('img');
+    img.alt = ''; img.decoding = 'async';
+    img.onload = () => { if (ia.item && ia.item.id === albumId) { iaImgsThumb.innerHTML = ''; iaImgsThumb.appendChild(img); } };
+    img.onerror = () => { img.remove(); };
+    galImageSrc(imgs[0].url).then((src) => { if (ia.item && ia.item.id === albumId) img.src = src; });
+  }
+
+  function galRenderStrip() {
+    galStrip.innerHTML = '';
+    gal.list.forEach((im, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'galTh' + (i === gal.idx ? ' on' : ''); b.title = im.caption;
+      const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.loading = 'lazy';
+      b.appendChild(img);
+      galImageSrc(im.url).then((src) => { img.src = src; });
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); galGo(i, i >= gal.idx ? 1 : -1); });
+      galStrip.appendChild(b);
+    });
+  }
+  function galSyncStrip() {
+    const ths = galStrip.children;
+    for (let i = 0; i < ths.length; i++) ths[i].classList.toggle('on', i === gal.idx);
+    const on = ths[gal.idx];
+    if (on && on.scrollIntoView) { try { on.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
+  }
+  async function galShow(i, dir) {
+    const im = gal.list[i];
+    if (!im) return;
+    const seq = ++gal.seq;
+    galCount.textContent = (i + 1) + ' / ' + gal.list.length;
+    galCap.textContent = im.caption;
+    galCap.title = im.name;
+    iaGallery.classList.remove('err');
+    const spinT = setTimeout(() => { if (seq === gal.seq) iaGallery.classList.add('loading'); }, 160);
+    const src = await galImageSrc(im.url);
+    const probe = new Image();
+    await new Promise((res) => { probe.onload = res; probe.onerror = res; probe.src = src; });
+    clearTimeout(spinT);
+    if (seq !== gal.seq || !gal.open) return;
+    iaGallery.classList.remove('loading');
+    const ok = probe.naturalWidth > 0;
+    if (!ok) { iaGallery.classList.add('err'); }
+    const next = galImgs[1 - gal.cur], prev = galImgs[gal.cur];
+    next.classList.remove('show', 'fromR', 'fromL', 'toL', 'toR');
+    if (ok) next.src = src; else next.removeAttribute('src');
+    if (dir) next.classList.add(dir > 0 ? 'fromR' : 'fromL');
+    void next.offsetWidth;
+    if (ok) next.classList.add('show');
+    next.classList.remove('fromR', 'fromL');
+    if (prev !== next && (prev.classList.contains('show') || prev.getAttribute('src'))) {
+      prev.classList.remove('show');
+      if (dir) prev.classList.add(dir > 0 ? 'toL' : 'toR');
+    }
+    gal.cur = 1 - gal.cur;
+    // Preload neighbours
+    const n = gal.list.length;
+    if (n > 1) { galImageSrc(gal.list[(i + 1) % n].url); galImageSrc(gal.list[(i - 1 + n) % n].url); }
+  }
+  function galGo(i, dir) {
+    const n = gal.list.length;
+    if (!n) return;
+    i = ((i % n) + n) % n;
+    if (i === gal.idx && galImgs[gal.cur].classList.contains('show')) return;
+    if (dir == null) dir = 1;
+    gal.idx = i;
+    galSyncStrip();
+    galShow(i, n > 1 ? dir : 0);
+  }
+  function galStep(d) { galGo(gal.idx + d, d); }
+  function openIaGallery(start) {
+    const it = ia.item;
+    if (!it || !it.images || !it.images.length) return;
+    gal.list = it.images; gal.albumId = it.id;
+    gal.idx = Math.max(0, Math.min(start || 0, gal.list.length - 1));
+    gal.open = true;
+    iaGallery.classList.toggle('single', gal.list.length <= 1);
+    iaGallery.classList.remove('err', 'loading');
+    for (const g of galImgs) { g.classList.remove('show', 'fromR', 'fromL', 'toL', 'toR'); g.removeAttribute('src'); }
+    galRenderStrip();
+    iaGallery.classList.add('open');
+    iaGallery.setAttribute('aria-hidden', 'false');
+    galShow(gal.idx, 0);
+    galSyncStrip();
+    try { $('galClose').focus({ preventScroll: true }); } catch (e) {}
+  }
+  function closeIaGallery() {
+    if (!gal.open) return;
+    gal.open = false; gal.seq++;
+    iaGallery.classList.remove('open', 'loading');
+    iaGallery.setAttribute('aria-hidden', 'true');
+    try { if (document.activeElement && iaGallery.contains(document.activeElement)) document.activeElement.blur(); } catch (e) {}
+  }
+  iaImgsBtn.addEventListener('click', () => openIaGallery(0));
+  $('galClose').addEventListener('click', (ev) => { ev.stopPropagation(); closeIaGallery(); });
+  $('galPrev').addEventListener('click', (ev) => { ev.stopPropagation(); galStep(-1); });
+  $('galNext').addEventListener('click', (ev) => { ev.stopPropagation(); galStep(1); });
+  iaGallery.addEventListener('click', (ev) => { if (!ev.target.closest('.galCard')) closeIaGallery(); });
+  iaGallery.addEventListener('dblclick', (ev) => ev.stopPropagation());
+  // While the slideshow is open it owns the keyboard: arrows navigate, Esc closes, nothing reaches playback shortcuts.
+  document.addEventListener('keydown', (ev) => {
+    if (!gal.open) return;
+    if (ev.key === 'Escape' || ev.key === 'Esc') closeIaGallery();
+    else if (ev.key === 'ArrowLeft') galStep(-1);
+    else if (ev.key === 'ArrowRight') galStep(1);
+    else if (ev.key === 'Home') galGo(0, -1);
+    else if (ev.key === 'End') galGo(gal.list.length - 1, 1);
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
+
+  // ---- stage integration: cover art + palette via native http.get (base64, no CORS) ----
+  const iaArtCache = new Map(); // coverUrl -> dataURL | null
+  async function iaCoverDataUrl(url) {
+    if (!url) return null;
+    if (iaArtCache.has(url)) return iaArtCache.get(url);
+    const r = await call('http.get', { url, async: false, responseType: 'base64' });
+    let out = null;
+    if (r && r.status === 200 && r.body) {
+      const ct = (r.headers && (r.headers['content-type'] || '')) || 'image/jpeg';
+      const mime = /^image\//i.test(ct) ? ct.split(';')[0].trim() : 'image/jpeg';
+      out = r.responseType === 'base64' ? ('data:' + mime + ';base64,' + r.body) : null;
+    }
+    if (iaArtCache.size > 40) iaArtCache.clear();
+    iaArtCache.set(url, out);
+    return out;
+  }
+  function iaApplyArt(key, src) {
+    const img = new Image();
+    img.onload = () => {
+      if (key !== artKey) return;
+      discArtSet(img.src);
+      extractPalette(img);
+    };
+    img.onerror = () => { if (key === artKey) showFallback(); };
+    img.src = src;
+  }
+  async function iaFallbackArt(key, am) {
+    let data = await iaCoverDataUrl(am.coverUrl);
+    if (!data && am.identifier && am.coverUrl !== iaThumbUrl(am.identifier)) data = await iaCoverDataUrl(iaThumbUrl(am.identifier));
+    if (key !== artKey) return;
+    if (data) iaApplyArt(key, data); else showFallback();
+  }
+
+  function iaLooksRaw(s, p) {
+    s = decodeDisplayText(String(s || '').trim());
+    if (!s) return true;
+    if (/^https?:\/\//i.test(s)) return true;
+    if (typeof isBufPath === 'function' && isBufPath(p)) {
+      const cb = iaStripExt(bufBase(p)).toLowerCase();
+      if (cb && s.toLowerCase() === cb) return true;
+    }
+    const k = iaKey(p);
+    if (k) {
+      const base = iaStripExt(decodeDisplayText(k.split(/[?#]/)[0].split('/').pop() || '')).replace(/\s+/g, ' ').trim().toLowerCase();
+      if (base && s.replace(/\s+/g, ' ').toLowerCase() === base) return true;
+    }
+    return false;
+  }
+  function iaDisplayFor(p, title, artist, album) {
+    const am = archiveMetaFor(p);
+    const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
+    if (!am && !tag) return null;
+    const t = decodeDisplayText(title);
+    const rawArtist = decodeDisplayText(artist);
+    let outTitle = t;
+    if (iaLooksRaw(t, p)) {
+      if (tag && tag.title) outTitle = decodeDisplayText(tag.title);
+      else if (am && am.title) outTitle = decodeDisplayText(am.title);
+    }
+    return {
+      title: outTitle,
+      artist: (rawArtist && !/^https?:\/\//i.test(rawArtist)) ? rawArtist : decodeDisplayText((tag && tag.artist) || (am && am.artist) || ''),
+      album: decodeDisplayText(album || (tag && tag.album) || (am && am.album) || ''),
+      year: am ? decodeDisplayText(am.year || '') : '',
+      meta: am || null,
+    };
+  }
+

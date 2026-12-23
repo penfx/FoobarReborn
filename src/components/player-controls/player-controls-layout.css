@@ -1,0 +1,108 @@
+  /* ---- Player card controls row (balanced 3-column grid) ---- */
+  #ctrlRow {
+    position: relative; z-index: 1;
+    display: grid; align-items: center;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    grid-template-areas: ". ctl vol" "spec spec spec";
+    column-gap: 12px; row-gap: 7px; margin-top: 8px; padding: 0;
+  }
+  #badges { grid-area: spec; justify-self: center; justify-content: center; margin-top: 0; }
+  .ctlGroup { grid-area: ctl; justify-self: center; display: flex; align-items: center; gap: 2px; }
+  .ctl {
+    width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center; position: relative;
+    background: transparent; color: rgba(255,255,255,.78);
+    transition: background .15s ease, color .15s ease, transform .12s ease;
+  }
+  .ctl:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .ctl:active { transform: scale(.92); }
+  .ctl svg { width: 18px; height: 18px; display: block; }
+  .ctl.on { color: var(--accent2); }
+  .ctl.on::after {
+    content: ''; position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;
+    background: var(--accent2); box-shadow: 0 0 6px rgba(var(--accent-rgb), .8);
+  }
+  #btnPlay {
+    width: 44px; height: 44px; margin: 0 5px; color: #fff;
+    background:
+      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.42) 0%, rgba(255,255,255,.12) 52%, rgba(255,255,255,.05) 100%),
+      linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.04));
+    border: 1px solid rgba(255,255,255,.36);
+    box-shadow:
+      0 6px 18px rgba(0,0,0,.30),
+      0 1px 3px rgba(0,0,0,.22),
+      inset 0 1px 0 rgba(255,255,255,.60),
+      inset 0 -1px 0 rgba(0,0,0,.16);
+    -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
+  }
+  #btnPlay:hover {
+    background:
+      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.52) 0%, rgba(255,255,255,.16) 52%, rgba(255,255,255,.06) 100%),
+      linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,.06));
+    box-shadow:
+      0 8px 22px rgba(0,0,0,.32),
+      0 1px 3px rgba(0,0,0,.22),
+      inset 0 1px 0 rgba(255,255,255,.68),
+      inset 0 -1px 0 rgba(0,0,0,.16);
+  }
+  #btnPlay svg { width: 21px; height: 21px; }
+  #repeatBadge {
+    position: absolute; top: 1px; right: 1px; font-size: 8px; font-weight: 800; line-height: 1; color: var(--accent2);
+    display: none;
+  }
+  #btnRepeat.one #repeatBadge { display: block; }
+  .volCol { grid-area: vol; justify-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
+  .volGroup { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  #btnMute { width: 28px; height: 28px; }
+  #btnMute svg { width: 17px; height: 17px; }
+  #btnMute.muted { color: var(--accent2); }
+  #volTrack { position: relative; width: 96px; height: 18px; display: flex; align-items: center; cursor: pointer; flex: none; }
+  #volBg {
+    position: relative; width: 100%; height: 3px; border-radius: 999px; background: rgba(255,255,255,.15);
+    box-shadow: inset 0 1px 1px rgba(0,0,0,.20); transition: height .14s ease;
+  }
+  #volTrack:hover #volBg, #volTrack.dragging #volBg { height: 5px; }
+  #volFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(255,255,255,.62), rgba(255,255,255,.92)); }
+  #volTrack.muted #volFill { background: rgba(255,255,255,.30); }
+  #volThumb {
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.10); opacity: 0; transform: scale(.7);
+    transition: opacity .14s ease, transform .14s ease; pointer-events: none;
+  }
+  #volTrack:hover #volThumb, #volTrack.dragging #volThumb { opacity: 1; transform: scale(1); }
+  #volDb {
+    min-width: 46px; text-align: right; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+    color: rgba(255,255,255,.58); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+
+  /* ---- Card width adaptations (container = #info) ---- */
+  /* Wide cards: quiet spec readout on the left, transport dead center, volume on the right */
+  @container (min-width: 821px) {
+    #ctrlRow { grid-template-areas: "spec ctl vol"; column-gap: 16px; row-gap: 0; margin-top: 10px; }
+    #badges { justify-self: start; justify-content: flex-start; }
+  }
+  /* Compact cards: keep transport centered + volume right, tuck the spec readout centered below */
+  @container (max-width: 720px) {
+    .volGroup { gap: 6px; }
+    #volTrack { width: 78px !important; }
+  }
+  @container (max-width: 580px) {
+    #volTrack { width: 60px !important; }
+    .ctl { width: 30px; height: 30px; }
+    #btnPlay { width: 38px; height: 38px; margin: 0 3px; }
+    #btnPlay svg { width: 19px; height: 19px; }
+    #btnMute { width: 26px; height: 26px; }
+    #volDb { min-width: 40px; font-size: 10px; }
+  }
+  /* Very narrow cards: stack volume under the transport so they can never collide */
+  @container (max-width: 500px) {
+    #ctrlRow {
+      grid-template-columns: minmax(0,1fr);
+      grid-template-areas: "ctl" "spec" "vol";
+      justify-items: center; row-gap: 7px;
+    }
+    .ctlGroup, #badges { justify-self: center; }
+    .volCol { justify-self: center; align-items: flex-end; width: max-content; max-width: 100%; }
+  }
+
+  /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */

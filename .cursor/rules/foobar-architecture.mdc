@@ -1,0 +1,34 @@
+---
+description: FoobarReborn AppleMusicVinyl skin — modular src/ layout and build rules
+alwaysApply: true
+---
+
+# AppleMusicVinyl skin architecture
+
+## Layout
+
+| Path | Role |
+|------|------|
+| `src/build.manifest.json` | **Authoritative** ordered lists of CSS + JS fragments consumed by the build |
+| `src/template-*.html`, `src/shell/` | HTML shell (not `.css`/`.js`; not counted in manifest) |
+| `src/core/` | Version head line, art-mode boot, i18n, devtools guard, bridge, event bus, store constants, base CSS |
+| `src/components/<name>/` | Reusable UI (`*.view.js`, `*.css`) |
+| `src/features/<feature>/` | `*.logic.js`, `*.view.js`, `*.css` per feature |
+
+**Every** `.js` and `.css` file under `src/` must appear in `build.manifest.json` (`headScript`, `css`, `i18nScript`, `mainScript`, or `otaScript`). No `*.golden.*` duplicates.
+
+## Build
+
+- **Never** edit built `webview-ui/AppleMusicVinyl/index.html` or `AppleMusicCD/.../index.html` directly.
+- `node scripts/build-skin.mjs` writes both copies (must be byte-identical to each other).
+- `node scripts/build-skin.mjs --check` and `node scripts/test-build-skin.mjs` before commit.
+- `STREAM_PROXY_B64` is injected from `scripts/amv_stream_proxy.py` at build time.
+
+## Core runtime
+
+- `window.__amvBus` / `window.AMVBus` — lightweight pub/sub (`src/core/event-bus.js`)
+- foobar bridge helpers — `src/core/bridge.js` (`call`, `callResult`, `on`, `tf`)
+
+## OTA
+
+- `src/core/store.version.js` holds `AMV_VERSION` + marker for `scripts/update-ota-manifest.sh`.

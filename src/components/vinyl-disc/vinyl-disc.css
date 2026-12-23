@@ -1,0 +1,103 @@
+  /* ---- Vinyl picture disc + tonearm ---- */
+  #discWrap { position: absolute; z-index: 2; transition: opacity .28s ease, transform .28s ease; }
+  #discWrap.dimmed { opacity: 0.12; transform: scale(0.96); pointer-events: none; }
+  #discWrap.modeIn, #tonearm.modeIn { animation: vinylModeIn .22s cubic-bezier(.2,.8,.2,1); }
+  @keyframes vinylModeIn {
+    from { opacity: 0; transform: scale(.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* ---- Static square cover mode ---- */
+  #coverWrap {
+    position: absolute; z-index: 2; display: none; pointer-events: none;
+    transform-origin: 50% 50%;
+    transition: opacity .28s ease, transform .28s ease;
+  }
+  html[data-art-mode="cover"] #coverWrap { display: block; }
+  html[data-art-mode="cover"] #discWrap,
+  html[data-art-mode="cover"] #tonearm { display: none !important; }
+  #coverWrap.dimmed { opacity: 0.12; transform: scale(0.96); }
+  #cover {
+    position: absolute; inset: 0; overflow: hidden; border-radius: 22px;
+    background: radial-gradient(circle at 50% 42%, #25252a 0%, #131315 72%);
+    box-shadow:
+      0 26px 60px rgba(0,0,0,.58),
+      0 8px 20px rgba(0,0,0,.42),
+      0 0 0 1px rgba(255,255,255,.10),
+      inset 0 1px 0 rgba(255,255,255,.34),
+      inset 0 0 0 1px rgba(255,255,255,.14);
+    animation: coverIn .24s cubic-bezier(.2,.8,.2,1) both;
+  }
+  #coverArt {
+    position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit;
+    object-fit: contain; display: none; background: transparent;
+    -webkit-user-drag: none;
+  }
+  #coverFallback {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.16); border-radius: inherit;
+
+    background: radial-gradient(circle at 50% 40%, #2a2a2f 0%, #1a1a1d 55%, #0e0e10 100%);
+  }
+  #coverFallback span { line-height: 1; }
+  #cover::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(155deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,0) 28%, rgba(255,255,255,0) 74%, rgba(255,255,255,.05) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.10);
+    mix-blend-mode: screen;
+  }
+  @keyframes coverIn {
+    from { opacity: 0; transform: scale(.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  /* Top-down light ray on the static square cover while playing */
+  #coverLight {
+    position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    border-radius: inherit; overflow: hidden;
+    opacity: 0; transition: opacity .55s ease;
+    mix-blend-mode: screen;
+    background: radial-gradient(ellipse 92% 58% at 50% -12%, rgba(255,252,244,.18) 0%, rgba(255,255,255,0) 72%);
+    box-shadow:
+      inset 0 1.5px 0 rgba(255,255,255,.50),
+      inset 0 16px 28px -18px rgba(255,252,244,.55);
+  }
+  #coverLight::before,
+  #coverLight::after {
+    content: ''; position: absolute; left: 50%; pointer-events: none;
+    transform: translateX(-50%);
+    animation-play-state: paused;
+    mix-blend-mode: screen;
+  }
+  #coverLight::before {
+    top: -4%; width: 86%; height: 88%;
+    clip-path: polygon(37% 0%, 63% 0%, 100% 100%, 0% 100%);
+    background: radial-gradient(ellipse 70% 82% at 50% 0%, rgba(255,252,244,.52) 0%, rgba(255,248,236,.24) 34%, rgba(255,255,255,.07) 62%, rgba(255,255,255,0) 82%);
+    filter: blur(6px);
+    animation: coverLightBreathe 4.4s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+  #coverLight::after {
+    top: -18%; width: 72%; height: 34%; border-radius: 50%;
+    background: radial-gradient(ellipse at 50% 50%, rgba(255,255,255,.24) 0%, rgba(255,255,255,.08) 45%, rgba(255,255,255,0) 72%);
+    filter: blur(8px);
+    animation: coverLightFlow 4.4s cubic-bezier(.45,0,.55,1) infinite;
+    animation-play-state: paused;
+  }
+  #coverWrap.lit #coverLight { opacity: 1; }
+  #coverWrap.lit #coverLight::before,
+  #coverWrap.lit #coverLight::after { animation-play-state: running; }
+  @keyframes coverLightBreathe {
+    0%, 100% { opacity: .72; }
+    50% { opacity: 1; }
+  }
+  @keyframes coverLightFlow {
+    0% { opacity: 0; transform: translateX(-50%) translateY(0) scale(.85); }
+    18% { opacity: .9; }
+    72% { opacity: .75; }
+    100% { opacity: 0; transform: translateX(-50%) translateY(310%) scale(1.1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #coverLight { transition: none; }
+    #coverLight::before, #coverLight::after { animation: none; }
+  }
+

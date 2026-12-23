@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "outputs": [
+    "webview-ui/AppleMusicVinyl/index.html",
+    "AppleMusicCD/webview-ui/AppleMusicVinyl/index.html"
+  ],
+  "headScript": [
+    "src/core/store.version.js",
+    "src/core/head-art-mode.js"
+  ],
+  "css": [
+    "src/core/base.css",
+    "src/components/vinyl-disc/vinyl-disc.css",
+    "src/components/player-controls/player-controls.css",
+    "src/components/player-controls/player-controls-layout.css",
+    "src/features/playlist/playlist.css",
+    "src/features/archive/archive.css",
+    "src/features/downcode/downcode.css",
+    "src/features/history/history-panel.css",
+    "src/components/mini-cd/mini-cd.css",
+    "src/features/archive/archive-gallery.css"
+  ],
+  "mainScript": [
+    "src/core/devtools-guard.js",
+    "src/features/app/preamble.view.js",
+    "src/core/store.js",
+    "src/core/event-bus.js",
+    "src/core/bridge.js",
+    "src/features/playlist/playlist.view.js",
+    "src/features/playlist/custom-playlists.view.js",
+    "src/components/player-controls/player-controls.view.js",
+    "src/features/archive/archive.logic.js",
+    "src/features/platform/platform.logic.js",
+    "src/features/downcode/downcode.logic.js",
+    "src/features/favorites/favorites.view.js",
+    "src/features/sleep-timer/sleep-timer.view.js",
+    "src/features/archive/archive-nav.view.js",
+    "src/features/buffer-cache/buffer-cache.logic.js",
+    "src/features/stream-proxy/stream-proxy.logic.js",
+    "src/features/buffer-cache/buffer-cache-batches.logic.js",
+    "src/features/buffer-cache/browse-prefetch.logic.js",
+    "src/features/quality-upgrade/quality-upgrade.logic.js",
+    "src/features/archive/archive-queue.logic.js",
+    "src/components/mini-cd/mini-cd.view.js",
+    "src/features/session/session.logic.js",
+    "src/features/history/history.view.js"
+  ],
+  "otaScript": [
+    "src/features/ota/ota.view.js"
+  ],
+  "i18nScript": [
+    "src/core/i18n.view.js"
+  ]
+}

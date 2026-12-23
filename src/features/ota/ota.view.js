@@ -1,0 +1,752 @@
+(function () {
+  'use strict';
+  var T = function (k, v) { try { return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k; } catch (e) { return k; } };
+  var bannerVersion = null;
+  try {
+    var MANIFEST_URL_DEFAULT = 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/version.json';
+    var REPO_PREFIX = 'https://raw.githubusercontent.com/penfx/FoobarReborn/';
+    var THROTTLE_RAPID_MS = 3 * 60 * 1000;
+    var PERIODIC_CHECK_MS = 45 * 60 * 1000;
+    var lastAutoCheckAt = 0;
+    var MIN_BYTES = 10 * 1024;
+    var PENDING_NAME = '.amv-ota-pending';
+    var running = null;
+    var applyBusy = null;
+    var stagedTargets = [];
+    var stagedSha = '';
+    var stagedVersion = '';
+    var st = {
+      state: 'idle', running: false, checkedAt: 0, version: '', updated: false,
+      targets: [], error: '', manifestUrl: '', target: '',
+      staged: false, stagedSha: '', stagedVersion: '', stagedTargets: [],
+      appliedStaged: false, appliedSha: '', appliedTargets: []
+    };
+    var pillEl = null, pillMsg = null;
+    function paintPillText() {
+      var reload = document.getElementById('otaReload');
+      var closeBtn = document.getElementById('otaDismiss');
+      if (reload) reload.textContent = T('ota.reload');
+      if (closeBtn) {
+        closeBtn.setAttribute('aria-label', T('ota.close'));
+        closeBtn.setAttribute('title', T('ota.close'));
+      }
+      if (pillMsg && bannerVersion !== null) {
+        pillMsg.textContent = T('ota.updated', { ver: bannerVersion ? ' (v' + bannerVersion + ')' : '' });
+      }
+    }
+    document.addEventListener('amv-lang-change', function () { try { paintPillText(); } catch (e) {} });
+
+    function currentVersion() {
+      try { return (typeof AMV_VERSION === 'string') ? AMV_VERSION : ''; } catch (e) { return ''; }
+    }
+
+    function snapshot() {
+      return {
+        currentVersion: currentVersion(),
+        state: st.state, running: st.running, checkedAt: st.checkedAt, version: st.version,
+        updated: st.updated, error: st.error, manifestUrl: st.manifestUrl, target: st.target,
+        staged: st.staged, stagedSha: st.stagedSha, stagedVersion: st.stagedVersion,
+        stagedTargets: st.stagedTargets.slice(),
+        appliedStaged: st.appliedStaged, appliedSha: st.appliedSha, appliedTargets: st.appliedTargets.slice(),
+        targets: st.targets.map(function (t) {
+          return { path: t.path, action: t.action, sha256: t.sha256 || '', error: t.error || '' };
+        })
+      };
+    }
+    function logQuiet() {
+      try {
+        if (window.console && typeof console.debug === 'function') {
+          console.debug.apply(console, ['[amv-ota]'].concat([].slice.call(arguments)));
+        }
+      } catch (e) {}
+    }
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function otaEnabled() { return lsGet('amv.otaEnabled') !== '0'; }
+
+    function compareVersion(a, b) {
+      var pa = String(a == null ? '' : a).trim().split(/[.\-_]/).map(function (x) {
+        var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
+      });
+      var pb = String(b == null ? '' : b).trim().split(/[.\-_]/).map(function (x) {
+        var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
+      });
+      var len = Math.max(pa.length, pb.length);
+      for (var vi = 0; vi < len; vi++) {
+        var x = pa[vi], y = pb[vi];
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        if (x === y) continue;
+        if (typeof x === 'number' && typeof y === 'number') return x < y ? -1 : 1;
+        var sx = String(x), sy = String(y);
+        return sx < sy ? -1 : (sx > sy ? 1 : 0);
+      }
+      return 0;
+    }
+    function cacheBustUrl(url) {
+      var u = String(url || '');
+      if (!u) return u;
+      var sep = u.indexOf('?') >= 0 ? '&' : '?';
+      return u + sep + 't=' + Date.now();
+    }
+    function markCheckSucceeded() {
+      var t = Date.now();
+      lastAutoCheckAt = t;
+      lsSet('amv.otaLastCheck', String(t));
+    }
+    function otaUserToast(msg, err) {
+      try {
+        if (typeof showToast === 'function') showToast(msg, { ms: 2800, err: !!err });
+      } catch (e) {}
+    }
+
+    async function callResult(method, params) {
+      try {
+        var fb = window.fb2k;
+        if (!fb || typeof fb.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: 'no bridge' };
+        var r = await fb.invoke(method, params || {});
+        if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: 'empty reply' };
+        if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || 'bridge error' };
+        return { ok: true, data: r };
+      } catch (e) {
+        return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || 'exception') };
+      }
+    }
+
+    function b64ToBytes(b64) {
+      var bin = atob(b64);
+      var len = bin.length;
+      var out = new Uint8Array(len);
+      for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    var SHA_K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    function sha256Fallback(bytes) {
+      var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+      var l = bytes.length;
+      var paddedLen = ((l + 9 + 63) >> 6) << 6;
+      var data = new Uint8Array(paddedLen);
+      data.set(bytes);
+      data[l] = 0x80;
+      var hi = Math.floor(l / 0x20000000) >>> 0;
+      var lo = (l << 3) >>> 0;
+      data[paddedLen - 8] = (hi >>> 24) & 255;
+      data[paddedLen - 7] = (hi >>> 16) & 255;
+      data[paddedLen - 6] = (hi >>> 8) & 255;
+      data[paddedLen - 5] = hi & 255;
+      data[paddedLen - 4] = (lo >>> 24) & 255;
+      data[paddedLen - 3] = (lo >>> 16) & 255;
+      data[paddedLen - 2] = (lo >>> 8) & 255;
+      data[paddedLen - 1] = lo & 255;
+      var w = new Uint32Array(64);
+      for (var off = 0; off < paddedLen; off += 64) {
+        var i;
+        for (i = 0; i < 16; i++) {
+          w[i] = ((data[off + i * 4] << 24) | (data[off + i * 4 + 1] << 16) | (data[off + i * 4 + 2] << 8) | data[off + i * 4 + 3]) >>> 0;
+        }
+        for (i = 16; i < 64; i++) {
+          var x = w[i - 15], y = w[i - 2];
+          var s0 = (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) >>> 0;
+          var s1 = (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)) >>> 0;
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (i = 0; i < 64; i++) {
+          var S1 = (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) >>> 0;
+          var ch = (e & f) ^ (~e & g);
+          var t1 = (h + S1 + ch + SHA_K[i] + w[i]) >>> 0;
+          var S0 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) >>> 0;
+          var maj = (a & b) ^ (a & c) ^ (b & c);
+          var t2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + t1) >>> 0;
+          d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+        H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+      }
+      var out = '';
+      for (var j = 0; j < 8; j++) out += ('00000000' + H[j].toString(16)).slice(-8);
+      return out;
+    }
+    async function sha256Hex(bytes) {
+      try {
+        if (window.crypto && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+          var buf = await crypto.subtle.digest('SHA-256', bytes);
+          var u = new Uint8Array(buf);
+          var out = '';
+          for (var i = 0; i < u.length; i++) out += (u[i] < 16 ? '0' : '') + u[i].toString(16);
+          return out;
+        }
+      } catch (e) {}
+      return sha256Fallback(bytes);
+    }
+
+    function bytesToText(bytes) {
+      try { if (window.TextDecoder) return new TextDecoder('utf-8').decode(bytes); } catch (e) {}
+      var s = '';
+      for (var i = 0; i < bytes.length; i += 0x8000) {
+        s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return s;
+    }
+    function isValidHtmlBytes(bytes) {
+      if (!bytes || bytes.length <= MIN_BYTES) return false;
+      var text = bytesToText(bytes);
+      return /<!\s*doctype\s+html>/i.test(text) && /<\/html>/i.test(text);
+    }
+
+    function withTimeout(promise, ms) {
+      return new Promise(function (resolve) {
+        var done = false;
+        var timer = setTimeout(function () {
+          if (done) return;
+          done = true;
+          resolve(null);
+        }, ms);
+        Promise.resolve(promise).then(function (v) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve(v);
+        }, function () {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve(null);
+        });
+      });
+    }
+
+    async function httpGet(url, binary) {
+      var params = {
+        url: url,
+        async: false,
+        headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)', 'Cache-Control': 'no-cache' }
+      };
+      if (binary) params.responseType = 'base64';
+      var res = await withTimeout(callResult('http.get', params), binary ? 60000 : 15000);
+      if (!res || !res.ok) return null;
+      var d = res.data;
+      if (!d || d.status !== 200) return null;
+      return d;
+    }
+
+    function manifestUrl() {
+      var o = window.__AMV_OTA_MANIFEST_URL;
+      return (typeof o === 'string' && o) ? o : MANIFEST_URL_DEFAULT;
+    }
+    function validSha(v) { return typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v); }
+    function allowedDownloadUrl(u) {
+      if (typeof u !== 'string' || !u) return false;
+      if (window.__AMV_OTA_ALLOW_LOCAL) return /^https?:\/\//i.test(u);
+      return u.indexOf(REPO_PREFIX) === 0;
+    }
+    async function readManifest() {
+      var r = await httpGet(cacheBustUrl(manifestUrl()), false);
+      if (!r || typeof r.body !== 'string' || !r.body) return null;
+      var m;
+      try { m = JSON.parse(r.body); } catch (e) { return null; }
+      if (!m || typeof m !== 'object') return null;
+      if (!validSha(m.sha256)) return null;
+      if (!allowedDownloadUrl(m.url)) return null;
+      return {
+        version: m.version == null ? '' : String(m.version),
+        sha256: String(m.sha256).toLowerCase(),
+        url: m.url,
+        notes: typeof m.notes === 'string' ? m.notes : ''
+      };
+    }
+
+    function isWindows() {
+      try {
+        var pf = String(navigator.platform || '') + ' ' + String(navigator.userAgent || '');
+        if (/Win/i.test(pf)) return true;
+        var cls = (document.documentElement && document.documentElement.className) || '';
+        return /(^|\s)platform-windows(\s|$)/.test(cls);
+      } catch (e) { return false; }
+    }
+    function deriveFileTarget() {
+      try {
+        if (location.protocol !== 'file:') return '';
+        var p = decodeURIComponent(location.pathname || '');
+        if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+        if (isWindows()) p = p.replace(/\//g, '\\');
+        return p;
+      } catch (e) { return ''; }
+    }
+    function fallbackCandidates() {
+      if (isWindows()) {
+        return [
+          '%profile%\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\foo_ui_panels\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\foo_ui_panels\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\foo_ui_panels-skins\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html'
+        ];
+      }
+      return [
+        '~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/foo_ui_panels/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/foo_ui_panels/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/foo_ui_panels-skins/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html'
+      ];
+    }
+    function normalizePathKey(p) {
+      return String(p || '').replace(/\\/g, '/').toLowerCase();
+    }
+    async function resolveTargets() {
+      var ov = window.__AMV_OTA_TARGET_PATH;
+      if (typeof ov === 'string' && ov) return [ov];
+      var seen = {};
+      var found = [];
+      function addPath(p) {
+        if (!p) return;
+        var k = normalizePathKey(p);
+        if (seen[k]) return;
+        seen[k] = 1;
+        found.push(p);
+      }
+      addPath(deriveFileTarget());
+      var cands = fallbackCandidates();
+      for (var i = 0; i < cands.length; i++) {
+        var er = await callResult('file.exists', { path: cands[i] });
+        if (er.ok && er.data && er.data.exists && er.data.isFile !== false) addPath(cands[i]);
+      }
+      return found;
+    }
+    function pendingPathFor(target) {
+      var s = String(target || '');
+      var i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+      if (i < 0) return PENDING_NAME;
+      if (i === 0) return s.slice(0, 1) + PENDING_NAME;
+      return s.slice(0, i) + '/' + PENDING_NAME;
+    }
+
+    async function readBinary(path) {
+      var r = await callResult('file.read', { path: path, encoding: 'binary' });
+      if (!r.ok || !r.data || typeof r.data.content !== 'string') return null;
+      try {
+        var b64 = String(r.data.content).replace(/\s+/g, '');
+        return { b64: b64, bytes: b64ToBytes(b64) };
+      } catch (e) { return null; }
+    }
+    async function removePending(path) {
+      try { await callResult('file.delete', { path: path, moveToTrash: false }); } catch (e) {}
+    }
+
+    async function applyStagedToTarget(target, expectedSha) {
+      var pending = pendingPathFor(target);
+      var exp = String(expectedSha || '').toLowerCase();
+      try {
+        var sf = await readBinary(pending);
+        if (!sf) return { ok: false, error: 'pending-missing' };
+        if (!isValidHtmlBytes(sf.bytes)) { await removePending(pending); return { ok: false, error: 'pending-invalid' }; }
+        var sHash = await sha256Hex(sf.bytes);
+        if (exp && sHash !== exp) { await removePending(pending); return { ok: false, error: 'pending-sha' }; }
+        var cur = await readBinary(target);
+        if (cur) {
+          var curHash = await sha256Hex(cur.bytes);
+          if (curHash === sHash) { await removePending(pending); return { ok: true, applied: false, same: true, sha: sHash }; }
+        }
+        var bak = target + '.bak';
+        var cp = await callResult('file.copy', { source: target, destination: bak, overwrite: true });
+        if (!cp.ok) return { ok: false, error: 'backup' };
+        var wr = await callResult('file.write', {
+          path: target, content: 'base64:' + sf.b64, encoding: 'binary', atomic: true
+        });
+        if (!wr.ok) {
+          await callResult('file.copy', { source: bak, destination: target, overwrite: true });
+          await removePending(pending);
+          return { ok: false, error: 'replace' };
+        }
+        var chk = await readBinary(target);
+        var chkHash = chk ? await sha256Hex(chk.bytes) : '';
+        if (!chk || chkHash !== sHash) {
+          await callResult('file.copy', { source: bak, destination: target, overwrite: true });
+          await removePending(pending);
+          return { ok: false, error: 'verify-target' };
+        }
+        await removePending(pending);
+        return { ok: true, applied: true, sha: sHash };
+      } catch (e) {
+        try { await removePending(pending); } catch (e2) {}
+        return { ok: false, error: 'exception' };
+      }
+    }
+
+    function ensurePill() {
+      if (pillEl && pillEl.parentNode) return;
+      pillEl = document.getElementById('amvOtaPill');
+      if (!pillEl) {
+        pillEl = document.createElement('div');
+        pillEl.id = 'amvOtaPill';
+        pillEl.setAttribute('role', 'status');
+        pillEl.setAttribute('aria-live', 'polite');
+        var dot = document.createElement('span');
+        dot.className = 'otaDot';
+        dot.setAttribute('aria-hidden', 'true');
+        pillMsg = document.createElement('span');
+        pillMsg.className = 'otaMsg';
+        pillMsg.id = 'otaMsg';
+        var reloadBtn = document.createElement('button');
+        reloadBtn.type = 'button';
+        reloadBtn.className = 'otaReload';
+        reloadBtn.id = 'otaReload';
+        reloadBtn.textContent = T('ota.reload');
+        reloadBtn.addEventListener('click', function () {
+          try {
+            Promise.resolve(applyStagedForBanner()).catch(function () {}).then(function () {
+              try { location.reload(); } catch (e) {}
+            });
+          } catch (e) {
+            try { location.reload(); } catch (e2) {}
+          }
+        });
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'otaClose';
+        closeBtn.id = 'otaDismiss';
+        closeBtn.textContent = '\u00d7';
+        closeBtn.setAttribute('aria-label', T('ota.close'));
+        closeBtn.setAttribute('title', T('ota.close'));
+        closeBtn.addEventListener('click', hideBanner);
+        pillEl.appendChild(dot);
+        pillEl.appendChild(pillMsg);
+        pillEl.appendChild(reloadBtn);
+        pillEl.appendChild(closeBtn);
+        document.body.appendChild(pillEl);
+      } else {
+        pillMsg = pillEl.querySelector('.otaMsg');
+      }
+    }
+    function showBanner(version) {
+      try {
+        ensurePill();
+        bannerVersion = version ? String(version) : '';
+        paintPillText();
+        pillEl.classList.add('show');
+        var h = pillEl.offsetHeight || 40;
+        document.documentElement.style.setProperty('--ota-pad', Math.ceil(h + 10) + 'px');
+        var app = document.getElementById('app');
+        if (app) app.classList.add('ota-open');
+        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+        logQuiet('update staged', version);
+      } catch (e) {}
+    }
+    function hideBanner() {
+      try {
+        if (pillEl) pillEl.classList.remove('show');
+        var app = document.getElementById('app');
+        if (app) app.classList.remove('ota-open');
+        document.documentElement.style.removeProperty('--ota-pad');
+        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+      } catch (e) {}
+    }
+
+    function applyStagedForBanner() {
+      if (applyBusy) return applyBusy;
+      applyBusy = (async function () {
+        try {
+          var targets = (stagedTargets && stagedTargets.length) ? stagedTargets.slice() : await resolveTargets();
+          var exp = stagedSha || st.stagedSha || '';
+          var appliedPaths = [];
+          for (var i = 0; i < targets.length; i++) {
+            var r = await applyStagedToTarget(targets[i], exp);
+            if (r.ok && r.applied) appliedPaths.push(targets[i]);
+          }
+          if (appliedPaths.length) {
+            st.appliedStaged = true;
+            st.appliedSha = exp;
+            st.appliedTargets = appliedPaths;
+            st.staged = false;
+            st.stagedSha = '';
+            st.stagedVersion = '';
+            st.stagedTargets = [];
+            st.state = 'applied';
+            stagedTargets = [];
+            stagedSha = '';
+            stagedVersion = '';
+            logQuiet('staged update applied', exp);
+          }
+          return appliedPaths.length > 0;
+        } catch (e) {
+          return false;
+        } finally {
+          applyBusy = null;
+        }
+      })();
+      return applyBusy;
+    }
+
+    async function applyPendingAtStartup() {
+      if (!otaEnabled()) return snapshot();
+      var targets = await resolveTargets();
+      if (!targets.length) return snapshot();
+      var appliedPaths = [];
+      var appliedSha = '';
+      for (var i = 0; i < targets.length; i++) {
+        var target = targets[i];
+        var pending = pendingPathFor(target);
+        var ex = await callResult('file.exists', { path: pending });
+        if (!ex.ok || !ex.data || !ex.data.exists || ex.data.isFile === false) continue;
+        var sf = await readBinary(pending);
+        if (!sf || !isValidHtmlBytes(sf.bytes)) {
+          await removePending(pending);
+          continue;
+        }
+        var sh = await sha256Hex(sf.bytes);
+        var cur = await readBinary(target);
+        if (cur) {
+          var ch = await sha256Hex(cur.bytes);
+          if (ch === sh) {
+            await removePending(pending);
+            continue;
+          }
+        }
+        st.state = 'applying';
+        var r = await applyStagedToTarget(target, sh);
+        if (r.ok && r.applied) {
+          appliedPaths.push(target);
+          appliedSha = sh;
+        }
+      }
+      if (appliedPaths.length) {
+        st.appliedStaged = true;
+        st.appliedSha = appliedSha;
+        st.appliedTargets = appliedPaths;
+        st.staged = false;
+        st.stagedSha = '';
+        st.stagedVersion = '';
+        st.stagedTargets = [];
+        st.state = 'applied';
+        logQuiet('applied staged update at startup', appliedSha);
+      } else if (st.state === 'applying') {
+        st.state = 'idle';
+      }
+      return snapshot();
+    }
+
+    async function runCheck(manual) {
+      if (running) return running;
+      if (!otaEnabled()) {
+        st.state = 'disabled';
+        st.running = false;
+        return snapshot();
+      }
+      var now = Date.now();
+      if (!manual && lastAutoCheckAt > 0 && (now - lastAutoCheckAt) < THROTTLE_RAPID_MS && (now - lastAutoCheckAt) >= 0) {
+        st.state = 'throttled';
+        st.running = false;
+        return snapshot();
+      }
+      running = (async function () {
+        try {
+          st.state = 'checking';
+          st.running = true;
+          st.checkedAt = now;
+          st.version = '';
+          st.updated = false;
+          st.error = '';
+          st.targets = [];
+          st.manifestUrl = manifestUrl();
+          st.target = '';
+          st.staged = false;
+          st.stagedSha = '';
+          st.stagedVersion = '';
+          st.stagedTargets = [];
+
+          var targets = await resolveTargets();
+          st.targets = targets.map(function (p) { return { path: p, action: 'pending', sha256: '', error: '' }; });
+          if (!targets.length) {
+            st.state = 'no-target';
+            logQuiet('no target');
+            return snapshot();
+          }
+          st.target = targets[0];
+
+          var manifest = await readManifest();
+          if (!manifest) {
+            st.state = 'error';
+            st.error = 'manifest';
+            logQuiet('manifest unavailable');
+            return snapshot();
+          }
+          st.version = manifest.version;
+          if (manifest.version && compareVersion(manifest.version, currentVersion()) > 0) {
+            logQuiet('remote newer', manifest.version, 'local', currentVersion());
+          }
+
+          var pending = [];
+          for (var i = 0; i < st.targets.length; i++) {
+            var tr = st.targets[i];
+            var rf = await readBinary(tr.path);
+            if (!rf) {
+              tr.action = 'error';
+              tr.error = 'read';
+              continue;
+            }
+            var localHash = await sha256Hex(rf.bytes);
+            tr.sha256 = localHash;
+            if (localHash === manifest.sha256) {
+              tr.action = 'up-to-date';
+              await removePending(pendingPathFor(tr.path));
+              continue;
+            }
+            tr.action = 'outdated';
+            pending.push(tr);
+          }
+          if (!pending.length) {
+            st.state = 'up-to-date';
+            markCheckSucceeded();
+            return snapshot();
+          }
+
+          st.state = 'downloading';
+          var dl = await httpGet(cacheBustUrl(manifest.url), true);
+          if (!dl || typeof dl.body !== 'string' || !dl.body) {
+            st.state = 'error';
+            st.error = 'download';
+            for (var pi = 0; pi < pending.length; pi++) { pending[pi].action = 'error'; pending[pi].error = 'download'; }
+            logQuiet('download failed');
+            return snapshot();
+          }
+          var dlB64 = String(dl.body).replace(/\s+/g, '');
+          if (!dlB64) {
+            st.state = 'error';
+            st.error = 'download';
+            for (var pj = 0; pj < pending.length; pj++) { pending[pj].action = 'error'; pending[pj].error = 'download'; }
+            return snapshot();
+          }
+
+          var stagedAny = false;
+          var failedAny = false;
+          var newStagedTargets = [];
+          for (var k = 0; k < pending.length; k++) {
+            var t = pending[k];
+            var pendingPath = pendingPathFor(t.path);
+            try {
+              await removePending(pendingPath);
+              var wr = await callResult('file.write', {
+                path: pendingPath, content: 'base64:' + dlB64, encoding: 'binary', atomic: true
+              });
+              if (!wr.ok) {
+                t.action = 'error'; t.error = 'stage-write'; failedAny = true;
+                await removePending(pendingPath);
+                continue;
+              }
+              var stagedRead = await readBinary(pendingPath);
+              if (!stagedRead || !isValidHtmlBytes(stagedRead.bytes)) {
+                t.action = 'error'; t.error = 'stage-invalid'; failedAny = true;
+                await removePending(pendingPath);
+                continue;
+              }
+              var stagedHash = await sha256Hex(stagedRead.bytes);
+              if (stagedHash !== manifest.sha256) {
+                t.action = 'error'; t.error = 'stage-sha'; failedAny = true;
+                await removePending(pendingPath);
+                continue;
+              }
+              t.action = 'staged';
+              t.sha256 = stagedHash;
+              stagedAny = true;
+              newStagedTargets.push(t.path);
+            } catch (e) {
+              t.action = 'error';
+              t.error = 'exception';
+              failedAny = true;
+              await removePending(pendingPath);
+            }
+          }
+
+          if (stagedAny) {
+            stagedTargets = newStagedTargets;
+            stagedSha = manifest.sha256;
+            stagedVersion = manifest.version;
+            st.staged = true;
+            st.stagedSha = manifest.sha256;
+            st.stagedVersion = manifest.version;
+            st.stagedTargets = newStagedTargets.slice();
+            st.updated = false;
+            st.state = 'staged';
+            markCheckSucceeded();
+            showBanner(manifest.version);
+          } else if (failedAny) {
+            st.state = 'error';
+            st.error = 'stage';
+          } else {
+            st.state = 'up-to-date';
+            markCheckSucceeded();
+          }
+          return snapshot();
+        } catch (e) {
+          st.state = 'error';
+          st.error = String((e && e.message) || e || 'error');
+          logQuiet('check failed', st.error);
+          return snapshot();
+        } finally {
+          st.running = false;
+          running = null;
+        }
+      })();
+      return running;
+    }
+
+    function checkNow() {
+      try { return runCheck(true).catch(function () { return snapshot(); }); }
+      catch (e) { return Promise.resolve(snapshot()); }
+    }
+    function statusFn() { return snapshot(); }
+    ['currentVersion', 'state', 'running', 'checkedAt', 'version', 'updated', 'targets', 'error', 'manifestUrl', 'target',
+      'staged', 'stagedSha', 'stagedVersion', 'stagedTargets', 'appliedStaged', 'appliedSha', 'appliedTargets'].forEach(function (k) {
+      try { Object.defineProperty(statusFn, k, { enumerable: true, get: function () { return snapshot()[k]; } }); } catch (e) {}
+    });
+    window.__amvOta = { checkNow: checkNow, status: statusFn };
+
+    try {
+      var d = window.__AMV_OTA_STARTUP_DELAY_MS;
+      var delay = (typeof d === 'number' && isFinite(d) && d >= 0) ? d : 4000;
+      var ad = window.__AMV_OTA_APPLY_DELAY_MS;
+      var applyDelay = (typeof ad === 'number' && isFinite(ad) && ad >= 0) ? ad : Math.min(1200, Math.max(0, Math.floor(delay / 2)));
+      setTimeout(function () {
+        try { applyPendingAtStartup().catch(function () {}); } catch (e) {}
+      }, applyDelay);
+      setTimeout(function () {
+        try { runCheck(false).catch(function () {}); } catch (e) {}
+      }, delay);
+      try {
+        setInterval(function () {
+          try { runCheck(false).catch(function () {}); } catch (e2) {}
+        }, PERIODIC_CHECK_MS);
+      } catch (e3) {}
+      try {
+        setTimeout(function wireManualVersionCheck() {
+          var el = document.getElementById('amvVersion');
+          if (!el) return;
+          el.setAttribute('title', 'Kiểm tra cập nhật');
+          el.setAttribute('aria-hidden', 'false');
+          el.addEventListener('click', function () {
+            otaUserToast('Đang kiểm tra cập nhật...');
+            runCheck(true).then(function (snap) {
+              if (snap.state === 'staged') otaUserToast('Đã tải bản mới — bấm Tải lại trên banner');
+              else if (snap.state === 'up-to-date') otaUserToast('Đang ở bản mới nhất');
+              else if (snap.state === 'checking' || snap.state === 'downloading' || snap.running) return;
+              else if (snap.state === 'error' || snap.error) otaUserToast('Không kiểm tra được cập nhật', true);
+              else otaUserToast('Đang ở bản mới nhất');
+            }).catch(function () { otaUserToast('Không kiểm tra được cập nhật', true); });
+          });
+        }, 0);
+      } catch (e4) {}
+    } catch (e) {}
+  } catch (e) {}
+})();

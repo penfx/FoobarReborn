@@ -1,0 +1,62 @@
+  #dcPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  #side.dcMode #dcPanel { display: flex; }
+  #side.dcMode #iaPanel, #side.dcMode #favPanel { display: none !important; }
+  #dcSearchWrap { position: relative; padding: 8px 12px 6px; }
+  #dcSearchWrap .mag { position: absolute; left: 22px; top: 16px; width: 16px; height: 16px; color: rgba(255,255,255,.55); pointer-events: none; }
+  #dcCode {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 30px 0 32px; border-radius: 10px;
+    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+    color: #fff; font: inherit; font-size: 13px; font-weight: 650; letter-spacing: .06em; font-variant-numeric: tabular-nums; outline: none;
+    -webkit-user-select: text; user-select: text; cursor: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  #dcCode::placeholder { color: rgba(255,255,255,.45); font-weight: 500; letter-spacing: .01em; }
+  #dcCode:focus { background: rgba(255,255,255,.14); border-color: rgba(var(--accent-rgb), .65); }
+  #dcClear {
+    position: absolute; right: 18px; top: 14px; width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer;
+    background: rgba(255,255,255,.18); color: #fff; font-size: 12px; line-height: 20px; padding: 0; display: none;
+  }
+  #dcClear.show { display: block; }
+  #dcToolRow { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; }
+  #dcSubmit { flex: none; height: 28px; }
+  #dcHint { flex: 1; min-width: 0; font-size: 10.5px; color: rgba(255,255,255,.48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dcRecent { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+  #dcRecent:empty { display: none; }
+  #dcBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid rgba(255,255,255,.08); }
+  .dcView { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .dcView.show { display: flex; }
+  #dcMsgView { overflow-y: auto; }
+  .dcLinkCard {
+    display: flex; align-items: center; gap: 8px; margin: 8px 12px 2px; padding: 7px 9px; border-radius: 11px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.16);
+    min-width: 0; flex: none;
+  }
+  .dcHost {
+    flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; padding: 2px 6px; border-radius: 6px;
+    color: #fff; background: rgba(var(--accent-rgb), .28); border: 1px solid rgba(var(--accent-rgb), .55);
+    max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dcLinkMeta { flex: 1; min-width: 0; }
+  .dcLink {
+    display: block; font-size: 12px; font-weight: 600; color: #fff; text-decoration: underline; text-underline-offset: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; -webkit-user-select: text; user-select: text;
+  }
+  .dcLink:hover { color: var(--accent2); }
+  .dcNote { font-size: 10.5px; color: rgba(255,255,255,.5); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dcTextCard {
+    margin: 8px 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.14); color: #fff; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;
+    overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
+  }
+  #dcItemView { overflow: hidden; }
+  #dcLinkCard { flex: none; }
+  #dcFoot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px;
+    border-top: 1px solid rgba(255,255,255,.10); font-size: 11px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums;
+  }
+  #dcFootMsg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dcFootMsg.err { color: #ff9aab; }
+  .dcTrk .iaFmt.buf-ready { color: #d1fae5; border-color: rgba(52,211,153,.8); background: rgba(52,211,153,.18); box-shadow: 0 0 7px rgba(52,211,153,.4); }
+  .dcTrk.aqLoading .ln { color: #cffafe; }
+
+  /* ---- Panel sub-tabs (Archive.org / Downcode: main | Lịch sử) ---- */

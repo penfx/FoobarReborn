@@ -1,0 +1,54 @@
+  /* ==== mini buffering CD (left corner of the main disc) → docks into the main CD ==== */
+  #miniCd {
+    position: absolute; left: 0; top: 0; width: 68px; height: 68px; z-index: 3;
+    pointer-events: none; visibility: hidden; opacity: 0;
+    transform-origin: 0 0; will-change: transform, opacity;
+    filter: drop-shadow(0 10px 22px rgba(0,0,0,.55)) drop-shadow(0 2px 6px rgba(0,0,0,.4));
+  }
+  #miniCd.on { visibility: visible; opacity: 1; }
+  #miniCd .miniPop {
+    position: absolute; inset: 0; opacity: 0; transform: scale(.6);
+    transition: transform .46s cubic-bezier(.34, 1.56, .64, 1), opacity .26s ease;
+  }
+  #miniCd.show .miniPop { opacity: 1; transform: scale(1); }
+  #miniCd.out .miniPop { opacity: 0; transform: scale(.62); transition: transform .26s ease, opacity .24s ease; }
+  #miniCd .miniDisc {
+    position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.2), inset 0 0 0 1px rgba(0,0,0,.4);
+  }
+  #miniCd .miniSpin { position: absolute; inset: 0; border-radius: 50%; /* stationary: the mini CD never spins before playback */ }
+  #miniCd .miniArt, #miniCd .miniFallback { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  #miniCd .miniArt { display: none; transition: opacity .22s ease; }
+  #miniCd .miniFallback {
+    display: flex; align-items: center; justify-content: center; font-size: 18px; color: rgba(255,255,255,.14);
+    background: radial-gradient(circle at 50% 50%, #2c2c32 0%, #1a1a1d 55%, #0e0e10 100%);
+  }
+  #miniCd .grooves { background: repeating-radial-gradient(circle at 50% 50%,
+      rgba(255,255,255,.06) 0px, rgba(255,255,255,.06) .5px,
+      rgba(0,0,0,.18) .9px, rgba(0,0,0,0) 1.6px, rgba(0,0,0,0) 2.4px); }
+  #miniCd .labelRing { box-shadow: 0 0 0 1px rgba(255,255,255,.26), 0 0 0 2px rgba(0,0,0,.28); }
+  #miniCd .hole { width: 7%; height: 7%; margin: -3.5% 0 0 -3.5%;
+    box-shadow: 0 0 0 1.2px #c3c6ce, 0 0 0 2.2px rgba(40,40,46,.9), 0 0 0 3px rgba(255,255,255,.10), inset 0 1px 1px rgba(0,0,0,.9); }
+  #miniCd .miniRing { position: absolute; left: -7%; top: -7%; width: 114%; height: 114%; overflow: visible; transition: opacity .2s ease; }
+  #miniCd .miniRing circle { fill: none; }
+  #miniCd .miniRing .trk { stroke: rgba(255,255,255,0.18); stroke-width: 3.2; }
+  #miniCd .miniRing .prg {
+    stroke: rgba(120, 225, 255, 0.92); stroke-width: 3.6; stroke-linecap: round;
+    transform: rotate(-90deg); transform-origin: 50% 50%; transform-box: view-box;
+    transition: stroke-dashoffset .3s linear;
+    filter: drop-shadow(0 0 4px rgba(120,225,255,.55));
+  }
+  #miniCd.indet .miniRing .prg { stroke-dasharray: 62 227.2; transition: none; animation: miniCdIndet 1.15s linear infinite; }
+  @keyframes miniCdIndet { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+  #miniCd.dock { z-index: 3; transition: none; }
+  #miniCd.dock .miniRing { opacity: 0; }
+  #miniCd .miniPct {
+    position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+    font-size: 9.5px; font-weight: 700; line-height: 13px; padding: 0 5px; border-radius: 999px;
+    color: #e0f7ff; background: rgba(10, 24, 34, .62); border: .5px solid rgba(120,225,255,.45);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-variant-numeric: tabular-nums;
+    white-space: nowrap; transition: opacity .18s ease;
+  }
+  #miniCd .miniPct:empty { display: none; }
+  #miniCd.dock .miniPct, #miniCd.out .miniPct { opacity: 0; }
+
