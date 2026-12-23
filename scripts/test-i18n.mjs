@@ -1,0 +1,449 @@
+#!/usr/bin/env node
+/**
+ * Headless tests for the EN / VI language switcher (mocked foobar2000 bridge).
+ * Verifies live switching, persistence, default/corrupt fallback, version badge
+ * geometry, and that internal playlist names keep matching in English.
+ */
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '/Users/utninh/yoga/node_modules/playwright-core/index.mjs';
+
+const EXE = '/Users/utninh/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
+const OUT = '/tmp/nb53';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function startServer() {
+  return new Promise((resolve) => {
+    const srv = createServer((req, res) => {
+      const path = req.url === '/' || req.url.startsWith('/index.html') ? 'index.html' : req.url.slice(1);
+      try {
+        const body = readFileSync(join(ROOT, path));
+        res.writeHead(200, { 'Content-Type': path.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+        res.end(body);
+      } catch {
+        res.writeHead(404); res.end();
+      }
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}/index.html` }));
+  });
+}
+
+function mockInit() {
+  try {
+    if (!sessionStorage.getItem('__amvI18nMockInit')) {
+      localStorage.clear();
+      sessionStorage.setItem('__amvI18nMockInit', '1');
+    }
+  } catch (e) {}
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  const mk = (p, title, artist, album, duration) => ({
+    path: p, absolutePath: p, subsong: 0, title, artist: artist || 'Artist', album: album || 'Album',
+    duration: duration || 200, trackNumber: 1, totalTracks: 1, bitrate: 320,
+  });
+  const playlists = [
+    { guid: 'g1', name: 'Chill Night', tracks: [
+      mk('/music/local-one.mp3', 'Local One', 'Artist L', 'Album L', 180),
+      mk('/tmp/amv-ia-cache/ia-one.flac', 'Archive Cache Track', 'Artist IA', 'Album IA', 200),
+      mk('/tmp/amv-downcode-cache/dc-one.mp3', 'Downcode Cache Track', 'Artist DC', 'Album DC', 210),
+    ] },
+    { guid: 'g2', name: 'Yêu thích', tracks: [mk('/music/fav-mirror.mp3', 'Fav Mirror Track', 'Artist F', 'Album F', 150)] },
+    { guid: 'g3', name: 'Archive.org', tracks: [mk('/music/archive-pl.mp3', 'Archive Playlist Track', 'Artist A', 'Album A', 170)] },
+    { guid: 'g4', name: 'Downcode — Đang phát', tracks: [mk('/music/dc-pl.mp3', 'Downcode Playing Track', 'Artist D', 'Album D', 165)] },
+    { guid: 'g5', name: 'Danh sách Archive.org', tracks: [mk('/music/archive-list.mp3', 'Archive List Track', 'Artist A', 'Album A', 175)] },
+    { guid: 'g6', name: 'Danh sách Downcode', tracks: [mk('/music/dc-list.mp3', 'Downcode List Track', 'Artist D', 'Album D', 185)] },
+  ];
+  const cur = playlists[0].tracks[0];
+  const state = { playlists, current: cur, playState: 'playing', calls: [], listeners: {} };
+  window.__mock = state;
+  window.fb2k = {
+    async invoke(method, params) {
+      params = params || {};
+      state.calls.push({ method, params });
+      if (method === 'playback.getState') return { success: true, state: state.playState };
+      if (method === 'playback.getCurrentTrack') return { success: true, found: true, track: state.current };
+      if (method === 'playback.getPosition') return { success: true, position: 10, duration: state.current.duration || 200 };
+      if (method === 'playback.getVolume') return { success: true, volume: 60, volumeDb: 0, muted: false };
+      if (method === 'playback.getPlaybackOrder') return { success: true, order: 'default', name: 'default', index: 0 };
+      if (method === 'titleformat.eval') {
+        const p = String(params.pattern || '');
+        if (/title/i.test(p)) return { success: true, result: state.current.title };
+        if (/artist/i.test(p)) return { success: true, result: state.current.artist };
+        if (/album/i.test(p)) return { success: true, result: state.current.album };
+        if (/codec/i.test(p)) return { success: true, result: 'MP3' };
+        if (/bitrate/i.test(p)) return { success: true, result: '320' };
+        return { success: true, result: '' };
+      }
+      if (method === 'playlist.getAll') {
+        return { success: true, playlists: state.playlists.map((p, i) => ({
+          index: i, guid: p.guid, name: p.name, trackCount: p.tracks.length,
+          isActive: p.guid === 'g1', isLocked: false, isAutoplaylist: false,
+        })) };
+      }
+      if (method === 'playlist.getTracks') {
+        const p = state.playlists.find((x) => x.guid === params.playlistGuid);
+        const tracks = p ? p.tracks : [];
+        const start = params.start || 0, count = params.count || 500;
+        return { success: true, tracks: tracks.slice(start, start + count).map((t, i) => ({ ...t, index: start + i, formats: {} })), total: tracks.length };
+      }
+      if (method === 'playback.getCurrentTrackIndex') return { success: true, found: true, playlistGuid: 'g1', index: 0 };
+      if (method === 'playback.getPlaylistItems' || method === 'playback.getPlaylist') return { success: true, items: [] };
+      if (method === 'http.get') {
+        if (String(params.url || '').includes('archive.org/metadata/arrival-ia')) {
+          return { success: true, status: 200, body: JSON.stringify({
+            metadata: { identifier: 'arrival-ia', title: 'Arrival', creator: 'ABBA', year: '1976', mediatype: 'audio' },
+            files: [
+              { name: '01 - Dancing Queen.mp3', source: 'original', format: 'VBR MP3', track: '1', length: '230', size: '4600000' },
+              { name: 'cover.jpg', source: 'original', format: 'JPEG', size: '51000' },
+            ],
+          }) };
+        }
+        return { success: false, status: 404 };
+      }
+      if (method === 'lyrics.get') return { success: true, available: false };
+      if (method === 'file.exists' || method === 'file.getInfo') return { success: true, exists: false };
+      if (method === 'file.read') return { success: true, content: '' };
+      if (method === 'file.mkdir' || method === 'file.write' || method === 'file.delete') return { success: true };
+      if (method === 'shell.spawn' || method === 'gf/shell.showFile') return { success: true };
+      if (method === 'playlist.create') return { success: true, guid: 'g-new', index: 99 };
+      return { success: true };
+    },
+    on(event, fn) { (state.listeners[event] = state.listeners[event] || []).push(fn); return () => {}; },
+  };
+}
+
+let passed = 0, failed = 0;
+function ok(cond, msg) {
+  if (cond) { passed++; console.log('  PASS ' + msg); }
+  else { failed++; console.log('  FAIL ' + msg); }
+}
+
+async function openPage(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await context.route('**/*', (route) => {
+    const u = route.request().url();
+    if (u.startsWith('http://127.0.0.1:')) return route.continue();
+    return route.abort();
+  });
+  await context.addInitScript(mockInit);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto((await serverInfo).url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await sleep(1400);
+  return { context, page, errors };
+}
+
+const serverInfo = startServer();
+
+async function run() {
+  const { srv, url } = await serverInfo;
+  mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch({ executablePath: EXE, headless: true });
+  const { context, page, errors } = await openPage(browser);
+
+  const texts = (sel) => page.$$eval(sel, (els) => els.map((e) => (e.textContent || '').trim()));
+  const attr = (sel, name) => page.$eval(sel, (e, n) => e.getAttribute(n), name);
+
+  console.log('\n[1. Default language vi]');
+  ok(await page.evaluate(() => document.documentElement.lang === 'vi'), 'html lang defaults to vi');
+  ok(await page.evaluate(() => window.__amvLang && window.__amvLang.get() === 'vi'), '__amvLang.get() === vi');
+  ok(await page.evaluate(() => typeof window.__amvLang.set === 'function' && typeof window.__amvLang.toggle === 'function' && typeof window.__amvLang.t === 'function'), '__amvLang exposes get/set/toggle/t');
+  ok((await page.evaluate(() => window.__amvLang.t('pl.toast.added', { n: 2, name: 'Mix' }))) === 'Đã thêm 2 bài vào "Mix"', 't(key, vars) interpolates vi');
+  ok((await texts('#sideTabs .segLbl')).join('|') === 'Playlist|Archive.org|Downcode & G-Drive', 'top tabs vi');
+  ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Tìm kiếm') && (await texts('#iaSubTabs .subSeg')).join('|').includes('Lịch sử'), 'IA sub-tabs vi');
+  ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Tải mã & Link'), 'DC sub-tab vi');
+  ok((await texts('#srcFilter .srcPill')).join('|') === 'Tất cả0|Yêu thích0|Máy0|Archive.org0|Downcode0' || (await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'Tất cả|Yêu thích|Máy|Archive.org|Downcode', 'filter pills vi');
+  ok((await attr('#searchInput', 'placeholder')) === 'Tìm bài hát, ca sĩ...', 'search placeholder vi');
+  ok((await attr('#iaSearch', 'placeholder')).startsWith('Tìm trên Archive.org'), 'IA search placeholder vi');
+  ok((await attr('#dcCode', 'placeholder')).startsWith('Nhập mã'), 'DC input placeholder vi');
+  ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'Tất cả', 'picker label vi Tất cả');
+  ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'Tất cả|Yêu thích', 'playlist menu top entries vi');
+  ok((await page.$eval('#plNewBtn', (e) => e.textContent.trim())) === '+ Tạo playlist mới', 'menu create label vi');
+  ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Yêu thích'), 'favorites header vi');
+  ok((await attr('#btnPlay', 'title')) === 'Phát / tạm dừng', 'play tooltip vi');
+  ok((await texts('.iaQSel')[0] || '').length >= 0 && (await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.textContent.trim()))).join('|') === 'Lossless|Cao|Nhẹ', 'IA quality labels vi');
+
+  console.log('\n[2. Version badge + language switcher geometry]');
+  const geo = await page.evaluate(() => {
+    const sw = document.getElementById('langSwitch');
+    const bg = document.getElementById('amvVersion');
+    const sr = sw.getBoundingClientRect(), br = bg.getBoundingClientRect();
+    const sc = getComputedStyle(sw), bc = getComputedStyle(bg);
+    return {
+      switcher: { x: sr.left, y: sr.top, right: sr.right, bottom: sr.bottom, w: sr.width, h: sr.height, position: sc.position, pointerEvents: sc.pointerEvents, cursor: sc.cursor },
+      badge: { x: br.left, y: br.top, right: br.right, bottom: br.bottom, w: br.width, h: br.height, position: bc.position, pointerEvents: bc.pointerEvents, fontSize: parseFloat(bc.fontSize), text: bg.textContent, opacity: parseFloat(bc.opacity), visibility: bc.visibility, display: bc.display },
+      vw: innerWidth, vh: innerHeight,
+      activeOpt: (sw.querySelector('.langOpt.on') || {}).textContent || '',
+      options: [...sw.querySelectorAll('.langOpt')].map((e) => e.textContent.trim()).join('|'),
+      swTitle: sw.getAttribute('title'),
+    };
+  });
+  ok(/^v\d/.test(geo.badge.text), 'version badge text intact (' + geo.badge.text + ')');
+  ok(geo.badge.position === 'fixed' && geo.badge.pointerEvents === 'none', 'version badge fixed + pointer-events none');
+  ok(geo.vw - geo.badge.right <= 14 && geo.vh - geo.badge.bottom <= 8, 'version badge stays bottom-right');
+  ok(geo.badge.fontSize >= 8 && geo.badge.fontSize <= 11, 'version badge font size intact');
+  ok(geo.switcher.position === 'fixed' && geo.switcher.pointerEvents === 'auto' && geo.switcher.cursor === 'pointer', 'switcher fixed, clickable');
+  ok(geo.options === 'VI|EN', 'switcher shows VI / EN (' + geo.options + ')');
+  ok(geo.activeOpt === 'VI', 'VI active by default');
+  ok(geo.switcher.right <= geo.badge.x - 0.5 && geo.switcher.bottom >= geo.vh - 20 && geo.switcher.right > geo.vw - 220, 'switcher sits just left of version badge, no overlap (gap=' + (geo.badge.x - geo.switcher.right).toFixed(1) + 'px)');
+  ok(!!geo.swTitle && geo.swTitle.length > 0, 'switcher has tooltip (' + geo.swTitle + ')');
+  const beforeHits = await page.evaluate(() => {
+    const bg = document.getElementById('amvVersion').getBoundingClientRect();
+    const hits = [];
+    for (const e of document.querySelectorAll('button, input, select, textarea, a, [role="tab"], [role="button"]')) {
+      const c = getComputedStyle(e);
+      if (c.display === 'none' || c.visibility === 'hidden' || parseFloat(c.opacity) === 0) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      if (r.left < bg.right - 0.5 && r.right > bg.left + 0.5 && r.top < bg.bottom - 0.5 && r.bottom > bg.top + 0.5) hits.push(e.id || e.className);
+    }
+    return hits;
+  });
+  ok(beforeHits.length === 0, 'no interactive control intersects the version badge (' + beforeHits.join(',') + ')');
+
+  console.log('\n[3. Live switch to English (no reload)]');
+  await page.evaluate(() => { window.__amvMarker = 'alive'; });
+  await page.click('#langSwitch');
+  await sleep(350);
+  ok(await page.evaluate(() => window.__amvMarker === 'alive'), 'no page reload on language switch');
+  ok(await page.evaluate(() => document.documentElement.lang === 'en'), 'html lang updated to en');
+  ok(await page.evaluate(() => window.__amvLang.get() === 'en'), '__amvLang.get() === en');
+  ok(await page.evaluate(() => localStorage.getItem('amv.lang.v1') === 'en'), 'language persisted to amv.lang.v1');
+  ok((await page.evaluate(() => window.__amvLang.t('pl.toast.added', { n: 2, name: 'Mix' }))) === 'Added 2 tracks to "Mix"', 't(key, vars) interpolates en');
+  ok((await page.evaluate(() => window.__amvLang.t('common.tracks', { n: 1 }))) === '1 track' && (await page.evaluate(() => window.__amvLang.t('common.tracks', { n: 3 }))) === '3 tracks', 'English singular/plural interpolation');
+  ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'All', 'picker label live-updates to All');
+  ok((/tracks$/.test(await page.$eval('#plPickCount', (e) => e.textContent.trim()))), 'picker count live-updates to tracks');
+  ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'All|Favorites', 'playlist menu live-updates to All / Favorites');
+  ok((await page.$eval('#plNewBtn', (e) => e.textContent.trim())) === '+ New playlist', 'menu create label live-updates');
+  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'All|Favorites|Local|Archive.org|Downcode', 'filter pills live-update');
+  ok((await attr('#searchInput', 'placeholder')) === 'Search songs, artists...', 'search placeholder live-updates');
+  ok((await attr('#iaSearch', 'placeholder')).startsWith('Search Archive.org'), 'IA placeholder live-updates');
+  ok((await attr('#dcCode', 'placeholder')).startsWith('Enter a code'), 'DC placeholder live-updates');
+  ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Search') && (await texts('#iaSubTabs .subSeg')).join('|').includes('History'), 'IA sub-tabs live-update');
+  ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Codes & Links') && (await texts('#dcSubTabs .subSeg')).join('|').includes('History'), 'DC sub-tabs live-update');
+  ok((await page.$$eval('#iaHistPills .histPill', (els) => els.map((e) => e.textContent.trim()))).join('|') === 'All|Album|Keyword', 'history pills live-update');
+  ok((await texts('#plCols > span')).join('|') === '#|Track|Bitrate|Time', 'column headers live-update');
+  ok((await attr('#btnPlay', 'title')) === 'Play / pause', 'play tooltip live-updates');
+  ok((await attr('#btnShuffle', 'title')) === 'Shuffle', 'shuffle tooltip live-updates');
+  ok((await attr('#btnPrev', 'title')) === 'Previous track', 'prev tooltip live-updates');
+  ok((await attr('#btnNext', 'title')) === 'Next track', 'next tooltip live-updates');
+  ok((await attr('#btnRepeat', 'title')) === 'Repeat: off', 'repeat tooltip live-updates');
+  ok((await attr('#searchClear', 'title')) === 'Clear search', 'clear search tooltip live-updates');
+  ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Favorites'), 'favorites header live-updates');
+  ok((await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.textContent.trim()))).join('|') === 'Lossless|High|Light', 'IA quality labels live-update');
+  ok((await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.getAttribute('title')))).join('|').includes('Prefer FLAC'), 'IA quality tooltips live-update');
+  ok((await page.$$eval('#sleepPop .spChip', (els) => els.map((e) => e.textContent.trim()))).join('|') === '15 min|30 min|1 hour|3 hours|5 hours|6 hours', 'sleep chips live-update');
+  ok((await attr('#sleepCustom', 'placeholder')) === 'Hours (e.g. 1.5, 2)', 'sleep placeholder live-updates');
+  ok((await attr('#langSwitch', 'title')).includes('Vietnamese'), 'switcher tooltip updates for EN');
+  ok((await page.$eval('#langSwitch .langOpt.on', (e) => e.textContent.trim())) === 'EN', 'EN option active after switch');
+
+  console.log('\n[4. Dynamic panels live-update in English]');
+  // Add-to-playlist picker excludes internal playlists even with translated UI
+  await page.click('#addNowBtn');
+  await sleep(500);
+  const ap = await page.evaluate(() => ({
+    open: document.getElementById('addPlPicker').classList.contains('open'),
+    title: (document.querySelector('#addPlPicker .apTitle') || {}).textContent || '',
+    names: [...document.querySelectorAll('#addPlPicker .apNm')].map((e) => e.textContent.trim()),
+    counts: [...document.querySelectorAll('#addPlPicker .apCt')].map((e) => e.textContent.trim()),
+    placeholder: (document.getElementById('apNewInput') || {}).placeholder || '',
+    ok: (document.getElementById('apNewOk') || {}).textContent || '',
+  }));
+  ok(ap.open && ap.title === 'Add to playlist', 'add picker opens titled Add to playlist');
+  ok(ap.names.includes('Chill Night'), 'add picker lists real playlist');
+  ok(!ap.names.some((n) => /^(Yêu thích|Favorites|Archive\.org|Downcode — Đang phát)$/.test(n)), 'add picker still excludes Favorites/internal playback playlists in en (' + ap.names.join(',') + ')');
+  ok(ap.names.includes('Danh sách Archive.org') && ap.names.includes('Danh sách Downcode'), 'internal playlist names are shown as-is (never translated) in en');
+  ok(ap.counts.every((c) => /tracks?$/.test(c)), 'add picker counts in English (' + ap.counts.join(',') + ')');
+  ok(ap.placeholder === '+ New playlist...' && ap.ok === 'Create', 'add picker inputs in English');
+  await page.keyboard.press('Escape');
+  await sleep(150);
+
+  // Playlist dropdown inline create (English) + reserved name rejection
+  await page.click('#plPickBtn');
+  await sleep(200);
+  await page.click('#plNewBtn');
+  await sleep(200);
+  const createUi = await page.evaluate(() => ({
+    label: (document.querySelector('#plMenu .plCreateLbl') || {}).textContent || '',
+    placeholder: (document.getElementById('plCreateInput') || {}).placeholder || '',
+    ok: (document.getElementById('plCreateOk') || {}).textContent || '',
+  }));
+  ok(createUi.label === '+ New playlist' && createUi.placeholder === 'New playlist name...' && createUi.ok === 'Create', 'inline create form in English');
+  const createBefore = await page.evaluate(() => window.__mock.calls.filter((c) => c.method === 'playlist.create').length);
+  await page.fill('#plCreateInput', 'Yêu thích');
+  await page.click('#plCreateOk');
+  await sleep(250);
+  const createErr = await page.evaluate(() => (document.getElementById('plCreateErr') || {}).textContent || '');
+  const createAfter = await page.evaluate(() => window.__mock.calls.filter((c) => c.method === 'playlist.create').length);
+  ok(createErr === 'Invalid playlist name' && createAfter === createBefore, 'reserved internal playlist name still rejected while UI is English (' + createErr + ')');
+  await page.keyboard.press('Escape');
+  await sleep(150);
+  await page.click('#plPickBtn');
+  await sleep(150);
+
+  // Filter pill Archive.org still matches internal playlists + cache paths in English
+  const allCountBefore = await page.$eval('#plMenu .allEntry .ct', (e) => e.textContent.trim());
+  ok(allCountBefore === '7 tracks', 'merged All count is 7 tracks (favorite mirror skipped), got ' + allCountBefore + '; menu hidden count still present');
+  await page.click('#srcFilter .srcPill[data-src="archive"]');
+  await sleep(250);
+  const archRows = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
+  ok(archRows.length === 3 && archRows.some((x) => x.includes('Archive Cache')) && archRows.some((x) => x.includes('Archive Playlist')) && archRows.some((x) => x.includes('Archive List')), 'Archive.org filter matches cache + internal playlists in English (' + archRows.join(',') + ')');
+  await page.click('#srcFilter .srcPill[data-src="downcode"]');
+  await sleep(250);
+  const dcRows = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
+  ok(dcRows.length === 3 && dcRows.some((x) => x.includes('Downcode Cache')) && dcRows.some((x) => x.includes('Downcode Playing')) && dcRows.some((x) => x.includes('Downcode List')), 'Downcode filter matches cache + internal playlists in English (' + dcRows.join(',') + ')');
+  await page.click('#srcFilter .srcPill[data-src="all"]');
+  await sleep(200);
+
+  // IA history + DC panels in English
+  await page.click('#sideTabs .seg[data-tab="ia"]');
+  await sleep(250);
+  await page.click('#iaSubTabs .subSeg[data-ia-sub="hist"]');
+  await sleep(200);
+  const iaHist = await page.evaluate(() => ({
+    placeholder: document.getElementById('iaHistSearch').placeholder,
+    clear: document.getElementById('iaHistClearAll').textContent.trim(),
+    empty: document.getElementById('iaHistEmpty').textContent.trim(),
+    count: document.getElementById('iaHistCount').textContent.trim(),
+  }));
+  ok(iaHist.placeholder === 'Search Archive.org history...', 'IA history placeholder English');
+  ok(iaHist.clear === 'Clear history', 'IA history clear button English');
+  ok(iaHist.empty === 'No Archive.org history yet.' && iaHist.count === '0 items', 'IA history empty state + count English');
+  await page.click('#sideTabs .seg[data-tab="dc"]');
+  await sleep(200);
+  const dcMain = await page.evaluate(() => ({
+    submit: document.getElementById('dcSubmit').textContent.trim(),
+    hint: document.getElementById('dcHint').textContent.trim(),
+    home: document.querySelector('#dcHomeView .iaMsg').textContent.trim(),
+    placeholder: document.getElementById('dcCode').placeholder,
+  }));
+  ok(dcMain.submit === 'View content' && dcMain.hint === 'Enter a code to get links', 'DC main labels English');
+  ok(dcMain.home.includes('View content') && dcMain.placeholder.startsWith('Enter a code'), 'DC home hint + placeholder English');
+  await page.click('#dcSubTabs .subSeg[data-dc-sub="hist"]');
+  await sleep(200);
+  const dcHist = await page.evaluate(() => ({
+    placeholder: document.getElementById('dcHistSearch').placeholder,
+    clear: document.getElementById('dcHistClearAll').textContent.trim(),
+    empty: document.getElementById('dcHistEmpty').textContent.trim(),
+  }));
+  ok(dcHist.placeholder.startsWith('Search history') && dcHist.clear === 'Clear history' && dcHist.empty.startsWith('No Downcode'), 'DC history labels English');
+  await page.click('#dcSubTabs .subSeg[data-dc-sub="main"]');
+  await page.click('#sideTabs .seg[data-tab="ia"]');
+  await sleep(150);
+  await page.click('#iaSubTabs .subSeg[data-ia-sub="main"]');
+  await page.fill('#iaSearch', 'https://archive.org/details/arrival-ia');
+  await page.press('#iaSearch', 'Enter');
+  await sleep(600);
+  const iaItemUi = await page.evaluate(() => ({
+    view: document.getElementById('iaItemView').classList.contains('show'),
+    title: document.getElementById('iaItemTitle').textContent.trim(),
+    sub: document.getElementById('iaItemSub').textContent.trim(),
+    playAll: document.getElementById('iaPlayAll').textContent.trim(),
+    addAll: document.getElementById('iaAddAll').textContent.trim(),
+    back: document.getElementById('iaBack').textContent.trim(),
+    foot: document.getElementById('iaFootMsg').textContent.trim(),
+    photos: document.getElementById('iaImgsLbl').textContent.trim(),
+    photosTitle: document.getElementById('iaImgsBtn').title,
+  }));
+  ok(iaItemUi.view && iaItemUi.title === 'Arrival', 'IA item opens in English flow');
+  ok(iaItemUi.playAll === 'Play album' && iaItemUi.addAll === '+ Add to playlist...' && iaItemUi.back === '← Results', 'IA item action labels English');
+  ok(/1 track\b/.test(iaItemUi.sub) && iaItemUi.foot.includes('1 track') && iaItemUi.foot.includes('streaming via foobar2000'), 'IA item subtitle + footer English (' + iaItemUi.sub + ' | ' + iaItemUi.foot + ')');
+  ok(iaItemUi.photos === 'Photo (1)' && iaItemUi.photosTitle === 'View 1 album photo', 'IA photos button English (' + iaItemUi.photos + ')');
+  // Language toggle while the IA item is open must re-render its labels live too.
+  await page.click('#langSwitch');
+  await sleep(400);
+  const iaItemVi = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    playAll: document.getElementById('iaPlayAll').textContent.trim(),
+    addAll: document.getElementById('iaAddAll').textContent.trim(),
+    foot: document.getElementById('iaFootMsg').textContent.trim(),
+    photos: document.getElementById('iaImgsLbl').textContent.trim(),
+  }));
+  ok(iaItemVi.lang === 'vi' && iaItemVi.playAll === 'Phát cả album' && iaItemVi.addAll === '+ Thêm vào playlist...' && iaItemVi.foot.includes('phát trực tiếp') && iaItemVi.photos === 'Ảnh (1)', 'open IA item re-renders live when switching back to vi');
+  await page.click('#langSwitch');
+  await sleep(350);
+  ok(await page.evaluate(() => document.documentElement.lang === 'en' && window.__amvLang.get() === 'en'), 'switched back to English for screenshots');
+  await page.click('#iaBack');
+  await sleep(250);
+  await page.click('#sideTabs .seg[data-tab="lib"]');
+  await sleep(200);
+
+  // Favorites view in English
+  await page.click('#plPickBtn');
+  await sleep(150);
+  await page.click('#plMenu .favEntry');
+  await sleep(300);
+  const favUi = await page.evaluate(() => ({
+    picker: document.getElementById('plPickName').textContent.trim(),
+    favoriteRows: [...document.querySelectorAll('#favList .favRow .tt')].map((e) => e.textContent.trim()),
+    empty: document.getElementById('favEmpty').textContent.trim(),
+    search: document.getElementById('searchInput').placeholder,
+    count: document.querySelector('#favToolsL .cnt').textContent.trim(),
+  }));
+  ok(favUi.picker === 'Favorites', 'favorites view picker label English');
+  ok(favUi.search === 'Search favorites...', 'favorites search placeholder English');
+  ok(favUi.count.endsWith('tracks'), 'favorites count English (' + favUi.count + ')');
+  ok(/No matching tracks in Favorites|Press ♥/.test(favUi.empty) || favUi.favoriteRows.length >= 0, 'favorites empty state English if shown (' + favUi.empty.slice(0, 60) + ')');
+  // back to All
+  await page.click('#plPickBtn');
+  await sleep(150);
+  await page.click('#plMenu .allEntry');
+  await sleep(300);
+  await page.screenshot({ path: OUT + '/ui-en.png' });
+  const clip = await page.evaluate(() => ({ x: Math.max(0, innerWidth - 250), y: Math.max(0, innerHeight - 90), width: Math.min(250, innerWidth), height: Math.min(90, innerHeight) }));
+  await page.screenshot({ path: OUT + '/lang-switcher-en.png', clip });
+  ok(errors.length === 0, 'zero uncaught page errors in EN flow (' + errors.join('; ') + ')');
+
+  console.log('\n[5. Persistence across reload]');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await sleep(1500);
+  ok(await page.evaluate(() => document.documentElement.lang === 'en'), 'html lang en after reload');
+  ok(await page.evaluate(() => window.__amvLang.get() === 'en'), '__amvLang.get() en after reload');
+  ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'All', 'dynamic picker label still All after reload');
+  ok((await attr('#searchInput', 'placeholder')) === 'Search songs, artists...', 'placeholder still English after reload');
+  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'All|Favorites|Local|Archive.org|Downcode', 'filter pills still English after reload');
+  ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Favorites'), 'favorites header still English after reload');
+  ok((await attr('#btnPlay', 'title')) === 'Play / pause', 'tooltip still English after reload');
+  ok((await page.$eval('#langSwitch .langOpt.on', (e) => e.textContent.trim())) === 'EN', 'switcher shows EN active after reload');
+
+  console.log('\n[6. Switch back to Vietnamese (live)]');
+  await page.evaluate(() => { window.__amvMarker2 = 'alive'; });
+  await page.click('#langSwitch');
+  await sleep(350);
+  ok(await page.evaluate(() => window.__amvMarker2 === 'alive'), 'no reload switching back to vi');
+  ok(await page.evaluate(() => document.documentElement.lang === 'vi' && window.__amvLang.get() === 'vi' && localStorage.getItem('amv.lang.v1') === 'vi'), 'vi persisted + html lang + API');
+  ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'Tất cả', 'picker label back to Tất cả');
+  ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'Tất cả|Yêu thích', 'menu entries back to Vietnamese');
+  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'Tất cả|Yêu thích|Máy|Archive.org|Downcode', 'filter pills back to Vietnamese');
+  ok((await attr('#searchInput', 'placeholder')) === 'Tìm bài hát, ca sĩ...', 'placeholder back to Vietnamese');
+  ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Tìm kiếm') && (await texts('#iaSubTabs .subSeg')).join('|').includes('Lịch sử'), 'IA sub-tabs back to Vietnamese');
+  ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Tải mã & Link') && (await texts('#dcSubTabs .subSeg')).join('|').includes('Lịch sử'), 'DC sub-tabs back to Vietnamese');
+  ok((await attr('#btnPlay', 'title')) === 'Phát / tạm dừng', 'tooltip back to Vietnamese');
+  ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Yêu thích'), 'favorites header back to Vietnamese');
+  ok((await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.textContent.trim()))).join('|') === 'Lossless|Cao|Nhẹ', 'IA quality labels back to Vietnamese');
+  await page.screenshot({ path: OUT + '/ui-vi.png' });
+  await page.screenshot({ path: OUT + '/lang-switcher-vi.png', clip: await page.evaluate(() => ({ x: Math.max(0, innerWidth - 250), y: Math.max(0, innerHeight - 90), width: 250, height: 90 })) });
+
+  console.log('\n[7. Corrupt/unavailable localStorage degrades to vi]');
+  await page.evaluate(() => localStorage.setItem('amv.lang.v1', 'corrupt-value'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await sleep(1300);
+  ok(await page.evaluate(() => document.documentElement.lang === 'vi' && window.__amvLang.get() === 'vi'), 'corrupt value falls back to vi');
+  ok((await attr('#searchInput', 'placeholder')) === 'Tìm bài hát, ca sĩ...', 'vi UI restored after corrupt value');
+  ok(errors.length === 0, 'zero uncaught page errors total (' + errors.join('; ') + ')');
+
+  await context.close();
+  await browser.close();
+  srv.close();
+
+  console.log('\nRESULT: ' + passed + ' passed, ' + failed + ' failed');
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });

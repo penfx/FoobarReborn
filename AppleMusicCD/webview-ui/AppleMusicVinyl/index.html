@@ -1228,6 +1228,21 @@
     pointer-events: none; -webkit-user-select: none; user-select: none;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
+  /* VI / EN language switcher, tucked just left of the version badge */
+  #langSwitch {
+    position: fixed; right: 88px; bottom: 2px; z-index: 36;
+    display: inline-flex; align-items: center; gap: 3px;
+    margin: 0; padding: 1px 4px; border: 0; border-radius: 5px;
+    background: transparent; cursor: pointer; pointer-events: auto;
+    font-family: inherit; font-size: 10px; line-height: 1; font-weight: 600;
+    letter-spacing: .04em; color: rgba(255,255,255,.35);
+    text-shadow: 0 1px 2px rgba(0,0,0,.55);
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  #langSwitch:hover, #langSwitch:focus-visible { color: rgba(255,255,255,.72); background: rgba(255,255,255,.08); outline: none; }
+  #langSwitch .langOpt { opacity: .6; transition: opacity .15s ease, color .15s ease; }
+  #langSwitch .langOpt.on { opacity: 1; color: rgba(255,255,255,.82); }
+  #langSwitch .langSep { opacity: .55; }
 
   /* OTA update pill (floating over a reserved top strip, never over controls/art) */
   #app.ota-open { padding-top: calc(14px + var(--ota-pad, 46px)); }
@@ -1688,20 +1703,20 @@
 </head>
 <body>
   <div id="bgLayer"><img id="bgArt" alt=""><div id="bgMesh"></div></div>
-<div id="iaGallery" aria-hidden="true" role="dialog" aria-label="Ảnh trong album">
+<div id="iaGallery" aria-hidden="true" role="dialog" aria-label="Ảnh trong album" data-i18n-aria-label="gallery.title">
   <div class="galCard glass">
     <div class="galTop">
       <span class="galCount" id="galCount">1 / 1</span>
       <span class="galCap" id="galCap"></span>
-      <button class="galClose" id="galClose" type="button" title="Đóng (Esc)">&#215;</button>
+      <button class="galClose" id="galClose" type="button" title="Đóng (Esc)" data-i18n-title="common.closeEsc">&#215;</button>
     </div>
     <div class="galStage" id="galStage">
       <img class="galImg" id="galImgA" alt="" draggable="false">
       <img class="galImg" id="galImgB" alt="" draggable="false">
       <div class="galSpin"></div>
-      <div class="galErr">Không tải được ảnh này</div>
-      <button class="galNav prev" id="galPrev" type="button" title="Ảnh trước (&#8592;)">&#8249;</button>
-      <button class="galNav next" id="galNext" type="button" title="Ảnh sau (&#8594;)">&#8250;</button>
+      <div class="galErr" data-i18n="gallery.err">Không tải được ảnh này</div>
+      <button class="galNav prev" id="galPrev" type="button" title="Ảnh trước (&#8592;)" data-i18n-title="gallery.prev">&#8249;</button>
+      <button class="galNav next" id="galNext" type="button" title="Ảnh sau (&#8594;)" data-i18n-title="gallery.next">&#8250;</button>
     </div>
     <div class="galStrip" id="galStrip"></div>
   </div>
@@ -1710,12 +1725,12 @@
   <aside id="side" class="glass">
     <div id="sideHead">
       <div id="sideTabs">
-        <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl">Playlist</span></button>
-        <button class="seg" type="button" data-tab="ia"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span class="segLbl">Archive.org</span></button>
-        <button class="seg" type="button" data-tab="dc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 2.5 8 6 12M10 4l3.5 4L10 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="segLbl">Downcode &amp; G-Drive</span></button>
+        <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl" data-i18n="tabs.playlist">Playlist</span></button>
+        <button class="seg" type="button" data-tab="ia"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span class="segLbl" data-i18n="tabs.archive">Archive.org</span></button>
+        <button class="seg" type="button" data-tab="dc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 2.5 8 6 12M10 4l3.5 4L10 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="segLbl" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
       </div>
       <div id="plPicker">
-        <button id="plPickBtn" type="button" title="Chọn playlist">
+        <button id="plPickBtn" type="button" title="Chọn playlist" data-i18n-title="picker.choose">
           <span id="plPickName">Playlist</span>
           <span id="plPickCount"></span>
           <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1724,39 +1739,39 @@
       </div>
       <div id="searchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." spellcheck="false" autocomplete="off">
-        <button id="searchClear" type="button" title="Xoá tìm kiếm">&#10005;</button>
+        <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
+        <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
       </div>
-      <div id="srcFilter" role="group" aria-label="Lọc theo nguồn nhạc">
-        <button class="srcPill on" type="button" data-src="all" aria-pressed="true" title="Tất cả nguồn nhạc">Tất cả<span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="fav" aria-pressed="false" title="Bài có trong Yêu thích">Yêu thích<span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="local" aria-pressed="false" title="File nhạc trên máy">Máy<span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="archive" aria-pressed="false" title="Nhạc từ Archive.org">Archive.org<span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="downcode" aria-pressed="false" title="Nhạc từ Downcode">Downcode<span class="srcCnt">0</span></button>
+      <div id="srcFilter" role="group" aria-label="Lọc theo nguồn nhạc" data-i18n-aria-label="filter.label">
+        <button class="srcPill on" type="button" data-src="all" aria-pressed="true" title="Tất cả nguồn nhạc" data-i18n-title="filter.allTitle"><span data-i18n="filter.all">Tất cả</span><span class="srcCnt">0</span></button>
+        <button class="srcPill" type="button" data-src="fav" aria-pressed="false" title="Bài có trong Yêu thích" data-i18n-title="filter.favTitle"><span data-i18n="filter.fav">Yêu thích</span><span class="srcCnt">0</span></button>
+        <button class="srcPill" type="button" data-src="local" aria-pressed="false" title="File nhạc trên máy" data-i18n-title="filter.localTitle"><span data-i18n="filter.local">Máy</span><span class="srcCnt">0</span></button>
+        <button class="srcPill" type="button" data-src="archive" aria-pressed="false" title="Nhạc từ Archive.org" data-i18n-title="filter.archiveTitle"><span data-i18n="filter.archive">Archive.org</span><span class="srcCnt">0</span></button>
+        <button class="srcPill" type="button" data-src="downcode" aria-pressed="false" title="Nhạc từ Downcode" data-i18n-title="filter.downcodeTitle"><span data-i18n="filter.downcode">Downcode</span><span class="srcCnt">0</span></button>
       </div>
     </div>
-    <div id="plCols"><span class="cIdx">#</span><span class="cTitle">Bài hát</span><span class="cBr">Bitrate</span><span class="cLen">Dài</span></div>
+    <div id="plCols"><span class="cIdx">#</span><span class="cTitle" data-i18n="cols.track">Bài hát</span><span class="cBr" data-i18n="cols.bitrate">Bitrate</span><span class="cLen" data-i18n="cols.time">Dài</span></div>
     <div id="plListWrap">
-      <div id="plList"><div id="plSpacer"></div><div id="plEmpty">Playlist trống</div></div>
-      <div id="plFloatRow" class="plRow playing" title="Bấm để quay về bài đang phát"><div class="idx"><span class="eq"><i></i><i></i><i></i></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span></div><div class="thumb"></div><div class="meta"><div class="tt"></div><div class="ar"></div></div><div class="br"></div><div class="ln"></div></div>
+      <div id="plList"><div id="plSpacer"></div><div id="plEmpty" data-i18n="empty.playlist">Playlist trống</div></div>
+      <div id="plFloatRow" class="plRow playing" title="Bấm để quay về bài đang phát" data-i18n-title="playlist.floatTitle"><div class="idx"><span class="eq"><i></i><i></i><i></i></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span></div><div class="thumb"></div><div class="meta"><div class="tt"></div><div class="ar"></div></div><div class="br"></div><div class="ln"></div></div>
     </div>
-    <div id="plFoot"><span id="plFootL"></span><span class="footEnd"><span id="plFootR"></span><button id="plClearAll" class="clearAllBtn" type="button" title="Xóa hết bài trong playlist">Xóa hết</button></span></div>
-    <button id="jumpNow" class="glass" type="button" title="Cuộn tới bài đang phát">
+    <div id="plFoot"><span id="plFootL"></span><span class="footEnd"><span id="plFootR"></span><button id="plClearAll" class="clearAllBtn" type="button" title="Xóa hết bài trong playlist" data-i18n-title="playlist.clearAllTitle">Xóa hết</button></span></div>
+    <button id="jumpNow" class="glass" type="button" title="Cuộn tới bài đang phát" data-i18n-title="playlist.jumpTitle">
       <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
-      <span>Đang phát</span>
+      <span data-i18n="playlist.playing">Đang phát</span>
     </button>
     <div id="iaPanel">
       <div class="panelSubTabs" id="iaSubTabs" role="tablist" aria-label="Archive.org">
-        <button class="subSeg on" type="button" data-ia-sub="main" role="tab" aria-selected="true">Tìm kiếm</button>
-        <button class="subSeg" type="button" data-ia-sub="hist" role="tab" aria-selected="false">Lịch sử<span class="subBadge" id="iaHistBadge"></span></button>
+        <button class="subSeg on" type="button" data-ia-sub="main" role="tab" aria-selected="true" data-i18n="ia.tabSearch">Tìm kiếm</button>
+        <button class="subSeg" type="button" data-ia-sub="hist" role="tab" aria-selected="false"><span data-i18n="common.history">Lịch sử</span><span class="subBadge" id="iaHistBadge"></span></button>
       </div>
       <div id="iaSubMain" class="panelSubView show">
       <div id="iaSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="iaSearch" type="text" placeholder="Tìm trên Archive.org hoặc dán link archive.org..." spellcheck="false" autocomplete="off">
-        <button id="iaClear" type="button" title="Xoá">&#10005;</button>
+        <input id="iaSearch" type="text" placeholder="Tìm trên Archive.org hoặc dán link archive.org..." data-i18n-placeholder="ia.searchPlaceholder" spellcheck="false" autocomplete="off">
+        <button id="iaClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
       </div>
-      <div class="iaQRow" id="iaQRowTop"><span class="iaQLbl">Chất lượng</span></div>
+      <div class="iaQRow" id="iaQRowTop"><span class="iaQLbl" data-i18n="ia.quality">Chất lượng</span></div>
       <div id="iaChips"></div>
       <div id="iaBody">
         <div id="iaResultsView" class="iaView show">
@@ -1764,7 +1779,7 @@
         </div>
         <div id="iaItemView" class="iaView">
           <div class="iaItemTop">
-            <button id="iaBack" class="glass" type="button">&#8592; Kết quả</button>
+            <button id="iaBack" class="glass" type="button" data-i18n="ia.back">&#8592; Kết quả</button>
             <span class="iaItemId" id="iaItemId"></span>
           </div>
           <div class="iaHead">
@@ -1774,51 +1789,51 @@
               <div class="ar" id="iaItemCreator"></div>
               <div class="sm" id="iaItemSub"></div>
               <div class="iaBtns">
-                <button id="iaPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>Phát cả album</button>
-                <button id="iaAddAll" class="iaBtn glass" type="button">+ Thêm vào playlist...</button>
-                <button id="iaImgsBtn" class="iaBtn glass" type="button" title="Xem ảnh trong album"><span class="iaImgsThumb" id="iaImgsThumb"></span><span id="iaImgsLbl">Ảnh</span></button>
+                <button id="iaPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg><span data-i18n="ia.playAll">Phát cả album</span></button>
+                <button id="iaAddAll" class="iaBtn glass" type="button" data-i18n="ia.addAll">+ Thêm vào playlist...</button>
+                <button id="iaImgsBtn" class="iaBtn glass" type="button" title="Xem ảnh trong album" data-i18n-title="ia.imgsTitle"><span class="iaImgsThumb" id="iaImgsThumb"></span><span id="iaImgsLbl" data-i18n="ia.photos">Ảnh</span></button>
               </div>
             </div>
           </div>
           <div id="iaTracks" class="iaScroll"></div>
         </div>
       </div>
-      <div id="iaFoot"><span id="iaFootMsg">Nguồn: archive.org</span><span id="iaFootR"></span></div>
+      <div id="iaFoot"><span id="iaFootMsg" data-i18n="ia.foot">Nguồn: archive.org</span><span id="iaFootR"></span></div>
       </div>
       <div id="iaSubHist" class="panelSubView" role="tabpanel">
         <div class="histSearchWrap">
           <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <input id="iaHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử Archive.org..." spellcheck="false" autocomplete="off">
-          <button id="iaHistSearchClear" class="histSearchClear" type="button" title="Xoá">&#10005;</button>
+          <input id="iaHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử Archive.org..." data-i18n-placeholder="ia.histSearch" spellcheck="false" autocomplete="off">
+          <button id="iaHistSearchClear" class="histSearchClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
         </div>
-        <div id="iaHistPills" class="histPills" role="group" aria-label="Lọc lịch sử Archive.org">
-          <button class="histPill on" type="button" data-ia-hist-filter="all" aria-pressed="true">Tất cả</button>
+        <div id="iaHistPills" class="histPills" role="group" aria-label="Lọc lịch sử Archive.org" data-i18n-aria-label="ia.histFilterLabel">
+          <button class="histPill on" type="button" data-ia-hist-filter="all" aria-pressed="true" data-i18n="filter.all">Tất cả</button>
           <button class="histPill" type="button" data-ia-hist-filter="album" aria-pressed="false">Album</button>
-          <button class="histPill" type="button" data-ia-hist-filter="search" aria-pressed="false">Từ khóa</button>
+          <button class="histPill" type="button" data-ia-hist-filter="search" aria-pressed="false" data-i18n="history.keyword">Từ khóa</button>
         </div>
         <div id="iaHistList" class="histList"><div id="iaHistEmpty" class="histEmpty"></div></div>
-        <div class="histFoot"><span id="iaHistCount" class="histCount">0 mục</span><button id="iaHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Archive.org">Xóa lịch sử</button></div>
+        <div class="histFoot"><span id="iaHistCount" class="histCount">0 mục</span><button id="iaHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Archive.org" data-i18n-title="common.clearHistory">Xóa lịch sử</button></div>
       </div>
     </div>
     <div id="dcPanel">
       <div class="panelSubTabs" id="dcSubTabs" role="tablist" aria-label="Downcode &amp; G-Drive">
-        <button class="subSeg on" type="button" data-dc-sub="main" role="tab" aria-selected="true">Tải mã &amp; Link</button>
-        <button class="subSeg" type="button" data-dc-sub="hist" role="tab" aria-selected="false">Lịch sử<span class="subBadge" id="dcHistBadge"></span></button>
+        <button class="subSeg on" type="button" data-dc-sub="main" role="tab" aria-selected="true" data-i18n="dc.tabMain">Tải mã &amp; Link</button>
+        <button class="subSeg" type="button" data-dc-sub="hist" role="tab" aria-selected="false"><span data-i18n="common.history">Lịch sử</span><span class="subBadge" id="dcHistBadge"></span></button>
       </div>
       <div id="dcSubMain" class="panelSubView show">
       <div id="dcSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4 2.5 8l3 4M10.5 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive..." spellcheck="false" autocomplete="off">
-        <button id="dcClear" type="button" title="Xoá">&#10005;</button>
+        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive..." data-i18n-placeholder="dc.placeholder" spellcheck="false" autocomplete="off">
+        <button id="dcClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
       </div>
       <div id="dcToolRow">
-        <button id="dcSubmit" class="iaBtn glass primary" type="button">Xem nội dung</button>
-        <span id="dcHint">Nhập mã code để lấy link</span>
+        <button id="dcSubmit" class="iaBtn glass primary" type="button" data-i18n="dc.submit">Xem nội dung</button>
+        <span id="dcHint" data-i18n="dc.hint">Nhập mã code để lấy link</span>
       </div>
       <div id="dcRecent"></div>
       <div id="dcBody">
         <div id="dcHomeView" class="dcView show">
-          <div class="iaMsg">Nhập mã code (ví dụ <b>4078-8734</b>) rồi bấm <b>Xem nội dung</b> để giải mã link.</div>
+          <div class="iaMsg" data-i18n-html="dc.homeHint">Nhập mã code (ví dụ <b>4078-8734</b>) rồi bấm <b>Xem nội dung</b> để giải mã link.</div>
         </div>
         <div id="dcMsgView" class="dcView"><div id="dcMsg"></div></div>
         <div id="dcItemView" class="dcView">
@@ -1830,9 +1845,9 @@
               <div class="ar" id="dcSub"></div>
               <div class="sm" id="dcNote"></div>
               <div class="iaBtns">
-                <button id="dcPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>Phát tất cả</button>
-                <button id="dcAddAll" class="iaBtn glass" type="button">+ Thêm vào playlist...</button>
-                <button id="dcSaveAll" class="iaBtn glass" type="button">↓ Tải về</button>
+                <button id="dcPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg><span data-i18n="dc.playAll">Phát tất cả</span></button>
+                <button id="dcAddAll" class="iaBtn glass" type="button" data-i18n="ia.addAll">+ Thêm vào playlist...</button>
+                <button id="dcSaveAll" class="iaBtn glass" type="button" data-i18n="dc.downloadAll">↓ Tải về</button>
               </div>
             </div>
           </div>
@@ -1844,37 +1859,37 @@
       <div id="dcSubHist" class="panelSubView" role="tabpanel">
         <div class="histSearchWrap">
           <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <input id="dcHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử (tên album, mã, link)..." spellcheck="false" autocomplete="off">
-          <button id="dcHistSearchClear" class="histSearchClear" type="button" title="Xoá">&#10005;</button>
+          <input id="dcHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử (tên album, mã, link)..." data-i18n-placeholder="dc.histSearch" spellcheck="false" autocomplete="off">
+          <button id="dcHistSearchClear" class="histSearchClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
         </div>
         <div id="dcHistList" class="histList"><div id="dcHistEmpty" class="histEmpty"></div></div>
-        <div class="histFoot"><span id="dcHistCount" class="histCount">0 mục</span><button id="dcHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Downcode &amp; G-Drive">Xóa lịch sử</button></div>
+        <div class="histFoot"><span id="dcHistCount" class="histCount">0 mục</span><button id="dcHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Downcode &amp; G-Drive" data-i18n-title="common.clearHistory">Xóa lịch sử</button></div>
       </div>
     </div>
     <div id="favPanel">
       <div id="favTools">
-        <span id="favToolsL"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg>Yêu thích · <span class="cnt">0 bài</span></span>
-        <button id="favPlayAll" type="button" title="Phát tất cả bài yêu thích"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>Phát tất cả</button>
+        <span id="favToolsL"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg><span data-i18n="fav.title">Yêu thích</span> · <span class="cnt">0 bài</span></span>
+        <button id="favPlayAll" type="button" title="Phát tất cả bài yêu thích" data-i18n-title="fav.playAllTitle"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg><span data-i18n="fav.playAll">Phát tất cả</span></button>
       </div>
       <div id="favList"><div id="favEmpty"></div></div>
-      <div id="favFoot"><span id="favFootL"></span><span class="footEnd"><span id="favFootR"></span><button id="favClearAll" class="clearAllBtn" type="button" title="Xóa hết bài trong Yêu thích">Xóa hết</button></span></div>
+      <div id="favFoot"><span id="favFootL"></span><span class="footEnd"><span id="favFootR"></span><button id="favClearAll" class="clearAllBtn" type="button" title="Xóa hết bài trong Yêu thích" data-i18n-title="fav.clearAllTitle">Xóa hết</button></span></div>
     </div>
-    <div id="splitter" title="Kéo để đổi độ rộng playlist"></div>
+    <div id="splitter" title="Kéo để đổi độ rộng playlist" data-i18n-title="layout.splitter"></div>
   </aside>
 <div id="stage">
-  <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát">
+  <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
-    <span>Lời</span>
+    <span data-i18n="lyrics.label">Lời</span>
   </button>
 
-  <div id="artModeSwitch" class="glass" role="group" aria-label="Kiểu hiển thị bìa đĩa">
-    <button class="artModeBtn on" type="button" data-art-mode="vinyl" aria-pressed="true" title="Đĩa quay — đĩa than có hiệu ứng quay" aria-label="Đĩa quay">
+  <div id="artModeSwitch" class="glass" role="group" aria-label="Kiểu hiển thị bìa đĩa" data-i18n-aria-label="artMode.aria">
+    <button class="artModeBtn on" type="button" data-art-mode="vinyl" aria-pressed="true" title="Đĩa quay — đĩa than có hiệu ứng quay" aria-label="Đĩa quay" data-i18n-title="artMode.vinylTitle" data-i18n-aria-label="artMode.vinyl">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></svg>
-      <span>Đĩa quay</span>
+      <span data-i18n="artMode.vinyl">Đĩa quay</span>
     </button>
-    <button class="artModeBtn" type="button" data-art-mode="cover" aria-pressed="false" title="Bìa vuông — ảnh bìa tĩnh" aria-label="Bìa vuông">
+    <button class="artModeBtn" type="button" data-art-mode="cover" aria-pressed="false" title="Bìa vuông — ảnh bìa tĩnh" aria-label="Bìa vuông" data-i18n-title="artMode.coverTitle" data-i18n-aria-label="artMode.cover">
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-      <span>Bìa vuông</span>
+      <span data-i18n="artMode.cover">Bìa vuông</span>
     </button>
   </div>
 
@@ -1967,7 +1982,7 @@
 
   <div id="lyricsOverlay" class="glass">
     <div id="lyricsScroll"></div>
-    <div id="lyricsFoot"><span id="lyricsSrc"></span><button id="saveLyricsBtn" type="button">Lưu .lrc</button></div>
+    <div id="lyricsFoot"><span id="lyricsSrc"></span><button id="saveLyricsBtn" type="button" data-i18n="lyrics.saveLrc">Lưu .lrc</button></div>
   </div>
 
   <div id="info" class="glass">
@@ -1977,11 +1992,11 @@
         <div id="sub"></div>
       </div>
       <div id="cardActs">
-        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
-        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về"></button>
-        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
+        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài" data-i18n-title="player.fadeOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
+        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về" data-i18n-title="player.dlTitle"></button>
+        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist" data-i18n-title="ap.addButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích" data-i18n-title="fav.add"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
       </div>
     </div>
     <div id="seekRow">
@@ -1997,30 +2012,30 @@
     <div id="ctrlRow">
       <div id="badges"></div>
       <div class="ctlGroup">
-        <button id="btnShuffle" class="ctl" type="button" title="Phát ngẫu nhiên">
+        <button id="btnShuffle" class="ctl" type="button" title="Phát ngẫu nhiên" data-i18n-title="player.shuffle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.2c1.6 0 2.6.8 3.6 2.2l4.4 5.6c1 1.3 2 2.2 3.6 2.2H21M3 17h3.2c1.6 0 2.6-.8 3.6-2.2l.9-1.2M14.2 9.2c1-1.3 2-2.2 3.6-2.2H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button id="btnPrev" class="ctl" type="button" title="Bài trước">
+        <button id="btnPrev" class="ctl" type="button" title="Bài trước" data-i18n-title="player.prev">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M18.5 6.2v11.6c0 .8-.9 1.3-1.6.8L8.6 12.8a1 1 0 0 1 0-1.6l8.3-5.8c.7-.5 1.6 0 1.6.8z" fill="currentColor"/></svg>
         </button>
-        <button id="btnPlay" class="ctl" type="button" title="Phát / tạm dừng">
+        <button id="btnPlay" class="ctl" type="button" title="Phát / tạm dừng" data-i18n-title="player.playPause">
           <svg id="icoPlay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2c0 .8.9 1.3 1.6.9l10.2-6.6a1 1 0 0 0 0-1.8L9.6 4.5C8.9 4.1 8 4.6 8 5.4z" fill="currentColor"/></svg>
           <svg id="icoPause" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><rect x="6.5" y="5" width="4" height="14" rx="1.3" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.3" fill="currentColor"/></svg>
         </button>
-        <button id="btnNext" class="ctl" type="button" title="Bài kế">
+        <button id="btnNext" class="ctl" type="button" title="Bài kế" data-i18n-title="player.next">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5.5v13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M5.5 6.2v11.6c0 .8.9 1.3 1.6.8l8.3-5.8a1 1 0 0 0 0-1.6L7.1 5.4c-.7-.5-1.6 0-1.6.8z" fill="currentColor"/></svg>
         </button>
-        <button id="btnRepeat" class="ctl" type="button" title="Lặp lại">
+        <button id="btnRepeat" class="ctl" type="button" title="Lặp lại" data-i18n-title="player.repeat">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20 6.5l-3 3M20 6.5H8a4 4 0 0 0-4 4v1M7 20.5l-3-3 3-3M4 17.5h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span id="repeatBadge">1</span>
         </button>
       </div>
       <div class="volGroup">
-        <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng">
+        <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng" data-i18n-title="player.mute">
           <svg id="icoVol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <svg id="icoMuted" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
-        <div id="volTrack" title="Âm lượng">
+        <div id="volTrack" title="Âm lượng" data-i18n-title="player.volume">
           <div id="volBg"><div id="volFill"></div><div id="volThumb"></div></div>
         </div>
         <span id="volDb">0.0 dB</span>
@@ -2030,29 +2045,855 @@
   <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
   <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
   <div id="sleepPop" class="glass">
-    <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>Hẹn giờ tắt nhạc</div>
+    <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
     <div id="sleepRemain"></div>
     <div class="spChips">
-      <button class="spChip" type="button" data-min="15">15 phút</button>
-      <button class="spChip" type="button" data-min="30">30 phút</button>
-      <button class="spChip" type="button" data-min="60">1 tiếng</button>
-      <button class="spChip" type="button" data-min="180">3 tiếng</button>
-      <button class="spChip" type="button" data-min="300">5 tiếng</button>
-      <button class="spChip" type="button" data-min="360">6 tiếng</button>
+      <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
+      <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
+      <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
+      <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
+      <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
+      <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
     </div>
     <div class="spCustom">
-      <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" spellcheck="false" autocomplete="off">
-      <button id="sleepSet" type="button">Đặt</button>
+      <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
+      <button id="sleepSet" type="button" data-i18n="sleep.set">Đặt</button>
     </div>
-    <div id="sleepErr">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
-    <button id="sleepCancel" type="button">Hủy hẹn giờ</button>
+    <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
+    <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
   </div>
   <div id="state"></div>
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
 </div>
+<button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language">
+  <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langSep" aria-hidden="true">/</span><span class="langOpt" data-lang-opt="en">EN</span>
+</button>
 <div id="amvVersion" aria-hidden="true"></div>
-<div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true"></div>
+<div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
+<script>
+/* ======================= i18n: Tiếng Việt / English ======================= */
+(function () {
+  'use strict';
+  const LS_KEY = 'amv.lang.v1';
+  const DICT = {
+    vi: {
+      'lang.switchTitle': 'Chuyển sang English',
+      'lang.aria': 'Ngôn ngữ / Language',
+      'gallery.title': 'Ảnh trong album',
+      'gallery.err': 'Không tải được ảnh này',
+      'gallery.prev': 'Ảnh trước (←)',
+      'gallery.next': 'Ảnh sau (→)',
+      'tabs.playlist': 'Playlist',
+      'tabs.archive': 'Archive.org',
+      'tabs.downcode': 'Downcode & G-Drive',
+      'picker.choose': 'Chọn playlist',
+      'search.placeholder': 'Tìm bài hát, ca sĩ...',
+      'search.favPlaceholder': 'Tìm trong Yêu thích...',
+      'search.clear': 'Xoá tìm kiếm',
+      'filter.label': 'Lọc theo nguồn nhạc',
+      'filter.all': 'Tất cả',
+      'filter.allTitle': 'Tất cả nguồn nhạc',
+      'filter.fav': 'Yêu thích',
+      'filter.favTitle': 'Bài có trong Yêu thích',
+      'filter.local': 'Máy',
+      'filter.localTitle': 'File nhạc trên máy',
+      'filter.archive': 'Archive.org',
+      'filter.archiveTitle': 'Nhạc từ Archive.org',
+      'filter.downcode': 'Downcode',
+      'filter.downcodeTitle': 'Nhạc từ Downcode',
+      'cols.track': 'Bài hát',
+      'cols.bitrate': 'Bitrate',
+      'cols.time': 'Dài',
+      'empty.playlist': 'Playlist trống',
+      'empty.noTracks': 'Chưa có bài nào',
+      'empty.noSource': 'Không có bài nào trong nguồn này',
+      'empty.noMatch': 'Không tìm thấy bài nào khớp',
+      'playlist.floatTitle': 'Bấm để quay về bài đang phát',
+      'playlist.clearAll': 'Xóa hết',
+      'playlist.clearAllTitle': 'Xóa hết bài trong playlist',
+      'playlist.playing': 'Đang phát',
+      'playlist.jumpTitle': 'Cuộn tới bài đang phát',
+      'playlist.count': '{n} bài',
+      'playlist.count.one': '{n} bài',
+      'playlist.foot': '{shown} / {total} bài',
+      'common.durHours': '{h} giờ {m} phút',
+      'common.durMins': '{m} phút',
+      'plmenu.title': 'Thêm vào playlist',
+      'plmenu.all': 'Tất cả',
+      'plmenu.allTitle': 'Tất cả bài hát trong mọi playlist',
+      'plmenu.fav': 'Yêu thích',
+      'plmenu.favTitle': 'Danh sách bài hát yêu thích',
+      'plmenu.new': '+ Tạo playlist mới',
+      'plmenu.createPlaceholder': 'Tên playlist mới...',
+      'plmenu.renameTitle': 'Đổi tên playlist',
+      'plmenu.deleteTitle': 'Xóa playlist',
+      'plmenu.deleteArm': 'Xóa?',
+      'plmenu.deleteArmTitle': 'Bấm lần nữa để xóa playlist',
+      'common.close': 'Đóng',
+      'common.closeEsc': 'Đóng (Esc)',
+      'common.clear': 'Xoá',
+      'common.clearHistory': 'Xóa lịch sử',
+      'common.confirmClear': 'Xác nhận xóa?',
+      'common.create': 'Tạo',
+      'common.save': 'Lưu',
+      'common.items': '{n} mục',
+      'common.items.one': '{n} mục',
+      'common.tracks': '{n} bài',
+      'common.tracks.one': '{n} bài',
+      'common.download': 'Tải về',
+      'common.history': 'Lịch sử',
+      'plerr.nameRequired': 'Nhập tên playlist',
+      'plerr.nameReserved': 'Tên playlist không hợp lệ',
+      'plerr.nameTooLong': 'Tên playlist quá dài',
+      'plerr.nameExists': 'Tên playlist đã tồn tại',
+      'plerr.createFail': 'Không tạo được playlist',
+      'plerr.locked': 'Playlist đang bị khóa',
+      'plerr.renameFail': 'Không đổi tên được playlist',
+      'plerr.deleteFail': 'Không xóa được playlist',
+      'pl.toast.created': 'Đã tạo playlist "{name}"',
+      'pl.toast.renamed': 'Đã đổi tên thành "{name}"',
+      'pl.toast.deleted': 'Đã xóa playlist "{name}"',
+      'pl.toast.exists': 'Playlist "{name}" đã tồn tại',
+      'pl.toast.added': 'Đã thêm {n} bài vào "{name}"',
+      'pl.toast.added.one': 'Đã thêm {n} bài vào "{name}"',
+      'pl.toast.noItems': 'Không có bài nào để thêm',
+      'pl.toast.addFail': 'Không thêm được bài vào playlist',
+      'pl.toast.addError': 'Lỗi thêm vào playlist: {err}',
+      'pl.toast.addedItems': 'Đã thêm {n} mục vào playlist',
+      'pl.toast.addedItems.one': 'Đã thêm {n} mục vào playlist',
+      'pl.toast.addFileFail': 'Không thêm được file vào playlist',
+      'pl.toast.addFileError': 'Lỗi thêm file vào playlist',
+      'pl.toast.noPlaylist': 'Không tìm thấy playlist để thêm',
+      'pl.toast.removed': 'Đã xóa khỏi playlist{where}{title}',
+      'pl.toast.removeFail': 'Không xóa được bài khỏi playlist',
+      'pl.toast.cleared': 'Đã xóa hết {n} bài khỏi playlist',
+      'pl.toast.cleared.one': 'Đã xóa hết {n} bài khỏi playlist',
+      'pl.toast.reorderFail': 'Không sắp xếp được bài hát. Đã khôi phục thứ tự cũ.',
+      'pl.ctx.play': 'Phát bài này',
+      'pin.pin': 'Ghim lên thanh lọc',
+      'pin.unpin': 'Bỏ ghim',
+      'pin.pinnedTitle': 'Playlist đã ghim: {name}',
+      'pl.ctx.remove': 'Xóa khỏi playlist',
+      'pl.ctx.removeFrom': 'Xóa khỏi playlist “{name}”',
+      'ap.title': 'Thêm vào playlist',
+      'ap.newPlaceholder': '+ Tạo playlist mới...',
+      'ap.empty': 'Chưa có playlist',
+      'ap.loading': 'Đang tải...',
+      'ap.addButton': 'Thêm vào playlist',
+      'fav.title': 'Yêu thích',
+      'fav.clearAll': 'Xóa hết',
+      'fav.clearAllTitle': 'Xóa hết bài trong Yêu thích',
+      'fav.playAll': 'Phát tất cả',
+      'fav.playAllTitle': 'Phát tất cả bài yêu thích',
+      'fav.remove': 'Bỏ khỏi Yêu thích',
+      'fav.add': 'Thêm vào Yêu thích',
+      'fav.noMatch': 'Không tìm thấy bài nào khớp trong Yêu thích',
+      'fav.hint': 'Bấm ♥ ở bài đang phát hoặc trong danh sách để lưu vào Yêu thích',
+      'fav.toast.added': '♥ Đã thêm vào Yêu thích: {title}',
+      'fav.toast.removed': 'Đã bỏ khỏi Yêu thích: {title}',
+      'fav.toast.deleted': 'Đã xóa khỏi Yêu thích{title}',
+      'fav.toast.cleared': 'Đã xóa hết {n} bài khỏi Yêu thích',
+      'fav.toast.cleared.one': 'Đã xóa hết {n} bài khỏi Yêu thích',
+      'fav.toast.reordered': 'Đã sắp xếp lại Yêu thích',
+      'fav.toast.noPlaying': 'Chưa có bài nào đang phát',
+      'player.notPlaying': 'Không phát nhạc',
+      'player.paused': 'TẠM DỪNG',
+      'player.shuffle': 'Phát ngẫu nhiên',
+      'player.prev': 'Bài trước',
+      'player.next': 'Bài kế',
+      'player.playPause': 'Phát / tạm dừng',
+      'player.repeat': 'Lặp lại',
+      'player.repeatTrack': 'Lặp lại: một bài',
+      'player.repeatPlaylist': 'Lặp lại: cả playlist',
+      'player.repeatOff': 'Lặp lại: tắt',
+      'player.mute': 'Tắt / bật tiếng',
+      'player.volume': 'Âm lượng',
+      'player.muted': 'Tắt tiếng',
+      'player.fadeOn': 'Fade khi đổi bài: bật (bấm để tắt)',
+      'player.fadeOff': 'Fade khi đổi bài: tắt (bấm để bật)',
+      'player.fadeOnToast': 'Đã bật fade khi đổi bài',
+      'player.fadeOffToast': 'Đã tắt fade khi đổi bài',
+      'player.dlBusy': 'Đang tải{extra}',
+      'player.dlDoneTitle': 'Đã tải về ~/Music/Archive.org{rel}',
+      'player.dlErr': 'Tải lỗi — bấm để thử lại',
+      'player.dlTitle': 'Tải về',
+      'sleep.title': 'Hẹn giờ tắt nhạc',
+      'sleep.min15': '15 phút',
+      'sleep.min30': '30 phút',
+      'sleep.h1': '1 tiếng',
+      'sleep.h3': '3 tiếng',
+      'sleep.h5': '5 tiếng',
+      'sleep.h6': '6 tiếng',
+      'sleep.customPlaceholder': 'Số tiếng (vd: 1.5, 2)',
+      'sleep.set': 'Đặt',
+      'sleep.err': 'Nhập số tiếng hợp lệ, ví dụ 1.5',
+      'sleep.cancel': 'Hủy hẹn giờ',
+      'sleep.remain': 'Còn lại {t}',
+      'sleep.titleRemain': 'Hẹn giờ tắt nhạc — còn {t}',
+      'sleep.hours': '{n} tiếng',
+      'sleep.hours.one': '{n} tiếng',
+      'sleep.mins': '{n} phút',
+      'sleep.setToast': 'Hẹn giờ tắt nhạc sau {t}',
+      'sleep.firedToast': 'Đã tự động tắt nhạc theo hẹn giờ',
+      'sleep.clearToast': 'Đã hủy hẹn giờ',
+      'lyrics.toggle': 'Bật/tắt lời bài hát',
+      'lyrics.label': 'Lời',
+      'lyrics.empty': 'Chưa tìm thấy lời cho bài này',
+      'lyrics.emptySub': 'Đã kiểm tra file nhạc, thư mục chứa nhạc và LRCLIB online',
+      'lyrics.notPlaying': 'Không phát nhạc',
+      'lyrics.searching': 'Đang tìm lời bài hát...',
+      'lyrics.saveLrc': 'Lưu .lrc',
+      'lyrics.saveTxt': 'Lưu .txt',
+      'lyrics.saving': 'Đang lưu...',
+      'lyrics.saved': 'Đã lưu',
+      'lyrics.savedFile': 'Đã lưu file lời cùng thư mục',
+      'lyrics.saveErr': 'Lỗi lưu',
+      'lyrics.srcSynced': 'LRCLIB · đồng bộ',
+      'lyrics.srcPlain': 'LRCLIB · chưa đồng bộ',
+      'lyrics.srcFile': 'Từ file lời cùng thư mục',
+      'lyrics.srcTag': 'Từ tag trong file nhạc',
+      'artMode.aria': 'Kiểu hiển thị bìa đĩa',
+      'artMode.vinyl': 'Đĩa quay',
+      'artMode.vinylTitle': 'Đĩa quay — đĩa than có hiệu ứng quay',
+      'artMode.cover': 'Bìa vuông',
+      'artMode.coverTitle': 'Bìa vuông — ảnh bìa tĩnh',
+      'layout.splitter': 'Kéo để đổi độ rộng playlist',
+      'ia.tabSearch': 'Tìm kiếm',
+      'ia.searchPlaceholder': 'Tìm trên Archive.org hoặc dán link archive.org...',
+      'ia.quality': 'Chất lượng',
+      'ia.qualityAria': 'Chất lượng audio',
+      'ia.q.lossless': 'Lossless',
+      'ia.q.high': 'Cao',
+      'ia.q.light': 'Nhẹ',
+      'ia.q.losslessTitle': 'Ưu tiên FLAC / ALAC / WAV (mặc định)',
+      'ia.q.highTitle': 'Ưu tiên MP3 / AAC bitrate cao nhất',
+      'ia.q.lightTitle': 'Tiết kiệm dữ liệu: bản nhỏ nhất (64kbps, VBR…)',
+      'ia.playAll': 'Phát cả album',
+      'ia.addAll': '+ Thêm vào playlist...',
+      'ia.imgsTitle': 'Xem ảnh trong album',
+      'ia.photos': 'Ảnh',
+      'ia.photosCount': 'Ảnh ({n})',
+      'ia.photosCount.one': 'Ảnh ({n})',
+      'ia.photosTitleCount': 'Xem {n} ảnh trong album',
+      'ia.photosTitleCount.one': 'Xem {n} ảnh trong album',
+      'ia.foot': 'Nguồn: archive.org',
+      'ia.histSearch': 'Tìm trong lịch sử Archive.org...',
+      'ia.histFilterLabel': 'Lọc lịch sử Archive.org',
+      'ia.chip.viet': 'Nhạc Việt',
+      'ia.filter.cdTitle': 'Lọc bản CD / rip CD (kết hợp AND với Album nếu cùng bật)',
+      'ia.filter.albumTitle': 'Lọc album đầy đủ, ẩn single / speech / podcast / audiobook / radio (kết hợp AND với CD nếu cùng bật)',
+      'ia.homeMsg': 'Tìm nhạc trên Internet Archive, hoặc dán link archive.org/details/... để mở album.',
+      'ia.searching': 'Đang tìm “{q}” trên Archive.org...',
+      'ia.searchingFoot': 'Đang tìm...',
+      'ia.readFail': 'Không đọc được kết quả',
+      'ia.searchError': 'Lỗi tìm kiếm',
+      'ia.noResults': 'Không tìm thấy nhạc nào khớp với “{q}”',
+      'ia.zeroResults': '0 kết quả',
+      'ia.results': '{n} / {total} kết quả{extra}',
+      'ia.resultsFiltered': ' · lọc {label}',
+      'ia.noFilterMatch': 'Không có kết quả khớp bộ lọc {f} trong các kết quả đã tải. Bấm lại chip để tắt bộ lọc.',
+      'ia.loadMore': 'Xem thêm',
+      'ia.loadingList': 'Đang tải danh sách bài...',
+      'ia.loadingFoot': 'Đang tải {id}...',
+      'ia.loading': 'Đang tải...',
+      'ia.itemNotFound': 'Không tìm thấy mục “{id}” trên Archive.org',
+      'ia.notFoundFoot': 'Không tìm thấy',
+      'ia.singleFormatTitle': 'Album chỉ có một định dạng ({fmts}) — dùng định dạng này cho mọi mức chất lượng',
+      'ia.qualityTitle': 'Chất lượng: {q}',
+      'ia.singleFormatSuffix': ' · chỉ 1 định dạng',
+      'ia.notAudio': 'Mục này không phải audio ({type})',
+      'ia.noPlayable': 'Mục này không có file nhạc phát được',
+      'ia.missingFile': 'Không thấy file “{file}” trong album này',
+      'ia.itemFoot': '{n} bài · phát trực tiếp qua foobar2000',
+      'ia.itemFoot.one': '{n} bài · phát trực tiếp qua foobar2000',
+      'ia.addingFoot': 'Đang thêm {n} bài vào playlist “{name}”...',
+      'ia.addingFoot.one': 'Đang thêm {n} bài vào playlist “{name}”...',
+      'ia.adding': 'Đang thêm...',
+      'ia.createPlFail': 'Không tạo được playlist “{name}”',
+      'ia.addNonePl': 'Không thêm được bài nào vào playlist “{name}”',
+      'ia.addedPl': 'Đã thêm {n} bài vào playlist “{name}”',
+      'ia.addedPl.one': 'Đã thêm {n} bài vào playlist “{name}”',
+      'ia.addedDone': 'Đã thêm ✓',
+      'ia.addPlError': 'Lỗi thêm vào playlist “{name}”: {err}',
+      'ia.preparing': 'Đang chuẩn bị: {title}',
+      'ia.playingNow': 'Đang phát: {title}',
+      'ia.back': '← Kết quả',
+      'ia.networkError': 'Không kết nối được archive.org',
+      'ia.httpError': 'archive.org trả về mã {status}',
+      'ia.badData': 'Dữ liệu archive.org không hợp lệ',
+      'common.bridgeMissing': 'Không có kết nối foobar2000',
+      'common.bridgeEmpty': 'Không có phản hồi từ foobar2000',
+      'common.bridgeError': 'Lỗi từ foobar2000',
+      'dc.statusMissing': 'Không đọc được trạng thái tải: file trạng thái chưa xuất hiện',
+      'ia.openAlbumTitle': 'Mở album trên Archive.org',
+      'dc.tabMain': 'Tải mã & Link',
+      'dc.placeholder': 'Nhập mã (4078-8734) hoặc dán link Drive...',
+      'dc.submit': 'Xem nội dung',
+      'dc.hint': 'Nhập mã code để lấy link',
+      'dc.homeHint': 'Nhập mã code (ví dụ <b>4078-8734</b>) rồi bấm <b>Xem nội dung</b> để giải mã link.',
+      'dc.playAll': 'Phát tất cả',
+      'dc.downloadAll': '↓ Tải về',
+      'dc.histSearch': 'Tìm trong lịch sử (tên album, mã, link)...',
+      'dc.codeInvalid': 'Mã code hoặc link không hợp lệ',
+      'dc.processing': 'Đang xử lý link…',
+      'dc.decoding': 'Đang giải mã…',
+      'dc.decodingCode': 'Đang giải mã {code}…',
+      'dc.processed': 'Đã xử lý link',
+      'dc.decodedCode': 'Đã giải mã {code}',
+      'dc.processFail': 'Không xử lý được link',
+      'dc.decodeFail': 'Không giải mã được mã code',
+      'dc.textContent': 'Nội dung văn bản từ Downcode',
+      'dc.linkExpired': 'Link đã hết hạn hoặc không tồn tại',
+      'dc.linkPassword': 'Link có mật khẩu, chưa hỗ trợ',
+      'dc.unknownErr': 'Lỗi không xác định',
+      'dc.openedArchive': 'Đã mở album Archive.org từ Downcode',
+      'dc.openedArchiveLink': 'Đã mở link Archive.org',
+      'dc.readingList': 'Đang đọc danh sách…',
+      'dc.readListFail': 'Không đọc được danh sách file',
+      'dc.readResultFail': 'Không đọc được kết quả giải mã: {detail}',
+      'dc.invalidResponse': 'Phản hồi không hợp lệ: {detail}',
+      'dc.unzipFail': 'Không giải nén được file',
+      'dc.thisHost': 'host này',
+      'dc.noPlayable': 'Không có file nhạc phát được',
+      'dc.noPlayableInLink': 'Không có file nhạc phát được trong link này.',
+      'dc.selectTrack': '{n} bài · chọn bài để nghe',
+      'dc.selectTrack.one': '{n} bài · chọn bài để nghe',
+      'dc.unsupportedHost': 'Chưa hỗ trợ tải trực tiếp từ {host}. Bạn có thể mở link để tải thủ công.',
+      'dc.unsupportedFoot': 'Chưa hỗ trợ tải trực tiếp từ {host}',
+      'dc.downloadingZip': 'Đang tải file nén…',
+      'dc.extractingZip': 'Đang giải nén file nén…',
+      'dc.downloadingZipPct': 'Đang tải file nén{pct}',
+      'dc.downloadingPct': 'Đang tải {pct}% · {title}',
+      'dc.downloadingPctShort': 'Đang tải {pct}%',
+      'dc.playingNow': 'Đang phát: {title}',
+      'dc.preparing': 'Đang chuẩn bị: {title}',
+      'dc.streamFail': 'Không phát được stream Downcode',
+      'dc.fileFail': 'Không phát được file Downcode',
+      'dc.dlFail': 'Không tải được: {what}',
+      'dc.dlTrackFail': 'Không tải được bài Downcode',
+      'dc.dlErrEmpty': 'File tải về rỗng',
+      'dc.dlErrFail': 'Tải file thất bại',
+      'dc.dlErrLong': 'Tải quá lâu',
+      'dc.dlErrDetail': 'Tải file thất bại: {err}',
+      'dc.adding': 'Đang thêm...',
+      'dc.addLoadingTracks': 'Đang tải {n} bài để thêm vào playlist…',
+      'dc.addLoadingTracks.one': 'Đang tải {n} bài để thêm vào playlist…',
+      'dc.addProgress': 'Đang thêm {done}/{total}',
+      'dc.addProgressFoot': 'Đang tải {done}/{total} bài…',
+      'dc.addNoTracks': 'Không tải được bài nào để thêm',
+      'dc.addCreateFail': 'Không tạo được playlist “{name}”',
+      'dc.addNone': 'Không thêm được bài nào vào playlist',
+      'dc.added': 'Đã thêm {n} bài vào playlist “{name}”',
+      'dc.added.one': 'Đã thêm {n} bài vào playlist “{name}”',
+      'dc.addedDone': 'Đã thêm ✓',
+      'dc.addError': 'Lỗi thêm vào playlist Downcode',
+      'dc.saveBusy': 'Đang tải...',
+      'dc.savePreparing': 'Đang chuẩn bị tải về…',
+      'dc.saveProgress': 'Đang tải {done}/{total}',
+      'dc.saveProgressFoot': 'Đang tải {done}/{total} file…',
+      'dc.saveNoFiles': 'Không có file nào để lưu',
+      'dc.savedTo': 'Đã lưu vào ~/Music/Downcode/{dir}',
+      'dc.saveFail': 'Không lưu được vào ~/Music/Downcode',
+      'dc.saveError': 'Lỗi lưu file Downcode',
+      'dc.savedDone': 'Đã lưu ✓',
+      'dc.dlNoTracks': 'Không tải được bài nào để thêm',
+      'dl.showInFinder': 'Hiện trong Finder',
+      'dl.savedFromBuf': 'Đã lưu từ bộ đệm: {path}',
+      'dl.downloading': 'Đang tải: {title}',
+      'dl.alreadyExists': 'Đã có sẵn: {path}',
+      'dl.downloaded': 'Đã tải về: {path}',
+      'dl.openedInBrowser': 'Đã mở link tải trong trình duyệt (lưu vào ~/Downloads)',
+      'dl.notDirect': 'Không tải trực tiếp được',
+      'dl.directFail': 'Tải trực tiếp thất bại',
+      'dl.writeFail': 'Không ghi được vào ~/Music/Archive.org',
+      'buf.bufferingPct': 'Đang đệm {pct}%',
+      'buf.buffering': 'Đang đệm',
+      'buf.cached': 'Đã cache',
+      'buf.downloadingPct': 'Đang tải {pct}%',
+      'buf.downloading': 'Đang tải',
+      'buf.bufferingEllipsis': 'Đang đệm…',
+      'buf.loadingEllipsis': 'Đang tải…',
+      'buf.bufferedTitle': 'Đã buffer sẵn',
+      'buf.preBuffering': 'Đang buffer trước… {txt}',
+      'buf.losslessTitle': 'Đang phát bản Lossless từ bộ đệm trên máy',
+      'buf.highTitle': 'Đang phát bản chất lượng Cao từ bộ đệm trên máy',
+      'buf.localTitle': 'Đang phát từ bộ đệm trên máy',
+      'buf.streamTitle': 'Đang phát progressive stream + đệm nền',
+      'buf.preCountTitle': 'Đã buffer trước {ready}/{total} bài liền kề',
+      'buf.loadingQuality': '⏳ Đang tải {q}…',
+      'buf.lightFirstTitle': 'Đang phát bản nhẹ trước, sẽ chuyển mượt sang {q} khi tải xong',
+      'buf.playFail': 'Không phát được file đệm',
+      'buf.fallbackRemote': 'Không tải được bộ đệm, mở trực tiếp link Archive.org',
+      'history.keyword': 'Từ khóa',
+      'history.keywordTitle': 'Từ khóa tìm kiếm',
+      'history.keywordPrefix': 'Từ khóa: "{q}"',
+      'history.codePrefix': 'Mã: {code}',
+      'history.resultCount': '{n} kết quả',
+      'history.resultCount.one': '{n} kết quả',
+      'history.search': 'Tìm kiếm',
+      'history.noMatch': 'Không có mục nào khớp với bộ lọc.',
+      'history.dcEmpty': 'Chưa có lịch sử Downcode hoặc link nào.',
+      'history.iaEmpty': 'Chưa có lịch sử Archive.org nào.',
+      'history.delTitle': 'Xóa mục này',
+      'history.delAria': 'Xóa mục này khỏi lịch sử',
+      'ota.reload': 'Tải lại',
+      'ota.close': 'Đóng',
+      'ota.updated': 'Đã tải bản cập nhật mới{ver}'
+    },
+    en: {
+      'lang.switchTitle': 'Switch to Vietnamese (Tiếng Việt)',
+      'lang.aria': 'Language',
+      'gallery.title': 'Album photos',
+      'gallery.err': 'Could not load this image',
+      'gallery.prev': 'Previous image (←)',
+      'gallery.next': 'Next image (→)',
+      'tabs.playlist': 'Playlist',
+      'tabs.archive': 'Archive.org',
+      'tabs.downcode': 'Downcode & G-Drive',
+      'picker.choose': 'Choose playlist',
+      'search.placeholder': 'Search songs, artists...',
+      'search.favPlaceholder': 'Search favorites...',
+      'search.clear': 'Clear search',
+      'filter.label': 'Filter by music source',
+      'filter.all': 'All',
+      'filter.allTitle': 'All music sources',
+      'filter.fav': 'Favorites',
+      'filter.favTitle': 'Tracks in Favorites',
+      'filter.local': 'Local',
+      'filter.localTitle': 'Local audio files',
+      'filter.archive': 'Archive.org',
+      'filter.archiveTitle': 'Music from Archive.org',
+      'filter.downcode': 'Downcode',
+      'filter.downcodeTitle': 'Music from Downcode',
+      'cols.track': 'Track',
+      'cols.bitrate': 'Bitrate',
+      'cols.time': 'Time',
+      'empty.playlist': 'Playlist is empty',
+      'empty.noTracks': 'No tracks yet',
+      'empty.noSource': 'No tracks in this source',
+      'empty.noMatch': 'No matching tracks found',
+      'playlist.floatTitle': 'Click to return to the playing track',
+      'playlist.clearAll': 'Clear all',
+      'playlist.clearAllTitle': 'Delete all tracks in the playlist',
+      'playlist.playing': 'Now playing',
+      'playlist.jumpTitle': 'Scroll to the playing track',
+      'playlist.count': '{n} tracks',
+      'playlist.count.one': '{n} track',
+      'playlist.foot': '{shown} / {total} tracks',
+      'common.durHours': '{h} hr {m} min',
+      'common.durMins': '{m} min',
+      'plmenu.title': 'Add to playlist',
+      'plmenu.all': 'All',
+      'plmenu.allTitle': 'All tracks across every playlist',
+      'plmenu.fav': 'Favorites',
+      'plmenu.favTitle': 'Favorite tracks',
+      'plmenu.new': '+ New playlist',
+      'plmenu.createPlaceholder': 'New playlist name...',
+      'plmenu.renameTitle': 'Rename playlist',
+      'plmenu.deleteTitle': 'Delete playlist',
+      'plmenu.deleteArm': 'Delete?',
+      'plmenu.deleteArmTitle': 'Click again to delete the playlist',
+      'common.close': 'Close',
+      'common.closeEsc': 'Close (Esc)',
+      'common.clear': 'Clear',
+      'common.clearHistory': 'Clear history',
+      'common.confirmClear': 'Confirm delete?',
+      'common.create': 'Create',
+      'common.save': 'Save',
+      'common.items': '{n} items',
+      'common.items.one': '{n} item',
+      'common.tracks': '{n} tracks',
+      'common.tracks.one': '{n} track',
+      'common.download': 'Download',
+      'common.history': 'History',
+      'plerr.nameRequired': 'Enter a playlist name',
+      'plerr.nameReserved': 'Invalid playlist name',
+      'plerr.nameTooLong': 'Playlist name is too long',
+      'plerr.nameExists': 'Playlist name already exists',
+      'plerr.createFail': 'Could not create playlist',
+      'plerr.locked': 'Playlist is locked',
+      'plerr.renameFail': 'Could not rename playlist',
+      'plerr.deleteFail': 'Could not delete playlist',
+      'pl.toast.created': 'Created playlist "{name}"',
+      'pl.toast.renamed': 'Renamed to "{name}"',
+      'pl.toast.deleted': 'Deleted playlist "{name}"',
+      'pl.toast.exists': 'Playlist "{name}" already exists',
+      'pl.toast.added': 'Added {n} tracks to "{name}"',
+      'pl.toast.added.one': 'Added {n} track to "{name}"',
+      'pl.toast.noItems': 'No tracks to add',
+      'pl.toast.addFail': 'Could not add tracks to the playlist',
+      'pl.toast.addError': 'Error adding to playlist: {err}',
+      'pl.toast.addedItems': 'Added {n} items to the playlist',
+      'pl.toast.addedItems.one': 'Added {n} item to the playlist',
+      'pl.toast.addFileFail': 'Could not add files to the playlist',
+      'pl.toast.addFileError': 'Error adding files to the playlist',
+      'pl.toast.noPlaylist': 'No playlist found to add to',
+      'pl.toast.removed': 'Removed from playlist{where}{title}',
+      'pl.toast.removeFail': 'Could not remove the track from the playlist',
+      'pl.toast.cleared': 'Cleared {n} tracks from the playlist',
+      'pl.toast.cleared.one': 'Cleared {n} track from the playlist',
+      'pl.toast.reorderFail': 'Could not reorder tracks. Restored the previous order.',
+      'pl.ctx.play': 'Play this track',
+      'pin.pin': 'Pin to filter bar',
+      'pin.unpin': 'Unpin',
+      'pin.pinnedTitle': 'Pinned playlist: {name}',
+      'pl.ctx.remove': 'Remove from playlist',
+      'pl.ctx.removeFrom': 'Remove from playlist “{name}”',
+      'ap.title': 'Add to playlist',
+      'ap.newPlaceholder': '+ New playlist...',
+      'ap.empty': 'No playlists yet',
+      'ap.loading': 'Loading...',
+      'ap.addButton': 'Add to playlist',
+      'fav.title': 'Favorites',
+      'fav.clearAll': 'Clear all',
+      'fav.clearAllTitle': 'Delete all favorite tracks',
+      'fav.playAll': 'Play all',
+      'fav.playAllTitle': 'Play all favorites',
+      'fav.remove': 'Remove from Favorites',
+      'fav.add': 'Add to Favorites',
+      'fav.noMatch': 'No matching tracks in Favorites',
+      'fav.hint': 'Press ♥ on the playing track or in the list to save it to Favorites',
+      'fav.toast.added': '♥ Added to Favorites: {title}',
+      'fav.toast.removed': 'Removed from Favorites: {title}',
+      'fav.toast.deleted': 'Removed from Favorites{title}',
+      'fav.toast.cleared': 'Cleared {n} tracks from Favorites',
+      'fav.toast.cleared.one': 'Cleared {n} track from Favorites',
+      'fav.toast.reordered': 'Reordered Favorites',
+      'fav.toast.noPlaying': 'Nothing is playing',
+      'player.notPlaying': 'Nothing playing',
+      'player.paused': 'PAUSED',
+      'player.shuffle': 'Shuffle',
+      'player.prev': 'Previous track',
+      'player.next': 'Next track',
+      'player.playPause': 'Play / pause',
+      'player.repeat': 'Repeat',
+      'player.repeatTrack': 'Repeat: one track',
+      'player.repeatPlaylist': 'Repeat: whole playlist',
+      'player.repeatOff': 'Repeat: off',
+      'player.mute': 'Mute / unmute',
+      'player.volume': 'Volume',
+      'player.muted': 'Muted',
+      'player.fadeOn': 'Fade on track change: on (click to turn off)',
+      'player.fadeOff': 'Fade on track change: off (click to turn on)',
+      'player.fadeOnToast': 'Track-change fade turned on',
+      'player.fadeOffToast': 'Track-change fade turned off',
+      'player.dlBusy': 'Downloading{extra}',
+      'player.dlDoneTitle': 'Downloaded to ~/Music/Archive.org{rel}',
+      'player.dlErr': 'Download failed — click to retry',
+      'player.dlTitle': 'Download',
+      'sleep.title': 'Sleep timer',
+      'sleep.min15': '15 min',
+      'sleep.min30': '30 min',
+      'sleep.h1': '1 hour',
+      'sleep.h3': '3 hours',
+      'sleep.h5': '5 hours',
+      'sleep.h6': '6 hours',
+      'sleep.customPlaceholder': 'Hours (e.g. 1.5, 2)',
+      'sleep.set': 'Set',
+      'sleep.err': 'Enter a valid number of hours, e.g. 1.5',
+      'sleep.cancel': 'Cancel timer',
+      'sleep.remain': 'Remaining {t}',
+      'sleep.titleRemain': 'Sleep timer — {t} left',
+      'sleep.hours': '{n} hours',
+      'sleep.hours.one': '{n} hour',
+      'sleep.mins': '{n} min',
+      'sleep.setToast': 'Sleep timer set for {t}',
+      'sleep.firedToast': 'Music stopped automatically by the sleep timer',
+      'sleep.clearToast': 'Sleep timer cancelled',
+      'lyrics.toggle': 'Toggle lyrics',
+      'lyrics.label': 'Lyrics',
+      'lyrics.empty': 'No lyrics found for this track',
+      'lyrics.emptySub': 'Checked the audio file, its folder, and LRCLIB online',
+      'lyrics.notPlaying': 'Nothing playing',
+      'lyrics.searching': 'Searching for lyrics...',
+      'lyrics.saveLrc': 'Save .lrc',
+      'lyrics.saveTxt': 'Save .txt',
+      'lyrics.saving': 'Saving...',
+      'lyrics.saved': 'Saved',
+      'lyrics.savedFile': 'Saved lyrics file next to the track',
+      'lyrics.saveErr': 'Save failed',
+      'lyrics.srcSynced': 'LRCLIB · synced',
+      'lyrics.srcPlain': 'LRCLIB · unsynced',
+      'lyrics.srcFile': 'From sidecar lyrics file',
+      'lyrics.srcTag': 'From audio file tags',
+      'artMode.aria': 'Cover display mode',
+      'artMode.vinyl': 'Vinyl',
+      'artMode.vinylTitle': 'Spinning vinyl — vinyl disc with rotation effect',
+      'artMode.cover': 'Square cover',
+      'artMode.coverTitle': 'Square cover — static album art',
+      'layout.splitter': 'Drag to resize the playlist',
+      'ia.tabSearch': 'Search',
+      'ia.searchPlaceholder': 'Search Archive.org or paste an archive.org link...',
+      'ia.quality': 'Quality',
+      'ia.qualityAria': 'Audio quality',
+      'ia.q.lossless': 'Lossless',
+      'ia.q.high': 'High',
+      'ia.q.light': 'Light',
+      'ia.q.losslessTitle': 'Prefer FLAC / ALAC / WAV (default)',
+      'ia.q.highTitle': 'Prefer the highest-bitrate MP3 / AAC',
+      'ia.q.lightTitle': 'Save data: smallest file (64kbps, VBR…)',
+      'ia.playAll': 'Play album',
+      'ia.addAll': '+ Add to playlist...',
+      'ia.imgsTitle': 'View album photos',
+      'ia.photos': 'Photos',
+      'ia.photosCount': 'Photos ({n})',
+      'ia.photosCount.one': 'Photo ({n})',
+      'ia.photosTitleCount': 'View {n} album photos',
+      'ia.photosTitleCount.one': 'View {n} album photo',
+      'ia.foot': 'Source: archive.org',
+      'ia.histSearch': 'Search Archive.org history...',
+      'ia.histFilterLabel': 'Filter Archive.org history',
+      'ia.chip.viet': 'Vietnamese music',
+      'ia.filter.cdTitle': 'Filter CD / CD-rip releases (AND with Album when both are on)',
+      'ia.filter.albumTitle': 'Filter full albums, hide single / speech / podcast / audiobook / radio (AND with CD when both are on)',
+      'ia.homeMsg': 'Search Internet Archive, or paste an archive.org/details/... link to open an album.',
+      'ia.searching': 'Searching Archive.org for “{q}”...',
+      'ia.searchingFoot': 'Searching...',
+      'ia.readFail': 'Could not read results',
+      'ia.searchError': 'Search error',
+      'ia.noResults': 'No music found matching “{q}”',
+      'ia.zeroResults': '0 results',
+      'ia.results': '{n} / {total} results{extra}',
+      'ia.resultsFiltered': ' · filtered by {label}',
+      'ia.noFilterMatch': 'No results match the {f} filter in the loaded results. Click the chip again to turn the filter off.',
+      'ia.loadMore': 'Load more',
+      'ia.loadingList': 'Loading track list...',
+      'ia.loadingFoot': 'Loading {id}...',
+      'ia.loading': 'Loading...',
+      'ia.itemNotFound': 'Item “{id}” not found on Archive.org',
+      'ia.notFoundFoot': 'Not found',
+      'ia.singleFormatTitle': 'Album has a single format ({fmts}) — it is used for every quality level',
+      'ia.qualityTitle': 'Quality: {q}',
+      'ia.singleFormatSuffix': ' · single format only',
+      'ia.notAudio': 'This item is not audio ({type})',
+      'ia.noPlayable': 'This item has no playable audio files',
+      'ia.missingFile': 'File “{file}” not found in this album',
+      'ia.itemFoot': '{n} tracks · streaming via foobar2000',
+      'ia.itemFoot.one': '{n} track · streaming via foobar2000',
+      'ia.addingFoot': 'Adding {n} tracks to playlist “{name}”...',
+      'ia.addingFoot.one': 'Adding {n} track to playlist “{name}”...',
+      'ia.adding': 'Adding...',
+      'ia.createPlFail': 'Could not create playlist “{name}”',
+      'ia.addNonePl': 'No tracks were added to playlist “{name}”',
+      'ia.addedPl': 'Added {n} tracks to playlist “{name}”',
+      'ia.addedPl.one': 'Added {n} track to playlist “{name}”',
+      'ia.addedDone': 'Added ✓',
+      'ia.addPlError': 'Error adding to playlist “{name}”: {err}',
+      'ia.preparing': 'Preparing: {title}',
+      'ia.playingNow': 'Playing: {title}',
+      'ia.back': '← Results',
+      'ia.networkError': 'Could not connect to archive.org',
+      'ia.httpError': 'archive.org returned status {status}',
+      'ia.badData': 'Invalid archive.org data',
+      'common.bridgeMissing': 'No foobar2000 connection',
+      'common.bridgeEmpty': 'No response from foobar2000',
+      'common.bridgeError': 'foobar2000 error',
+      'dc.statusMissing': 'Could not read download status: status file did not appear',
+      'ia.openAlbumTitle': 'Open album on Archive.org',
+      'dc.tabMain': 'Codes & Links',
+      'dc.placeholder': 'Enter a code (4078-8734) or paste a Drive link...',
+      'dc.submit': 'View content',
+      'dc.hint': 'Enter a code to get links',
+      'dc.homeHint': 'Enter a code (e.g. <b>4078-8734</b>) then press <b>View content</b> to decode the link.',
+      'dc.playAll': 'Play all',
+      'dc.downloadAll': '↓ Download',
+      'dc.histSearch': 'Search history (album name, code, link)...',
+      'dc.codeInvalid': 'Invalid code or link',
+      'dc.processing': 'Processing link…',
+      'dc.decoding': 'Decoding…',
+      'dc.decodingCode': 'Decoding {code}…',
+      'dc.processed': 'Link processed',
+      'dc.decodedCode': 'Decoded {code}',
+      'dc.processFail': 'Could not process the link',
+      'dc.decodeFail': 'Could not decode the code',
+      'dc.textContent': 'Text content from Downcode',
+      'dc.linkExpired': 'Link expired or does not exist',
+      'dc.linkPassword': 'Password-protected link, not supported yet',
+      'dc.unknownErr': 'Unknown error',
+      'dc.openedArchive': 'Opened Archive.org album from Downcode',
+      'dc.openedArchiveLink': 'Opened Archive.org link',
+      'dc.readingList': 'Reading file list…',
+      'dc.readListFail': 'Could not read the file list',
+      'dc.readResultFail': 'Could not read decoded result: {detail}',
+      'dc.invalidResponse': 'Invalid response: {detail}',
+      'dc.unzipFail': 'Could not extract the archive',
+      'dc.thisHost': 'this host',
+      'dc.noPlayable': 'No playable audio files',
+      'dc.noPlayableInLink': 'No playable audio files in this link.',
+      'dc.selectTrack': '{n} tracks · select a track to listen',
+      'dc.selectTrack.one': '{n} track · select a track to listen',
+      'dc.unsupportedHost': 'Direct download from {host} is not supported yet. You can open the link to download manually.',
+      'dc.unsupportedFoot': 'Direct download from {host} is not supported yet',
+      'dc.downloadingZip': 'Downloading archive…',
+      'dc.extractingZip': 'Extracting archive…',
+      'dc.downloadingZipPct': 'Downloading archive{pct}',
+      'dc.downloadingPct': 'Downloading {pct}% · {title}',
+      'dc.downloadingPctShort': 'Downloading {pct}%',
+      'dc.playingNow': 'Playing: {title}',
+      'dc.preparing': 'Preparing: {title}',
+      'dc.streamFail': 'Could not play the Downcode stream',
+      'dc.fileFail': 'Could not play the Downcode file',
+      'dc.dlFail': 'Could not download: {what}',
+      'dc.dlTrackFail': 'Could not download the Downcode track',
+      'dc.dlErrEmpty': 'Downloaded file is empty',
+      'dc.dlErrFail': 'File download failed',
+      'dc.dlErrLong': 'Download timed out',
+      'dc.dlErrDetail': 'File download failed: {err}',
+      'dc.adding': 'Adding...',
+      'dc.addLoadingTracks': 'Downloading {n} tracks to add to the playlist…',
+      'dc.addLoadingTracks.one': 'Downloading {n} track to add to the playlist…',
+      'dc.addProgress': 'Adding {done}/{total}',
+      'dc.addProgressFoot': 'Downloading {done}/{total} tracks…',
+      'dc.addNoTracks': 'No tracks could be downloaded to add',
+      'dc.addCreateFail': 'Could not create playlist “{name}”',
+      'dc.addNone': 'No tracks were added to the playlist',
+      'dc.added': 'Added {n} tracks to playlist “{name}”',
+      'dc.added.one': 'Added {n} track to playlist “{name}”',
+      'dc.addedDone': 'Added ✓',
+      'dc.addError': 'Error adding to Downcode playlist',
+      'dc.saveBusy': 'Downloading...',
+      'dc.savePreparing': 'Preparing download…',
+      'dc.saveProgress': 'Downloading {done}/{total}',
+      'dc.saveProgressFoot': 'Downloading {done}/{total} files…',
+      'dc.saveNoFiles': 'No files to save',
+      'dc.savedTo': 'Saved to ~/Music/Downcode/{dir}',
+      'dc.saveFail': 'Could not save to ~/Music/Downcode',
+      'dc.saveError': 'Error saving Downcode file',
+      'dc.savedDone': 'Saved ✓',
+      'dc.dlNoTracks': 'No tracks could be downloaded to add',
+      'dl.showInFinder': 'Show in Finder',
+      'dl.savedFromBuf': 'Saved from buffer: {path}',
+      'dl.downloading': 'Downloading: {title}',
+      'dl.alreadyExists': 'Already exists: {path}',
+      'dl.downloaded': 'Downloaded: {path}',
+      'dl.openedInBrowser': 'Opened the download link in the browser (saved to ~/Downloads)',
+      'dl.notDirect': 'Could not download directly',
+      'dl.directFail': 'Direct download failed',
+      'dl.writeFail': 'Could not write to ~/Music/Archive.org',
+      'buf.bufferingPct': 'Buffering {pct}%',
+      'buf.buffering': 'Buffering',
+      'buf.cached': 'Cached',
+      'buf.downloadingPct': 'Downloading {pct}%',
+      'buf.downloading': 'Downloading',
+      'buf.bufferingEllipsis': 'Buffering…',
+      'buf.loadingEllipsis': 'Loading…',
+      'buf.bufferedTitle': 'Buffered',
+      'buf.preBuffering': 'Pre-buffering… {txt}',
+      'buf.losslessTitle': 'Playing the Lossless version from the local buffer',
+      'buf.highTitle': 'Playing the High quality version from the local buffer',
+      'buf.localTitle': 'Playing from the local buffer',
+      'buf.streamTitle': 'Playing progressive stream + pre-buffering in the background',
+      'buf.preCountTitle': 'Pre-buffered {ready}/{total} adjacent tracks',
+      'buf.loadingQuality': '⏳ Loading {q}…',
+      'buf.lightFirstTitle': 'Playing the light version first; will switch smoothly to {q} when loaded',
+      'buf.playFail': 'Could not play the buffered file',
+      'buf.fallbackRemote': 'Could not load the buffer; opening the Archive.org link directly',
+      'history.keyword': 'Keyword',
+      'history.keywordTitle': 'Search keyword',
+      'history.keywordPrefix': 'Keyword: "{q}"',
+      'history.codePrefix': 'Code: {code}',
+      'history.resultCount': '{n} results',
+      'history.resultCount.one': '{n} result',
+      'history.search': 'Search',
+      'history.noMatch': 'No items match the filter.',
+      'history.dcEmpty': 'No Downcode or link history yet.',
+      'history.iaEmpty': 'No Archive.org history yet.',
+      'history.delTitle': 'Delete this item',
+      'history.delAria': 'Delete this item from history',
+      'ota.reload': 'Reload',
+      'ota.close': 'Close',
+      'ota.updated': 'New update downloaded{ver}'
+    }
+  };
+  let lang = 'vi';
+  try { lang = localStorage.getItem(LS_KEY) === 'en' ? 'en' : 'vi'; } catch (e) { lang = 'vi'; }
+
+  function t(key, vars) {
+    const table = DICT[lang] || DICT.vi;
+    let lookup = key;
+    if (vars && Number(vars.n) === 1 && Object.prototype.hasOwnProperty.call(table, key + '.one')) lookup = key + '.one';
+    let s = Object.prototype.hasOwnProperty.call(table, lookup) ? table[lookup]
+      : (Object.prototype.hasOwnProperty.call(DICT.vi, lookup) ? DICT.vi[lookup] : String(key));
+    if (vars && typeof vars === 'object') {
+      s = String(s).replace(/\{(\w+)\}/g, function (m, k) {
+        return Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m;
+      });
+    }
+    return s;
+  }
+
+  function positionLangSwitch() {
+    const sw = document.getElementById('langSwitch');
+    const bg = document.getElementById('amvVersion');
+    if (!sw) return;
+    let w = 0;
+    try { w = bg ? (bg.getBoundingClientRect().width || 0) : 0; } catch (e) { w = 0; }
+    if (w > 0) sw.style.right = Math.round(10 + w + 7) + 'px';
+  }
+
+  function applyStatic() {
+    document.documentElement.setAttribute('lang', lang);
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      el.textContent = t(el.getAttribute('data-i18n'));
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+      el.innerHTML = t(el.getAttribute('data-i18n-html'));
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
+      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (el) {
+      el.setAttribute('title', t(el.getAttribute('data-i18n-title')));
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(function (el) {
+      el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
+    });
+    const sw = document.getElementById('langSwitch');
+    if (sw) {
+      sw.setAttribute('title', t('lang.switchTitle'));
+      sw.setAttribute('aria-label', t('lang.aria'));
+      sw.setAttribute('aria-pressed', lang === 'en' ? 'true' : 'false');
+      for (const opt of sw.querySelectorAll('[data-lang-opt]')) {
+        opt.classList.toggle('on', opt.getAttribute('data-lang-opt') === lang);
+      }
+    }
+    positionLangSwitch();
+  }
+
+  function setLang(next) {
+    const n = next === 'en' ? 'en' : 'vi';
+    lang = n;
+    try { localStorage.setItem(LS_KEY, lang); } catch (e) {}
+    applyStatic();
+    try {
+      document.dispatchEvent(new CustomEvent('amv-lang-change', { detail: { lang: lang } }));
+    } catch (e) {
+      try { document.dispatchEvent(new Event('amv-lang-change')); } catch (e2) {}
+    }
+    return lang;
+  }
+
+  function toggleLang() { return setLang(lang === 'vi' ? 'en' : 'vi'); }
+
+  window.__amvLang = {
+    get: function () { return lang; },
+    set: function (next) { return setLang(next); },
+    toggle: function () { return toggleLang(); },
+    t: function (key, vars) { return t(key, vars); },
+  };
+
+  const sw = document.getElementById('langSwitch');
+  if (sw) sw.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleLang(); });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyStatic);
+  else applyStatic();
+  window.addEventListener('load', positionLangSwitch);
+  window.addEventListener('resize', positionLangSwitch);
+  requestAnimationFrame(positionLangSwitch);
+  setTimeout(positionLangSwitch, 80);
+})();
+</script>
 <script>
   // Block the WebView context menu (incl. "Inspect Element") and DevTools shortcuts.
   document.addEventListener('contextmenu', (e) => { e.preventDefault(); }, true);
@@ -2069,6 +2910,7 @@
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
+  const T = (k, v) => window.__amvLang.t(k, v);
   const amvVersionEl = $('amvVersion');
   const amvVersionStr = (typeof AMV_VERSION === 'string') ? AMV_VERSION.trim() : '';
   if (amvVersionEl) {
@@ -2137,13 +2979,13 @@
   // Same bridge call, but keeps the error code/message so callers can explain failures.
   async function callResult(method, params) {
     try {
-      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: 'Không có kết nối foobar2000' };
+      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: T('common.bridgeMissing') };
       const r = await FB.invoke(method, params || {});
-      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: 'Không có phản hồi từ foobar2000' };
-      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || 'Lỗi từ foobar2000' };
+      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: T('common.bridgeEmpty') };
+      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || T('common.bridgeError') };
       return { ok: true, data: r };
     } catch (e) {
-      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || 'Lỗi không xác định') };
+      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || T('dc.unknownErr')) };
     }
   }
   function on(event, fn) {
@@ -2451,7 +3293,7 @@
     currentLyricsRaw = null;
     if (!data || !data.available || !data.lyrics) {
       lyricsBtn.classList.remove('has-lyrics');
-      renderLyricsEmpty('Chưa tìm thấy lời cho bài này', 'Đã kiểm tra file nhạc, thư mục chứa nhạc và LRCLIB online');
+      renderLyricsEmpty(T('lyrics.empty'), T('lyrics.emptySub'));
       return;
     }
     currentLyricsRaw = data;
@@ -2480,11 +3322,11 @@
     // Footer source label + Save .lrc button when fetched online
     const isOnline = data.source === 'lrclib';
     lyricsSrc.textContent = isOnline
-      ? ('LRCLIB · ' + (lyricsSynced ? 'đồng bộ' : 'chưa đồng bộ'))
-      : (data.source === 'file' ? 'Từ file lời cùng thư mục' : 'Từ tag trong file nhạc');
+      ? (lyricsSynced ? T('lyrics.srcSynced') : T('lyrics.srcPlain'))
+      : (data.source === 'file' ? T('lyrics.srcFile') : T('lyrics.srcTag'));
     lyricsFoot.classList.add('show');
     if (isOnline && data.path) {
-      saveLyricsBtn.textContent = lyricsSynced ? 'Lưu .lrc' : 'Lưu .txt';
+      saveLyricsBtn.textContent = lyricsSynced ? T('lyrics.saveLrc') : T('lyrics.saveTxt');
       saveLyricsBtn.disabled = false;
       saveLyricsBtn.classList.add('show');
     } else {
@@ -2495,7 +3337,7 @@
   saveLyricsBtn.addEventListener('click', async () => {
     if (!currentLyricsRaw || !currentLyricsRaw.path || !currentLyricsRaw.lyrics) return;
     saveLyricsBtn.disabled = true;
-    saveLyricsBtn.textContent = 'Đang lưu...';
+    saveLyricsBtn.textContent = T('lyrics.saving');
     const r = await call('lyrics.save', {
       path: currentLyricsRaw.path,
       lyrics: currentLyricsRaw.lyrics,
@@ -2503,12 +3345,12 @@
       format: currentLyricsRaw.synced ? 'lrc' : 'txt',
     });
     if (r) {
-      saveLyricsBtn.textContent = 'Đã lưu';
+      saveLyricsBtn.textContent = T('lyrics.saved');
       currentLyricsRaw.source = 'file';
-      lyricsSrc.textContent = 'Đã lưu file lời cùng thư mục';
+      lyricsSrc.textContent = T('lyrics.savedFile');
       setTimeout(() => saveLyricsBtn.classList.remove('show'), 1400);
     } else {
-      saveLyricsBtn.textContent = 'Lỗi lưu';
+      saveLyricsBtn.textContent = T('lyrics.saveErr');
       saveLyricsBtn.disabled = false;
     }
   });
@@ -2588,7 +3430,7 @@
     if (state === 'stopped' || !track) {
       lyricsKey = '';
       lyricsBtn.classList.remove('has-lyrics');
-      renderLyricsEmpty('Không phát nhạc', '');
+      renderLyricsEmpty(T('lyrics.notPlaying'), '');
       return;
     }
     const p = track.path || track.handle || '';
@@ -2602,7 +3444,7 @@
     }
 
     lyricsBtn.classList.remove('has-lyrics');
-    renderLyricsEmpty('Đang tìm lời bài hát...', '');
+    renderLyricsEmpty(T('lyrics.searching'), '');
 
     // 1. Check local embedded tags and .lrc / .txt sidecar files first
     const local = await call('lyrics.get', p ? { path: p } : {});
@@ -2856,7 +3698,7 @@
     if (state === 'stopped' && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) { lsRenderRestoredCard(); return; }
     if (state === 'stopped') {
       subEl.classList.remove('iaLink'); subEl.removeAttribute('title');
-      titleEl.textContent = 'Không phát nhạc';
+      titleEl.textContent = T('player.notPlaying');
       titleEl.style.color = '#aaaab2';
       subEl.textContent = '';
       badgesEl.innerHTML = '';
@@ -2890,7 +3732,7 @@
     const who = artist || albumArtist || folder;
     const alb = album ? album + (date ? ' (' + date + ')' : '') : '';
     subEl.textContent = who + (who && alb ? '  —  ' : '') + alb;
-    stateEl.textContent = state === 'paused' ? 'TẠM DỪNG' : '';
+    stateEl.textContent = state === 'paused' ? T('player.paused') : '';
     badgesEl.innerHTML = '';
     if (iaD) badge('ARCHIVE.ORG');
     badge((codec || '').toUpperCase());
@@ -3634,9 +4476,9 @@
   }
   function validateNewPlaylistName(raw) {
     const name = String(raw == null ? '' : raw).trim();
-    if (!name) return { ok: false, error: 'Nhập tên playlist' };
-    if (isReservedPlaylistName(name)) return { ok: false, error: 'Tên playlist không hợp lệ' };
-    if (name.length > 120) return { ok: false, error: 'Tên playlist quá dài' };
+    if (!name) return { ok: false, error: T('plerr.nameRequired') };
+    if (isReservedPlaylistName(name)) return { ok: false, error: T('plerr.nameReserved') };
+    if (name.length > 120) return { ok: false, error: T('plerr.nameTooLong') };
     return { ok: true, name };
   }
   function findPlaylistByName(name, lists) {
@@ -3701,7 +4543,7 @@
       b.type = 'button';
       b.className = 'srcPill pinnedPill';
       b.dataset.pinnedGuid = x.guid;
-      b.title = 'Playlist đã ghim: ' + (x.name || 'Playlist');
+      b.title = T('pin.pinnedTitle', { name: x.name || 'Playlist' });
       const ic = document.createElement('span'); ic.className = 'srcPinIco'; ic.innerHTML = PL_PIN_SVG;
       const nm = document.createElement('span'); nm.className = 'srcPinName';
       nm.textContent = x.name || ('Playlist ' + ((typeof x.index === 'number' ? x.index : 0) + 1));
@@ -3718,7 +4560,7 @@
       const on = isPlaylistPinned(b.dataset.pinGuid);
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.title = on ? 'Bỏ ghim' : 'Ghim lên thanh lọc';
+      b.title = on ? T('pin.unpin') : T('pin.pin');
       if (b.parentNode) b.parentNode.classList.toggle('hasPin', on);
     }
   }
@@ -3770,7 +4612,7 @@
     if (!raw && track) raw = String(track.absolutePath || track.path || track.handle || '');
     if (!raw) return [];
     let title = '';
-    try { if (titleEl && titleEl.textContent && titleEl.textContent !== 'Không phát nhạc') title = titleEl.textContent; } catch (e) {}
+    try { if (titleEl && titleEl.textContent && titleEl.textContent !== T('player.notPlaying')) title = titleEl.textContent; } catch (e) {}
     if (!title && track) title = track.title || '';
     let dur = 0;
     try { dur = (time && time.dur) || 0; } catch (e) {}
@@ -3819,23 +4661,23 @@
     if (!addPlPickerEl || !addPlState) return;
     addPlPickerEl.innerHTML = '';
     const head = document.createElement('div'); head.className = 'apHead';
-    const title = document.createElement('div'); title.className = 'apTitle'; title.textContent = 'Thêm vào playlist';
-    const close = document.createElement('button'); close.type = 'button'; close.className = 'apClose'; close.title = 'Đóng'; close.innerHTML = '&#215;';
+    const title = document.createElement('div'); title.className = 'apTitle'; title.textContent = T('ap.title');
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'apClose'; close.title = T('common.close'); close.setAttribute('aria-label', T('common.close')); close.innerHTML = '&#215;';
     close.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); closeAddPicker(); });
     head.appendChild(title); head.appendChild(close);
     addPlPickerEl.appendChild(head);
 
     const list = document.createElement('div'); list.className = 'apList'; list.id = 'apList';
     if (addPlState.loading) {
-      const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = 'Đang tải...'; list.appendChild(em);
+      const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = T('ap.loading'); list.appendChild(em);
     } else if (!addPlState.playlists || !addPlState.playlists.length) {
-      const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = 'Chưa có playlist'; list.appendChild(em);
+      const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = T('ap.empty'); list.appendChild(em);
     } else {
       for (const p of addPlState.playlists) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'apItem'; b.dataset.guid = p.guid;
         const ic = document.createElement('span'); ic.className = 'apIco'; ic.innerHTML = PL_ADD_SVG;
         const nm = document.createElement('span'); nm.className = 'apNm'; nm.textContent = p.name || 'Playlist';
-        const ct = document.createElement('span'); ct.className = 'apCt'; ct.textContent = (typeof p.trackCount === 'number' ? p.trackCount : 0) + ' bài';
+        const ct = document.createElement('span'); ct.className = 'apCt'; ct.textContent = T('common.tracks', { n: (typeof p.trackCount === 'number' ? p.trackCount : 0) });
         b.appendChild(ic); b.appendChild(nm); b.appendChild(ct);
         b.addEventListener('click', (ev) => {
           ev.preventDefault(); ev.stopPropagation();
@@ -3849,8 +4691,8 @@
 
     const row = document.createElement('div'); row.className = 'apCreateRow';
     const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'apNewInput'; inp.className = 'apNewInput';
-    inp.placeholder = '+ Tạo playlist mới...'; inp.spellcheck = false; inp.autocomplete = 'off'; inp.maxLength = 120;
-    const ok = document.createElement('button'); ok.type = 'button'; ok.id = 'apNewOk'; ok.className = 'apNewOk'; ok.textContent = 'Tạo';
+    inp.placeholder = T('ap.newPlaceholder'); inp.spellcheck = false; inp.autocomplete = 'off'; inp.maxLength = 120;
+    const ok = document.createElement('button'); ok.type = 'button'; ok.id = 'apNewOk'; ok.className = 'apNewOk'; ok.textContent = T('common.create');
     inp.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); submitAddPickerCreate(); }
       else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeAddPicker(); }
@@ -3895,14 +4737,14 @@
     const dup = findPlaylistByName(v.name, addPlState.allLists || []);
     if (dup) {
       if (dup.guid && pickerEligiblePlaylists([dup]).length) { chooseAddPickerTarget(dup.guid, dup.name || v.name); return; }
-      apShowError('Tên playlist đã tồn tại'); if (inp) inp.focus(); return;
+      apShowError(T('plerr.nameExists')); if (inp) inp.focus(); return;
     }
     addPlState.busy = true;
     apShowError('');
     const res = await callResult('playlist.create', { name: v.name });
     if (!res.ok || !res.data || !res.data.guid) {
       if (addPlState) addPlState.busy = false;
-      apShowError('Không tạo được playlist');
+      apShowError(T('plerr.createFail'));
       return;
     }
     const guid = res.data.guid;
@@ -3918,24 +4760,24 @@
       let items = typeof source === 'function' ? await source() : source;
       if (!Array.isArray(items)) items = items && items.path ? [items] : [];
       items = items.filter((x) => x && x.path);
-      if (!items.length) { showToast('Không có bài nào để thêm', { err: true, ms: 2600 }); return false; }
+      if (!items.length) { showToast(T('pl.toast.noItems'), { err: true, ms: 2600 }); return false; }
       const res = await addTracksSmart(guid, items, true);
       const added = res ? (typeof res.addedCount === 'number' ? res.addedCount : items.length) : 0;
-      if (!res || added <= 0) { showToast('Không thêm được bài vào playlist', { err: true, ms: 3600 }); return false; }
-      showToast('Đã thêm ' + added + ' bài vào "' + name + '"', { ms: 2600 });
+      if (!res || added <= 0) { showToast(T('pl.toast.addFail'), { err: true, ms: 3600 }); return false; }
+      showToast(T('pl.toast.added', { n: added, name: name }), { ms: 2600 });
       try {
         await refreshPlaylistList();
         if (!favMode && (pl.allMode || pl.guid === guid)) await loadPlaylistRows();
       } catch (e) {}
       return true;
     } catch (e) {
-      showToast('Lỗi thêm vào playlist: ' + ((e && e.message) || e || ''), { err: true, ms: 4200 });
+      showToast(T('pl.toast.addError', { err: ((e && e.message) || e || '') }), { err: true, ms: 4200 });
       return false;
     }
   }
   function makeAddBtn() {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'rowAct addBtn'; b.innerHTML = PL_ADD_SVG; b.title = 'Thêm vào playlist';
+    b.type = 'button'; b.className = 'rowAct addBtn'; b.innerHTML = PL_ADD_SVG; b.title = T('ap.addButton'); b.setAttribute('data-i18n-title', 'ap.addButton');
     b.addEventListener('click', (ev) => {
       ev.stopPropagation(); ev.preventDefault();
       if (typeof b._onAdd !== 'function') return;
@@ -4053,9 +4895,9 @@
     if (dup) {
       if (dup.guid && !dup.isLocked && !dup.isAutoplaylist) {
         resetPlMenuFormState(); plPicker.classList.remove('open');
-        showToast('Playlist "' + (dup.name || v.name) + '" đã tồn tại', { ms: 2400 });
+        showToast(T('pl.toast.exists', { name: (dup.name || v.name) }), { ms: 2400 });
         await selectPlaylist(dup);
-      } else showErr('Tên playlist đã tồn tại');
+      } else showErr(T('plerr.nameExists'));
       return;
     }
     const okBtn = document.getElementById('plCreateOk');
@@ -4063,7 +4905,7 @@
     const res = await callResult('playlist.create', { name: v.name });
     if (!res.ok || !res.data || !res.data.guid) {
       if (okBtn) okBtn.disabled = false;
-      showErr('Không tạo được playlist');
+      showErr(T('plerr.createFail'));
       return;
     }
     resetPlMenuFormState();
@@ -4071,7 +4913,7 @@
     await refreshPlaylistList();
     const nx = pl.lists.find((x) => x && x.guid === res.data.guid) || { guid: res.data.guid, index: typeof res.data.index === 'number' ? res.data.index : 0, name: v.name, trackCount: 0 };
     await selectPlaylist(nx);
-    showToast('Đã tạo playlist "' + v.name + '"', { ms: 2400 });
+    showToast(T('pl.toast.created', { name: v.name }), { ms: 2400 });
   }
 
   async function submitPlMenuRename(x) {
@@ -4082,22 +4924,22 @@
     if (!v.ok) { showErr(v.error); if (inp) inp.focus(); return; }
     if (v.name === String(x.name || '').trim()) { plMenuRenamingGuid = ''; renderPlaylistMenu(); return; }
     const dup = findPlaylistByName(v.name, pl.lists);
-    if (dup && dup.guid !== x.guid) { showErr('Tên playlist đã tồn tại'); return; }
+    if (dup && dup.guid !== x.guid) { showErr(T('plerr.nameExists')); return; }
     const res = await callResult('playlist.rename', { playlistGuid: x.guid, name: v.name });
-    if (!res.ok) { showErr(res.code === 'LOCKED' ? 'Playlist đang bị khóa' : 'Không đổi tên được playlist'); return; }
+    if (!res.ok) { showErr(res.code === 'LOCKED' ? T('plerr.locked') : T('plerr.renameFail')); return; }
     plMenuRenamingGuid = '';
     await refreshPlaylistList();
     if (pl.allMode && !favMode) await loadPlaylistRows();
-    showToast('Đã đổi tên thành "' + v.name + '"', { ms: 2400 });
+    showToast(T('pl.toast.renamed', { name: v.name }), { ms: 2400 });
   }
 
   async function deletePlaylistByGuid(x) {
     if (!x || !x.guid) return;
     const res = await callResult('playlist.remove', { playlistGuid: x.guid });
-    if (!res.ok) { showToast('Không xóa được playlist', { err: true }); return; }
+    if (!res.ok) { showToast(T('plerr.deleteFail'), { err: true }); return; }
     const wasViewing = !favMode && !pl.allMode && pl.guid === x.guid;
     resetPlMenuFormState();
-    showToast('Đã xóa playlist "' + (x.name || '') + '"', { ms: 2400 });
+    showToast(T('pl.toast.deleted', { name: (x.name || '') }), { ms: 2400 });
     if (wasViewing) {
       await selectAllMode();
     } else {
@@ -4111,11 +4953,11 @@
     {
       const ae = document.createElement('div');
       ae.className = 'plItem allEntry' + (pl.allMode && !favMode ? ' active' : '');
-      const an = document.createElement('span'); an.className = 'nm'; an.textContent = 'Tất cả';
+      const an = document.createElement('span'); an.className = 'nm'; an.textContent = T('plmenu.all');
       const ac = document.createElement('span'); ac.className = 'ct';
-      ac.textContent = (pl.allMode ? pl.rows.length : (pl.allCount || 0)) + ' bài';
+      ac.textContent = T('playlist.count', { n: (pl.allMode ? pl.rows.length : (pl.allCount || 0)) });
       ae.appendChild(an); ae.appendChild(ac);
-      ae.title = 'Tất cả bài hát trong mọi playlist';
+      ae.title = T('plmenu.allTitle');
       ae.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         resetPlMenuFormState();
@@ -4130,10 +4972,10 @@
       fe.className = 'plItem favEntry' + (favMode ? ' active' : '');
       const fn = document.createElement('span'); fn.className = 'nm';
       fn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg>';
-      fn.appendChild(document.createTextNode('Yêu thích'));
-      const fc = document.createElement('span'); fc.className = 'ct'; fc.textContent = favorites.length + ' bài';
+      fn.appendChild(document.createTextNode(T('plmenu.fav')));
+      const fc = document.createElement('span'); fc.className = 'ct'; fc.textContent = T('playlist.count', { n: favorites.length });
       fe.appendChild(fn); fe.appendChild(fc);
-      fe.title = 'Danh sách bài hát yêu thích';
+      fe.title = T('plmenu.favTitle');
       fe.addEventListener('click', (ev) => {
         ev.stopPropagation();
         resetPlMenuFormState();
@@ -4153,7 +4995,7 @@
         inp.type = 'text'; inp.id = 'plRenameInput'; inp.className = 'plRenameInput';
         inp.value = x.name || ''; inp.maxLength = 120; inp.spellcheck = false; inp.autocomplete = 'off';
         const save = document.createElement('button');
-        save.type = 'button'; save.id = 'plRenameOk'; save.className = 'plActBtn plRenameSave'; save.textContent = 'Lưu';
+        save.type = 'button'; save.id = 'plRenameOk'; save.className = 'plActBtn plRenameSave'; save.textContent = T('common.save');
         inp.addEventListener('keydown', (ev) => {
           if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); submitPlMenuRename(x); }
           else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); plMenuRenamingGuid = ''; renderPlaylistMenu(); }
@@ -4168,7 +5010,7 @@
         continue;
       }
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = x.name || ('Playlist ' + (x.index + 1));
-      const ct = document.createElement('span'); ct.className = 'ct'; ct.textContent = (x.trackCount || 0) + ' bài';
+      const ct = document.createElement('span'); ct.className = 'ct'; ct.textContent = T('playlist.count', { n: (x.trackCount || 0) });
       it.appendChild(nm); it.appendChild(ct);
       const pinned = isPlaylistPinned(x.guid);
       const acts = document.createElement('span');
@@ -4177,7 +5019,7 @@
         const pin = document.createElement('button');
         pin.type = 'button'; pin.className = 'plActBtn plPinBtn' + (pinned ? ' on' : '');
         pin.dataset.pinGuid = x.guid;
-        pin.title = pinned ? 'Bỏ ghim' : 'Ghim lên thanh lọc';
+        pin.title = pinned ? T('pin.unpin') : T('pin.pin');
         pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
         pin.innerHTML = PL_PIN_SVG;
         pin.addEventListener('click', (ev) => {
@@ -4189,26 +5031,26 @@
       }
       if (canManagePlaylist(x)) {
         const ren = document.createElement('button');
-        ren.type = 'button'; ren.className = 'plActBtn plRenameBtn'; ren.title = 'Đổi tên playlist'; ren.innerHTML = PL_EDIT_SVG;
+        ren.type = 'button'; ren.className = 'plActBtn plRenameBtn'; ren.title = T('plmenu.renameTitle'); ren.innerHTML = PL_EDIT_SVG;
         ren.addEventListener('click', (ev) => {
           ev.preventDefault(); ev.stopPropagation();
           plMenuRenamingGuid = x.guid; plMenuCreating = false; renderPlaylistMenu();
         });
         ren.addEventListener('dblclick', (ev) => ev.stopPropagation());
         const del = document.createElement('button');
-        del.type = 'button'; del.className = 'plActBtn plDelBtn'; del.title = 'Xóa playlist'; del.innerHTML = PL_TRASH_SVG;
+        del.type = 'button'; del.className = 'plActBtn plDelBtn'; del.title = T('plmenu.deleteTitle'); del.innerHTML = PL_TRASH_SVG;
         let armed = false, armTimer = 0;
         const armReset = () => {
           armed = false;
           if (armTimer) { clearTimeout(armTimer); armTimer = 0; }
           del.classList.remove('armed');
           del.innerHTML = PL_TRASH_SVG;
-          del.title = 'Xóa playlist';
+          del.title = T('plmenu.deleteTitle');
         };
         del.addEventListener('click', async (ev) => {
           ev.preventDefault(); ev.stopPropagation();
           if (!armed) {
-            armed = true; del.classList.add('armed'); del.textContent = 'Xóa?'; del.title = 'Bấm lần nữa để xóa playlist';
+            armed = true; del.classList.add('armed'); del.textContent = T('plmenu.deleteArm'); del.title = T('plmenu.deleteArmTitle');
             armTimer = setTimeout(armReset, 3000);
             return;
           }
@@ -4232,7 +5074,7 @@
     createWrap.className = 'plCreateWrap';
     if (!plMenuCreating) {
       const nb = document.createElement('button');
-      nb.type = 'button'; nb.id = 'plNewBtn'; nb.className = 'plNewBtn'; nb.textContent = '+ Tạo playlist mới';
+      nb.type = 'button'; nb.id = 'plNewBtn'; nb.className = 'plNewBtn'; nb.textContent = T('plmenu.new');
       nb.addEventListener('click', (ev) => {
         ev.preventDefault(); ev.stopPropagation();
         plMenuCreating = true; plMenuRenamingGuid = '';
@@ -4240,13 +5082,13 @@
       });
       createWrap.appendChild(nb);
     } else {
-      const lbl = document.createElement('div'); lbl.className = 'plCreateLbl'; lbl.textContent = '+ Tạo playlist mới';
+      const lbl = document.createElement('div'); lbl.className = 'plCreateLbl'; lbl.textContent = T('plmenu.new');
       const row = document.createElement('div'); row.className = 'plCreateRow';
       const inp = document.createElement('input');
       inp.type = 'text'; inp.id = 'plCreateInput'; inp.className = 'plCreateInput';
-      inp.placeholder = 'Tên playlist mới...'; inp.maxLength = 120; inp.spellcheck = false; inp.autocomplete = 'off';
+      inp.placeholder = T('plmenu.createPlaceholder'); inp.maxLength = 120; inp.spellcheck = false; inp.autocomplete = 'off';
       const ok = document.createElement('button');
-      ok.type = 'button'; ok.id = 'plCreateOk'; ok.className = 'plCreateOk'; ok.textContent = 'Tạo';
+      ok.type = 'button'; ok.id = 'plCreateOk'; ok.className = 'plCreateOk'; ok.textContent = T('common.create');
       inp.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); submitPlMenuCreate(); }
         else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); plMenuCreating = false; renderPlaylistMenu(); }
@@ -4382,9 +5224,9 @@
       pl.view.push(i);
     });
     plSpacer.style.height = (pl.view.length * ROW_H) + 'px';
-    if (!pl.rows.length) plEmpty.textContent = pl.allMode ? 'Chưa có bài nào' : 'Playlist trống';
-    else if (!terms && pl.source !== 'all') plEmpty.textContent = 'Không có bài nào trong nguồn này';
-    else plEmpty.textContent = 'Không tìm thấy bài nào khớp';
+    if (!pl.rows.length) plEmpty.textContent = pl.allMode ? T('empty.noTracks') : T('empty.playlist');
+    else if (!terms && pl.source !== 'all') plEmpty.textContent = T('empty.noSource');
+    else plEmpty.textContent = T('empty.noMatch');
     plEmpty.classList.toggle('show', pl.view.length === 0);
     renderRows(true);
     updateFoot();
@@ -4397,8 +5239,8 @@
     if (filtered) { for (const vi of pl.view) total += pl.rows[vi].duration || 0; }
     else { for (const r of pl.rows) total += r.duration || 0; }
     const mins = Math.round(total / 60);
-    plFootL.textContent = filtered ? (pl.view.length + ' / ' + pl.rows.length + ' bài') : (pl.rows.length + ' bài');
-    plFootR.textContent = mins > 0 ? (mins >= 60 ? Math.floor(mins / 60) + ' giờ ' + (mins % 60) + ' phút' : mins + ' phút') : '';
+    plFootL.textContent = filtered ? T('playlist.foot', { shown: pl.view.length, total: pl.rows.length }) : T('playlist.count', { n: pl.rows.length });
+    plFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (plClearCtl) plClearCtl.setEnabled(!pl.allMode && pl.rows.length);
     updateSourcePills();
     updatePickerLabel();
@@ -4450,10 +5292,10 @@
     paintFavBtn(el._favBtn, favKeyOf(r.path, r.absolutePath, r.subsong));
     el._addBtn._onAdd = () => {
       const item = addItemFromPlaylistRow(r);
-      if (!item) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return null; }
+      if (!item) { showToast(T('pl.toast.noItems'), { err: true, ms: 2400 }); return null; }
       return openAddToPlaylist([item], el._addBtn);
     };
-    el._delBtn.title = pl.allMode && r.playlistName ? ('Xóa khỏi playlist “' + r.playlistName + '”') : 'Xóa khỏi playlist';
+    el._delBtn.title = pl.allMode && r.playlistName ? T('pl.ctx.removeFrom', { name: r.playlistName }) : T('pl.ctx.remove');
     el._delBtn._onDel = () => deletePlaylistTrack(r);
     if (isRemotePath(r.path)) {
       const am = archiveMetaFor(r.path);
@@ -4494,9 +5336,9 @@
         const row = el._row;
         if (!row) return;
         ev.preventDefault(); ev.stopPropagation();
-        const delLbl = pl.allMode && row.playlistName ? ('Xóa khỏi playlist “' + row.playlistName + '”') : 'Xóa khỏi playlist';
+        const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
         openRowCtxMenu(ev, [
-          { label: 'Phát bài này', icon: ROW_PLAY_SVG, action: () => playRow(row) },
+          { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
           { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
         ]);
       });
@@ -4749,7 +5591,7 @@
           await loadPlaylistRows();
           await syncPlayingLocation(false);
         }
-        showToast('Không sắp xếp được bài hát. Đã khôi phục thứ tự cũ.', { err: true });
+        showToast(T('pl.toast.reorderFail'), { err: true });
       }
     } finally {
       pl.reorderBusy = false;
@@ -4834,13 +5676,13 @@
     if (!guid || index < 0) return;
     const title = row.title || '';
     const r = await call('playlist.removeTracks', { playlistGuid: guid, items: [index] });
-    if (!r) { showToast('Không xóa được bài khỏi playlist', { err: true }); return; }
+    if (!r) { showToast(T('pl.toast.removeFail'), { err: true }); return; }
     if (pl.selected === row) pl.selected = null;
     await refreshPlaylistList();
     await loadPlaylistRows();
     syncPlayingLocation(false);
     const where = pl.allMode && row.playlistName ? ' “' + row.playlistName + '”' : '';
-    showToast('Đã xóa khỏi playlist' + where + (title ? ': ' + title : ''), { ms: 2200 });
+    showToast(T('pl.toast.removed', { where: where, title: (title ? ': ' + title : '') }), { ms: 2200 });
   }
 
   async function clearPlaylistTracks() {
@@ -4848,14 +5690,14 @@
     const n = pl.rows.length;
     if (!n) return;
     const r = await call('playlist.clear', { playlistGuid: pl.guid });
-    if (!r) { showToast('Không xóa được playlist', { err: true }); return; }
+    if (!r) { showToast(T('plerr.deleteFail'), { err: true }); return; }
     const removed = typeof r.clearedCount === 'number' ? r.clearedCount : n;
     pl.selected = null;
     plList.scrollTop = 0;
     await refreshPlaylistList();
     await loadPlaylistRows();
     syncPlayingLocation(false);
-    showToast('Đã xóa hết ' + removed + ' bài khỏi playlist', { ms: 2400 });
+    showToast(T('pl.toast.cleared', { n: removed }), { ms: 2400 });
   }
 
   function playingViewPos() {
@@ -4934,9 +5776,9 @@
     const row = plFloatRow._row;
     if (!row) return;
     ev.preventDefault(); ev.stopPropagation();
-    const delLbl = pl.allMode && row.playlistName ? ('Xóa khỏi playlist “' + row.playlistName + '”') : 'Xóa khỏi playlist';
+    const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
     openRowCtxMenu(ev, [
-      { label: 'Phát bài này', icon: ROW_PLAY_SVG, action: () => playRow(row) },
+      { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
       { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
     ]);
   });
@@ -5121,17 +5963,17 @@
     const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
     const active = lists.find((x) => x && x.isActive);
     const guid = (active && active.guid) || pl.guid;
-    if (!guid) { showToast('Không tìm thấy playlist để thêm', { err: true }); return; }
+    if (!guid) { showToast(T('pl.toast.noPlaylist'), { err: true }); return; }
     const r = await call('playlist.addPaths', { playlistGuid: guid, paths });
     const added = r && typeof r.addedCount === 'number' ? r.addedCount : (r ? paths.length : 0);
-    if (!r || added <= 0) { showToast('Không thêm được file vào playlist', { err: true }); return; }
-    showToast('Đã thêm ' + added + ' mục vào playlist', { ms: 2600 });
+    if (!r || added <= 0) { showToast(T('pl.toast.addFileFail'), { err: true }); return; }
+    showToast(T('pl.toast.addedItems', { n: added }), { ms: 2600 });
     if (pl.allMode || guid === pl.guid || !pl.guid) schedulePlaylistReload({ playlistGuid: guid }, pl.allMode || !pl.guid);
   }
   function runExternalDrop(data, htmlPaths) {
     handleExternalFilesDropped(data, htmlPaths).catch((e) => {
       console.error(e);
-      showToast('Lỗi thêm file vào playlist', { err: true });
+      showToast(T('pl.toast.addFileError'), { err: true });
     });
   }
   on('window.filesDropped', (data) => { runExternalDrop(data); });
@@ -5173,7 +6015,7 @@
     const rep = order.name === 'repeat-playlist' || order.name === 'repeat-track';
     btnRepeat.classList.toggle('on', rep);
     btnRepeat.classList.toggle('one', order.name === 'repeat-track');
-    btnRepeat.title = order.name === 'repeat-track' ? 'Lặp lại: một bài' : (order.name === 'repeat-playlist' ? 'Lặp lại: cả playlist' : 'Lặp lại: tắt');
+    btnRepeat.title = order.name === 'repeat-track' ? T('player.repeatTrack') : (order.name === 'repeat-playlist' ? T('player.repeatPlaylist') : T('player.repeatOff'));
   }
   async function syncOrder() {
     const r = await call('playback.getPlaybackOrder');
@@ -5235,7 +6077,7 @@
     btnMute.classList.toggle('muted', volUI.muted);
     icoVol.style.display = volUI.muted ? 'none' : 'block';
     icoMuted.style.display = volUI.muted ? 'block' : 'none';
-    if (volUI.muted) volDb.textContent = 'Tắt tiếng';
+    if (volUI.muted) volDb.textContent = T('player.muted');
     else if (volUI.dragging) {
       const db = volUI.dragPct <= 0 ? -100 : 20 * Math.log10(volUI.dragPct / 100);
       volDb.textContent = (volUI.dragPct <= 0 ? '-∞' : db.toFixed(1)) + ' dB';
@@ -5620,15 +6462,17 @@
     amvFadePendingIn = false;
     amvFadeEotDone = false;
   }
+  function paintFadeBtnTitle() {
+    const fb = $('fadeBtn');
+    if (fb) fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+  }
   function amvFadeSetEnabled(on) {
     amvFadeEnabled = !!on;
     try { localStorage.setItem(AMV_FADE_LS, amvFadeEnabled ? '1' : '0'); } catch (e) {}
     if (!amvFadeEnabled) amvFadeCancel({ restore: true });
     const fb = $('fadeBtn');
-    if (fb) {
-      fb.classList.toggle('on', amvFadeEnabled);
-      fb.title = amvFadeEnabled ? 'Fade khi đổi bài: bật (bấm để tắt)' : 'Fade khi đổi bài: tắt (bấm để bật)';
-    }
+    if (fb) fb.classList.toggle('on', amvFadeEnabled);
+    paintFadeBtnTitle();
   }
   function amvFadeVolHold() { return amvFadeHolding; }
   window.amvFadeBeforeManualChange = amvFadeBeforeManualChange;
@@ -5650,7 +6494,7 @@
   if (amvFadeBtn) {
     amvFadeBtn.addEventListener('click', () => {
       amvFadeSetEnabled(!amvFadeEnabled);
-      showToast(amvFadeEnabled ? 'Đã bật fade khi đổi bài' : 'Đã tắt fade khi đổi bài', { ms: 2200 });
+      showToast(amvFadeEnabled ? T('player.fadeOnToast') : T('player.fadeOffToast'), { ms: 2200 });
     });
   }
   amvFadeSetEnabled(amvFadeEnabled);
@@ -6163,9 +7007,9 @@ if __name__ == '__main__':
 
   async function iaGetJson(url) {
     const r = await call('http.get', { url, async: false, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } });
-    if (!r) return { error: 'Không kết nối được archive.org' };
-    if (r.status !== 200 || !r.body) return { error: 'archive.org trả về mã ' + r.status };
-    try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: 'Dữ liệu archive.org không hợp lệ' }; }
+    if (!r) return { error: T('ia.networkError') };
+    if (r.status !== 200 || !r.body) return { error: T('ia.httpError', { status: r.status }) };
+    try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: T('ia.badData') }; }
   }
 
   // ---- track selection: prefer lossless originals, hide generated derivatives ----
@@ -6265,16 +7109,17 @@ if __name__ == '__main__':
     });
     return pool[0];
   }
-  function iaQualityLabel(q) { return q === 'high' ? 'Cao' : q === 'light' ? 'Nhẹ' : 'Lossless'; }
+  function iaQualityLabel(q) { return q === 'high' ? T('ia.q.high') : q === 'light' ? T('ia.q.light') : T('ia.q.lossless'); }
+  function iaQualityTitle(q) { return q === 'high' ? T('ia.q.highTitle') : q === 'light' ? T('ia.q.lightTitle') : T('ia.q.losslessTitle'); }
   function iaMakeQualitySel() {
     const w = document.createElement('div');
     w.className = 'iaQSel glass';
     w.setAttribute('role', 'radiogroup');
-    w.setAttribute('aria-label', 'Chất lượng audio');
+    w.setAttribute('aria-label', T('ia.qualityAria'));
     for (const q of IA_Q_MODES) {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.q = q; b.textContent = iaQualityLabel(q);
-      b.title = q === 'lossless' ? 'Ưu tiên FLAC / ALAC / WAV (mặc định)' : q === 'high' ? 'Ưu tiên MP3 / AAC bitrate cao nhất' : 'Tiết kiệm dữ liệu: bản nhỏ nhất (64kbps, VBR…)';
+      b.title = iaQualityTitle(q);
       b.addEventListener('click', () => setIaQuality(q));
       w.appendChild(b);
     }
@@ -6282,10 +7127,13 @@ if __name__ == '__main__':
   }
   function paintIaQualitySel() {
     for (const w of document.querySelectorAll('.iaQSel')) {
+      w.setAttribute('aria-label', T('ia.qualityAria'));
       for (const b of w.querySelectorAll('button')) {
         const on = b.dataset.q === iaQuality;
         b.classList.toggle('on', on);
         b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.textContent = iaQualityLabel(b.dataset.q);
+        b.title = iaQualityTitle(b.dataset.q);
       }
     }
   }
@@ -6646,19 +7494,19 @@ if __name__ == '__main__':
   }
   function iaSetResultsFoot(count) {
     const label = iaFilterLabel();
-    iaSetFoot(count + ' / ' + ia.total + ' kết quả' + (label ? ' · lọc ' + label : ''));
+    iaSetFoot(T('ia.results', { n: count, total: ia.total, extra: (label ? T('ia.resultsFiltered', { label: label }) : '') }));
   }
 
   const IA_CHIPS = [
     { label: 'Pre-75', q: 'pre 75' },
-    { label: 'Nhạc Việt', q: 'nhac viet' },
+    { label: 'Nhạc Việt', labelKey: 'ia.chip.viet', q: 'nhac viet' },
     { label: 'Jazz FLAC', q: 'jazz', extra: ' AND (format:(FLAC) OR title:(flac))' },
     { label: 'Classical', q: 'classical' },
     { label: '8.-co-don', id: '8.-co-don', demo: true },
   ];
   const IA_FILTER_CHIPS = [
-    { key: 'cd', label: 'CD', title: 'Lọc bản CD / rip CD (kết hợp AND với Album nếu cùng bật)' },
-    { key: 'album', label: 'Album', title: 'Lọc album đầy đủ, ẩn single / speech / podcast / audiobook / radio (kết hợp AND với CD nếu cùng bật)' },
+    { key: 'cd', label: 'CD', titleKey: 'ia.filter.cdTitle' },
+    { key: 'album', label: 'Album', titleKey: 'ia.filter.albumTitle' },
   ];
   function iaSyncFilterChips() {
     for (const b of iaChips.querySelectorAll('.iaFilterChip')) {
@@ -6678,7 +7526,7 @@ if __name__ == '__main__':
     iaChips.innerHTML = '';
     for (const c of IA_CHIPS) {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'iaChip' + (c.demo ? ' demo' : ''); b.textContent = c.label;
+      b.type = 'button'; b.className = 'iaChip' + (c.demo ? ' demo' : ''); b.textContent = c.labelKey ? T(c.labelKey) : c.label;
       b.addEventListener('click', () => {
         if (c.id) { iaSearch.value = c.id; iaClear.classList.add('show'); openIaItem(c.id, ''); }
         else { iaSearch.value = c.label; iaClear.classList.add('show'); iaSearchResults(c.q, 1, c.extra || ''); }
@@ -6688,7 +7536,7 @@ if __name__ == '__main__':
     for (const f of IA_FILTER_CHIPS) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'iaChip iaFilterChip'; b.textContent = f.label;
-      b.dataset.filter = f.key; b.title = f.title;
+      b.dataset.filter = f.key; b.title = T(f.titleKey);
       b.addEventListener('click', () => iaToggleFilter(f.key));
       iaChips.appendChild(b);
     }
@@ -6696,9 +7544,9 @@ if __name__ == '__main__':
   }
   function renderIaHome() {
     iaResults.innerHTML = '';
-    iaResults.appendChild(iaMsgEl('Tìm nhạc trên Internet Archive, hoặc dán link archive.org/details/... để mở album.'));
+    iaResults.appendChild(iaMsgEl(T('ia.homeMsg')));
     iaFootR.textContent = '';
-    iaSetFoot('Nguồn: archive.org');
+    iaSetFoot(T('ia.foot'));
   }
 
   function iaQueryFor(q, extra) {
@@ -6714,9 +7562,9 @@ if __name__ == '__main__':
     showIaView('results');
     if (page === 1) {
       iaResults.innerHTML = '';
-      iaResults.appendChild(iaMsgEl('Đang tìm “' + q + '” trên Archive.org...', true));
+      iaResults.appendChild(iaMsgEl(T('ia.searching', { q: q }), true));
     }
-    iaSetFoot('Đang tìm...');
+    iaSetFoot(T('ia.searchingFoot'));
     const rows = 40;
     const url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(iaQueryFor(q, ia.extra))
       + '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&fl%5B%5D=year&fl%5B%5D=downloads'
@@ -6725,8 +7573,8 @@ if __name__ == '__main__':
     const res = await iaGetJson(url);
     if (seq !== ia.seq) return false;
     if (res.error || !res.data || !res.data.response) {
-      if (page === 1) { iaResults.innerHTML = ''; iaResults.appendChild(iaMsgEl(res.error || 'Không đọc được kết quả')); }
-      iaSetFoot(res.error || 'Lỗi tìm kiếm', true);
+      if (page === 1) { iaResults.innerHTML = ''; iaResults.appendChild(iaMsgEl(res.error || T('ia.readFail'))); }
+      iaSetFoot(res.error || T('ia.searchError'), true);
       return false;
     }
     const resp = res.data.response;
@@ -6743,14 +7591,14 @@ if __name__ == '__main__':
     ia.resultsDirty = false;
     iaResults.innerHTML = '';
     if (!ia.docs.length) {
-      iaResults.appendChild(iaMsgEl('Không tìm thấy nhạc nào khớp với “' + ia.query + '”'));
-      iaSetFoot('0 kết quả');
+      iaResults.appendChild(iaMsgEl(T('ia.noResults', { q: ia.query })));
+      iaSetFoot(T('ia.zeroResults'));
       iaFootR.textContent = '';
       return;
     }
     const shown = iaDisplayDocs();
     if (!shown.length) {
-      iaResults.appendChild(iaMsgEl('Không có kết quả khớp bộ lọc ' + iaFilterLabel() + ' trong các kết quả đã tải. Bấm lại chip để tắt bộ lọc.'));
+      iaResults.appendChild(iaMsgEl(T('ia.noFilterMatch', { f: iaFilterLabel() })));
     }
     for (const d of shown) {
       const el = document.createElement('div');
@@ -6774,8 +7622,8 @@ if __name__ == '__main__':
     }
     if (ia.docs.length < ia.total) {
       const more = document.createElement('button');
-      more.type = 'button'; more.id = 'iaMore'; more.className = 'glass show'; more.textContent = 'Xem thêm';
-      more.addEventListener('click', () => { more.disabled = true; more.textContent = 'Đang tải...'; iaSearchResults(ia.query, ia.page + 1); });
+      more.type = 'button'; more.id = 'iaMore'; more.className = 'glass show'; more.textContent = T('ia.loadMore');
+      more.addEventListener('click', () => { more.disabled = true; more.textContent = T('ia.loading'); iaSearchResults(ia.query, ia.page + 1); });
       iaResults.appendChild(more);
     }
     iaSetResultsFoot(shown.length);
@@ -6803,21 +7651,21 @@ if __name__ == '__main__':
     if (typeof closeIaGallery === 'function') closeIaGallery();
     if (typeof iaImgsBtn !== 'undefined') iaImgsBtn.classList.remove('show');
     $('iaItemId').textContent = id;
-    $('iaItemTitle').textContent = 'Đang tải...';
+    $('iaItemTitle').textContent = T('ia.loading');
     $('iaItemCreator').textContent = '';
     $('iaItemSub').textContent = '';
     iaCoverInto($('iaItemCover'), iaThumbUrl(id));
     iaTracks.innerHTML = '';
-    iaTracks.appendChild(iaMsgEl('Đang tải danh sách bài...', true));
-    iaSetFoot('Đang tải ' + id + '...');
+    iaTracks.appendChild(iaMsgEl(T('ia.loadingList'), true));
+    iaSetFoot(T('ia.loadingFoot', { id: id }));
     const res = await iaGetJson('https://archive.org/metadata/' + encodeURIComponent(id));
     if (seq !== ia.seq) return false;
     const d = res.data;
     if (res.error || !d || !d.metadata || !d.metadata.identifier) {
       iaTracks.innerHTML = '';
-      iaTracks.appendChild(iaMsgEl(res.error ? res.error : ('Không tìm thấy mục “' + id + '” trên Archive.org')));
+      iaTracks.appendChild(iaMsgEl(res.error ? res.error : T('ia.itemNotFound', { id: id })));
       $('iaItemTitle').textContent = id;
-      iaSetFoot(res.error || 'Không tìm thấy', true);
+      iaSetFoot(res.error || T('ia.notFoundFoot'), true);
       return false;
     }
     const md = d.metadata;
@@ -6869,17 +7717,17 @@ if __name__ == '__main__':
     iaCoverInto($('iaItemCover'), it.coverUrl, iaThumbUrl(it.id));
     let total = 0; for (const t of it.tracks) total += t.duration || 0;
     const ll = it.tracks.filter((t) => t.lossless).length;
-    $('iaItemSub').textContent = [it.year, it.tracks.length + ' bài', total > 0 ? fmtTime(total) : '', ll ? (ll + ' lossless') : ''].filter(Boolean).join(' · ');
+    $('iaItemSub').textContent = [it.year, T('common.tracks', { n: it.tracks.length }), total > 0 ? fmtTime(total) : '', ll ? (ll + ' lossless') : ''].filter(Boolean).join(' · ');
     const fmts = new Set(it.tracks.map((t) => t.fmt));
     const single = it.tracks.length > 0 && it.tracks.every((t) => (t.variants || 1) <= 1) && fmts.size <= 1;
-    $('iaItemSub').title = single ? ('Album chỉ có một định dạng (' + [...fmts].join(', ') + ') — dùng định dạng này cho mọi mức chất lượng') : ('Chất lượng: ' + iaQualityLabel(iaQuality));
-    if (single && it.tracks.length) $('iaItemSub').textContent += ' · chỉ 1 định dạng';
+    $('iaItemSub').title = single ? T('ia.singleFormatTitle', { fmts: [...fmts].join(', ') }) : T('ia.qualityTitle', { q: iaQualityLabel(iaQuality) });
+    if (single && it.tracks.length) $('iaItemSub').textContent += T('ia.singleFormatSuffix');
     iaPlayAll.disabled = !it.tracks.length;
     if (!ia.addBusy) iaResetAddBtn(); else iaAddAll.disabled = true;
     iaRenderImgsBtn(it);
     iaTracks.innerHTML = '';
     if (!it.tracks.length) {
-      iaTracks.appendChild(iaMsgEl(it.mediatype && it.mediatype !== 'audio' ? ('Mục này không phải audio (' + it.mediatype + ')') : 'Mục này không có file nhạc phát được'));
+      iaTracks.appendChild(iaMsgEl(it.mediatype && it.mediatype !== 'audio' ? T('ia.notAudio', { type: it.mediatype }) : T('ia.noPlayable')));
     }
     let hlEl = null;
     const want = highlightFile ? String(highlightFile).replace(/\s+/g, ' ').trim().toLowerCase() : '';
@@ -6901,7 +7749,7 @@ if __name__ == '__main__':
       el._dlBtn = makeDlBtn(); el._favBtn = makeFavBtn(); el._addBtn = makeAddBtn();
       el._addBtn._onAdd = () => {
         const item = addItemFromPath(t.url, t.title || '', t.duration || 0);
-        if (!item) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return null; }
+        if (!item) { showToast(T('pl.toast.noItems'), { err: true, ms: 2400 }); return null; }
         return openAddToPlaylist([item], el._addBtn);
       };
       el.appendChild(el._dlBtn); el.appendChild(el._favBtn); el.appendChild(el._addBtn);
@@ -6924,11 +7772,11 @@ if __name__ == '__main__':
       }, 30);
     } else {
       iaTracks.scrollTop = 0;
-      if (want) iaSetFoot('Không thấy file “' + highlightFile + '” trong album này', true);
+      if (want) iaSetFoot(T('ia.missingFile', { file: highlightFile }), true);
     }
     updateIaPlayingMarks();
     updateIaFavMarks();
-    if (!(want && !hlEl)) iaSetFoot(it.tracks.length + ' bài · phát trực tiếp qua foobar2000');
+    if (!(want && !hlEl)) iaSetFoot(T('ia.itemFoot', { n: it.tracks.length }));
     iaFootR.textContent = 'Archive.org';
   }
   function updateIaPlayingMarks() {
@@ -6977,11 +7825,10 @@ if __name__ == '__main__':
   iaClear.addEventListener('click', () => { iaSearch.value = ''; iaClear.classList.remove('show'); iaSearch.focus(); });
 
   // ---- foobar2000 playlist "Archive.org" ----
-  const IA_ADD_LABEL = '+ Thêm vào playlist...';
-  let iaAddTimer = 0;
+    let iaAddTimer = 0;
   function iaResetAddBtn() {
     if (iaAddTimer) { clearTimeout(iaAddTimer); iaAddTimer = 0; }
-    iaAddAll.textContent = IA_ADD_LABEL;
+    iaAddAll.textContent = T('ia.addAll');
     iaAddAll.disabled = !(ia.item && ia.item.tracks.length) || ia.addBusy;
   }
   async function ensureArchivePlaylist() {
@@ -7074,16 +7921,16 @@ if __name__ == '__main__':
     ia.addBusy = true;
     if (iaAddTimer) { clearTimeout(iaAddTimer); iaAddTimer = 0; }
     iaAddAll.disabled = true;
-    iaAddAll.textContent = 'Đang thêm...';
+    iaAddAll.textContent = T('ia.adding');
     let ok = false;
     try {
-      iaSetFoot('Đang thêm ' + tracks.length + ' bài vào playlist “' + IA_ADD_PL_NAME + '”...');
+      iaSetFoot(T('ia.addingFoot', { n: tracks.length, name: IA_ADD_PL_NAME }));
       rememberIaTracks(it, tracks);
       if (typeof iaRegisterVariants === 'function') iaRegisterVariants(it);
       const guid = await ensureIaAddPlaylist();
       if (!guid) {
-        iaSetFoot('Không tạo được playlist “' + IA_ADD_PL_NAME + '”', true);
-        if (typeof showToast === 'function') showToast('Không tạo được playlist “' + IA_ADD_PL_NAME + '”', { err: true });
+        iaSetFoot(T('ia.createPlFail', { name: IA_ADD_PL_NAME }), true);
+        if (typeof showToast === 'function') showToast(T('ia.createPlFail', { name: IA_ADD_PL_NAME }), { err: true });
         return false;
       }
       // Append to the end of the dedicated persistent playlist through the local .m3u8 helper
@@ -7094,15 +7941,15 @@ if __name__ == '__main__':
       // Trust the real playlist growth (the bridge may omit addedCount on fallback paths).
       const added = after > before ? after - before : (r && r.addedCount ? r.addedCount : 0);
       if (!added) {
-        iaSetFoot('Không thêm được bài nào vào playlist “' + IA_ADD_PL_NAME + '”', true);
-        if (typeof showToast === 'function') showToast('Không thêm được bài nào vào playlist “' + IA_ADD_PL_NAME + '”', { err: true });
+        iaSetFoot(T('ia.addNonePl', { name: IA_ADD_PL_NAME }), true);
+        if (typeof showToast === 'function') showToast(T('ia.addNonePl', { name: IA_ADD_PL_NAME }), { err: true });
         return false;
       }
       ok = true;
-      const msg = 'Đã thêm ' + added + ' bài vào playlist “' + IA_ADD_PL_NAME + '”';
+      const msg = T('ia.addedPl', { n: added, name: IA_ADD_PL_NAME });
       iaSetFoot(msg);
       if (typeof showToast === 'function') showToast(msg, { ms: 2600 });
-      iaAddAll.textContent = 'Đã thêm ✓';
+      iaAddAll.textContent = T('ia.addedDone');
       // Show the dedicated playlist in the left panel (panel selection only; no setActive, no playback change),
       // unless the favourites view is active.
       try {
@@ -7119,7 +7966,7 @@ if __name__ == '__main__':
       } catch (e) {}
       return true;
     } catch (e) {
-      const msg = 'Lỗi thêm vào playlist “' + IA_ADD_PL_NAME + '”: ' + ((e && e.message) || e || '');
+      const msg = T('ia.addPlError', { name: IA_ADD_PL_NAME, err: ((e && e.message) || e || '') });
       iaSetFoot(msg, true);
       if (typeof showToast === 'function') showToast(msg, { err: true, ms: 4200 });
       return false;
@@ -7149,9 +7996,9 @@ if __name__ == '__main__':
     if (idx < 0) idx = all.findIndex((t) => iaKey(t.url) === iaKey(tracks[0].url));
     if (idx < 0) idx = 0;
     aqSetQueue(all.map((t) => aqItemFromIa(t, it)), idx, it.title);
-    iaSetFoot('Đang chuẩn bị: ' + all[idx].title);
+    iaSetFoot(T('ia.preparing', { title: all[idx].title }));
     await aqPlayIndex(idx);
-    iaSetFoot('Đang phát: ' + all[idx].title);
+    iaSetFoot(T('ia.playingNow', { title: all[idx].title }));
     setTimeout(updateIaPlayingMarks, 400);
   }
   iaPlayAll.addEventListener('click', () => { if (ia.item) playIaTracks(ia.item.tracks, true); });
@@ -7164,7 +8011,7 @@ if __name__ == '__main__':
       if (typeof iaRegisterVariants === 'function') iaRegisterVariants(it);
     } catch (e) {}
     const items = it.tracks.map((t) => addItemFromPath(t.url, t.title || '', t.duration || 0)).filter(Boolean);
-    if (!items.length) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return; }
+    if (!items.length) { showToast(T('pl.toast.noItems'), { err: true, ms: 2400 }); return; }
     openAddToPlaylist(items, iaAddAll);
   });
 
@@ -9028,7 +9875,7 @@ if __name__ == '__main__':
       n.className = 'iaMsg'; n.style.paddingTop = '4px'; n.textContent = res.note;
       dcMsg.appendChild(n);
     }
-    dcSetFoot('Nội dung văn bản từ Downcode');
+    dcSetFoot(T('dc.textContent'));
     dcFootR.textContent = 'Downcode';
   }
   function dcSafeName(name, fallback) {
@@ -9193,22 +10040,22 @@ if __name__ == '__main__':
       if (!txt) {
         let detail = readDetail || 'file kết quả trống';
         if (spawnNote) detail += '; ' + spawnNote;
-        return { ok: false, code: 'network', error: 'Không đọc được kết quả giải mã: ' + detail };
+        return { ok: false, code: 'network', error: T('dc.readResultFail', { detail: detail }) };
       }
-      try { return JSON.parse(txt); } catch (e) { return { ok: false, code: 'api', error: 'Phản hồi không hợp lệ: ' + dcErrDetail(e) }; }
+      try { return JSON.parse(txt); } catch (e) { return { ok: false, code: 'api', error: T('dc.invalidResponse', { detail: dcErrDetail(e) }) }; }
     } catch (e) {
-      return { ok: false, code: 'network', error: 'Không đọc được kết quả giải mã: ' + dcErrDetail(e) };
+      return { ok: false, code: 'network', error: T('dc.readResultFail', { detail: dcErrDetail(e) }) };
     } finally {
       try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
     }
   }
   function dcErrorText(res, fallback) {
-    if (!res) return fallback || 'Lỗi không xác định';
+    if (!res) return fallback || T('dc.unknownErr');
     if (res.error) return res.error;
-    if (res.code === 'invalid') return 'Mã code hoặc link không hợp lệ';
-    if (res.code === 'not_found') return 'Link đã hết hạn hoặc không tồn tại';
-    if (res.code === 'password') return 'Link có mật khẩu, chưa hỗ trợ';
-    return fallback || 'Lỗi không xác định';
+    if (res.code === 'invalid') return T('dc.codeInvalid');
+    if (res.code === 'not_found') return T('dc.linkExpired');
+    if (res.code === 'password') return T('dc.linkPassword');
+    return fallback || T('dc.unknownErr');
   }
   function dcSubmitCode() {
     const raw = String(dcCode.value || '').trim();
@@ -9216,9 +10063,9 @@ if __name__ == '__main__':
     if (!norm) {
       dc.code = '';
       showDcView('msg');
-      dcSetFoot('Mã code hoặc link không hợp lệ', true);
+      dcSetFoot(T('dc.codeInvalid'), true);
       dcFootR.textContent = 'Downcode';
-      dcShowMsg('Mã code hoặc link không hợp lệ');
+      dcShowMsg(T('dc.codeInvalid'));
       return;
     }
     dcCode.value = norm;
@@ -9228,7 +10075,7 @@ if __name__ == '__main__':
   async function dcOpenCode(raw, opts) {
     const norm = dcNormalizeCode(String(raw || '').trim());
     if (!norm) {
-      showDcView('msg'); dcSetFoot('Mã code hoặc link không hợp lệ', true); dcShowMsg('Mã code hoặc link không hợp lệ');
+      showDcView('msg'); dcSetFoot(T('dc.codeInvalid'), true); dcShowMsg(T('dc.codeInvalid'));
       return;
     }
     const isLink = dcLooksLikeUrlInput(norm);
@@ -9241,14 +10088,14 @@ if __name__ == '__main__':
     dcCode.value = norm;
     dcClear.classList.toggle('show', true);
     showDcView('msg');
-    dcShowMsg(isLink ? 'Đang xử lý link…' : 'Đang giải mã…', { spin: true });
-    dcSetFoot(isLink ? 'Đang xử lý link…' : ('Đang giải mã ' + norm + '…'));
+    dcShowMsg(isLink ? T('dc.processing') : T('dc.decoding'), { spin: true });
+    dcSetFoot(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
     dcFootR.textContent = isLink ? 'Link' : 'Downcode';
-    dcSetHint(isLink ? 'Đang xử lý link…' : ('Đang giải mã ' + norm + '…'));
+    dcSetHint(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
     const res = await dcRunJson('resolve_input', [norm]);
     if (seq !== dc.seq) return;
     if (!res || !res.ok) {
-      const fallbackErr = isLink ? 'Không xử lý được link' : 'Không giải mã được mã code';
+      const fallbackErr = isLink ? T('dc.processFail') : T('dc.decodeFail');
       const errText = dcErrorText(res, fallbackErr);
       dcSetFoot(errText, true);
       dcSetHint(errText);
@@ -9267,7 +10114,7 @@ if __name__ == '__main__':
         cover: '',
       });
     }
-    dcSetHint(isLink ? 'Đã xử lý link' : ('Đã giải mã ' + norm));
+    dcSetHint(isLink ? T('dc.processed') : T('dc.decodedCode', { code: norm }));
     if (res.kind === 'text') {
       dcShowTextResult(res);
       return;
@@ -9279,7 +10126,7 @@ if __name__ == '__main__':
         setSideTab('ia');
         await openIaItem(p.id, p.file || '', { restore: fromRestore });
         if (typeof ia !== 'undefined' && ia && ia.item && ia.item.title) archTitle = ia.item.title;
-        if (typeof showToast === 'function') showToast('Đã mở album Archive.org từ Downcode', { ms: 2600 });
+        if (typeof showToast === 'function') showToast(T('dc.openedArchive'), { ms: 2600 });
       } else {
         iaSearch.value = res.link || '';
         iaClear.classList.add('show');
@@ -9297,14 +10144,14 @@ if __name__ == '__main__':
           cover: it ? (it.coverUrl || '') : '',
         });
       }
-      dcSetFoot('Đã mở link Archive.org');
+      dcSetFoot(T('dc.openedArchiveLink'));
       dcFootR.textContent = 'archive.org';
       return;
     }
     if (res.kind === 'gdrive') {
       showDcView('msg');
-      dcShowMsg('Đang đọc danh sách…', { spin: true, card: res });
-      dcSetFoot('Đang đọc danh sách…');
+      dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+      dcSetFoot(T('dc.readingList'));
       dcFootR.textContent = res.host || 'drive.google.com';
       let lx = await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
       if (seq !== dc.seq) return;
@@ -9314,7 +10161,7 @@ if __name__ == '__main__':
         if (!lx) return;
       }
       if (!lx || !lx.ok) {
-        const msg = dcErrorText(lx, 'Không đọc được danh sách file');
+        const msg = dcErrorText(lx, T('dc.readListFail'));
         dcSetFoot(msg, true);
         dcSetHint(msg);
         dcShowMsg(msg, { card: res });
@@ -9322,9 +10169,9 @@ if __name__ == '__main__':
       }
       const album = dcBuildAlbum(res, lx);
       if (!album.tracks.length) {
-        dcSetFoot('Không có file nhạc phát được', true);
-        dcSetHint('Không có file nhạc phát được');
-        dcShowMsg('Không có file nhạc phát được trong link này.', { card: res });
+        dcSetFoot(T('dc.noPlayable'), true);
+        dcSetHint(T('dc.noPlayable'));
+        dcShowMsg(T('dc.noPlayableInLink'), { card: res });
         return;
       }
       album.code = norm;
@@ -9344,7 +10191,7 @@ if __name__ == '__main__':
         dc.autoCache = true;
         dcPump();
       }
-      dcSetFoot(album.tracks.length + ' bài · chọn bài để nghe');
+      dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
       dcSetHint(album.title);
       dcFootR.textContent = res.host || 'drive.google.com';
       dcUpdateButtons();
@@ -9355,20 +10202,20 @@ if __name__ == '__main__':
       return;
     }
     if (res.kind !== 'transfer') {
-      const host = res.host || 'host này';
-      dcShowMsg('Chưa hỗ trợ tải trực tiếp từ ' + host + '. Bạn có thể mở link để tải thủ công.', { card: res });
-      dcSetFoot('Chưa hỗ trợ tải trực tiếp từ ' + host, true);
+      const host = res.host || T('dc.thisHost');
+      dcShowMsg(T('dc.unsupportedHost', { host: host }), { card: res });
+      dcSetFoot(T('dc.unsupportedFoot', { host: host }), true);
       dcFootR.textContent = res.host || 'Downcode';
       return;
     }
     showDcView('msg');
-    dcShowMsg('Đang đọc danh sách…', { spin: true, card: res });
-    dcSetFoot('Đang đọc danh sách…');
+    dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+    dcSetFoot(T('dc.readingList'));
     dcFootR.textContent = res.host || 'transfer.it';
     const lx = await dcRunJson('list', [res.xh]);
     if (seq !== dc.seq) return;
     if (!lx || !lx.ok) {
-      const msg = dcErrorText(lx, 'Không đọc được danh sách file');
+      const msg = dcErrorText(lx, T('dc.readListFail'));
       dcSetFoot(msg, true);
       dcSetHint(msg);
       dcShowMsg(msg, { card: res });
@@ -9376,9 +10223,9 @@ if __name__ == '__main__':
     }
     const album = dcBuildAlbum(res, lx);
     if (!album.tracks.length) {
-      dcSetFoot('Không có file nhạc phát được', true);
-      dcSetHint('Không có file nhạc phát được');
-      dcShowMsg('Không có file nhạc phát được trong link này.', { card: res });
+      dcSetFoot(T('dc.noPlayable'), true);
+      dcSetHint(T('dc.noPlayable'));
+      dcShowMsg(T('dc.noPlayableInLink'), { card: res });
       return;
     }
     album.code = norm;
@@ -9394,7 +10241,7 @@ if __name__ == '__main__':
         cover: histDcCover(album),
       });
     }
-    dcSetFoot(album.tracks.length + ' bài · chọn bài để nghe');
+    dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
     dcSetHint(album.title);
     dcFootR.textContent = res.host || 'transfer.it';
     dcUpdateButtons();
@@ -9424,8 +10271,8 @@ if __name__ == '__main__':
     try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
     try { await call('file.mkdir', { path: lx.extractDir }); } catch (e) {}
     showDcView('msg');
-    dcShowMsg('Đang tải file nén…', { spin: true, card: res });
-    dcSetFoot('Đang tải file nén…');
+    dcShowMsg(T('dc.downloadingZip'), { spin: true, card: res });
+    dcSetFoot(T('dc.downloadingZip'));
     const args = ['-S', '-c', DC_SCRIPT, 'gdprepare', lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
     let spawnDiag = '';
     callResult('shell.spawn', { executable: '/usr/bin/python3', args }).then((sr) => {
@@ -9460,12 +10307,12 @@ if __name__ == '__main__':
           if (data.state === 'running') {
             const phase = data.phase || 'download';
             if (phase === 'extract') {
-              dcSetFoot('Đang giải nén file nén…');
-              dcShowMsg('Đang giải nén file nén…', { spin: true, card: res });
+              dcSetFoot(T('dc.extractingZip'));
+              dcShowMsg(T('dc.extractingZip'), { spin: true, card: res });
             } else {
               const total = Number(data.total || lx.archiveSize || 0);
               const pct = total > 0 ? Math.min(99, Math.round((Number(data.got || 0) / total) * 100)) : 0;
-              const msg = 'Đang tải file nén' + (pct > 0 ? ' ' + pct + '%' : '…');
+              const msg = T('dc.downloadingZipPct', { pct: (pct > 0 ? ' ' + pct + '%' : '…') });
               dcSetFoot(msg);
               dcShowMsg(msg, { spin: true, card: res });
             }
@@ -9474,13 +10321,13 @@ if __name__ == '__main__':
             await dcCleanupStatus(statusPath, abortPath);
             if (seq !== dc.seq) return null;
             showDcView('msg');
-            dcShowMsg('Đang đọc danh sách…', { spin: true, card: res });
-            dcSetFoot('Đang đọc danh sách…');
+            dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+            dcSetFoot(T('dc.readingList'));
             return await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
           } else if (data.state === 'error') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
-            return { ok: false, code: data.code || 'error', error: (data.error || 'Không giải nén được file') + (spawnDiag ? '; ' + spawnDiag : '') };
+            return { ok: false, code: data.code || 'error', error: (data.error || T('dc.unzipFail')) + (spawnDiag ? '; ' + spawnDiag : '') };
           } else if (data.state === 'cancelled') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
@@ -9491,7 +10338,7 @@ if __name__ == '__main__':
       if (!seen && Date.now() - started > 15000) {
         if (dc.prepare === job) dc.prepare = null;
         await dcCleanupStatus(statusPath, abortPath);
-        return { ok: false, code: 'status', error: spawnDiag || 'Không đọc được trạng thái tải: file trạng thái chưa xuất hiện' };
+        return { ok: false, code: 'status', error: spawnDiag || T('dc.statusMissing') };
       }
       await new Promise((r) => setTimeout(r, 450));
     }
@@ -9560,7 +10407,7 @@ if __name__ == '__main__':
     if (!q || q.album !== dc.album) return;
     const t = q.tracks[q.index];
     if (t && t.state === 'downloading') {
-      dcSetFoot('Đang tải ' + Math.round((t.progress || 0) * 100) + '% · ' + t.title);
+      dcSetFoot(T('dc.downloadingPct', { pct: Math.round((t.progress || 0) * 100), title: t.title }));
     }
   }
   function dcRenderAlbum() {
@@ -9571,7 +10418,7 @@ if __name__ == '__main__':
     if (dc.res) dcLinkCard.appendChild(dcMakeLinkCard(dc.res));
     dcTitle.textContent = decodeDisplayText(album.title);
     dcTitle.title = decodeDisplayText(album.title);
-    const subParts = [album.tracks.length + ' bài', album.total ? fmtSize(album.total) : ''];
+    const subParts = [T('common.tracks', { n: album.tracks.length }), album.total ? fmtSize(album.total) : ''];
     const transferTitle = decodeDisplayText(album.transferTitle || '');
     if (transferTitle && transferTitle !== decodeDisplayText(album.title)) subParts.push(transferTitle);
     dcSub.textContent = subParts.filter(Boolean).join(' · ');
@@ -9598,7 +10445,7 @@ if __name__ == '__main__':
         const curAlbum = album, curT = t;
         return openAddToPlaylist(async () => {
           const cp = await dcDownloadFile(curAlbum, curT);
-          if (!cp) throw new Error('Không tải được bài Downcode');
+          if (!cp) throw new Error(T('dc.dlTrackFail'));
           return [{ path: bufNormPath(cp), title: curT.title || '', duration: curT.duration || 0 }];
         }, addb);
       };
@@ -9758,10 +10605,10 @@ if __name__ == '__main__':
                   dcAfterItemReady(album, item);
                   return item.localPath;
                 }
-                item.state = 'error'; item.err = 'File tải về rỗng';
+                item.state = 'error'; item.err = T('dc.dlErrEmpty');
                 break;
               } else if (data.state === 'error') {
-                item.state = 'error'; item.err = (data.error || 'Tải file thất bại') + (spawnDiag ? '; ' + spawnDiag : '');
+                item.state = 'error'; item.err = (data.error || T('dc.dlErrFail')) + (spawnDiag ? '; ' + spawnDiag : '');
                 break;
               } else if (data.state === 'cancelled') {
                 if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
@@ -9778,14 +10625,14 @@ if __name__ == '__main__':
           }
           if (!seen && Date.now() - started > 15000) {
             item.state = 'error';
-            item.err = spawnDiag || 'Không đọc được trạng thái tải: file trạng thái chưa xuất hiện';
+            item.err = spawnDiag || T('dc.statusMissing');
             break;
           }
-          if (Date.now() - started > 1800000) { item.state = 'error'; item.err = 'Tải quá lâu'; break; }
+          if (Date.now() - started > 1800000) { item.state = 'error'; item.err = T('dc.dlErrLong'); break; }
           await new Promise((res) => setTimeout(res, 450));
         }
       } catch (e) {
-        item.state = 'error'; item.err = 'Tải file thất bại: ' + dcErrDetail(e);
+        item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) });
       }
       if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
       await dcCleanupStatus(statusPath, abortPath);
@@ -9880,7 +10727,7 @@ if __name__ == '__main__':
     const t = album.tracks[index];
     const req = ++dc.playReq;
     if (album === dc.album) {
-      dcSetFoot('Đang chuẩn bị: ' + t.title);
+      dcSetFoot(T('dc.preparing', { title: t.title }));
       dcUpdateTrackRow(t);
     }
     let cp = null;
@@ -9897,12 +10744,12 @@ if __name__ == '__main__':
       await call('playlist.clear', { playlistGuid: guid });
       const ar = await call('playlist.addPaths', { playlistGuid: guid, paths: [dcStream.url] });
       if (!ar || !ar.addedCount) {
-        if (album === dc.album) dcSetFoot('Không phát được stream Downcode', true);
+        if (album === dc.album) dcSetFoot(T('dc.streamFail'), true);
         return false;
       }
       await call('playlist.setActive', { playlistGuid: guid });
       await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-      if (album === dc.album) { dcSetFoot('Đang phát: ' + t.title); dcPump(); }
+      if (album === dc.album) { dcSetFoot(T('dc.playingNow', { title: t.title })); dcPump(); }
       dcUpdatePlayingMarks();
       return true;
     }
@@ -9911,22 +10758,22 @@ if __name__ == '__main__':
     if (req !== dc.playReq) return false;
     if (!cp) {
       if (album === dc.album) {
-        dcSetFoot('Không tải được: ' + (t.err || t.title), true);
+        dcSetFoot(T('dc.dlFail', { what: (t.err || t.title) }), true);
         dcUpdateTrackRow(t);
       }
-      if (typeof showToast === 'function') showToast('Không tải được: ' + (t.err || t.title), { err: true });
+      if (typeof showToast === 'function') showToast(T('dc.dlFail', { what: (t.err || t.title) }), { err: true });
       return false;
     }
     if (dc.queue && dc.queue.album === album) dc.queue.index = index;
     const ok = await dcPlayLocalFile(cp);
     if (req !== dc.playReq) return false;
     if (!ok) {
-      if (album === dc.album) dcSetFoot('Không phát được file Downcode', true);
-      if (typeof showToast === 'function') showToast('Không phát được file Downcode', { err: true });
+      if (album === dc.album) dcSetFoot(T('dc.fileFail'), true);
+      if (typeof showToast === 'function') showToast(T('dc.fileFail'), { err: true });
       return false;
     }
     if (album === dc.album) {
-      dcSetFoot('Đang phát: ' + t.title);
+      dcSetFoot(T('dc.playingNow', { title: t.title }));
       dcPump();
     }
     dcUpdatePlayingMarks();
@@ -9971,13 +10818,13 @@ if __name__ == '__main__':
     if (!album || dc.busy) return;
     dc.busy = true; dc.autoCache = true;
     dcUpdateButtons();
-    dcAddAll.textContent = 'Đang thêm...';
+    dcAddAll.textContent = T('dc.adding');
     try {
-      dcSetFoot('Đang tải ' + album.tracks.length + ' bài để thêm vào playlist…');
+      dcSetFoot(T('dc.addLoadingTracks', { n: album.tracks.length }));
       const res = await dcPoolDownload(album, album.tracks, (done, total) => {
         if (album !== dc.album) return;
-        dcAddAll.textContent = 'Đang thêm ' + done + '/' + total;
-        dcSetFoot('Đang tải ' + done + '/' + total + ' bài…');
+        dcAddAll.textContent = T('dc.addProgress', { done: done, total: total });
+        dcSetFoot(T('dc.addProgressFoot', { done: done, total: total }));
       });
       const paths = [];
       for (const t of album.tracks) {
@@ -9985,14 +10832,14 @@ if __name__ == '__main__':
         if (cp) paths.push(bufNormPath(cp));
       }
       if (!paths.length) {
-        dcSetFoot('Không tải được bài nào để thêm', true);
-        if (typeof showToast === 'function') showToast('Không tải được bài nào để thêm', { err: true });
+        dcSetFoot(T('dc.addNoTracks'), true);
+        if (typeof showToast === 'function') showToast(T('dc.addNoTracks'), { err: true });
         return;
       }
       const guid = await ensureDcPlaylist(DC_ADD_PL_NAME);
       if (!guid) {
-        dcSetFoot('Không tạo được playlist “' + DC_ADD_PL_NAME + '”', true);
-        if (typeof showToast === 'function') showToast('Không tạo được playlist “' + DC_ADD_PL_NAME + '”', { err: true });
+        dcSetFoot(T('dc.addCreateFail', { name: DC_ADD_PL_NAME }), true);
+        if (typeof showToast === 'function') showToast(T('dc.addCreateFail', { name: DC_ADD_PL_NAME }), { err: true });
         return;
       }
       const before = (await readPlaylistPaths(guid)).length;
@@ -10000,22 +10847,22 @@ if __name__ == '__main__':
       const after = (await readPlaylistPaths(guid)).length;
       const added = after > before ? after - before : (r && r.addedCount ? r.addedCount : 0);
       if (!added) {
-        dcSetFoot('Không thêm được bài nào vào playlist', true);
-        if (typeof showToast === 'function') showToast('Không thêm được bài nào vào playlist', { err: true });
+        dcSetFoot(T('dc.addNone'), true);
+        if (typeof showToast === 'function') showToast(T('dc.addNone'), { err: true });
         return;
       }
-      const msg = 'Đã thêm ' + added + ' bài vào playlist “' + DC_ADD_PL_NAME + '”';
+      const msg = T('dc.added', { n: added, name: DC_ADD_PL_NAME });
       dcSetFoot(msg);
       if (typeof showToast === 'function') showToast(msg, { ms: 2600 });
-      dcAddAll.textContent = 'Đã thêm ✓';
+      dcAddAll.textContent = T('dc.addedDone');
     } catch (e) {
-      dcSetFoot('Lỗi thêm vào playlist Downcode', true);
-      if (typeof showToast === 'function') showToast('Lỗi thêm vào playlist Downcode', { err: true });
+      dcSetFoot(T('dc.addError'), true);
+      if (typeof showToast === 'function') showToast(T('dc.addError'), { err: true });
     } finally {
       dc.busy = false;
       dcUpdateButtons();
       setTimeout(() => {
-        if (album === dc.album) dcAddAll.textContent = '+ Thêm vào Playlist';
+        if (album === dc.album) dcAddAll.textContent = T('ia.addAll');
       }, 1500);
     }
   }
@@ -10024,16 +10871,16 @@ if __name__ == '__main__':
     if (!album || dc.busy) return;
     dc.busy = true; dc.autoCache = true;
     dcUpdateButtons();
-    dcSaveAll.textContent = 'Đang tải...';
+    dcSaveAll.textContent = T('dc.saveBusy');
     try {
       const items = [];
       if (album.cover) items.push(album.cover);
       for (const t of album.tracks) items.push(t);
-      dcSetFoot('Đang chuẩn bị tải về…');
+      dcSetFoot(T('dc.savePreparing'));
       const res = await dcPoolDownload(album, items, (done, total) => {
         if (album !== dc.album) return;
-        dcSaveAll.textContent = 'Đang tải ' + done + '/' + total;
-        dcSetFoot('Đang tải ' + done + '/' + total + ' file…');
+        dcSaveAll.textContent = T('dc.saveProgress', { done: done, total: total });
+        dcSetFoot(T('dc.saveProgressFoot', { done: done, total: total }));
       });
       const albumDir = safeFsName(album.title, 'Downcode');
       const pairs = [];
@@ -10046,7 +10893,7 @@ if __name__ == '__main__':
         if (cp) pairs.push(bufNormPath(cp), dcSafeName(album.cover.name, 'cover.jpg'));
       }
       if (!pairs.length) {
-        dcSetFoot('Không có file nào để lưu', true);
+        dcSetFoot(T('dc.saveNoFiles'), true);
         return;
       }
       const script = [
@@ -10063,24 +10910,24 @@ if __name__ == '__main__':
       const full = '~/Music/Downcode/' + albumDir + '/' + first;
       const info = await call('file.getInfo', { path: full });
       if (info && info.exists && info.size > 0) {
-        const msg = 'Đã lưu vào ~/Music/Downcode/' + albumDir;
+        const msg = T('dc.savedTo', { dir: albumDir });
         dcSetFoot(msg);
         if (typeof showToast === 'function') {
-          showToast(msg, { ms: 7000, actionLabel: 'Hiện trong Finder', action: () => { call('gf/shell.showFile', { path: full }); } });
+          showToast(msg, { ms: 7000, actionLabel: T('dl.showInFinder'), action: () => { call('gf/shell.showFile', { path: full }); } });
         }
-        dcSaveAll.textContent = 'Đã lưu ✓';
+        dcSaveAll.textContent = T('dc.savedDone');
       } else {
-        dcSetFoot('Không lưu được vào ~/Music/Downcode', true);
-        if (typeof showToast === 'function') showToast('Không lưu được vào ~/Music/Downcode', { err: true });
+        dcSetFoot(T('dc.saveFail'), true);
+        if (typeof showToast === 'function') showToast(T('dc.saveFail'), { err: true });
       }
     } catch (e) {
-      dcSetFoot('Lỗi lưu file Downcode', true);
-      if (typeof showToast === 'function') showToast('Lỗi lưu file Downcode', { err: true });
+      dcSetFoot(T('dc.saveError'), true);
+      if (typeof showToast === 'function') showToast(T('dc.saveError'), { err: true });
     } finally {
       dc.busy = false;
       dcUpdateButtons();
       setTimeout(() => {
-        if (album === dc.album) dcSaveAll.textContent = '↓ Tải về';
+        if (album === dc.album) dcSaveAll.textContent = T('dc.downloadAll');
       }, 1500);
     }
   }
@@ -10104,16 +10951,16 @@ if __name__ == '__main__':
       dc.autoCache = true;
       dc.busy = true; dcUpdateButtons();
       try {
-        dcSetFoot('Đang tải ' + tracks.length + ' bài để thêm vào playlist…');
+        dcSetFoot(T('dc.addLoadingTracks', { n: tracks.length }));
         const res = await dcPoolDownload(album, tracks, (done, total) => {
-          if (album === dc.album) dcSetFoot('Đang tải ' + done + '/' + total + ' bài…');
+          if (album === dc.album) dcSetFoot(T('dc.addProgressFoot', { done: done, total: total }));
         });
         const items = [];
         for (const t of tracks) {
           const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
           if (cp) items.push({ path: bufNormPath(cp), title: t.title || '', duration: t.duration || 0 });
         }
-        if (!items.length) throw new Error('Không tải được bài nào để thêm');
+        if (!items.length) throw new Error(T('dc.dlNoTracks'));
         return items;
       } finally {
         dc.busy = false; dcUpdateButtons();
@@ -10209,8 +11056,8 @@ if __name__ == '__main__':
   function iaRenderImgsBtn(it) {
     const imgs = (it && it.images) || [];
     if (!imgs.length) { iaImgsBtn.classList.remove('show'); iaImgsThumb.innerHTML = ''; return; }
-    iaImgsLbl.textContent = 'Ảnh (' + imgs.length + ')';
-    iaImgsBtn.title = 'Xem ' + imgs.length + ' ảnh trong album';
+    iaImgsLbl.textContent = T('ia.photosCount', { n: imgs.length });
+    iaImgsBtn.title = T('ia.photosTitleCount', { n: imgs.length });
     iaImgsBtn.classList.add('show');
     iaImgsThumb.innerHTML = IA_PHOTO_ICON;
     const albumId = it.id;
@@ -10474,14 +11321,14 @@ if __name__ == '__main__':
   }
   function makeDlBtn() {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'rowAct dlBtn'; b.innerHTML = DL_SVG; b.title = 'Tải về';
+    b.type = 'button'; b.className = 'rowAct dlBtn'; b.innerHTML = DL_SVG; b.title = T('player.dlTitle'); b.setAttribute('data-i18n-title', 'player.dlTitle');
     b.addEventListener('click', (ev) => { ev.stopPropagation(); if (b._dl) startDownload(b._dl); });
     b.addEventListener('dblclick', (ev) => ev.stopPropagation());
     return b;
   }
   function makeDelBtn() {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'rowAct delBtn'; b.innerHTML = TRASH_SVG; b.title = 'Xóa khỏi playlist';
+    b.type = 'button'; b.className = 'rowAct delBtn'; b.innerHTML = TRASH_SVG; b.title = T('pl.ctx.remove'); b.setAttribute('data-i18n-title', 'pl.ctx.remove');
     b.addEventListener('click', (ev) => {
       ev.stopPropagation(); ev.preventDefault();
       if (b._busy || typeof b._onDel !== 'function') return;
@@ -10494,7 +11341,7 @@ if __name__ == '__main__':
   function paintFavBtn(b, key) {
     const on = isFavKey(key);
     b.classList.toggle('on', on);
-    b.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích';
+    b.title = on ? T('fav.remove') : T('fav.add'); b.setAttribute('data-i18n-title', on ? 'fav.remove' : 'fav.add');
     b.style.display = key ? '' : 'none';
   }
   const dlJobs = new Map(); // key -> { state: 'busy'|'done'|'err', got, total }
@@ -10512,12 +11359,13 @@ if __name__ == '__main__':
       b._ico = want;
       b.innerHTML = want === 'busy' ? '<span class="dlSpin"></span>' : want === 'done' ? CHECK_SVG : want === 'err' ? ERR_SVG : DL_SVG;
     }
+    b.removeAttribute('data-i18n-title');
     if (want === 'busy') {
       const pct = job.total > 0 ? Math.min(99, Math.round(job.got / job.total * 100)) : 0;
-      b.title = 'Đang tải' + (job.total > 0 ? ' ' + pct + '%' : '...');
-    } else if (want === 'done') b.title = 'Đã tải về ~/Music/Archive.org' + (job && job.rel ? '/' + job.rel : '');
-    else if (want === 'err') b.title = 'Tải lỗi — bấm để thử lại';
-    else b.title = 'Tải về';
+      b.title = T('player.dlBusy', { extra: (job.total > 0 ? ' ' + pct + '%' : '...') });
+    } else if (want === 'done') b.title = T('player.dlDoneTitle', { rel: (job && job.rel ? '/' + job.rel : '') });
+    else if (want === 'err') b.title = T('player.dlErr');
+    else { b.title = T('player.dlTitle'); b.setAttribute('data-i18n-title', 'player.dlTitle'); }
   }
   function repaintDlButtons() {
     for (const b of document.querySelectorAll('.dlBtn')) if (b._dl) paintDlBtn(b, b._dl);
@@ -10599,7 +11447,7 @@ if __name__ == '__main__':
     favKeys = new Set(favorites.map((f) => f.key));
     saveFavorites();
     refreshFavUI();
-    showToast(added ? ('♥ Đã thêm vào Yêu thích: ' + decodeDisplayText(entry.title || '')) : ('Đã bỏ khỏi Yêu thích: ' + decodeDisplayText(entry.title || '')), { ms: 2200 });
+    showToast(added ? T('fav.toast.added', { title: decodeDisplayText(entry.title || '') }) : T('fav.toast.removed', { title: decodeDisplayText(entry.title || '') }), { ms: 2200 });
     scheduleFavPlaylistSync();
     return added;
   }
@@ -10661,7 +11509,7 @@ if __name__ == '__main__':
     if (favClearCtl) favClearCtl.reset();
     sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     if (persist !== false) { try { localStorage.setItem('amv.favMode', favMode ? '1' : '0'); } catch (e) {} }
-    searchInput.placeholder = favMode ? 'Tìm trong Yêu thích...' : 'Tìm bài hát, ca sĩ...';
+    searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
     if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); }
     else { pl.query = searchInput.value || ''; }
     updatePickerLabel();
@@ -10675,18 +11523,18 @@ if __name__ == '__main__':
       const h = document.createElement('span'); h.innerHTML = HEART_SVG; h.style.cssText = 'display:inline-flex;vertical-align:-2px;margin-right:6px;color:#ff375f';
       h.querySelector('svg').setAttribute('width', '13'); h.querySelector('svg').setAttribute('height', '13');
       plPickName.appendChild(h);
-      plPickName.appendChild(document.createTextNode('Yêu thích'));
+      plPickName.appendChild(document.createTextNode(T('plmenu.fav')));
       plPickName.classList.add('favName');
-      plPickCount.textContent = favorites.length + ' bài';
+      plPickCount.textContent = T('playlist.count', { n: favorites.length });
     } else if (pl.allMode) {
       plPickName.classList.remove('favName');
-      plPickName.textContent = 'Tất cả';
-      plPickCount.textContent = (pl.rows.length || 0) + ' bài';
+      plPickName.textContent = T('plmenu.all');
+      plPickCount.textContent = T('playlist.count', { n: (pl.rows.length || 0) });
     } else {
       plPickName.classList.remove('favName');
       plPickName.textContent = pl.name || 'Playlist';
       const n = (typeof pl.trackCount === 'number' && pl.trackCount > 0) ? pl.trackCount : pl.rows.length;
-      plPickCount.textContent = (n || 0) + ' bài';
+      plPickCount.textContent = T('playlist.count', { n: (n || 0) });
     }
   }
   function favMatches(f, terms) {
@@ -10761,7 +11609,7 @@ if __name__ == '__main__':
       const addb = makeAddBtn();
       addb._onAdd = () => {
         const item = addItemFromFav(f);
-        if (!item) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return null; }
+        if (!item) { showToast(T('pl.toast.noItems'), { err: true, ms: 2400 }); return null; }
         return openAddToPlaylist([item], addb);
       };
       el.appendChild(addb);
@@ -10772,7 +11620,7 @@ if __name__ == '__main__':
       }
       const hb = makeFavBtn(); hb._entry = f; paintFavBtn(hb, f.key);
       el.appendChild(hb);
-      const db = makeDelBtn(); db.title = 'Bỏ khỏi Yêu thích'; db._onDel = () => removeFavorite(f);
+      const db = makeDelBtn(); db.title = T('fav.remove'); db.setAttribute('data-i18n-title', 'fav.remove'); db._onDel = () => removeFavorite(f);
       el.appendChild(db);
       el.title = ft + (fa ? ' — ' + fa : '');
       el.addEventListener('dblclick', (ev) => { ev.preventDefault(); playFavorite(f); });
@@ -10780,8 +11628,8 @@ if __name__ == '__main__':
       el.addEventListener('contextmenu', (ev) => {
         ev.preventDefault(); ev.stopPropagation();
         openRowCtxMenu(ev, [
-          { label: 'Phát bài này', icon: ROW_PLAY_SVG, action: () => playFavorite(f) },
-          { label: 'Bỏ khỏi Yêu thích', icon: TRASH_SVG, danger: true, action: () => removeFavorite(f) },
+          { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playFavorite(f) },
+          { label: T('fav.remove'), icon: TRASH_SVG, danger: true, action: () => removeFavorite(f) },
         ]);
       });
       favList.appendChild(el);
@@ -10791,21 +11639,21 @@ if __name__ == '__main__':
     favEmpty.innerHTML = '';
     if (none) {
       if (favorites.length) {
-        const t = document.createElement('div'); t.textContent = 'Không tìm thấy bài nào khớp trong Yêu thích'; favEmpty.appendChild(t);
+        const t = document.createElement('div'); t.textContent = T('fav.noMatch'); favEmpty.appendChild(t);
       } else {
         const h = document.createElement('div'); h.className = 'bigHeart'; h.innerHTML = HEART_SVG; favEmpty.appendChild(h);
-        const t = document.createElement('div'); t.textContent = 'Bấm ♥ ở bài đang phát hoặc trong danh sách để lưu vào Yêu thích'; favEmpty.appendChild(t);
+        const t = document.createElement('div'); t.textContent = T('fav.hint'); favEmpty.appendChild(t);
       }
     }
     favPlayAll.disabled = !favorites.length;
-    favToolsL.querySelector('.cnt').textContent = favorites.length + ' bài';
+    favToolsL.querySelector('.cnt').textContent = T('playlist.count', { n: favorites.length });
     const srcFiltered = !(pl.source === 'all' || pl.source === 'fav');
     const filtered = terms.length || srcFiltered;
     let total = 0; for (const f of (filtered ? view : favorites)) total += f.duration || 0;
     const mins = Math.round(total / 60);
     favFootL.classList.remove('err');
-    favFootL.textContent = filtered ? (view.length + ' / ' + favorites.length + ' bài') : (favorites.length + ' bài');
-    favFootR.textContent = mins > 0 ? (mins >= 60 ? Math.floor(mins / 60) + ' giờ ' + (mins % 60) + ' phút' : mins + ' phút') : '';
+    favFootL.textContent = filtered ? T('playlist.foot', { shown: view.length, total: favorites.length }) : T('playlist.count', { n: favorites.length });
+    favFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
     updateSourcePills();
     updatePickerLabel();
@@ -10829,7 +11677,7 @@ if __name__ == '__main__':
     saveFavorites();
     renderFavList();
     scheduleFavPlaylistSync();
-    showToast('Đã sắp xếp lại Yêu thích', { ms: 1800 });
+    showToast(T('fav.toast.reordered'), { ms: 1800 });
   }
 
   createPointerReorder({
@@ -10903,7 +11751,7 @@ if __name__ == '__main__':
     infoEl.classList.toggle('hasActs', !!k);
     const on = isFavKey(k);
     favNowBtn.classList.toggle('on', on);
-    favNowBtn.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích';
+    favNowBtn.title = on ? T('fav.remove') : T('fav.add');
     const p = getOriginalUrl(currentPath());
     if (k && isRemotePath(p)) {
       const am = archiveMetaFor(p);
@@ -10927,7 +11775,7 @@ if __name__ == '__main__':
   addNowBtn.addEventListener('click', (ev) => {
     ev.preventDefault(); ev.stopPropagation();
     const items = addItemsFromCurrent();
-    if (!items.length) { showToast('Chưa có bài nào đang phát', { err: true, ms: 2200 }); return; }
+    if (!items.length) { showToast(T('fav.toast.noPlaying'), { err: true, ms: 2200 }); return; }
     openAddToPlaylist(items, addNowBtn);
   });
   dlNowBtn.addEventListener('click', () => { if (dlNowBtn._dl) startDownload(dlNowBtn._dl); });
@@ -10941,7 +11789,7 @@ if __name__ == '__main__':
     favKeys = new Set(favorites.map((x) => x.key));
     saveFavorites();
     refreshFavUI();
-    showToast('Đã xóa khỏi Yêu thích' + (f.title ? ': ' + decodeDisplayText(f.title) : ''), { ms: 2200 });
+    showToast(T('fav.toast.deleted', { title: (f.title ? ': ' + decodeDisplayText(f.title) : '') }), { ms: 2200 });
     scheduleFavPlaylistSync();
   }
   function clearFavorites() {
@@ -10952,18 +11800,18 @@ if __name__ == '__main__':
     saveFavorites();
     refreshFavUI();
     scheduleFavPlaylistSync();
-    showToast('Đã xóa hết ' + n + ' bài khỏi Yêu thích', { ms: 2400 });
+    showToast(T('fav.toast.cleared', { n: n }), { ms: 2400 });
   }
 
   // ---- inline 2-step confirmation for "Xóa hết" ----
   const CLEAR_CONFIRM_MS = 3000;
-  function makeClearControl(btn, onConfirm, idleLabel) {
-    const label = idleLabel || 'Xóa hết';
+  function makeClearControl(btn, onConfirm, idleKey) {
+    const key = idleKey || 'playlist.clearAll';
     let armed = false, timer = 0;
     function reset() {
       armed = false;
       if (timer) { clearTimeout(timer); timer = 0; }
-      btn.textContent = label;
+      btn.textContent = T(key);
       btn.classList.remove('armed');
     }
     btn.addEventListener('click', (ev) => {
@@ -10971,7 +11819,7 @@ if __name__ == '__main__':
       if (btn.disabled) return;
       if (!armed) {
         armed = true;
-        btn.textContent = 'Xác nhận xóa?';
+        btn.textContent = T('common.confirmClear');
         btn.classList.add('armed');
         timer = setTimeout(reset, CLEAR_CONFIRM_MS);
         return;
@@ -10989,8 +11837,8 @@ if __name__ == '__main__':
       },
     };
   }
-  plClearCtl = makeClearControl(plClearBtn, () => { clearPlaylistTracks(); });
-  favClearCtl = makeClearControl(favClearBtn, () => { clearFavorites(); });
+  plClearCtl = makeClearControl(plClearBtn, () => { clearPlaylistTracks(); }, 'playlist.clearAll');
+  favClearCtl = makeClearControl(favClearBtn, () => { clearFavorites(); }, 'fav.clearAll');
 
   // ---- lightweight row context menu ----
   const rowCtxMenu = $('rowCtxMenu');
@@ -11083,7 +11931,7 @@ if __name__ == '__main__':
   let dlSeq = 0;
   async function openInBrowser(url, why) {
     const r = await call('shell.openExternal', { url });
-    showToast((why ? why + ' — ' : '') + 'Đã mở link tải trong trình duyệt (lưu vào ~/Downloads)', { ms: 6000 });
+    showToast((why ? why + ' — ' : '') + T('dl.openedInBrowser'), { ms: 6000 });
   }
   async function startDownload(info) {
     if (info && info.url && typeof getOriginalUrl === 'function') info = Object.assign({}, info, { url: getOriginalUrl(info.url) });
@@ -11103,7 +11951,7 @@ if __name__ == '__main__':
       if (cpRes && chk && chk.exists && chk.size > 0) {
         dlJobs.set(key, { state: 'done', rel: album + '/' + fileName }); repaintDlButtons();
         const full = '~/Music/Archive.org/' + album + '/' + fileName;
-        showToast('Đã lưu từ bộ đệm: ' + full, { ms: 8000, actionLabel: 'Hiện trong Finder', action: () => { call('gf/shell.showFile', { path: full }); } });
+        showToast(T('dl.savedFromBuf', { path: full }), { ms: 8000, actionLabel: T('dl.showInFinder'), action: () => { call('gf/shell.showFile', { path: full }); } });
         setTimeout(() => { dlJobs.delete(key); repaintDlButtons(); }, 6000);
         return;
       }
@@ -11112,11 +11960,11 @@ if __name__ == '__main__':
     const job = { state: 'busy', got: 0, total: info.size || 0, rel: album + '/' + fileName, tok };
     dlJobs.set(key, job);
     repaintDlButtons();
-    showToast('Đang tải: ' + (info.title || fileName), { ms: 2500 });
+    showToast(T('dl.downloading', { title: (info.title || fileName) }), { ms: 2500 });
     const sp = await call('shell.spawn', { executable: '/bin/sh', args: ['-c', DL_SCRIPT, 'amvdl', album, fileName, info.url, tok] });
     if (!sp) {
       dlJobs.delete(key); repaintDlButtons();
-      await openInBrowser(info.url, 'Không tải trực tiếp được');
+      await openInBrowser(info.url, T('dl.notDirect'));
       return;
     }
     const stPath = '~/Music/Archive.org/.amv-status/' + tok;
@@ -11130,8 +11978,8 @@ if __name__ == '__main__':
       if (txt === 'ok' || txt === 'exists') {
         job.state = 'done'; repaintDlButtons();
         const full = '~/Music/Archive.org/' + album + '/' + fileName;
-        showToast((txt === 'exists' ? 'Đã có sẵn: ' : 'Đã tải về: ') + '~/Music/Archive.org/' + album + '/' + fileName, {
-          ms: 8000, actionLabel: 'Hiện trong Finder',
+        showToast((txt === 'exists' ? T('dl.alreadyExists', { path: '~/Music/Archive.org/' + album + '/' + fileName }) : T('dl.downloaded', { path: '~/Music/Archive.org/' + album + '/' + fileName })), {
+          ms: 8000, actionLabel: T('dl.showInFinder'),
           action: () => { call('gf/shell.showFile', { path: full }); },
         });
         setTimeout(() => { if (dlJobs.get(key) === job) { dlJobs.delete(key); repaintDlButtons(); } }, 6000);
@@ -11139,12 +11987,12 @@ if __name__ == '__main__':
       }
       if (/^fail/.test(txt)) {
         job.state = 'err'; repaintDlButtons();
-        await openInBrowser(info.url, 'Tải trực tiếp thất bại');
+        await openInBrowser(info.url, T('dl.directFail'));
         return;
       }
       if (!seen && Date.now() - started > 15000) {
         dlJobs.delete(key); repaintDlButtons();
-        await openInBrowser(info.url, 'Không ghi được vào ~/Music/Archive.org');
+        await openInBrowser(info.url, T('dl.writeFail'));
         return;
       }
       const pi = await call('file.getInfo', { path: partPath });
@@ -11175,8 +12023,8 @@ if __name__ == '__main__':
     infoEl.classList.toggle('sleepWide', active);
     const txt = active ? fmtRemain(sleepEnd - Date.now()) : '';
     sleepTxt.textContent = txt;
-    sleepRemain.textContent = active ? ('Còn lại ' + txt) : '';
-    sleepBtn.title = active ? ('Hẹn giờ tắt nhạc — còn ' + txt) : 'Hẹn giờ tắt nhạc';
+    sleepRemain.textContent = active ? T('sleep.remain', { t: txt }) : '';
+    sleepBtn.title = active ? T('sleep.titleRemain', { t: txt }) : T('sleep.title');
   }
   function setSleep(minutes) {
     if (!(minutes > 0) || !Number.isFinite(minutes)) return;
@@ -11186,7 +12034,7 @@ if __name__ == '__main__':
     renderSleep();
     if (sleepTick) clearInterval(sleepTick);
     sleepTick = setInterval(sleepStep, 500);
-    showToast('Hẹn giờ tắt nhạc sau ' + (minutes >= 60 ? (Math.round(minutes / 60 * 100) / 100) + ' tiếng' : minutes + ' phút'), { ms: 2500 });
+    showToast(T('sleep.setToast', { t: (minutes >= 60 ? T('sleep.hours', { n: (Math.round(minutes / 60 * 100) / 100) }) : T('sleep.mins', { n: minutes })) }), { ms: 2500 });
   }
   function clearSleep() {
     sleepEnd = 0;
@@ -11218,7 +12066,7 @@ if __name__ == '__main__':
       }
     } finally {
       sleepFiring = false;
-      showToast('Đã tự động tắt nhạc theo hẹn giờ', { ms: 5000 });
+      showToast(T('sleep.firedToast'), { ms: 5000 });
     }
   }
   function positionSleepPop() {
@@ -11256,7 +12104,7 @@ if __name__ == '__main__':
     if (ev.key === 'Escape') sleepPop.classList.remove('open');
     ev.stopPropagation();
   });
-  $('sleepCancel').addEventListener('click', () => { clearSleep(); sleepPop.classList.remove('open'); showToast('Đã hủy hẹn giờ', { ms: 2000 }); });
+  $('sleepCancel').addEventListener('click', () => { clearSleep(); sleepPop.classList.remove('open'); showToast(T('sleep.clearToast'), { ms: 2000 }); });
   // card actions are visible even when stopped so the timer can be set anytime
   cardActs.classList.add('show');
   infoEl.classList.add('hasSleep');
@@ -11296,14 +12144,15 @@ if __name__ == '__main__':
     if (m) { try { file = decodeURIComponent(m[1]); } catch (e) { file = m[1]; } }
     return { id, file };
   }
+  function iaArchiveLinkTitle() { return T('ia.openAlbumTitle'); }
   function updateArchiveLinkUI() {
     const ref = currentArchiveRef();
     subEl.classList.toggle('iaLink', !!ref);
-    if (ref) subEl.title = 'Mở album trên Archive.org'; else subEl.removeAttribute('title');
+    if (ref) subEl.title = iaArchiveLinkTitle(); else subEl.removeAttribute('title');
     for (const b of badgesEl.children) {
       if (b.textContent === 'ARCHIVE.ORG') {
         b.classList.toggle('iaLink', !!ref);
-        if (ref) b.title = 'Mở album trên Archive.org';
+        if (ref) b.title = iaArchiveLinkTitle();
       }
     }
   }
@@ -11585,8 +12434,8 @@ if __name__ == '__main__':
     strPollUi(res.id, reqId, (pct, done) => {
       if (reqId !== playRequestId && reqId !== dc.playReq) return;
       if (typeof aqShowLoading === 'function') {
-        if (done) aqShowLoading('Đã cache', 1);
-        else aqShowLoading('Đang đệm ' + pct + '%', pct / 100);
+        if (done) aqShowLoading(T('buf.cached'), 1);
+        else aqShowLoading(T('buf.bufferingPct', { pct: pct }), pct / 100);
       }
     });
     return { mode: 'stream', url: res.streamUrl, id: res.id, cachePath: reg.cachePath };
@@ -12807,16 +13656,16 @@ if __name__ == '__main__':
     pill.classList.toggle('buf-loading', st === 'loading');
     const lbl = pill.querySelector('.iaFmtLbl');
     const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
-    if (st === 'ready') pill.title = 'Đã buffer sẵn';
+    if (st === 'ready') pill.title = T('buf.bufferedTitle');
     else if (st === 'loading') {
       const ru = bufRunningUrlFor(url);
       const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
       const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? 'Đang tải…' : 'Đang tải ' + pct + '%';
+      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
       if (lbl && lbl.textContent !== label) lbl.textContent = label;
       pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
       pill.classList.toggle('buf-indet', pct === null);
-      pill.title = 'Đang buffer trước… ' + txt;
+      pill.title = T('buf.preBuffering', { txt: txt });
       bufEnsureProgressPoll();
       return;
     }
@@ -12902,12 +13751,12 @@ if __name__ == '__main__':
       const ou = getOriginalUrl(curRaw);
       const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(ou) : null;
       const isTarget = !plan || iaKey(plan.target.url) === iaKey(ou);
-      if (isTarget && iaQuality !== 'light' && iaIsLossless({ name: ou.split('?')[0], format: '' }) && iaQuality === 'lossless') { b.textContent = '⚡ LOSSLESS'; b.title = 'Đang phát bản Lossless từ bộ đệm trên máy'; }
-      else if (isTarget && iaQuality === 'high') { b.textContent = '⚡ ' + iaFmtLabel({ name: ou.split('?')[0], format: '' }); b.title = 'Đang phát bản chất lượng Cao từ bộ đệm trên máy'; }
-      else { b.textContent = '⚡ BUFFERED'; b.title = 'Đang phát từ bộ đệm trên máy'; }
+      if (isTarget && iaQuality !== 'light' && iaIsLossless({ name: ou.split('?')[0], format: '' }) && iaQuality === 'lossless') { b.textContent = '⚡ LOSSLESS'; b.title = T('buf.losslessTitle'); }
+      else if (isTarget && iaQuality === 'high') { b.textContent = '⚡ ' + iaFmtLabel({ name: ou.split('?')[0], format: '' }); b.title = T('buf.highTitle'); }
+      else { b.textContent = '⚡ BUFFERED'; b.title = T('buf.localTitle'); }
     }
-    else if (typeof isStrPath === 'function' && isStrPath(curRaw)) { b.textContent = '⚡ STREAM'; b.title = 'Đang phát progressive stream + đệm nền'; }
-    else { b.textContent = 'BUFFER ' + ready + '/' + total; b.title = 'Đã buffer trước ' + ready + '/' + total + ' bài liền kề'; }
+    else if (typeof isStrPath === 'function' && isStrPath(curRaw)) { b.textContent = '⚡ STREAM'; b.title = T('buf.streamTitle'); }
+    else { b.textContent = 'BUFFER ' + ready + '/' + total; b.title = T('buf.preCountTitle', { ready: ready, total: total }); }
     const first = badgesEl.firstChild;
     if (b.parentNode !== badgesEl) badgesEl.insertBefore(b, first);
     if (typeof setBadgeFonts === 'function') setBadgeFonts();
@@ -12977,7 +13826,7 @@ if __name__ == '__main__':
 
   function upgBadgeText() {
     if (!upg || upg.state === 'done') return '';
-    return '⏳ Đang tải ' + iaQualityLabel(iaQuality) + '…';
+    return T('buf.loadingQuality', { q: iaQualityLabel(iaQuality) });
   }
   function paintUpgBadge() {
     let b = document.getElementById('upgBadge');
@@ -12987,7 +13836,7 @@ if __name__ == '__main__':
     if (!on) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.id = 'upgBadge'; b.className = 'badge upgBadge'; }
     b.textContent = txt;
-    b.title = 'Đang phát bản nhẹ trước, sẽ chuyển mượt sang ' + iaQualityLabel(iaQuality) + ' khi tải xong';
+    b.title = T('buf.lightFirstTitle', { q: iaQualityLabel(iaQuality) });
     if (b.parentNode !== badgesEl) badgesEl.insertBefore(b, badgesEl.firstChild);
     if (typeof setBadgeFonts === 'function') setBadgeFonts();
   }
@@ -13798,7 +14647,7 @@ except Exception:
       p = document.createElement('span');
       p.id = 'aqPill';
       p.className = 'badge aqPill';
-      p.innerHTML = '<span class="aqTxt">Đang tải</span>';
+      p.innerHTML = '<span class="aqTxt">' + T('buf.downloading') + '</span>';
     }
     return p;
   }
@@ -13917,7 +14766,7 @@ except Exception:
           strStopUiPoll();
         } else if (streamHit && streamHit.mode === 'stream') {
           aqMarkRow(url, true);
-          aqShowLoading('Đang đệm…', 0);
+          aqShowLoading(T('buf.bufferingEllipsis'), 0);
           // same album check + CD swap animation, exactly like the local-file path below
           const sameAlbum = isSameAlbumTarget(targetAlbumKey);
           if (sameAlbum) holdSameAlbum(targetAlbumKey);
@@ -13955,11 +14804,11 @@ except Exception:
         }
         if (!(await aqSpawnAvailable())) { miniHide(reqId); return await aqFallbackRemote(item, reqId); }
         aqMarkRow(url, true);
-        aqShowLoading('Đang tải', -1);
+        aqShowLoading(T('buf.downloading'), -1);
         cp = await aqDownload(plan.url, plan.size, (got, total) => {
           if (reqId !== playRequestId) return;
-          if (total > 0 && got <= total) aqShowLoading('Đang tải', -1);
-          else if (got > 0) aqShowLoading('Đang tải', -1);
+          if (total > 0 && got <= total) aqShowLoading(T('buf.downloading'), -1);
+          else if (got > 0) aqShowLoading(T('buf.downloading'), -1);
           if (total > 0) miniProgressFor(reqId, got >= total ? 0.99 : Math.min(0.99, got / total));
           else miniProgressFor(reqId, null);
         }, reqId);
@@ -13992,7 +14841,7 @@ except Exception:
       }
       const ok = await aqPlayLocalFile(cp, item);
       if (reqId !== playRequestId) return true;
-      if (!ok) { showToast('Không phát được file đệm', { ms: 3000 }); return true; }
+      if (!ok) { showToast(T('buf.playFail'), { ms: 3000 }); return true; }
       // started on a lighter variant -> upgrade to target first, then prefetch neighbours
       if (iaKey(plan.url) !== iaKey(plan.target)) {
         upg = { targetUrl: plan.target, lowUrl: plan.url, state: 'waiting', at: Date.now() };
@@ -14012,7 +14861,7 @@ except Exception:
     aqHideLoading();
     const guid = await ensureArchivePlaylist();
     if (!guid) return false;
-    showToast('Không tải được bộ đệm, mở trực tiếp link Archive.org', { ms: 4000 });
+    showToast(T('buf.fallbackRemote'), { ms: 4000 });
     await call('playlist.addPaths', { playlistGuid: guid, paths: [item.url] });
     const rows = await readPlaylistPaths(guid);
     const idx = rows.findIndex((p) => iaKey(p) === iaKey(item.url));
@@ -14597,9 +15446,9 @@ except Exception:
   const HIST_KEY = 'amv.searchHistory.v1';
   const HIST_MIGRATED_KEY = 'amv.searchHistoryMigrated';
   const HIST_MAX = 200;
-  const HIST_NO_MATCH_TEXT = 'Không có mục nào khớp với bộ lọc.';
-  const HIST_DC_EMPTY_TEXT = 'Chưa có lịch sử Downcode hoặc link nào.';
-  const HIST_IA_EMPTY_TEXT = 'Chưa có lịch sử Archive.org nào.';
+  const HIST_NO_MATCH_KEY = 'history.noMatch';
+  const HIST_DC_EMPTY_KEY = 'history.dcEmpty';
+  const HIST_IA_EMPTY_KEY = 'history.iaEmpty';
   const iaSubTabs = $('iaSubTabs'), iaSubMain = $('iaSubMain'), iaSubHist = $('iaSubHist');
   const dcSubTabs = $('dcSubTabs'), dcSubMain = $('dcSubMain'), dcSubHist = $('dcSubHist');
   const dcHistSearch = $('dcHistSearch'), dcHistSearchClear = $('dcHistSearchClear');
@@ -14767,7 +15616,7 @@ except Exception:
   }
   function histTitleFor(e) {
     if (!e) return '';
-    if (e.kind === 'ia-search') return decodeDisplayText(e.query || 'Tìm kiếm');
+    if (e.kind === 'ia-search') return decodeDisplayText(e.query || T('history.search'));
     if (e.title) return decodeDisplayText(e.title);
     if (e.kind === 'ia-album') return decodeDisplayText(e.identifier || e.url || 'Album');
     return decodeDisplayText(e.input || e.url || 'Downcode');
@@ -14775,21 +15624,21 @@ except Exception:
   function histSubFor(e) {
     const parts = [];
     if (e.kind === 'ia-search') {
-      if (e.resultCount > 0) parts.push(e.resultCount + ' kết quả');
-      return parts.join(' · ') || 'Từ khóa tìm kiếm';
+      if (e.resultCount > 0) parts.push(T('history.resultCount', { n: e.resultCount }));
+      return parts.join(' · ') || T('history.keywordTitle');
     }
     if (e.kind === 'ia-album') {
-      if (e.query) parts.push('Từ khóa: "' + decodeDisplayText(e.query) + '"');
+      if (e.query) parts.push(T('history.keywordPrefix', { q: decodeDisplayText(e.query) }));
       else if (e.identifier) parts.push(decodeDisplayText(e.identifier));
-      if (e.trackCount > 0) parts.push(e.trackCount + ' bài');
+      if (e.trackCount > 0) parts.push(T('common.tracks', { n: e.trackCount }));
       return parts.join(' · ');
     }
     if (e.source) parts.push(e.source);
-    if (e.trackCount > 0) parts.push(e.trackCount + ' bài');
+    if (e.trackCount > 0) parts.push(T('common.tracks', { n: e.trackCount }));
     const inp = String(e.input || '').trim();
     const isUrl = inp && dcLooksLikeUrlInput(inp);
     if (inp && !isUrl) {
-      parts.push('Mã: ' + decodeDisplayText(inp));
+      parts.push(T('history.codePrefix', { code: decodeDisplayText(inp) }));
       if (e.url) parts.push(histShortUrl(decodeDisplayText(e.url)));
     } else {
       const u = e.url || inp;
@@ -14926,7 +15775,7 @@ except Exception:
     meta.appendChild(title); meta.appendChild(sub);
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'histDel'; del.textContent = '\u00d7';
-    del.title = 'Xóa mục này'; del.setAttribute('aria-label', 'Xóa mục này khỏi lịch sử');
+    del.title = T('history.delTitle'); del.setAttribute('aria-label', T('history.delAria'));
     del.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); histDeleteKey(e.key); });
     row.appendChild(cov); row.appendChild(meta); row.appendChild(del);
     row.addEventListener('click', () => histOpenEntry(e));
@@ -14951,11 +15800,11 @@ except Exception:
     const filter = isDc ? 'all' : iaHistFilter;
     const shown = pool.filter((e) => histMatchesScoped(e, scope, qToks, filter));
     if (emptyEl) {
-      emptyEl.textContent = pool.length ? HIST_NO_MATCH_TEXT : (isDc ? HIST_DC_EMPTY_TEXT : HIST_IA_EMPTY_TEXT);
+      emptyEl.textContent = pool.length ? T(HIST_NO_MATCH_KEY) : (isDc ? T(HIST_DC_EMPTY_KEY) : T(HIST_IA_EMPTY_KEY));
       emptyEl.classList.toggle('show', shown.length === 0);
     }
     for (const e of shown) listEl.appendChild(histMakeRow(e));
-    if (countEl) countEl.textContent = shown.length + ' mục';
+    if (countEl) countEl.textContent = T('common.items', { n: shown.length });
     if (clearCtl) clearCtl.setEnabled(pool.length > 0);
     if (badgeEl) badgeEl.textContent = pool.length > 0 ? String(pool.length) : '';
   }
@@ -15082,10 +15931,72 @@ except Exception:
       histRenderIa();
     });
   }
-  dcHistClearCtl = makeClearControl(dcHistClearBtn, () => histClearScope('dc'), 'Xóa lịch sử');
-  iaHistClearCtl = makeClearControl(iaHistClearBtn, () => histClearScope('ia'), 'Xóa lịch sử');
+  dcHistClearCtl = makeClearControl(dcHistClearBtn, () => histClearScope('dc'), 'common.clearHistory');
+  iaHistClearCtl = makeClearControl(iaHistClearBtn, () => histClearScope('ia'), 'common.clearHistory');
   histMigrateLegacy();
   histRenderAll();
+
+  // Re-apply dynamic UI labels when the language changes (static labels are handled by i18n script).
+  function refreshLangUI() {
+    try {
+      if (typeof renderPinnedPills === 'function') renderPinnedPills();
+      if (typeof updatePinButtonsUI === 'function') updatePinButtonsUI();
+      searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
+      renderTransport();
+      renderVolume();
+      paintFadeBtnTitle();
+      renderSleep();
+      updateArchiveLinkUI();
+      repaintDlButtons();
+      updateCardActs();
+      if (state === 'stopped' && !(typeof lsRestoredShowing === 'function' && lsRestoredShowing())) titleEl.textContent = T('player.notPlaying');
+      if (state === 'paused') stateEl.textContent = T('player.paused');
+      if (typeof paintUpgBadge === 'function') paintUpgBadge();
+      if (typeof updateBufBadge === 'function') updateBufBadge();
+
+      renderPlaylistMenu();
+      if (addPlState && addPlPickerEl && addPlPickerEl.classList.contains('open')) {
+        renderAddPicker();
+        positionAddPicker(addPlState.anchor);
+      }
+      if (favMode) renderFavList(); else applyFilter();
+      updatePickerLabel();
+      updateSourcePills();
+      if (plClearCtl) plClearCtl.reset();
+      if (favClearCtl) favClearCtl.reset();
+
+      histRenderAll();
+      if (dcHistClearCtl) dcHistClearCtl.reset();
+      if (iaHistClearCtl) iaHistClearCtl.reset();
+
+      renderChips();
+      paintIaQualitySel();
+      if (ia.item && ia.view === 'item') {
+        const sc = iaTracks.scrollTop;
+        renderIaItem();
+        iaTracks.scrollTop = sc;
+      } else if (ia.view === 'results') {
+        if (!ia.query && !ia.docs.length) renderIaHome();
+        else renderIaResults();
+      }
+
+      if (dc.album && dc.view === 'item') {
+        const subParts = [T('common.tracks', { n: dc.album.tracks.length }), dc.album.total ? fmtSize(dc.album.total) : ''];
+        const transferTitle = decodeDisplayText(dc.album.transferTitle || '');
+        if (transferTitle && transferTitle !== decodeDisplayText(dc.album.title)) subParts.push(transferTitle);
+        dcSub.textContent = subParts.filter(Boolean).join(' · ');
+        dcSetHint(decodeDisplayText(dc.album.title));
+        if (!dc.busy) {
+          dcAddAll.textContent = T('ia.addAll');
+          dcSaveAll.textContent = T('dc.downloadAll');
+        }
+      }
+      try {
+        if (lyricsOverlay && lyricsOverlay.classList.contains('show') && typeof currentLyricsRaw !== 'undefined' && currentLyricsRaw) renderLyrics(currentLyricsRaw);
+      } catch (e) {}
+    } catch (e) { console.error(e); }
+  }
+  document.addEventListener('amv-lang-change', refreshLangUI);
 
   window.__amvState = { snapshot: lsSnapshot, save: lsSaveNow, restored: () => restoredLastTrack };
 
@@ -15128,6 +16039,8 @@ except Exception:
 <script>
 (function () {
   'use strict';
+  var T = function (k, v) { try { return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k; } catch (e) { return k; } };
+  var bannerVersion = null;
   try {
     var MANIFEST_URL_DEFAULT = 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/version.json';
     var REPO_PREFIX = 'https://raw.githubusercontent.com/penfx/FoobarReborn/';
@@ -15146,6 +16059,19 @@ except Exception:
       appliedStaged: false, appliedSha: '', appliedTargets: []
     };
     var pillEl = null, pillMsg = null;
+    function paintPillText() {
+      var reload = document.getElementById('otaReload');
+      var closeBtn = document.getElementById('otaDismiss');
+      if (reload) reload.textContent = T('ota.reload');
+      if (closeBtn) {
+        closeBtn.setAttribute('aria-label', T('ota.close'));
+        closeBtn.setAttribute('title', T('ota.close'));
+      }
+      if (pillMsg && bannerVersion !== null) {
+        pillMsg.textContent = T('ota.updated', { ver: bannerVersion ? ' (v' + bannerVersion + ')' : '' });
+      }
+    }
+    document.addEventListener('amv-lang-change', function () { try { paintPillText(); } catch (e) {} });
 
     function currentVersion() {
       try { return (typeof AMV_VERSION === 'string') ? AMV_VERSION : ''; } catch (e) { return ''; }
@@ -15462,7 +16388,7 @@ except Exception:
         reloadBtn.type = 'button';
         reloadBtn.className = 'otaReload';
         reloadBtn.id = 'otaReload';
-        reloadBtn.textContent = 'Tải lại';
+        reloadBtn.textContent = T('ota.reload');
         reloadBtn.addEventListener('click', function () {
           try {
             Promise.resolve(applyStagedForBanner()).catch(function () {}).then(function () {
@@ -15477,8 +16403,8 @@ except Exception:
         closeBtn.className = 'otaClose';
         closeBtn.id = 'otaDismiss';
         closeBtn.textContent = '\u00d7';
-        closeBtn.setAttribute('aria-label', 'Đóng');
-        closeBtn.setAttribute('title', 'Đóng');
+        closeBtn.setAttribute('aria-label', T('ota.close'));
+        closeBtn.setAttribute('title', T('ota.close'));
         closeBtn.addEventListener('click', hideBanner);
         pillEl.appendChild(dot);
         pillEl.appendChild(pillMsg);
@@ -15492,8 +16418,8 @@ except Exception:
     function showBanner(version) {
       try {
         ensurePill();
-        var msg = 'Đã tải bản cập nhật mới' + (version ? ' (v' + version + ')' : '');
-        if (pillMsg) pillMsg.textContent = msg;
+        bannerVersion = version ? String(version) : '';
+        paintPillText();
         pillEl.classList.add('show');
         var h = pillEl.offsetHeight || 40;
         document.documentElement.style.setProperty('--ota-pad', Math.ceil(h + 10) + 'px');
