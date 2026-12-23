@@ -18,8 +18,54 @@
     <div class="galStrip" id="galStrip"></div>
   </div>
 </div>
-<div id="app">
-  <aside id="side" class="glass">
+<div id="app" class="amv-lib-mode">
+  <div id="libShell">
+    <nav id="libNav" class="glass" aria-label="Library navigation" data-i18n-aria-label="shell.navAria">
+      <div class="libNavBrand" data-i18n="shell.brand">AMV</div>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
+        <button type="button" class="libNavBtn on" data-lib-nav="lib-all" data-i18n="shell.allTracks">All Tracks</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-albums" data-i18n="shell.albums">Albums</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-artists" data-i18n="shell.artists">Artists</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-local" data-i18n="shell.localFiles">Local Files</button>
+      </section>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-history" data-i18n="shell.recentlyPlayed">Recently Played</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-top" data-i18n="shell.mostPlayed">Most Played</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-fav" data-i18n="shell.favorites">Favorites</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-new" data-i18n="shell.recentlyAdded">Recently Added</button>
+      </section>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-i18n="tabs.archive">Archive.org</button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-i18n="tabs.downcode">Downcode &amp; G-Drive</button>
+      </section>
+      <section class="libNavSec libNavSecPlaylists">
+        <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
+        <div id="libNavPlaylists" class="libNavPlList"></div>
+      </section>
+    </nav>
+    <main id="libMain" class="libMain">
+      <header id="libTopBar" class="glass">
+        <div id="libGlobalSearchWrap" class="libGlobalSearchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="libGlobalSearch" type="text" placeholder="Search library…" data-i18n-placeholder="shell.globalSearch" spellcheck="false" autocomplete="off" aria-keyshortcuts="Control+K Meta+K">
+          <kbd class="libSearchKbd" aria-hidden="true">⌘K</kbd>
+        </div>
+        <div id="libViewHead" class="libViewHead">
+          <div class="libViewIcon" id="libViewIcon" aria-hidden="true"></div>
+          <div class="libViewTitles">
+            <div id="libViewTitle" class="libViewTitle" data-i18n="shell.allTracks">All Tracks</div>
+            <div id="libViewMeta" class="libViewMeta"></div>
+          </div>
+          <div class="libViewActs">
+            <button type="button" id="libPlayAll" class="libPillBtn primary" data-i18n="shell.play">Play</button>
+            <button type="button" id="libShuffleAll" class="libPillBtn" data-i18n="shell.shuffle">Shuffle</button>
+          </div>
+        </div>
+      </header>
+  <aside id="side" class="glass libSidePane">
     <div id="sideHead">
       <div id="sideTabs">
         <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl" data-i18n="tabs.playlist">Playlist</span></button>
@@ -173,6 +219,39 @@
     </div>
     <div id="splitter" title="Kéo để đổi độ rộng playlist" data-i18n-title="layout.splitter"></div>
   </aside>
+    </main>
+    <footer id="libPlayerBar" class="glass" role="region" aria-label="Player" data-i18n-aria-label="shell.playerBar">
+      <button type="button" id="libBarArtBtn" class="libBarArtBtn" title="Open Now Playing" data-i18n-title="shell.openStage">
+        <span class="libBarThumb" id="libBarThumb"></span>
+        <span class="libBarExpand" aria-hidden="true">&#8593;</span>
+      </button>
+      <div class="libBarMeta">
+        <div id="libBarTitle" class="libBarTitle">—</div>
+        <div class="libBarSub"><span id="libBarArtist"></span><span id="libBarFmt" class="libBarFmt"></span></div>
+      </div>
+      <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
+      <div class="libBarTransport" id="libBarTransport"></div>
+      <button type="button" id="libBarLyrics" class="libBarIconBtn" title="Lyrics" data-i18n-title="lyrics.toggle">&#127925;</button>
+      <button type="button" id="libBarQueue" class="libBarIconBtn" title="Queue" data-i18n-title="shell.queueToggle">&#9776;</button>
+      <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
+      <div class="libBarVol" id="libBarVolMount"></div>
+      <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
+    </footer>
+  </div>
+  <div id="npShell" class="npShell" aria-hidden="true">
+    <aside id="npQueuePanel" class="glass npQueuePanel open">
+      <div class="npQHead">
+        <button type="button" id="npQueueToggle" class="npQueueToggle" title="Toggle queue" data-i18n-title="shell.queueToggle">&#9776;</button>
+        <div class="npQTitles">
+          <div class="npQTitle" data-i18n="shell.nowPlayingQueue">Now Playing</div>
+          <div id="npQMeta" class="npQMeta"></div>
+        </div>
+        <button type="button" id="npQueueClear" class="npQueueClear" data-i18n="common.clear">Clear</button>
+      </div>
+      <div id="npQueueList" class="npQueueList" role="list"></div>
+    </aside>
+    <div id="npStageWrap" class="npStageWrap">
+      <button type="button" id="npCollapseBtn" class="glass npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary">&#8595;</button>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
@@ -369,6 +448,8 @@
   <div id="state"></div>
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
+    </div>
+  </div>
 </div>
 <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
   <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>

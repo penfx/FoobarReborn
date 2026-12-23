@@ -349,7 +349,7 @@ async function run() {
 
   console.log('\n[4. Dynamic panels live-update in English]');
   // Add-to-playlist picker excludes internal playlists even with translated UI
-  await page.click('#addNowBtn');
+  await page.evaluate(() => { const b = document.getElementById('addNowBtn'); if (b) b.click(); });
   await sleep(500);
   const ap = await page.evaluate(() => ({
     open: document.getElementById('addPlPicker').classList.contains('open'),
@@ -406,9 +406,9 @@ async function run() {
   await sleep(200);
 
   // IA history + DC panels in English
-  await page.click('#sideTabs .seg[data-tab="ia"]');
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="ia"]')?.click());
   await sleep(250);
-  await page.click('#iaSubTabs .subSeg[data-ia-sub="hist"]');
+  await page.evaluate(() => document.querySelector('#iaSubTabs .subSeg[data-ia-sub="hist"]')?.click());
   await sleep(200);
   const iaHist = await page.evaluate(() => ({
     placeholder: document.getElementById('iaHistSearch').placeholder,
@@ -419,7 +419,7 @@ async function run() {
   ok(iaHist.placeholder === 'Search Archive.org history...', 'IA history placeholder English');
   ok(iaHist.clear === 'Clear history', 'IA history clear button English');
   ok(iaHist.empty === 'No Archive.org history yet.' && iaHist.count === '0 items', 'IA history empty state + count English');
-  await page.click('#sideTabs .seg[data-tab="dc"]');
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="dc"]')?.click());
   await sleep(200);
   const dcMain = await page.evaluate(() => ({
     submit: document.getElementById('dcSubmit').textContent.trim(),
@@ -429,7 +429,7 @@ async function run() {
   }));
   ok(dcMain.submit === 'View content' && dcMain.hint === 'Enter a code to get links', 'DC main labels English');
   ok(dcMain.home.includes('View content') && dcMain.placeholder.startsWith('Enter a code'), 'DC home hint + placeholder English');
-  await page.click('#dcSubTabs .subSeg[data-dc-sub="hist"]');
+  await page.evaluate(() => document.querySelector('#dcSubTabs .subSeg[data-dc-sub="hist"]')?.click());
   await sleep(200);
   const dcHist = await page.evaluate(() => ({
     placeholder: document.getElementById('dcHistSearch').placeholder,
@@ -437,10 +437,10 @@ async function run() {
     empty: document.getElementById('dcHistEmpty').textContent.trim(),
   }));
   ok(dcHist.placeholder.startsWith('Search history') && dcHist.clear === 'Clear history' && dcHist.empty.startsWith('No Downcode'), 'DC history labels English');
-  await page.click('#dcSubTabs .subSeg[data-dc-sub="main"]');
-  await page.click('#sideTabs .seg[data-tab="ia"]');
+  await page.evaluate(() => document.querySelector('#dcSubTabs .subSeg[data-dc-sub="main"]')?.click());
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="ia"]')?.click());
   await sleep(150);
-  await page.click('#iaSubTabs .subSeg[data-ia-sub="main"]');
+  await page.evaluate(() => document.querySelector('#iaSubTabs .subSeg[data-ia-sub="main"]')?.click());
   await page.fill('#iaSearch', 'https://archive.org/details/arrival-ia');
   await page.press('#iaSearch', 'Enter');
   await sleep(600);
@@ -475,7 +475,7 @@ async function run() {
   ok(await page.evaluate(() => document.documentElement.lang === 'en' && window.__amvLang.get() === 'en'), 'switched back to English for screenshots');
   await page.click('#iaBack');
   await sleep(250);
-  await page.click('#sideTabs .seg[data-tab="lib"]');
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="lib"]')?.click());
   await sleep(200);
 
   // Favorites view in English

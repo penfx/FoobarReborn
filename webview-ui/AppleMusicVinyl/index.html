@@ -1789,7 +1789,292 @@
     .iaTrk .ln { width: 34px; }
     .plRow .rowAct, .iaTrk .rowAct, .favRow .rowAct { width: 21px; height: 21px; }
   }
-</style>
+  /* ==== Library Mode shell (UltraUmbra-inspired) ==== */
+  #app.amv-lib-mode {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+  }
+  #app.amv-lib-mode #libShell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 240px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "nav main"
+      "nav player";
+    gap: 10px;
+    padding: 12px 12px 10px;
+    box-sizing: border-box;
+    height: 100%;
+  }
+  #libNav {
+    grid-area: nav;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 10px;
+    border-radius: 20px;
+    overflow: hidden auto;
+    background: linear-gradient(165deg, rgba(32, 30, 38, .82), rgba(16, 14, 20, .88));
+  }
+  .libNavBrand {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    color: rgba(255, 255, 255, .92);
+    padding: 4px 8px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, .08);
+    margin-bottom: 4px;
+  }
+  .libNavSec { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .libNavLbl, .libNavLblRow .libNavLbl {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    color: rgba(255, 255, 255, .42);
+    padding: 8px 10px 4px;
+  }
+  .libNavLblRow { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+  .libNavPlNew {
+    width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .08); color: #fff; cursor: pointer; font-size: 16px; line-height: 1;
+  }
+  .libNavPlNew:hover { background: rgba(255, 255, 255, .16); }
+  .libNavBtn {
+    display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+    border: 0; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer;
+    background: transparent; color: rgba(255, 255, 255, .82); font: inherit; font-size: 13px; font-weight: 600;
+    transition: background .14s ease, color .14s ease;
+  }
+  .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; }
+  .libNavBtn.on { background: rgba(var(--accent-rgb), .22); color: #fff; }
+  .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; }
+  #libMain {
+    grid-area: main;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #libTopBar {
+    flex: 0 0 auto;
+    border-radius: 18px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .libGlobalSearchWrap { position: relative; }
+  .libGlobalSearchWrap .mag {
+    position: absolute; left: 12px; top: 50%; margin-top: -8px; width: 16px; height: 16px;
+    color: rgba(255, 255, 255, .5); pointer-events: none;
+  }
+  #libGlobalSearch {
+    width: 100%; height: 36px; box-sizing: border-box; padding: 0 72px 0 38px; border-radius: 12px;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
+    color: #fff; font: inherit; font-size: 13px; outline: none; -webkit-user-select: text; user-select: text;
+  }
+  #libGlobalSearch:focus { border-color: rgba(var(--accent-rgb), .55); background: rgba(255, 255, 255, .12); }
+  .libSearchKbd {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, .45); padding: 2px 6px; border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .22);
+  }
+  .libViewHead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .libViewIcon {
+    width: 44px; height: 44px; border-radius: 12px; flex: none;
+    background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .14);
+  }
+  .libViewTitles { flex: 1; min-width: 0; }
+  .libViewTitle { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .libViewMeta { font-size: 12px; color: rgba(255, 255, 255, .55); margin-top: 2px; }
+  .libViewActs { display: flex; gap: 8px; flex: none; }
+  .libPillBtn {
+    height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .08); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .libPillBtn.primary {
+    background: linear-gradient(140deg, rgba(var(--accent-rgb), .9), rgba(var(--accent-rgb), .55));
+    border-color: rgba(255, 255, 255, .22);
+  }
+  #app.amv-lib-mode #side.libSidePane {
+    flex: 1 1 auto;
+    width: 100% !important;
+    min-height: 0;
+    height: auto;
+    border-radius: 18px;
+  }
+  #app.amv-lib-mode #sideTabs {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  #app.amv-lib-mode #splitter { display: none !important; }
+  #libPlayerBar {
+    grid-area: player;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 18px;
+    min-height: 72px;
+  }
+  .libBarArtBtn {
+    display: flex; align-items: center; gap: 6px; border: 0; padding: 0; cursor: pointer;
+    background: transparent; color: inherit;
+  }
+  .libBarThumb {
+    width: 52px; height: 52px; border-radius: 10px; background: rgba(255, 255, 255, .12) center/cover no-repeat;
+    border: 1px solid rgba(255, 255, 255, .16); flex: none;
+  }
+  .libBarExpand { font-size: 14px; color: rgba(255, 255, 255, .6); }
+  .libBarMeta { min-width: 0; }
+  .libBarTitle { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .libBarSub { font-size: 12px; color: rgba(255, 255, 255, .62); display: flex; gap: 8px; align-items: center; }
+  .libBarFmt {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+    background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .88);
+  }
+  .libBarIconBtn, .libBarOutBtn {
+    border: 0; border-radius: 10px; cursor: pointer; background: rgba(255, 255, 255, .08);
+    color: rgba(255, 255, 255, .85); font-size: 14px; padding: 6px 10px;
+  }
+  .libBarOutBtn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 11px; }
+  .libBarTransport { display: flex; align-items: center; gap: 4px; justify-content: center; }
+  .libBarTransport .ctl { width: 34px; height: 34px; }
+  #libBarVolMount #volTrack { width: 80px; }
+
+  /* ==== Full-screen Now Playing Stage ==== */
+  #npShell {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    box-sizing: border-box;
+  }
+  #app.amv-stage-mode #libShell {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #app.amv-stage-mode #npShell {
+    display: grid;
+  }
+  .npQueuePanel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: 20px;
+    overflow: hidden;
+    transition: margin .22s ease, opacity .22s ease, transform .22s ease;
+  }
+  .npQueuePanel:not(.open) {
+    margin-left: -300px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .npQHead {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 12px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, .10);
+  }
+  .npQTitle { font-size: 15px; font-weight: 800; }
+  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; }
+  .npQueueClear {
+    margin-left: auto;
+    border: 0;
+    background: rgba(255, 255, 255, .10);
+    color: #fff;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .npQueueToggle {
+    border: 0;
+    background: rgba(255, 255, 255, .10);
+    color: #fff;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    cursor: pointer;
+    flex: none;
+  }
+  .npQueueList {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 6px;
+    min-height: 0;
+  }
+  .npQRow {
+    display: grid;
+    grid-template-columns: 28px 36px minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .npQRow:hover { background: rgba(255, 255, 255, .08); }
+  .npQRow.playing { background: rgba(var(--accent-rgb), .18); }
+  .npQRow .npQThumb {
+    width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .12) center/cover;
+  }
+  .npQRow .npQTt { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); }
+  .npQRow .iaFmt { min-width: 52px; }
+  .npQRow .npQDel {
+    border: 0; background: transparent; color: rgba(255, 255, 255, .55); cursor: pointer; font-size: 16px;
+  }
+  .npStageWrap {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 22px;
+    overflow: hidden;
+  }
+  #app.amv-stage-mode #npStageWrap #stage {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    flex: none !important;
+  }
+  .npCollapseBtn {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 30;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    cursor: pointer;
+    font-size: 18px;
+    color: #fff;
+  }
+  @media (max-width: 960px) {
+    #app.amv-lib-mode #libShell {
+      grid-template-columns: 1fr;
+      grid-template-areas: "main" "player";
+    }
+    #libNav { display: none; }
+  }  /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
+  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: right; font-variant-numeric: tabular-nums; }
+  .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }</style>
 </head>
 <body>
   <div id="bgLayer"><img id="bgArt" alt=""><div id="bgMesh"></div></div>
@@ -1811,8 +2096,54 @@
     <div class="galStrip" id="galStrip"></div>
   </div>
 </div>
-<div id="app">
-  <aside id="side" class="glass">
+<div id="app" class="amv-lib-mode">
+  <div id="libShell">
+    <nav id="libNav" class="glass" aria-label="Library navigation" data-i18n-aria-label="shell.navAria">
+      <div class="libNavBrand" data-i18n="shell.brand">AMV</div>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
+        <button type="button" class="libNavBtn on" data-lib-nav="lib-all" data-i18n="shell.allTracks">All Tracks</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-albums" data-i18n="shell.albums">Albums</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-artists" data-i18n="shell.artists">Artists</button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-local" data-i18n="shell.localFiles">Local Files</button>
+      </section>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-history" data-i18n="shell.recentlyPlayed">Recently Played</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-top" data-i18n="shell.mostPlayed">Most Played</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-fav" data-i18n="shell.favorites">Favorites</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-new" data-i18n="shell.recentlyAdded">Recently Added</button>
+      </section>
+      <section class="libNavSec">
+        <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-i18n="tabs.archive">Archive.org</button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-i18n="tabs.downcode">Downcode &amp; G-Drive</button>
+      </section>
+      <section class="libNavSec libNavSecPlaylists">
+        <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
+        <div id="libNavPlaylists" class="libNavPlList"></div>
+      </section>
+    </nav>
+    <main id="libMain" class="libMain">
+      <header id="libTopBar" class="glass">
+        <div id="libGlobalSearchWrap" class="libGlobalSearchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="libGlobalSearch" type="text" placeholder="Search library…" data-i18n-placeholder="shell.globalSearch" spellcheck="false" autocomplete="off" aria-keyshortcuts="Control+K Meta+K">
+          <kbd class="libSearchKbd" aria-hidden="true">⌘K</kbd>
+        </div>
+        <div id="libViewHead" class="libViewHead">
+          <div class="libViewIcon" id="libViewIcon" aria-hidden="true"></div>
+          <div class="libViewTitles">
+            <div id="libViewTitle" class="libViewTitle" data-i18n="shell.allTracks">All Tracks</div>
+            <div id="libViewMeta" class="libViewMeta"></div>
+          </div>
+          <div class="libViewActs">
+            <button type="button" id="libPlayAll" class="libPillBtn primary" data-i18n="shell.play">Play</button>
+            <button type="button" id="libShuffleAll" class="libPillBtn" data-i18n="shell.shuffle">Shuffle</button>
+          </div>
+        </div>
+      </header>
+  <aside id="side" class="glass libSidePane">
     <div id="sideHead">
       <div id="sideTabs">
         <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl" data-i18n="tabs.playlist">Playlist</span></button>
@@ -1966,6 +2297,39 @@
     </div>
     <div id="splitter" title="Kéo để đổi độ rộng playlist" data-i18n-title="layout.splitter"></div>
   </aside>
+    </main>
+    <footer id="libPlayerBar" class="glass" role="region" aria-label="Player" data-i18n-aria-label="shell.playerBar">
+      <button type="button" id="libBarArtBtn" class="libBarArtBtn" title="Open Now Playing" data-i18n-title="shell.openStage">
+        <span class="libBarThumb" id="libBarThumb"></span>
+        <span class="libBarExpand" aria-hidden="true">&#8593;</span>
+      </button>
+      <div class="libBarMeta">
+        <div id="libBarTitle" class="libBarTitle">—</div>
+        <div class="libBarSub"><span id="libBarArtist"></span><span id="libBarFmt" class="libBarFmt"></span></div>
+      </div>
+      <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
+      <div class="libBarTransport" id="libBarTransport"></div>
+      <button type="button" id="libBarLyrics" class="libBarIconBtn" title="Lyrics" data-i18n-title="lyrics.toggle">&#127925;</button>
+      <button type="button" id="libBarQueue" class="libBarIconBtn" title="Queue" data-i18n-title="shell.queueToggle">&#9776;</button>
+      <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
+      <div class="libBarVol" id="libBarVolMount"></div>
+      <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
+    </footer>
+  </div>
+  <div id="npShell" class="npShell" aria-hidden="true">
+    <aside id="npQueuePanel" class="glass npQueuePanel open">
+      <div class="npQHead">
+        <button type="button" id="npQueueToggle" class="npQueueToggle" title="Toggle queue" data-i18n-title="shell.queueToggle">&#9776;</button>
+        <div class="npQTitles">
+          <div class="npQTitle" data-i18n="shell.nowPlayingQueue">Now Playing</div>
+          <div id="npQMeta" class="npQMeta"></div>
+        </div>
+        <button type="button" id="npQueueClear" class="npQueueClear" data-i18n="common.clear">Clear</button>
+      </div>
+      <div id="npQueueList" class="npQueueList" role="list"></div>
+    </aside>
+    <div id="npStageWrap" class="npStageWrap">
+      <button type="button" id="npCollapseBtn" class="glass npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary">&#8595;</button>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
@@ -2162,6 +2526,8 @@
   <div id="state"></div>
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
+    </div>
+  </div>
 </div>
 <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
   <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
@@ -2184,6 +2550,29 @@
       'tabs.playlist': 'Playlist',
       'tabs.archive': 'Archive.org',
       'tabs.downcode': 'Downcode & G-Drive',
+      'shell.navAria': 'Điều hướng thư viện',
+      'shell.brand': 'AMV',
+      'shell.secLibrary': 'THƯ VIỆN',
+      'shell.secSmart': 'THÔNG MINH',
+      'shell.secOnline': 'TRỰC TUYẾN',
+      'shell.secPlaylists': 'DANH SÁCH PHÁT',
+      'shell.allTracks': 'Tất cả bài',
+      'shell.albums': 'Album',
+      'shell.artists': 'Nghệ sĩ',
+      'shell.localFiles': 'File máy',
+      'shell.recentlyPlayed': 'Nghe gần đây',
+      'shell.mostPlayed': 'Nghe nhiều nhất',
+      'shell.favorites': 'Yêu thích',
+      'shell.recentlyAdded': 'Mới thêm',
+      'shell.globalSearch': 'Tìm thư viện & trực tuyến…',
+      'shell.play': 'Phát',
+      'shell.shuffle': 'Ngẫu nhiên',
+      'shell.playerBar': 'Thanh phát nhạc',
+      'shell.openStage': 'Mở màn hình Đang phát',
+      'shell.backLibrary': 'Về Thư viện (Esc)',
+      'shell.queueToggle': 'Hàng đợi',
+      'shell.nowPlayingQueue': 'Đang phát',
+      'shell.queueMeta': '{title} · {n} bài · {dur}',
       'picker.choose': 'Chọn playlist',
       'search.placeholder': 'Tìm bài hát, ca sĩ...',
       'search.favPlaceholder': 'Tìm trong Yêu thích...',
@@ -2559,6 +2948,29 @@
       'tabs.playlist': 'Playlist',
       'tabs.archive': 'Archive.org',
       'tabs.downcode': 'Downcode & G-Drive',
+      'shell.navAria': 'Library navigation',
+      'shell.brand': 'AMV',
+      'shell.secLibrary': 'LIBRARY',
+      'shell.secSmart': 'SMART',
+      'shell.secOnline': 'ONLINE',
+      'shell.secPlaylists': 'PLAYLISTS',
+      'shell.allTracks': 'All Tracks',
+      'shell.albums': 'Albums',
+      'shell.artists': 'Artists',
+      'shell.localFiles': 'Local Files',
+      'shell.recentlyPlayed': 'Recently Played',
+      'shell.mostPlayed': 'Most Played',
+      'shell.favorites': 'Favorites',
+      'shell.recentlyAdded': 'Recently Added',
+      'shell.globalSearch': 'Search library & online…',
+      'shell.play': 'Play',
+      'shell.shuffle': 'Shuffle',
+      'shell.playerBar': 'Player bar',
+      'shell.openStage': 'Open Now Playing',
+      'shell.backLibrary': 'Back to Library (Esc)',
+      'shell.queueToggle': 'Queue',
+      'shell.nowPlayingQueue': 'Now Playing',
+      'shell.queueMeta': '{title} · {n} tracks · {dur}',
       'picker.choose': 'Choose playlist',
       'search.placeholder': 'Search songs, artists...',
       'search.favPlaceholder': 'Search favorites...',
@@ -18750,7 +19162,584 @@ except Exception:
   if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => layout()).observe(infoEl); } catch (e) {} }
   requestAnimationFrame(frame);
 })();
-</script>
+  // Independent Now Playing queue (persisted; decoupled from user playlists).
+  (function () {
+    'use strict';
+    const LS_KEY = 'amv.npQueue.v1';
+    const store = { tracks: [], index: 0, sourceMeta: { title: 'Now Playing' } };
+
+    function T(k, v) {
+      try {
+        return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k;
+      } catch (e) {
+        return k;
+      }
+    }
+
+    function emit(type, detail) {
+      if (window.__amvBus && typeof window.__amvBus.emit === 'function') window.__amvBus.emit(type, detail);
+    }
+
+    function normTrack(t) {
+      if (!t) return null;
+      if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t };
+      const path = t.path || t.url || t.local || '';
+      const remote = /^https?:\/\//i.test(path) || (t.url && /^https?:\/\//i.test(t.url));
+      return {
+        path,
+        url: t.url || (remote ? path : ''),
+        local: t.local || (!remote && path ? path : ''),
+        title: t.title || '',
+        artist: t.artist || '',
+        album: t.album || '',
+        duration: t.duration || 0,
+        size: t.size || 0,
+        identifier: t.identifier || '',
+        coverUrl: t.coverUrl || '',
+        source: t.source || '',
+      };
+    }
+
+    function toAqItem(t) {
+      const remote = t.url && /^https?:\/\//i.test(t.url);
+      return {
+        url: remote ? t.url : '',
+        local: t.local || (!remote ? t.path : ''),
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        duration: t.duration,
+        size: t.size,
+        identifier: t.identifier,
+        coverUrl: t.coverUrl,
+      };
+    }
+
+    function persist() {
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({ tracks: store.tracks, index: store.index, sourceMeta: store.sourceMeta }));
+      } catch (e) {}
+    }
+
+    function loadPersisted() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (!raw) return;
+        const j = JSON.parse(raw);
+        if (!j || !Array.isArray(j.tracks)) return;
+        store.tracks = j.tracks.map(normTrack).filter(Boolean);
+        store.index = Math.max(0, Math.min(j.index || 0, Math.max(0, store.tracks.length - 1)));
+        store.sourceMeta = j.sourceMeta || store.sourceMeta;
+      } catch (e) {}
+    }
+
+    function queueName() {
+      const t = store.sourceMeta && store.sourceMeta.title;
+      return t ? String(t) : T('shell.nowPlayingQueue');
+    }
+
+    function applyToActiveQueue(playIndex) {
+      const items = store.tracks.map(toAqItem);
+      const idx = playIndex == null ? store.index : playIndex;
+      store.index = Math.max(0, Math.min(idx, Math.max(0, items.length - 1)));
+      if (window.__amvNb65 && typeof window.__amvNb65.setQueue === 'function') {
+        window.__amvNb65.setQueue(items, store.index, queueName());
+      }
+      emit('queue:changed', { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) });
+      persist();
+    }
+
+    async function playActiveIndex() {
+      applyToActiveQueue(store.index);
+      if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') {
+        return window.__amvNb65.playIndex(store.index);
+      }
+      if (window.__amvQueue && typeof window.__amvQueue.play === 'function') return window.__amvQueue.play(store.index);
+      return false;
+    }
+
+    async function replaceQueue(tracks, startIndex, sourceMeta) {
+      const list = (tracks || []).map(normTrack).filter(Boolean);
+      store.tracks = list;
+      store.index = list.length ? clampIndex(startIndex, list.length) : 0;
+      store.sourceMeta = Object.assign({ title: queueName() }, sourceMeta || {});
+      applyToActiveQueue(store.index);
+      emit('queue:active', { tracks: store.tracks.slice(), index: store.index, sourceMeta: store.sourceMeta });
+      if (!list.length) return { ok: true, empty: true };
+      const ok = await playActiveIndex();
+      return { ok: !!ok };
+    }
+
+    function clampIndex(i, len) {
+      if (!len) return 0;
+      return Math.max(0, Math.min(i == null ? 0 : i, len - 1));
+    }
+
+    function asArray(trackOrTracks) {
+      return Array.isArray(trackOrTracks) ? trackOrTracks : trackOrTracks ? [trackOrTracks] : [];
+    }
+
+    async function playNext(trackOrTracks) {
+      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
+      const ins = store.index + 1;
+      if (add.length) store.tracks.splice(ins, 0, ...add);
+      else if (store.index < store.tracks.length - 1) {
+        store.index += 1;
+        applyToActiveQueue(store.index);
+        return playActiveIndex();
+      }
+      applyToActiveQueue(store.index);
+      if (add.length === 1 && ins === store.index + 1) {
+        store.index = ins;
+        applyToActiveQueue(store.index);
+        return playActiveIndex();
+      }
+      return { ok: true };
+    }
+
+    async function addToQueue(trackOrTracks) {
+      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
+      if (!add.length) return { ok: false };
+      store.tracks.push(...add);
+      if (store.tracks.length === add.length) store.index = 0;
+      applyToActiveQueue(store.index);
+      return { ok: true };
+    }
+
+    function removeFromQueue(index) {
+      if (index < 0 || index >= store.tracks.length) return false;
+      store.tracks.splice(index, 1);
+      if (store.index >= store.tracks.length) store.index = Math.max(0, store.tracks.length - 1);
+      else if (index < store.index) store.index -= 1;
+      applyToActiveQueue(store.index);
+      return true;
+    }
+
+    function moveQueueItem(fromIndex, toIndex) {
+      if (fromIndex < 0 || fromIndex >= store.tracks.length) return false;
+      const t = toIndex == null ? fromIndex : Math.max(0, Math.min(toIndex, store.tracks.length - 1));
+      const item = store.tracks.splice(fromIndex, 1)[0];
+      store.tracks.splice(t, 0, item);
+      if (fromIndex === store.index) store.index = t;
+      else if (fromIndex < store.index && t >= store.index) store.index -= 1;
+      else if (fromIndex > store.index && t <= store.index) store.index += 1;
+      applyToActiveQueue(store.index);
+      return true;
+    }
+
+    function clearQueue() {
+      store.tracks = [];
+      store.index = 0;
+      applyToActiveQueue(0);
+      emit('queue:active', { tracks: [], index: 0, sourceMeta: store.sourceMeta });
+    }
+
+    function getQueue() {
+      return { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) };
+    }
+
+    loadPersisted();
+
+    const api = {
+      replaceQueue,
+      playNext,
+      addToQueue,
+      removeFromQueue,
+      moveQueueItem,
+      clearQueue,
+      getQueue,
+      reload: loadPersisted,
+      _store: () => store,
+    };
+
+    if (window.__amvNowPlaying) Object.assign(window.__amvNowPlaying, api);
+    else window.__amvNowPlaying = api;
+
+    if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+      window.__amvBus.on('sync:status', () => emit('queue:changed', getQueue()));
+      window.__amvBus.on('sync:complete', () => emit('queue:changed', getQueue()));
+    }
+  })();  // Now Playing queue panel (stage left).
+  (function () {
+    'use strict';
+    const listEl = document.getElementById('npQueueList');
+    const metaEl = document.getElementById('npQMeta');
+    const panel = document.getElementById('npQueuePanel');
+    const toggleBtn = document.getElementById('npQueueToggle');
+    const clearBtn = document.getElementById('npQueueClear');
+    if (!listEl || !window.__amvNowPlaying) return;
+
+    function T(k, v) {
+      try {
+        return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k;
+      } catch (e) {
+        return k;
+      }
+    }
+
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m + ':' + String(r).padStart(2, '0');
+    }
+
+    function totalDur(tracks) {
+      let t = 0;
+      for (const x of tracks || []) t += x.duration || 0;
+      return t;
+    }
+
+    function rowUrl(t) {
+      return t.url || t.local || t.path || '';
+    }
+
+    function render() {
+      const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], index: 0, sourceMeta: {} };
+      const tracks = q.tracks || [];
+      const idx = q.index || 0;
+      const src = q.sourceMeta && q.sourceMeta.title ? String(q.sourceMeta.title) : T('shell.nowPlayingQueue');
+      if (metaEl) {
+        metaEl.textContent = T('shell.queueMeta', {
+          title: src,
+          n: tracks.length,
+          dur: fmtDur(totalDur(tracks)),
+        });
+      }
+      listEl.textContent = '';
+      tracks.forEach((t, i) => {
+        const el = document.createElement('div');
+        el.className = 'npQRow' + (i === idx ? ' playing' : '');
+        el.dataset.i = String(i);
+        el.setAttribute('role', 'listitem');
+        const thumb = document.createElement('div');
+        thumb.className = 'npQThumb';
+        if (t.coverUrl) thumb.style.backgroundImage = 'url("' + String(t.coverUrl).replace(/"/g, '') + '")';
+        const body = document.createElement('div');
+        body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
+        body.querySelector('.npQTt').textContent = t.title || rowUrl(t) || '—';
+        body.querySelector('.npQAr').textContent = t.artist || '';
+        const pill = document.createElement('span');
+        pill.className = 'iaFmt bufPill';
+        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl">…</span>';
+        const u = rowUrl(t);
+        pill._bufUrl = u;
+        const dur = document.createElement('span');
+        dur.className = 'npQDur';
+        dur.textContent = fmtDur(t.duration);
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'npQDel';
+        del.textContent = '×';
+        del.title = T('pl.ctx.remove');
+        const num = document.createElement('span');
+        num.className = 'npQIdx';
+        num.textContent = String(i + 1);
+        el.append(num, thumb, body, pill, dur, del);
+        el.addEventListener('click', (ev) => {
+          if (ev.target === del) return;
+          if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
+          else if (window.__amvNowPlaying.replaceQueue) window.__amvNowPlaying.replaceQueue(tracks, i, q.sourceMeta);
+        });
+        del.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          window.__amvNowPlaying.removeFromQueue(i);
+          render();
+        });
+        listEl.appendChild(el);
+        if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, u);
+      });
+    }
+
+    function paintAll() {
+      if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
+      for (const pill of listEl.querySelectorAll('.iaFmt')) {
+        const u = pill._bufUrl;
+        if (u && typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, u);
+      }
+    }
+
+    if (toggleBtn && panel) {
+      toggleBtn.addEventListener('click', () => panel.classList.toggle('open'));
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        if (window.__amvNowPlaying.clearQueue) window.__amvNowPlaying.clearQueue();
+        render();
+      });
+    }
+
+  if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+      window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
+      window.__amvBus.on('sync:status', paintAll);
+      window.__amvBus.on('sync:complete', paintAll);
+    }
+    document.addEventListener('amv-lang-change', render);
+    render();
+    if (window.__amvNowPlaying) window.__amvNowPlaying.renderQueuePanel = render;
+  })();  // Library shell: vertical nav, bottom player bar, stage mode transitions.
+  (function () {
+    'use strict';
+    const app = document.getElementById('app');
+    const libNav = document.getElementById('libNav');
+    const libGlobalSearch = document.getElementById('libGlobalSearch');
+    const searchInput = document.getElementById('searchInput');
+    const libBarTransport = document.getElementById('libBarTransport');
+    const volMount = document.getElementById('libBarVolMount');
+    const npShell = document.getElementById('npShell');
+    if (!app) return;
+
+    function T(k, v) {
+      try {
+        return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k;
+      } catch (e) {
+        return k;
+      }
+    }
+
+    function emitMode(mode) {
+      if (window.__amvBus && typeof window.__amvBus.emit === 'function') window.__amvBus.emit('ui:mode', { mode: mode });
+    }
+
+    function isStage() {
+      return app.classList.contains('amv-stage-mode');
+    }
+
+    function openNowPlaying() {
+      app.classList.remove('amv-lib-mode');
+      app.classList.add('amv-stage-mode');
+      if (npShell) npShell.setAttribute('aria-hidden', 'false');
+      emitMode('stage');
+    }
+
+    function closeNowPlaying() {
+      app.classList.add('amv-lib-mode');
+      app.classList.remove('amv-stage-mode');
+      if (npShell) npShell.setAttribute('aria-hidden', 'true');
+      emitMode('library');
+    }
+
+    function toggleNowPlaying() {
+      if (isStage()) closeNowPlaying();
+      else openNowPlaying();
+    }
+
+    function focusSearch() {
+      const onIa = typeof ia !== 'undefined' && ia && ia.tab === 'ia';
+      const onDc = typeof ia !== 'undefined' && ia && ia.tab === 'dc';
+      let el = searchInput;
+      if (onIa) el = document.getElementById('iaSearch');
+      else if (onDc) el = document.getElementById('dcCode');
+      if (libGlobalSearch && document.activeElement !== libGlobalSearch) {
+        libGlobalSearch.focus();
+        libGlobalSearch.select();
+      }
+      if (el) {
+        if (libGlobalSearch && libGlobalSearch.value) el.value = libGlobalSearch.value;
+        el.focus();
+      }
+    }
+
+    function syncGlobalSearchFromSide() {
+      if (!libGlobalSearch || !searchInput) return;
+      if (document.activeElement !== libGlobalSearch) libGlobalSearch.value = searchInput.value || '';
+    }
+
+    if (libGlobalSearch && searchInput) {
+      libGlobalSearch.addEventListener('input', () => {
+        searchInput.value = libGlobalSearch.value;
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      searchInput.addEventListener('input', syncGlobalSearchFromSide);
+    }
+
+    function setLibNavActive(nav) {
+      if (!libNav) return;
+      for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', b.dataset.libNav === nav);
+    }
+
+    async function handleNav(nav) {
+      setLibNavActive(nav);
+      const titleEl = document.getElementById('libViewTitle');
+      try {
+        function clickTab(tab) {
+          const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
+          if (b) b.click();
+        }
+        if (nav === 'lib-all' || nav === 'smart-new') {
+          clickTab('lib');
+          const ae = document.querySelector('#plMenu .allEntry');
+          if (ae) ae.click();
+          if (titleEl) titleEl.textContent = T('shell.allTracks');
+        } else if (nav === 'lib-local') {
+          clickTab('lib');
+          const pill = document.querySelector('#srcFilter .srcPill[data-src="local"]');
+          if (pill) pill.click();
+          if (titleEl) titleEl.textContent = T('shell.localFiles');
+        } else if (nav === 'lib-albums' || nav === 'lib-artists') {
+          clickTab('lib');
+          if (titleEl) titleEl.textContent = nav === 'lib-albums' ? T('shell.albums') : T('shell.artists');
+        } else if (nav === 'smart-fav') {
+          clickTab('lib');
+          const fe = document.querySelector('#plMenu .favEntry');
+          if (fe) fe.click();
+          if (titleEl) titleEl.textContent = T('shell.favorites');
+        } else if (nav === 'smart-history' || nav === 'smart-top') {
+          clickTab('lib');
+          if (titleEl) titleEl.textContent = nav === 'smart-history' ? T('shell.recentlyPlayed') : T('shell.mostPlayed');
+        } else if (nav === 'online-ia') {
+          clickTab('ia');
+          if (titleEl) titleEl.textContent = T('tabs.archive');
+        } else if (nav === 'online-dc') {
+          clickTab('dc');
+          if (titleEl) titleEl.textContent = T('tabs.downcode');
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    if (libNav) {
+      libNav.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.libNavBtn');
+        if (b && b.dataset.libNav) handleNav(b.dataset.libNav);
+      });
+    }
+    const plNew = document.getElementById('libNavPlNew');
+    if (plNew) {
+      plNew.addEventListener('click', () => {
+        const btn = document.getElementById('plNewBtn');
+        if (btn) btn.click();
+      });
+    }
+
+    function cloneControls() {
+      const ctlSrc = document.querySelector('#info .ctlGroup');
+      if (libBarTransport && ctlSrc && !libBarTransport.childElementCount) {
+        const clone = ctlSrc.cloneNode(true);
+        for (const srcBtn of ctlSrc.querySelectorAll('button[id]')) {
+          const cBtn = clone.querySelector('#' + srcBtn.id);
+          if (cBtn) {
+            cBtn.id = 'libClone_' + srcBtn.id;
+            cBtn.addEventListener('click', (ev) => { ev.preventDefault(); srcBtn.click(); });
+          }
+        }
+        libBarTransport.appendChild(clone);
+      }
+      const volSrc = document.querySelector('#info .volGroup');
+      if (volMount && volSrc && !volMount.childElementCount) {
+        const vClone = volSrc.cloneNode(true);
+        const mapIds = ['btnMute', 'volTrack', 'volFill', 'volThumb', 'volDb'];
+        for (const id of mapIds) {
+          const s = volSrc.querySelector('#' + id);
+          const c = vClone.querySelector('#' + id);
+          if (s && c) {
+            c.id = 'libClone_' + id;
+            if (id === 'btnMute') c.addEventListener('click', (ev) => { ev.preventDefault(); s.click(); });
+          }
+        }
+        volMount.appendChild(vClone);
+      }
+    }
+
+    function wireBarButtons() {
+      const map = [
+        ['libBarArtBtn', openNowPlaying],
+        ['libBarStageBtn', openNowPlaying],
+        ['npCollapseBtn', closeNowPlaying],
+      ];
+      for (const [id, fn] of map) {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', (ev) => { ev.preventDefault(); fn(); });
+      }
+      const lyr = document.getElementById('libBarLyrics');
+      if (lyr) lyr.addEventListener('click', () => { const b = document.getElementById('lyricsBtn'); if (b) b.click(); });
+      const q = document.getElementById('libBarQueue');
+      if (q) q.addEventListener('click', () => { openNowPlaying(); const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); });
+      const fav = document.getElementById('libBarFav');
+      if (fav) fav.addEventListener('click', () => { const b = document.getElementById('favNowBtn'); if (b) b.click(); });
+      const out = document.getElementById('libBarOutDev');
+      if (out) out.addEventListener('click', () => { const b = document.getElementById('outDevBtn'); if (b) b.click(); });
+    }
+
+    function syncBarMeta() {
+      const t = document.getElementById('title');
+      const sub = document.getElementById('sub');
+      const art = document.getElementById('coverArt');
+      const bt = document.getElementById('libBarTitle');
+      const ba = document.getElementById('libBarArtist');
+      const thumb = document.getElementById('libBarThumb');
+      const fmt = document.getElementById('libBarFmt');
+      const outName = document.getElementById('libBarOutName');
+      const od = document.getElementById('outDevName');
+      if (bt && t) bt.textContent = t.textContent || '—';
+      if (ba && sub) ba.textContent = sub.textContent || '';
+      if (thumb && art && art.getAttribute('src')) thumb.style.backgroundImage = 'url("' + art.getAttribute('src') + '")';
+      const badges = document.getElementById('badges');
+      if (fmt && badges) fmt.textContent = badges.textContent.trim().slice(0, 24);
+      if (outName && od) outName.textContent = od.textContent || '';
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && isStage()) {
+        ev.preventDefault();
+        closeNowPlaying();
+        return;
+      }
+      if ((ev.metaKey || ev.ctrlKey) && (ev.key === 'k' || ev.key === 'K')) {
+        ev.preventDefault();
+        focusSearch();
+      }
+    });
+
+    window.__amvShell = {
+      openNowPlaying,
+      closeNowPlaying,
+      toggleNowPlaying,
+      mode: () => (isStage() ? 'stage' : 'library'),
+      focusSearch,
+      setLibNav: handleNav,
+    };
+
+    if (window.__amvNowPlaying) {
+      Object.assign(window.__amvNowPlaying, { openNowPlaying, closeNowPlaying, toggleNowPlaying });
+    }
+
+    window.addEventListener('load', () => {
+      cloneControls();
+      wireBarButtons();
+      syncBarMeta();
+      setInterval(syncBarMeta, 1200);
+      refreshLibPlaylists();
+    });
+
+    function refreshLibPlaylists() {
+      const host = document.getElementById('libNavPlaylists');
+      const menu = document.getElementById('plMenu');
+      if (!host || !menu) return;
+      host.textContent = '';
+      for (const item of menu.querySelectorAll('.plItem:not(.allEntry):not(.favEntry)')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'libNavBtn';
+        btn.dataset.libNav = 'pl-' + (item.dataset.guid || item.textContent);
+        const nm = item.querySelector('.nm');
+        btn.textContent = nm ? nm.textContent : item.textContent;
+        btn.addEventListener('click', () => {
+          item.click();
+          setLibNavActive(btn.dataset.libNav);
+        });
+        host.appendChild(btn);
+      }
+    }
+    const pickBtn = document.getElementById('plPickBtn');
+    if (pickBtn) pickBtn.addEventListener('click', () => setTimeout(refreshLibPlaylists, 400));
+
+    const libPlay = document.getElementById('libPlayAll');
+    const libShuf = document.getElementById('libShuffleAll');
+    if (libPlay) libPlay.addEventListener('click', () => { const b = document.getElementById('btnPlay'); if (b) b.click(); });
+    if (libShuf) libShuf.addEventListener('click', () => { const b = document.getElementById('btnShuffle'); if (b) b.click(); });
+  })();</script>
 <script>
 (function () {
   'use strict';

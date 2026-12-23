@@ -1,0 +1,3 @@
+  /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
+  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: right; font-variant-numeric: tabular-nums; }
+  .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
