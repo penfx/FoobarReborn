@@ -41,6 +41,8 @@
     "src/features/buffer-cache/browse-prefetch.logic.js",
     "src/features/quality-upgrade/quality-upgrade.logic.js",
     "src/features/archive/archive-queue.logic.js",
+    "src/features/sync-status/sync-status.logic.js",
+    "src/features/sync-status/sync-status.view.js",
     "src/components/mini-cd/mini-cd.view.js",
     "src/features/session/session.logic.js",
     "src/features/history/history.view.js"

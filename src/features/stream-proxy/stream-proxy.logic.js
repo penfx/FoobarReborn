@@ -252,13 +252,25 @@
   }
   let strUiTimer = 0;
   function strStopUiPoll() { if (strUiTimer) { clearInterval(strUiTimer); strUiTimer = 0; } }
-  function strPollUi(streamId, reqId, onPct) {
+  function strPollUi(streamId, reqId, onPct, origUrl) {
     strStopUiPoll();
     strUiTimer = setInterval(async () => {
       if (reqId !== playRequestId && reqId !== dc.playReq) { strStopUiPoll(); return; }
       const st = await strStatus(streamId);
       if (!st || !st.ok) return;
       const pct = st.complete ? 100 : (st.percent || 0);
+      if (typeof syncStatusReport === 'function' && origUrl) {
+        const total = Number(st.total || 0);
+        const loaded = Number(st.buffered || 0);
+        syncStatusReport({ url: origUrl, streamId }, {
+          state: st.complete ? 'cached' : 'downloading',
+          channel: 'stream-proxy',
+          loaded,
+          total,
+          pct,
+          localPath: st.complete && st.cachePath ? st.cachePath : '',
+        });
+      }
       if (onPct) onPct(pct, st.complete);
       if (st.complete) strStopUiPoll();
     }, 400);
@@ -355,7 +367,7 @@
         if (done) aqShowLoading(T('buf.cached'), 1);
         else aqShowLoading(T('buf.bufferingPct', { pct: pct }), pct / 100);
       }
-    });
+    }, origUrl);
     return { mode: 'stream', url: res.streamUrl, id: res.id, cachePath: reg.cachePath };
   }
   async function strBuildDescHttp(url, size) {

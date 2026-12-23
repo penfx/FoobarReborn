@@ -5557,6 +5557,7 @@
       const tk = thumbKey(r);
       if (el._thumbKey !== tk) { el._thumbKey = tk; attachThumb(el.querySelector('.thumb'), r); }
     }
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   plList.addEventListener('scroll', () => { renderRows(false); updateJump(); closeRowCtxMenu(); });
   function onPlaylistLayout() { renderRows(true); updateJump(); }
@@ -7821,6 +7822,7 @@ if __name__ == '__main__':
       if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
       if (typeof bufAlbumViewLeave === 'function') bufAlbumViewLeave();
     }
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
 
   async function openIaItem(id, file, opts) {
@@ -10637,6 +10639,7 @@ if __name__ == '__main__':
     if (dcHomeView) dcHomeView.classList.toggle('show', v === 'home');
     if (dcMsgView) dcMsgView.classList.toggle('show', v === 'msg');
     if (dcItemView) dcItemView.classList.toggle('show', v === 'item');
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   function dcOnShow() {
     if (dc.view === 'item' && dc.album) {
@@ -11278,6 +11281,13 @@ if __name__ == '__main__':
   }
   function dcUpdateTrackRow(t) {
     if (!t || !t.el) return;
+    if (typeof syncStatusReportDowncodeTrack === 'function') {
+      let alb = dc.album;
+      if (!alb || !alb.tracks || !alb.tracks.includes(t)) {
+        for (const j of dc.jobs.values()) { if (j && j.item === t) { alb = j.album; break; } }
+      }
+      if (alb) syncStatusReportDowncodeTrack(alb, t);
+    }
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
@@ -11812,6 +11822,7 @@ if __name__ == '__main__':
       if (!st || !st.ok) return;
       const total = Number(st.total || item.size || 0);
       if (total > 0) item.progress = st.complete ? 1 : Math.min(0.99, Number(st.buffered || 0) / total);
+      if (typeof syncStatusReportDowncodeTrack === 'function') syncStatusReportDowncodeTrack(album, item);
       if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
       if (st.error && !st.complete) {
         watch.stopped = true; clearInterval(watch.timer); dc.streamWatch.delete(key);
@@ -13091,6 +13102,7 @@ if __name__ == '__main__':
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
     updateSourcePills();
     updatePickerLabel();
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
 
   function canReorderFavoritesNow() {
@@ -13968,13 +13980,25 @@ if __name__ == '__main__':
   }
   let strUiTimer = 0;
   function strStopUiPoll() { if (strUiTimer) { clearInterval(strUiTimer); strUiTimer = 0; } }
-  function strPollUi(streamId, reqId, onPct) {
+  function strPollUi(streamId, reqId, onPct, origUrl) {
     strStopUiPoll();
     strUiTimer = setInterval(async () => {
       if (reqId !== playRequestId && reqId !== dc.playReq) { strStopUiPoll(); return; }
       const st = await strStatus(streamId);
       if (!st || !st.ok) return;
       const pct = st.complete ? 100 : (st.percent || 0);
+      if (typeof syncStatusReport === 'function' && origUrl) {
+        const total = Number(st.total || 0);
+        const loaded = Number(st.buffered || 0);
+        syncStatusReport({ url: origUrl, streamId }, {
+          state: st.complete ? 'cached' : 'downloading',
+          channel: 'stream-proxy',
+          loaded,
+          total,
+          pct,
+          localPath: st.complete && st.cachePath ? st.cachePath : '',
+        });
+      }
       if (onPct) onPct(pct, st.complete);
       if (st.complete) strStopUiPoll();
     }, 400);
@@ -14071,7 +14095,7 @@ if __name__ == '__main__':
         if (done) aqShowLoading(T('buf.cached'), 1);
         else aqShowLoading(T('buf.bufferingPct', { pct: pct }), pct / 100);
       }
-    });
+    }, origUrl);
     return { mode: 'stream', url: res.streamUrl, id: res.id, cachePath: reg.cachePath };
   }
   async function strBuildDescHttp(url, size) {
@@ -15715,6 +15739,9 @@ exit 0
   function upgStartPriorityDownload(url) {
     const k = iaKey(url);
     if (!k) return Promise.resolve(true);
+    if (typeof syncStatusReport === 'function') {
+      syncStatusReport({ url }, { state: 'downloading', channel: 'quality-upgrade', loaded: 0, total: 0 });
+    }
     // switch to the playing track's target immediately and exclusively
     bufSetPriority(url);
     return (async () => {
@@ -16696,7 +16723,8 @@ except Exception:
       index, name: nm,
     };
     if (prevName !== nm) {
-      nowPlayingInvalidate();
+      if (typeof syncStatusOnQueueSourceChange === 'function') syncStatusOnQueueSourceChange(prevName, nm);
+      else nowPlayingInvalidate();
       if (aqQueueIsPlaylist(activeArchiveQueue) && !aqQueueIsPlaylist({ name: prevName })) {
         upg = null;
         if (typeof paintUpgBadge === 'function') paintUpgBadge();
@@ -16785,6 +16813,9 @@ except Exception:
             const sz = iaNum(item.size) || iaNum(nplan.size) || bufExpectedSize(dlUrl, 0);
             const cp = await aqDownload(dlUrl, sz, (got, total) => {
               if (reqId !== playRequestId) return;
+              if (typeof syncStatusReport === 'function') {
+                syncStatusReport({ url: dlUrl }, { state: 'downloading', channel: 'archive', loaded: got, total: total || sz });
+              }
               bufPaintIndicators();
               if (total > 0) miniProgressFor(reqId, got >= total ? 0.99 : Math.min(0.99, got / total));
             }, reqId);
@@ -17028,7 +17059,324 @@ except Exception:
   }
 
 
-  // ======================= Mini buffering CD (selected track buffering → dock into main CD) =======================
+  // ======================= Unified cross-screen sync / download status hub =======================
+  const syncStatusRecords = new Map(); // canonicalId -> record
+  const syncStatusAliasToId = new Map(); // alias -> canonicalId
+
+  function syncStatusNormPath(p) {
+    if (typeof bufNormPath === 'function') return bufNormPath(p);
+    return String(p || '');
+  }
+
+  function syncStatusAliasesFor(meta) {
+    const aliases = new Set();
+    const m = meta && typeof meta === 'object' ? meta : { url: meta };
+    const url = m.url || m.remoteUrl || '';
+    const path = m.path || m.localPath || m.absolutePath || '';
+    if (url && typeof iaKey === 'function') {
+      const k = iaKey(url);
+      if (k) aliases.add('ia:' + k);
+    }
+    if (path) {
+      const ou = typeof getOriginalUrl === 'function' ? getOriginalUrl(path) : path;
+      if (ou && typeof iaKey === 'function') {
+        const k2 = iaKey(ou);
+        if (k2) aliases.add('ia:' + k2);
+      }
+      if (typeof isBufPath === 'function' && isBufPath(path) && typeof iaKey === 'function') {
+        const k3 = iaKey(ou || path);
+        if (k3) aliases.add('buf:' + k3);
+      }
+      const lp = syncStatusNormPath(path);
+      if (lp) aliases.add('path:' + lp);
+    }
+    if (m.identifier && m.file) aliases.add('archive:' + String(m.identifier) + '/' + String(m.file));
+    if (m.dcXh != null && m.dcH != null) aliases.add('dc:' + String(m.dcXh) + ':' + String(m.dcH));
+    if (m.dcKey) aliases.add('dckey:' + String(m.dcKey));
+    if (m.streamId) aliases.add('str:' + String(m.streamId));
+    return [...aliases];
+  }
+
+  function syncStatusCanonicalId(meta) {
+    const aliases = syncStatusAliasesFor(meta);
+    for (const a of aliases) {
+      const id = syncStatusAliasToId.get(a);
+      if (id) return id;
+    }
+    if (aliases.length) return aliases[0];
+    const u = meta && meta.url ? String(meta.url) : String(meta || '');
+    return u ? 'raw:' + u : 'raw:empty';
+  }
+
+  function syncStatusRegisterAliases(id, aliases, prev) {
+    if (prev && prev.aliases) {
+      for (const a of prev.aliases) {
+        if (syncStatusAliasToId.get(a) === id) syncStatusAliasToId.delete(a);
+      }
+    }
+    const merged = new Set(aliases || []);
+    if (prev && prev.aliases) for (const a of prev.aliases) merged.add(a);
+    const list = [...merged];
+    for (const a of list) syncStatusAliasToId.set(a, id);
+    return list;
+  }
+
+  function syncStatusEmpty() {
+    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [] };
+  }
+
+  function syncStatusResolveId(meta) {
+    if (typeof meta === 'string') return syncStatusAliasToId.get(meta) || meta;
+    const aliases = syncStatusAliasesFor(meta);
+    for (const a of aliases) {
+      const id = syncStatusAliasToId.get(a);
+      if (id) return id;
+    }
+    return aliases[0] || 'raw:empty';
+  }
+
+  function syncStatusGet(meta) {
+    const id = syncStatusResolveId(meta);
+    const rec = syncStatusRecords.get(id);
+    return rec ? Object.assign({}, rec) : syncStatusEmpty();
+  }
+
+  function syncStatusPct(loaded, total) {
+    if (!(total > 0) || loaded === undefined || loaded === null) return null;
+    return Math.max(0, Math.min(99, Math.floor((Number(loaded) / Number(total)) * 100)));
+  }
+
+  function syncStatusEmit(type, detail) {
+    try {
+      if (typeof AMVBus !== 'undefined' && AMVBus && AMVBus.emit) AMVBus.emit(type, detail);
+      else if (typeof window !== 'undefined' && window.__amvBus) window.__amvBus.emit(type, detail);
+    } catch (e) {}
+  }
+
+  function syncStatusReport(meta, patch) {
+    const id = syncStatusCanonicalId(meta);
+    const prev = syncStatusRecords.get(syncStatusAliasToId.get(id) || id) || syncStatusEmpty();
+    const aliases = syncStatusRegisterAliases(id, syncStatusAliasesFor(meta), prev);
+    const next = Object.assign({}, prev, patch || {}, { aliases, at: Date.now() });
+    if (next.state === 'downloading') {
+      const p = syncStatusPct(next.loaded, next.total);
+      next.pct = p === null ? (next.pct || 0) : p;
+    } else if (next.state === 'cached') next.pct = 100;
+    else if (next.state === 'idle') {
+      next.pct = 0; next.loaded = 0; next.total = 0; next.localPath = ''; next.message = '';
+    }
+    syncStatusRecords.set(id, next);
+    const detail = { id, meta, record: Object.assign({}, next) };
+    syncStatusEmit('sync:status', detail);
+    if (next.state === 'cached') syncStatusEmit('sync:complete', detail);
+    if (next.state === 'error') syncStatusEmit('sync:error', detail);
+    return id;
+  }
+
+  function syncStatusReportDowncodeTrack(album, t) {
+    if (!t || t.kind === 'cover') return;
+    const channel = (album && album.source === 'gdrive') ? 'gdrive' : (album && album.source === 'transfer') ? 'transfer.it' : 'downcode';
+    const meta = { url: t.key || '', localPath: t.localPath, dcXh: album && album.xh, dcH: t.h, dcKey: t.key };
+    if (t.state === 'ready') {
+      syncStatusReport(meta, { state: 'cached', channel, localPath: syncStatusNormPath(t.localPath), loaded: t.size || 0, total: t.size || 0 });
+    } else if (t.state === 'queued') {
+      syncStatusReport(meta, { state: 'queued', channel, total: t.size || 0 });
+    } else if (t.state === 'downloading') {
+      const total = Number(t.size || 0);
+      const loaded = total > 0 ? Math.floor((t.progress || 0) * total) : 0;
+      syncStatusReport(meta, { state: 'downloading', channel, loaded, total, pct: Math.round((t.progress || 0) * 100) });
+    } else if (t.state === 'error') {
+      syncStatusReport(meta, { state: 'error', channel, message: t.err || '' });
+    } else {
+      syncStatusReport(meta, { state: 'idle', channel });
+    }
+  }
+
+  function syncStatusMirrorFromBuffer() {
+    if (typeof bufRunning === 'undefined' || typeof bufReady === 'undefined') return;
+    const active = new Set();
+    for (const [k, job] of bufRunning.entries()) {
+      active.add(k);
+      const url = job && job.url ? job.url : '';
+      if (!url) continue;
+      const total = typeof bufExpectedSize === 'function' ? bufExpectedSize(url, 0) : 0;
+      const loaded = typeof bufProgress !== 'undefined' && bufProgress.get ? (bufProgress.get(k) || 0) : 0;
+      const ch = job.source === 'foreground' ? 'archive' : 'buffer-cache';
+      syncStatusReport({ url }, { state: 'downloading', channel: ch, loaded, total });
+    }
+    for (const name of bufReady) {
+      try {
+        const cp = typeof BUF_DIR !== 'undefined' ? (BUF_DIR + '/' + name) : '';
+        let url = '';
+        if (typeof bufMap !== 'undefined' && bufMap.byCache) url = bufMap.byCache[name] || '';
+        if (url) {
+          active.add(typeof iaKey === 'function' ? iaKey(url) : url);
+          syncStatusReport({ url, localPath: cp }, { state: 'cached', channel: 'buffer-cache', localPath: syncStatusNormPath(cp) });
+        }
+      } catch (e) {}
+    }
+  }
+
+  function syncStatusOnQueueSourceChange(prevName, nextName) {
+    const pn = String(prevName || '');
+    const nn = String(nextName || '');
+    if (pn === nn) return;
+    if (typeof nowPlayingInvalidate === 'function') nowPlayingInvalidate();
+    syncStatusEmit('sync:context', { from: pn, to: nn });
+  }
+
+  function syncStatusHydrate() {
+    if (typeof syncStatusMirrorFromBuffer === 'function') syncStatusMirrorFromBuffer();
+    if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
+  }
+
+  window.__amvSyncStatus = {
+    get: syncStatusGet,
+    report: syncStatusReport,
+    mirrorBuffer: syncStatusMirrorFromBuffer,
+    hydrate: syncStatusHydrate,
+    aliasesFor: syncStatusAliasesFor,
+    store: () => {
+      const out = {};
+      for (const [id, rec] of syncStatusRecords.entries()) out[id] = Object.assign({}, rec);
+      return out;
+    },
+    on: (type, fn) => {
+      try {
+        if (typeof AMVBus !== 'undefined' && AMVBus.on) return AMVBus.on(type, fn);
+        if (window.__amvBus) return window.__amvBus.on(type, fn);
+      } catch (e) {}
+      return () => {};
+    },
+  };  // Cross-screen UI: format pills (.iaFmt / .bufFill) driven by the unified sync-status store.
+  function syncStatusDisplayForUrl(url) {
+    const u = url ? (typeof getOriginalUrl === 'function' ? getOriginalUrl(url) : url) : '';
+    let rec = typeof syncStatusGet === 'function' ? syncStatusGet({ url: u }) : null;
+    if (rec && rec.state && rec.state !== 'idle') return rec;
+    if (typeof bufStateForUrl === 'function') {
+      const st = bufStateForUrl(u);
+      if (st === 'ready') return { state: 'cached', channel: 'buffer-cache', pct: 100 };
+      if (st === 'loading') {
+        const ru = typeof bufRunningUrlFor === 'function' ? bufRunningUrlFor(u) : u;
+        const rk = typeof iaKey === 'function' ? iaKey(ru) : '';
+        const total = typeof bufExpectedSize === 'function' ? bufExpectedSize(u, 0) : 0;
+        const loaded = typeof bufProgress !== 'undefined' && bufProgress.get && rk ? (bufProgress.get(rk) || 0) : 0;
+        const pct = typeof syncStatusPct === 'function' ? syncStatusPct(loaded, total) : null;
+        return { state: 'downloading', channel: 'buffer-cache', loaded, total, pct: pct === null ? 0 : pct };
+      }
+    }
+    return { state: 'idle' };
+  }
+
+  function syncStatusPaintPill(pill, url) {
+    if (!pill) return;
+    const st = url ? syncStatusDisplayForUrl(url) : { state: 'idle' };
+    const state = st.state || 'idle';
+    pill.classList.toggle('buf-ready', state === 'cached');
+    pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
+    const lbl = pill.querySelector('.iaFmtLbl');
+    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
+    if (state === 'cached') pill.title = T('buf.bufferedTitle');
+    else if (state === 'downloading' || state === 'queued') {
+      let pct = st.pct;
+      if (pct === undefined || pct === null) {
+        pct = typeof syncStatusPct === 'function' ? syncStatusPct(st.loaded, st.total) : null;
+        if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
+      }
+      const txt = pct === null ? '…' : pct + '%';
+      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
+      if (lbl && lbl.textContent !== label) lbl.textContent = label;
+      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
+      pill.classList.toggle('buf-indet', pct === null);
+      pill.title = T('buf.preBuffering', { txt: txt });
+      if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
+      return;
+    }
+    else if (pill.dataset.bufTitle !== undefined) {
+      if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle;
+      else pill.removeAttribute('title');
+    }
+    if (lbl && lbl.textContent !== base) lbl.textContent = base;
+    pill.style.removeProperty('--buf-pct');
+    pill.classList.remove('buf-indet');
+  }
+
+  function syncStatusMarkAqLoading(url, on) {
+    const k = typeof iaKey === 'function' ? iaKey(url) : '';
+    if (!k) return;
+    for (const el of rowPool) {
+      if (!el._bufUrl || iaKey(el._bufUrl) !== k) continue;
+      el.classList.toggle('aqLoading', !!on);
+    }
+    if (typeof iaTracks !== 'undefined' && iaTracks) {
+      for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+        const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
+        const hit = on && t && (t.names || [t.name]).some((n) => iaKey(iaFileUrl(ia.item.id, n)) === k);
+        el.classList.toggle('aqLoading', !!hit);
+      }
+    }
+    if (typeof favList !== 'undefined' && favList) {
+      for (const el of favList.querySelectorAll('.favRow')) {
+        el.classList.toggle('aqLoading', !!(on && el._bufUrl && iaKey(el._bufUrl) === k));
+      }
+    }
+  }
+
+  function syncStatusPaintAll() {
+    for (const d of document.querySelectorAll('.bufDot')) d.remove();
+    if (typeof iaTracks !== 'undefined' && iaTracks) {
+      for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+        const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
+        if (!t) continue;
+        syncStatusPaintPill(el.querySelector('.iaFmt'), t.url);
+      }
+    }
+    if (typeof favList !== 'undefined' && favList) {
+      for (const el of favList.querySelectorAll('.favRow')) {
+        const pill = el.querySelector('.iaFmt');
+        if (!pill) continue;
+        syncStatusPaintPill(pill, el._bufUrl || '');
+      }
+    }
+    for (const el of rowPool) {
+      const pill = el._bufFmt || el.querySelector('.iaFmt');
+      if (!pill) continue;
+      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
+      syncStatusPaintPill(pill, u && isRemotePath(u) ? u : '');
+    }
+    if (typeof dc !== 'undefined' && dc && dc.album && Array.isArray(dc.album.tracks)) {
+      for (const t of dc.album.tracks) {
+        if (t.fmEl) syncStatusPaintPill(t.fmEl, t.key || t.localPath || '');
+      }
+    }
+    if (typeof updateBufBadge === 'function') updateBufBadge();
+  }
+
+  function syncStatusPaintPlRowBufFmt(el, r) {
+    if (typeof paintPlRowBufFmt === 'function') paintPlRowBufFmt(el, r);
+    else if (el && r) {
+      const u = getOriginalUrl(String(r.absolutePath || r.path || ''));
+      if (el._bufFmt && isRemotePath(u)) syncStatusPaintPill(el._bufFmt, u);
+    }
+  }
+
+  try {
+    if (typeof AMVBus !== 'undefined' && AMVBus && AMVBus.on) {
+      AMVBus.on('sync:status', () => { try { syncStatusPaintAll(); } catch (e) {} });
+      AMVBus.on('sync:complete', () => { try { syncStatusPaintAll(); } catch (e) {} });
+      AMVBus.on('sync:error', () => { try { syncStatusPaintAll(); } catch (e) {} });
+    }
+  } catch (e) {}
+
+  function bufPaintIndicators() {
+    if (typeof syncStatusMirrorFromBuffer === 'function') syncStatusMirrorFromBuffer();
+    syncStatusPaintAll();
+  }
+  function paintBufPill(pill, url) { syncStatusPaintPill(pill, url); }
+
+  if (typeof window !== 'undefined' && window.__amvSyncStatus) {
+    Object.assign(window.__amvSyncStatus, { paintAll: syncStatusPaintAll, paintPill: syncStatusPaintPill, displayForUrl: syncStatusDisplayForUrl });
+  }  // ======================= Mini buffering CD (selected track buffering → dock into main CD) =======================
   const miniCdEl = document.getElementById('miniCd');
   const mini = { state: 'hidden', owner: 0, artSeq: 0, artKey: '', hideTimer: 0, dockResolve: null, swapResolve: null, C: 2 * Math.PI * 46.4 };
   function miniPlace() {

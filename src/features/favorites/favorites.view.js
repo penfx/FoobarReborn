@@ -671,6 +671,7 @@
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
     updateSourcePills();
     updatePickerLabel();
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
 
   function canReorderFavoritesNow() {

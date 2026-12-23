@@ -1,0 +1,129 @@
+  // Cross-screen UI: format pills (.iaFmt / .bufFill) driven by the unified sync-status store.
+  function syncStatusDisplayForUrl(url) {
+    const u = url ? (typeof getOriginalUrl === 'function' ? getOriginalUrl(url) : url) : '';
+    let rec = typeof syncStatusGet === 'function' ? syncStatusGet({ url: u }) : null;
+    if (rec && rec.state && rec.state !== 'idle') return rec;
+    if (typeof bufStateForUrl === 'function') {
+      const st = bufStateForUrl(u);
+      if (st === 'ready') return { state: 'cached', channel: 'buffer-cache', pct: 100 };
+      if (st === 'loading') {
+        const ru = typeof bufRunningUrlFor === 'function' ? bufRunningUrlFor(u) : u;
+        const rk = typeof iaKey === 'function' ? iaKey(ru) : '';
+        const total = typeof bufExpectedSize === 'function' ? bufExpectedSize(u, 0) : 0;
+        const loaded = typeof bufProgress !== 'undefined' && bufProgress.get && rk ? (bufProgress.get(rk) || 0) : 0;
+        const pct = typeof syncStatusPct === 'function' ? syncStatusPct(loaded, total) : null;
+        return { state: 'downloading', channel: 'buffer-cache', loaded, total, pct: pct === null ? 0 : pct };
+      }
+    }
+    return { state: 'idle' };
+  }
+
+  function syncStatusPaintPill(pill, url) {
+    if (!pill) return;
+    const st = url ? syncStatusDisplayForUrl(url) : { state: 'idle' };
+    const state = st.state || 'idle';
+    pill.classList.toggle('buf-ready', state === 'cached');
+    pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
+    const lbl = pill.querySelector('.iaFmtLbl');
+    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
+    if (state === 'cached') pill.title = T('buf.bufferedTitle');
+    else if (state === 'downloading' || state === 'queued') {
+      let pct = st.pct;
+      if (pct === undefined || pct === null) {
+        pct = typeof syncStatusPct === 'function' ? syncStatusPct(st.loaded, st.total) : null;
+        if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
+      }
+      const txt = pct === null ? '…' : pct + '%';
+      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
+      if (lbl && lbl.textContent !== label) lbl.textContent = label;
+      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
+      pill.classList.toggle('buf-indet', pct === null);
+      pill.title = T('buf.preBuffering', { txt: txt });
+      if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
+      return;
+    }
+    else if (pill.dataset.bufTitle !== undefined) {
+      if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle;
+      else pill.removeAttribute('title');
+    }
+    if (lbl && lbl.textContent !== base) lbl.textContent = base;
+    pill.style.removeProperty('--buf-pct');
+    pill.classList.remove('buf-indet');
+  }
+
+  function syncStatusMarkAqLoading(url, on) {
+    const k = typeof iaKey === 'function' ? iaKey(url) : '';
+    if (!k) return;
+    for (const el of rowPool) {
+      if (!el._bufUrl || iaKey(el._bufUrl) !== k) continue;
+      el.classList.toggle('aqLoading', !!on);
+    }
+    if (typeof iaTracks !== 'undefined' && iaTracks) {
+      for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+        const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
+        const hit = on && t && (t.names || [t.name]).some((n) => iaKey(iaFileUrl(ia.item.id, n)) === k);
+        el.classList.toggle('aqLoading', !!hit);
+      }
+    }
+    if (typeof favList !== 'undefined' && favList) {
+      for (const el of favList.querySelectorAll('.favRow')) {
+        el.classList.toggle('aqLoading', !!(on && el._bufUrl && iaKey(el._bufUrl) === k));
+      }
+    }
+  }
+
+  function syncStatusPaintAll() {
+    for (const d of document.querySelectorAll('.bufDot')) d.remove();
+    if (typeof iaTracks !== 'undefined' && iaTracks) {
+      for (const el of iaTracks.querySelectorAll('.iaTrk')) {
+        const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
+        if (!t) continue;
+        syncStatusPaintPill(el.querySelector('.iaFmt'), t.url);
+      }
+    }
+    if (typeof favList !== 'undefined' && favList) {
+      for (const el of favList.querySelectorAll('.favRow')) {
+        const pill = el.querySelector('.iaFmt');
+        if (!pill) continue;
+        syncStatusPaintPill(pill, el._bufUrl || '');
+      }
+    }
+    for (const el of rowPool) {
+      const pill = el._bufFmt || el.querySelector('.iaFmt');
+      if (!pill) continue;
+      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
+      syncStatusPaintPill(pill, u && isRemotePath(u) ? u : '');
+    }
+    if (typeof dc !== 'undefined' && dc && dc.album && Array.isArray(dc.album.tracks)) {
+      for (const t of dc.album.tracks) {
+        if (t.fmEl) syncStatusPaintPill(t.fmEl, t.key || t.localPath || '');
+      }
+    }
+    if (typeof updateBufBadge === 'function') updateBufBadge();
+  }
+
+  function syncStatusPaintPlRowBufFmt(el, r) {
+    if (typeof paintPlRowBufFmt === 'function') paintPlRowBufFmt(el, r);
+    else if (el && r) {
+      const u = getOriginalUrl(String(r.absolutePath || r.path || ''));
+      if (el._bufFmt && isRemotePath(u)) syncStatusPaintPill(el._bufFmt, u);
+    }
+  }
+
+  try {
+    if (typeof AMVBus !== 'undefined' && AMVBus && AMVBus.on) {
+      AMVBus.on('sync:status', () => { try { syncStatusPaintAll(); } catch (e) {} });
+      AMVBus.on('sync:complete', () => { try { syncStatusPaintAll(); } catch (e) {} });
+      AMVBus.on('sync:error', () => { try { syncStatusPaintAll(); } catch (e) {} });
+    }
+  } catch (e) {}
+
+  function bufPaintIndicators() {
+    if (typeof syncStatusMirrorFromBuffer === 'function') syncStatusMirrorFromBuffer();
+    syncStatusPaintAll();
+  }
+  function paintBufPill(pill, url) { syncStatusPaintPill(pill, url); }
+
+  if (typeof window !== 'undefined' && window.__amvSyncStatus) {
+    Object.assign(window.__amvSyncStatus, { paintAll: syncStatusPaintAll, paintPill: syncStatusPaintPill, displayForUrl: syncStatusDisplayForUrl });
+  }

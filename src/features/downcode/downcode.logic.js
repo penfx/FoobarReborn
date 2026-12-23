@@ -2243,6 +2243,7 @@ if __name__ == '__main__':
     if (dcHomeView) dcHomeView.classList.toggle('show', v === 'home');
     if (dcMsgView) dcMsgView.classList.toggle('show', v === 'msg');
     if (dcItemView) dcItemView.classList.toggle('show', v === 'item');
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   function dcOnShow() {
     if (dc.view === 'item' && dc.album) {
@@ -2884,6 +2885,13 @@ if __name__ == '__main__':
   }
   function dcUpdateTrackRow(t) {
     if (!t || !t.el) return;
+    if (typeof syncStatusReportDowncodeTrack === 'function') {
+      let alb = dc.album;
+      if (!alb || !alb.tracks || !alb.tracks.includes(t)) {
+        for (const j of dc.jobs.values()) { if (j && j.item === t) { alb = j.album; break; } }
+      }
+      if (alb) syncStatusReportDowncodeTrack(alb, t);
+    }
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
@@ -3418,6 +3426,7 @@ if __name__ == '__main__':
       if (!st || !st.ok) return;
       const total = Number(st.total || item.size || 0);
       if (total > 0) item.progress = st.complete ? 1 : Math.min(0.99, Number(st.buffered || 0) / total);
+      if (typeof syncStatusReportDowncodeTrack === 'function') syncStatusReportDowncodeTrack(album, item);
       if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
       if (st.error && !st.complete) {
         watch.stopped = true; clearInterval(watch.timer); dc.streamWatch.delete(key);

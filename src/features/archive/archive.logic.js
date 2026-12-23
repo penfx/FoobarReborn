@@ -1132,6 +1132,7 @@ if __name__ == '__main__':
       if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
       if (typeof bufAlbumViewLeave === 'function') bufAlbumViewLeave();
     }
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
 
   async function openIaItem(id, file, opts) {

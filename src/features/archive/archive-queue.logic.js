@@ -281,7 +281,8 @@
       index, name: nm,
     };
     if (prevName !== nm) {
-      nowPlayingInvalidate();
+      if (typeof syncStatusOnQueueSourceChange === 'function') syncStatusOnQueueSourceChange(prevName, nm);
+      else nowPlayingInvalidate();
       if (aqQueueIsPlaylist(activeArchiveQueue) && !aqQueueIsPlaylist({ name: prevName })) {
         upg = null;
         if (typeof paintUpgBadge === 'function') paintUpgBadge();
@@ -370,6 +371,9 @@
             const sz = iaNum(item.size) || iaNum(nplan.size) || bufExpectedSize(dlUrl, 0);
             const cp = await aqDownload(dlUrl, sz, (got, total) => {
               if (reqId !== playRequestId) return;
+              if (typeof syncStatusReport === 'function') {
+                syncStatusReport({ url: dlUrl }, { state: 'downloading', channel: 'archive', loaded: got, total: total || sz });
+              }
               bufPaintIndicators();
               if (total > 0) miniProgressFor(reqId, got >= total ? 0.99 : Math.min(0.99, got / total));
             }, reqId);

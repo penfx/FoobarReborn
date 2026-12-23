@@ -9,10 +9,32 @@ import { createServer } from 'node:http';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '/Users/utninh/yoga/node_modules/playwright-core/index.mjs';
-
-const EXE = '/Users/utninh/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+async function launchBrowser() {
+  let chromium;
+  try {
+    const mod = await import(join(__dirname, '..', 'node_modules', 'playwright-core', 'index.mjs'));
+    chromium = mod.chromium;
+  } catch {
+    const mod = await import('playwright-core');
+    chromium = mod.chromium;
+  }
+  const exePaths = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  for (const executablePath of exePaths) {
+    try {
+      return await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    } catch {
+      /* try next */
+    }
+  }
+  return chromium.launch({ headless: true, args: ['--no-sandbox'] });
+}
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
 const OUT = '/tmp/nb53b';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -144,7 +166,7 @@ const serverInfo = startServer();
 async function run() {
   const { srv, url } = await serverInfo;
   mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch({ executablePath: EXE, headless: true });
+  const browser = await launchBrowser();
   const { context, page, errors } = await openPage(browser);
 
   const texts = (sel) => page.$$eval(sel, (els) => els.map((e) => (e.textContent || '').trim()));

@@ -85,6 +85,9 @@
   function upgStartPriorityDownload(url) {
     const k = iaKey(url);
     if (!k) return Promise.resolve(true);
+    if (typeof syncStatusReport === 'function') {
+      syncStatusReport({ url }, { state: 'downloading', channel: 'quality-upgrade', loaded: 0, total: 0 });
+    }
     // switch to the playing track's target immediately and exclusively
     bufSetPriority(url);
     return (async () => {

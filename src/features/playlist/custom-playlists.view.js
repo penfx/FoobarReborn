@@ -918,6 +918,7 @@
       const tk = thumbKey(r);
       if (el._thumbKey !== tk) { el._thumbKey = tk; attachThumb(el.querySelector('.thumb'), r); }
     }
+    if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   plList.addEventListener('scroll', () => { renderRows(false); updateJump(); closeRowCtxMenu(); });
   function onPlaylistLayout() { renderRows(true); updateJump(); }
