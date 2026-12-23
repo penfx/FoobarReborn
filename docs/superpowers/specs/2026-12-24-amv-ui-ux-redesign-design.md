@@ -1,6 +1,6 @@
 # Thiết kế lại UI/UX skin AppleMusicVinyl
 
-Ngày: 2026-12-24. Trạng thái: chờ duyệt.
+Ngày: 2026-12-24. Trạng thái: đã duyệt.
 
 ## 1. Mục tiêu
 
