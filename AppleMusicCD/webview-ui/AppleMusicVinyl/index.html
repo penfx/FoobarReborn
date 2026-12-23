@@ -430,10 +430,10 @@
       inset 0 -1px 0 rgba(255,255,255,.08);
   }
   #outDevBtn {
-    flex: 0 0 auto; height: 34px; min-width: 0; box-sizing: border-box;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    padding: 0 10px; border-radius: 999px; cursor: pointer;
-    color: rgba(255,255,255,.92); font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+    height: 23px; max-width: 100%; min-width: 0; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 0 9px; border-radius: 999px; cursor: pointer;
+    color: rgba(255,255,255,.92); font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .01em;
     white-space: nowrap; overflow: hidden; background: rgba(255,255,255,.14);
     border: 1px solid rgba(255,255,255,.22);
     -webkit-backdrop-filter: blur(28px) saturate(195%); backdrop-filter: blur(28px) saturate(195%);
@@ -446,8 +446,8 @@
   #outDevBtn:focus-visible, .odItem:focus-visible, #outDevRefresh:focus-visible {
     outline: 2px solid rgba(var(--accent-rgb), .95); outline-offset: 2px;
   }
-  #outDevBtn svg { width: 14px; height: 14px; flex: none; }
-  #outDevBtn .odChev { width: 9px; height: 9px; opacity: .62; transition: transform .16s ease; }
+  #outDevBtn svg { width: 13px; height: 13px; flex: none; }
+  #outDevBtn .odChev { width: 8px; height: 8px; opacity: .62; transition: transform .16s ease; }
   #outDevBtn[aria-expanded="true"] .odChev { transform: rotate(180deg); }
   #outDevName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #outDevMenu {
@@ -723,7 +723,8 @@
     display: none;
   }
   #btnRepeat.one #repeatBadge { display: block; }
-  .volGroup { grid-area: vol; justify-self: end; display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .volCol { grid-area: vol; justify-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
+  .volGroup { display: flex; align-items: center; gap: 7px; min-width: 0; }
   #btnMute { width: 28px; height: 28px; }
   #btnMute svg { width: 17px; height: 17px; }
   #btnMute.muted { color: var(--accent2); }
@@ -772,7 +773,8 @@
       grid-template-areas: "ctl" "spec" "vol";
       justify-items: center; row-gap: 7px;
     }
-    .ctlGroup, .volGroup, #badges { justify-self: center; }
+    .ctlGroup, #badges { justify-self: center; }
+    .volCol { justify-self: center; align-items: flex-end; width: max-content; max-width: 100%; }
   }
 
   /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */
@@ -2116,15 +2118,22 @@
           <span id="repeatBadge">1</span>
         </button>
       </div>
-      <div class="volGroup">
-        <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng" data-i18n-title="player.mute">
-          <svg id="icoVol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          <svg id="icoMuted" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        </button>
-        <div id="volTrack" title="Âm lượng" data-i18n-title="player.volume">
-          <div id="volBg"><div id="volFill"></div><div id="volThumb"></div></div>
+      <div class="volCol">
+        <div class="volGroup">
+          <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng" data-i18n-title="player.mute">
+            <svg id="icoVol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <svg id="icoMuted" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="m15.5 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <div id="volTrack" title="Âm lượng" data-i18n-title="player.volume">
+            <div id="volBg"><div id="volFill"></div><div id="volThumb"></div></div>
+          </div>
+          <span id="volDb">0.0 dB</span>
         </div>
-        <span id="volDb">0.0 dB</span>
+        <button id="outDevBtn" class="glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Thiết bị phát" aria-label="Thiết bị phát" data-i18n-title="od.label" data-i18n-aria-label="od.label">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span id="outDevName" data-i18n="od.label">Thiết bị phát</span>
+          <svg class="odChev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.2 6 7.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
     </div>
   </div>
@@ -2149,15 +2158,7 @@
     <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
   </div>
   <div id="state"></div>
-  <div id="vus">
-    <canvas id="vuL"></canvas>
-    <button id="outDevBtn" class="glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Thiết bị phát" aria-label="Thiết bị phát" data-i18n-title="od.label" data-i18n-aria-label="od.label">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-      <span id="outDevName" data-i18n="od.label">Thiết bị phát</span>
-      <svg class="odChev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.2 6 7.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <canvas id="vuR"></canvas>
-  </div>
+  <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
 </div>
 <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
@@ -3767,40 +3768,9 @@
     stateEl.style.left = Math.max(0, Math.round(W / 2 - cardW / 2) - 0) + 'px';
     stateEl.style.top = (infoTop - 16) + 'px'; stateEl.style.fontSize = '10.5px';
 
-    // Reserve centered space between the meters for the output-device pill.
-    const devGap = 10;
-    const minVw = 36;
-    let pillW = Math.max(92, Math.min(236, Math.round(W * 0.22)));
-    let vw = Math.max(minVw, Math.min(Math.floor((W - 16 - pillW - devGap * 2) / 2), Math.round(vuH * 1.68)));
-    // Keep the centered VU group clear of the fixed bottom-right language toggle/version badge
-    // whenever they share vertical space: shrink the meters first, then the pill if needed.
-    const langEl = document.getElementById('langSwitch');
-    if (langEl) {
-      const lr = langEl.getBoundingClientRect();
-      const stageBox = stageEl.getBoundingClientRect();
-      const vuBandTop = stageBox.top + vuTop;
-      const vuBandBottom = vuBandTop + vuH + 2;
-      const vertGap = Math.max(vuBandTop - lr.bottom, lr.top - vuBandBottom);
-      if (vertGap < 5) {
-        const clearance = 8;
-        const centerX = stageBox.left + stageBox.width / 2;
-        const maxGroupW = Math.max(0, (lr.left - clearance - centerX) * 2);
-        const chromeW = devGap * 2 + 4; // flex gaps + 1px canvas borders
-        if (vw * 2 + pillW + chromeW > maxGroupW) {
-          const fitVw = Math.floor((maxGroupW - pillW - chromeW) / 2);
-          if (fitVw >= minVw) {
-            vw = fitVw;
-          } else {
-            vw = minVw;
-            pillW = Math.max(72, Math.min(pillW, Math.floor(maxGroupW - chromeW - vw * 2)));
-          }
-        }
-      }
-    }
-    outDevBtn.style.width = pillW + 'px';
-    outDevBtn.style.height = Math.max(24, Math.min(34, vuH - 16)) + 'px';
+    const vw = Math.min(Math.round((W - 22) / 2), Math.round(vuH * 1.68));
     vusEl.style.top = vuTop + 'px';
-    vusEl.style.gap = devGap + 'px';
+    vusEl.style.gap = '14px';
     if (outDevMenu.classList.contains('open')) positionOutDevMenu();
     for (const m of vu) {
       m.canvas.style.width = vw + 'px'; m.canvas.style.height = vuH + 'px';
