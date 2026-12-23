@@ -4532,7 +4532,15 @@
         continue;
       }
       const src = b.dataset.src;
-      const on = src === pl.source && !(activePinnedGuid && src === 'all');
+      let on;
+      if (favMode) {
+        if (src === 'fav') on = pl.source === 'all' || pl.source === 'fav';
+        else if (src === 'all') on = false;
+        else on = src === pl.source;
+      } else {
+        on = src === pl.source && !(activePinnedGuid && src === 'all');
+        if (src === 'fav') on = false;
+      }
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       const c = b.querySelector('.srcCnt');
@@ -4548,6 +4556,22 @@
     if (favMode) renderFavList();
     else applyFilter();
   }
+  async function activateSourceFilterPill(src) {
+    if (SRC_FILTERS.indexOf(src) < 0) src = 'all';
+    if (src === 'all') {
+      if (favMode) setFavMode(false, false);
+      if (!pl.allMode || pl.pinnedPill) await selectAllMode();
+      else if (pl.source !== 'all') setSourceFilter('all');
+      else { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
+      return;
+    }
+    if (src === 'fav') {
+      if (!favMode) setFavMode(true);
+      else if (pl.source !== 'all') setSourceFilter('all');
+      return;
+    }
+    setSourceFilter(src);
+  }
   if (srcFilterEl) {
     srcFilterEl.addEventListener('click', (ev) => {
       const b = ev.target && ev.target.closest ? ev.target.closest('.srcPill') : null;
@@ -4559,11 +4583,14 @@
         if (!active) openPinnedPlaylist(guid).catch((e) => console.error(e));
         return;
       }
-      if (b.dataset.src === pl.source) {
-        if (pl.pinnedPill) { pl.pinnedPill = false; updateSourcePills(); }
+      const src = b.dataset.src;
+      const needsAllScope = src === 'all' && (favMode || !pl.allMode || pl.pinnedPill);
+      const needsFavScope = src === 'fav' && !favMode;
+      if (src === pl.source && !needsAllScope && !needsFavScope) {
+        if (pl.pinnedPill) { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
         return;
       }
-      setSourceFilter(b.dataset.src);
+      activateSourceFilterPill(src).catch((e) => console.error(e));
     });
   }
 
@@ -4973,6 +5000,8 @@
   async function selectAllMode() {
     pl.allMode = true;
     pl.pinnedPill = false;
+    pl.source = 'all';
+    try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
     resetPlMenuFormState();
     if (favMode) setFavMode(false);
     pl.selected = null;
@@ -4988,7 +5017,7 @@
   async function selectPlaylist(x) {
     if (!x || !x.guid) return;
     const pinned = isPlaylistPinned(x.guid);
-    if (pinned && pl.source !== 'all') {
+    if (pl.source !== 'all') {
       pl.source = 'all';
       try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
     }
@@ -5000,6 +5029,8 @@
     pl.trackCount = typeof x.trackCount === 'number' ? x.trackCount : 0;
     if (favMode) setFavMode(false);
     if (plClearCtl) plClearCtl.reset();
+    updatePickerLabel();
+    updateSourcePills();
     await call('playlist.setActive', { playlistGuid: x.guid });
     plList.scrollTop = 0;
     await refreshPlaylistList();
@@ -11904,8 +11935,16 @@ if __name__ == '__main__':
   const favPlayAll = $('favPlayAll'), favFootL = $('favFootL'), favFootR = $('favFootR'), favToolsL = $('favToolsL');
   const favClearBtn = $('favClearAll');
   function setFavMode(on, persist) {
+    const wasFav = favMode;
     favMode = !!on;
-    if (favMode) { pl.allMode = false; pl.pinnedPill = false; }
+    if (favMode) {
+      pl.allMode = false;
+      pl.pinnedPill = false;
+      if (!wasFav || pl.source === 'fav') {
+        pl.source = 'all';
+        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
+      }
+    }
     if (plClearCtl) plClearCtl.reset();
     if (favClearCtl) favClearCtl.reset();
     sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
@@ -11918,24 +11957,42 @@ if __name__ == '__main__':
     if (favMode) renderFavList();
     else applyFilter();
   }
+  function sourceFilterScopeSuffix() {
+    const s = pl.source;
+    if (!s || s === 'all' || s === 'fav') return '';
+    const key = s === 'archive' ? 'filter.archive' : s === 'downcode' ? 'filter.downcode' : s === 'local' ? 'filter.local' : '';
+    return key ? (' · ' + T(key)) : '';
+  }
+  function pickerVisibleTrackCount() {
+    if (favMode) {
+      let n = 0;
+      for (const f of favorites) if (favPassesSourceFilter(f)) n++;
+      return n;
+    }
+    if (pl.source === 'all') return pl.rows.length;
+    let n = 0;
+    for (const r of pl.rows) if (rowPassesSourceFilter(r)) n++;
+    return n;
+  }
   function updatePickerLabel() {
+    const suffix = sourceFilterScopeSuffix();
+    const vis = pickerVisibleTrackCount();
     if (favMode) {
       plPickName.innerHTML = '';
       const h = document.createElement('span'); h.innerHTML = HEART_SVG; h.style.cssText = 'display:inline-flex;vertical-align:-2px;margin-right:6px;color:#ff375f';
       h.querySelector('svg').setAttribute('width', '13'); h.querySelector('svg').setAttribute('height', '13');
       plPickName.appendChild(h);
-      plPickName.appendChild(document.createTextNode(T('plmenu.fav')));
+      plPickName.appendChild(document.createTextNode(T('plmenu.fav') + suffix));
       plPickName.classList.add('favName');
-      plPickCount.textContent = T('playlist.count', { n: favorites.length });
+      plPickCount.textContent = T('playlist.count', { n: vis });
     } else if (pl.allMode) {
       plPickName.classList.remove('favName');
-      plPickName.textContent = T('plmenu.all');
-      plPickCount.textContent = T('playlist.count', { n: (pl.rows.length || 0) });
+      plPickName.textContent = T('plmenu.all') + suffix;
+      plPickCount.textContent = T('playlist.count', { n: (vis || 0) });
     } else {
       plPickName.classList.remove('favName');
-      plPickName.textContent = pl.name || 'Playlist';
-      const n = (typeof pl.trackCount === 'number' && pl.trackCount > 0) ? pl.trackCount : pl.rows.length;
-      plPickCount.textContent = T('playlist.count', { n: (n || 0) });
+      plPickName.textContent = (pl.name || 'Playlist') + suffix;
+      plPickCount.textContent = T('playlist.count', { n: (vis || 0) });
     }
   }
   function favMatches(f, terms) {
