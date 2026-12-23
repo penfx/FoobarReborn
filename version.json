@@ -1,1 +1,6 @@
-ewogICJ2ZXJzaW9uIjogIjIwMjYuMTIuMjMuMzMiLAogICJzaGEyNTYiOiAiZWRlZDA3NDZmNjJiMTQwNTc3NzNkY2EzNThhOTRjYzFkNWYyZWVkMmEzNjFlNTIyOWQzNzkyMzg2MTU4YTE1IiwKICAidXJsIjogImh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbS9wZW5meC9Gb29iYXJSZWJvcm4vbWFpbi93ZWJ2aWV3LXVpL0FwcGxlTXVzaWNWaW55bC9pbmRleC5odG1sIiwKICAibm90ZXMiOiAidGVzdCIKfQo=
+{
+  "version": "2026.12.23.33",
+  "sha256": "eded0746f62b14057573ddca358a94cc1d5f2eed2a361e5229d3792386158a15",
+  "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
+  "notes": "Playlist highlight: path/queue aliases when Now Playing guid mismatches"
+}
