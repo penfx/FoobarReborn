@@ -507,7 +507,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _auth(self):
-        if self.path.split("?")[0] == "/health":
+        path = self.path.split("?")[0]
+        if path == "/health":
+            return True
+        # foobar2000 opens /stream/... itself and cannot send X-AMV-Token.
+        # The proxy only binds 127.0.0.1 and stream ids are unguessable, so allow it.
+        if path.startswith("/stream/"):
             return True
         got = self.headers.get("X-AMV-Token") or self.headers.get("x-amv-token") or ""
         return got == STATE.token
@@ -529,6 +534,10 @@ class Handler(BaseHTTPRequestHandler):
         q = urlparse.parse_qs(qs)
         if path == "/health":
             self._json(200, {"ok": True, "jobs": len(STATE.jobs)})
+            return
+        if path == "/ping":
+            # authenticated liveness probe: 200 only when the caller knows our token
+            self._json(200, {"ok": True, "amv": "stream-proxy"})
             return
         if path == "/register":
             fp = (q.get("path") or [""])[0]

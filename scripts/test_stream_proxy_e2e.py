@@ -175,6 +175,20 @@ def main() -> int:
         res = register(pr_port, tok, desc)
         assert res.get("streamUrl"), res
         first = fetch_range(res["streamUrl"], tok, 0, 1023)
+        # foobar2000 opens the stream URL itself and cannot send X-AMV-Token
+        rq = urlreq.Request(res["streamUrl"], headers={"Range": "bytes=0-1023"})
+        with urlreq.urlopen(rq, timeout=10) as rr:
+            assert rr.status == 206, rr.status
+            assert len(rr.read()) == 1024
+        # /ping tells the skin whether the proxy on this port is ours (knows the token)
+        base = f"http://127.0.0.1:{pr_port}"
+        with urlreq.urlopen(urlreq.Request(base + "/ping", headers={"X-AMV-Token": tok}), timeout=5) as rr:
+            assert b"stream-proxy" in rr.read()
+        try:
+            urlreq.urlopen(base + "/ping", timeout=5)
+            raise AssertionError("/ping without token must be 403")
+        except urlreq.HTTPError as e:
+            assert e.code == 403, e.code
         assert len(first) == 1024, len(first)
         assert time.time() - t0 < 0.5, "first bytes too slow"
 

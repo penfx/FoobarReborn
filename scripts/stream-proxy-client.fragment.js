@@ -58,8 +58,16 @@
   }
   async function strHealth(port, token) {
     const url = 'http://127.0.0.1:' + port + '/health';
-    const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
-    return !!(r && r.status === 200 && r.body && r.body.indexOf('"ok"') >= 0);
+    let r = null;
+    try { r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } }); } catch (e) { return false; }
+    if (!(r && r.status === 200 && r.body && r.body.indexOf('"ok"') >= 0)) return false;
+    // /health needs no token, so a foreign/stale proxy on this port would also answer 200.
+    // Probe an authenticated endpoint: 403 means the proxy does not know our token -> not ours.
+    try {
+      const pr = await call('http.get', { url: 'http://127.0.0.1:' + port + '/ping', async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
+      if (!(pr && pr.status === 200 && pr.body && pr.body.indexOf('stream-proxy') >= 0)) return false;
+    } catch (e) { return false; }
+    return true;
   }
   async function strLoadInfo() {
     try {
@@ -70,8 +78,12 @@
     } catch (e) {}
   }
   async function strEnsureProxy() {
-    if (strProxy.ready === true) return true;
-    if (strProxy.ready === false) return false;
+    if (strProxy.ready === true) {
+      if (await strHealth(strProxy.port, strProxy.token)) return true;
+      strProxy.ready = null;   // proxy died or was replaced: start again
+    }
+    // a previous failure is retried after a short cooldown instead of disabling streaming forever
+    if (strProxy.ready === false && Date.now() - (strProxy.failedAt || 0) < 15000) return false;
     await strLoadInfo();
     const token = strProxy.token || ('amv' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
     strProxy.token = token;
@@ -86,7 +98,7 @@
     }
     strProxy.spawnBusy = true;
     try {
-      if (!(await strWriteProxyScript())) { strProxy.ready = false; return false; }
+      if (!(await strWriteProxyScript())) { strProxy.ready = false; strProxy.failedAt = Date.now(); return false; }
       const py = pyExecutable();
       const port = String(STR_PROXY_PORT);
       await call('shell.spawn', {
@@ -98,11 +110,16 @@
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
         if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; return true; }
+        if (i % 5 === 4) {
+          for (let p = STR_PROXY_PORT; p < STR_PROXY_PORT + 8; p++) {
+            if (p !== strProxy.port && await strHealth(p, strProxy.token)) { strProxy.port = p; strProxy.ready = true; return true; }
+          }
+        }
       }
-      strProxy.ready = false;
+      strProxy.ready = false; strProxy.failedAt = Date.now();
       return false;
     } catch (e) {
-      strProxy.ready = false;
+      strProxy.ready = false; strProxy.failedAt = Date.now();
       return false;
     } finally {
       strProxy.spawnBusy = false;
@@ -171,6 +188,21 @@
       cachePath: desc.cachePath || bufCachePathFor(origUrl),
       contentLength: desc.contentLength || desc.size || (meta && meta.size) || 0,
     });
+    if (await bufIsReady(origUrl)) {
+      return { mode: 'cache', path: bufCachePathFor(origUrl) };
+    }
+    // A pre-buffer (curl) job for this track writes the same "<cache>.part" file. bufBeginForeground()
+    // aborts it asynchronously and the abort deletes the .part file, so wait until that cleanup is
+    // done; otherwise the proxy's partial file could be removed underneath the stream.
+    try {
+      const bk = iaKey(origUrl);
+      if (bk) {
+        const run = bufRunning.get(bk);
+        if (run && typeof bufAbortEntry === 'function') bufAbortEntry(run, { requeue: false });
+        const t0 = Date.now();
+        while (bufAborting.has(bk) && Date.now() - t0 < 5000) { try { await bufAborting.get(bk); } catch (e) {} }
+      }
+    } catch (e) {}
     if (await bufIsReady(origUrl)) {
       return { mode: 'cache', path: bufCachePathFor(origUrl) };
     }
