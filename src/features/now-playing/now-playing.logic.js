@@ -22,15 +22,32 @@
       try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { return s; }
     }
 
+    function subsongOf(t, p) {
+      const sub = parseInt(t && t.subsong, 10) || 0;
+      if (sub) return sub;
+      const m = /\|subsong:(\d+)$/i.exec(String(p || ''));
+      return m ? (parseInt(m[1], 10) || 0) : 0;
+    }
+
+    function withSubsong(p, subsong) {
+      const s = String(p || '');
+      const sub = parseInt(subsong, 10) || 0;
+      if (!s || !sub || /\|subsong:\d+$/i.test(s)) return s;
+      return s + '|subsong:' + sub;
+    }
+
     function normTrack(t) {
       if (!t) return null;
-      if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t };
+      if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t, subsong: 0, playlistGuid: '', index: -1 };
       const path = t.path || t.url || t.local || '';
       const remote = /^https?:\/\//i.test(path) || (t.url && /^https?:\/\//i.test(t.url));
+      const rawLocal = t.local || (!remote && path ? path : '');
+      const subsong = subsongOf(t, rawLocal) || subsongOf(t, path);
+      const local = remote ? rawLocal : withSubsong(rawLocal, subsong);
       return {
         path,
         url: t.url || (remote ? path : ''),
-        local: t.local || (!remote && path ? path : ''),
+        local,
         title: decodeLoose(t.title || ''),
         artist: decodeLoose(t.artist || t.albumArtist || ''),
         album: decodeLoose(t.album || ''),
@@ -45,14 +62,18 @@
         format: t.format || t.codec || '',
         codec: t.codec || '',
         source: t.source || '',
+        subsong: subsong || 0,
+        playlistGuid: t.playlistGuid || '',
+        index: typeof t.index === 'number' ? t.index : (typeof t.playlistIndex === 'number' ? t.playlistIndex : -1),
       };
     }
 
     function toAqItem(t) {
       const remote = t.url && /^https?:\/\//i.test(t.url);
+      const local = t.local || (!remote ? t.path : '');
       return {
         url: remote ? t.url : '',
-        local: t.local || (!remote ? t.path : ''),
+        local: remote ? local : withSubsong(local, t.subsong),
         title: t.title,
         artist: t.artist,
         album: t.album,
@@ -60,6 +81,9 @@
         size: t.size,
         identifier: t.identifier,
         coverUrl: t.coverUrl,
+        subsong: t.subsong || 0,
+        playlistGuid: t.playlistGuid || '',
+        index: typeof t.index === 'number' ? t.index : -1,
       };
     }
 
@@ -104,6 +128,26 @@
       }
       if (window.__amvQueue && typeof window.__amvQueue.play === 'function') return window.__amvQueue.play(store.index);
       return false;
+    }
+
+    // NB-77: play the queue row the user clicked. The panel queue can differ from the
+    // activeArchiveQueue (adopted playlists / album-scoped queues), so sync the exact
+    // panel queue into the playback queue first, then play this row's index/path.
+    async function playQueueIndex(i, track) {
+      if (!store.tracks.length) return false;
+      let idx = clampIndex(i, store.tracks.length);
+      if (track) {
+        const cur = store.tracks[idx];
+        const keys = trackPaths(track).map(pathKey).filter(Boolean);
+        const curKeys = cur ? trackPaths(cur).map(pathKey).filter(Boolean) : [];
+        const same = !keys.length || curKeys.some((k) => keys.includes(k));
+        if (!same) {
+          const hit = findInQueue(trackPaths(track));
+          if (hit >= 0) idx = hit;
+        }
+      }
+      store.index = idx;
+      return playActiveIndex();
     }
 
     async function replaceQueue(tracks, startIndex, sourceMeta) {
@@ -250,11 +294,13 @@
           fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'duration'],
         });
         if (!r || !Array.isArray(r.tracks)) break;
-        for (const t of r.tracks) {
+        for (let j = 0; j < r.tracks.length; j++) {
+          const t = r.tracks[j];
           const p = String(t.absolutePath || t.path || '');
           out.push({
             path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
             duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
+            playlistGuid: guid, index: start + j,
           });
         }
         start += r.tracks.length;
@@ -326,6 +372,7 @@
     loadPersisted();
 
     const api = {
+      playQueueIndex,
       replaceQueue,
       playNext,
       addToQueue,

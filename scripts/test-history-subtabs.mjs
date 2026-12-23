@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const CHROME = [
+  process.env.CHROME_EXECUTABLE_PATH,
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/local/bin/google-chrome',
+].find((p) => p && existsSync(p)) || '/usr/local/bin/google-chrome';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +45,7 @@ async function run() {
   const { srv, url } = await startServer();
   const browser = await puppeteer.launch({
     headless: true,
-    executablePath: '/usr/local/bin/google-chrome',
+    executablePath: CHROME,
     args: ['--no-sandbox', '--disable-gpu'],
   });
   const page = await browser.newPage();
@@ -95,7 +102,7 @@ async function run() {
   const sideTab = await page.evaluate(() => localStorage.getItem('amv.sideTab'));
   if (sideTab !== 'lib') throw new Error('Stale history sideTab should fall back to lib');
 
-  await page.click('#sideTabs .seg[data-tab="dc"]');
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="dc"]').click());
   await sleep(400);
   await page.click('#dcSubTabs .subSeg[data-dc-sub="hist"]');
   await sleep(400);
@@ -119,7 +126,7 @@ async function run() {
   const dcMainVis = await page.$eval('#dcSubMain', (el) => getComputedStyle(el).display !== 'none');
   if (!dcMainVis) throw new Error('DC main sub-view not visible');
 
-  await page.click('#sideTabs .seg[data-tab="ia"]');
+  await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="ia"]').click());
   await sleep(400);
   await page.click('#iaSubTabs .subSeg[data-ia-sub="hist"]');
   await sleep(400);

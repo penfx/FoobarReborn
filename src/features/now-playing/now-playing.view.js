@@ -317,8 +317,9 @@
         el.append(num, thumb, body, tail);
         paintQueuePill(pill, u, fmt);
         el.addEventListener('click', (ev) => {
-          if (ev.target === del) return;
-          if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
+          if (ev.target && ev.target.closest && ev.target.closest('.npQDel')) return;
+          if (window.__amvNowPlaying && typeof window.__amvNowPlaying.playQueueIndex === 'function') window.__amvNowPlaying.playQueueIndex(i, t);
+          else if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
           else if (window.__amvNowPlaying.replaceQueue) window.__amvNowPlaying.replaceQueue(tracks, i, q.sourceMeta);
         });
         del.addEventListener('click', (ev) => {

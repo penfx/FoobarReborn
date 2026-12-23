@@ -4,14 +4,19 @@
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
-const CHROME = '/usr/local/bin/google-chrome';
+const CHROME = [
+  process.env.CHROME_EXECUTABLE_PATH,
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/local/bin/google-chrome',
+].find((p) => p && existsSync(p)) || '/usr/local/bin/google-chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const html = readFileSync(join(ROOT, 'index.html'), 'utf8');

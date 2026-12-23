@@ -198,6 +198,125 @@ function mockInit(coverA, coverB) {
   };
 }
 
+function queueClickMockInit() {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  try { localStorage.clear(); } catch (e) {}
+  const mk = (path, title, artist, album, dur) => ({
+    path, absolutePath: path, local: path, subsong: 0, title, artist, album,
+    duration: dur || 200, trackNumber: 1, totalTracks: 1, bitrate: 320,
+    codec: 'FLAC', format: 'FLAC', sampleRate: 44100,
+  });
+  const albums = ['Album One', 'Album Two', 'Album Three'];
+  const tracks = [];
+  for (let i = 0; i < 10; i++) {
+    const a = i < 3 ? 0 : (i < 6 ? 1 : 2);
+    tracks.push(mk('/music/album-' + (a + 1) + '/' + String(i + 1).padStart(2, '0') + '.flac', 'Track ' + String(i + 1).padStart(2, '0'), 'Artist ' + (a + 1), albums[a], 200 + i));
+  }
+  const playlists = [
+    { guid: 'pl-main', name: 'Main Playlist', tracks: tracks.map((t) => Object.assign({}, t)) },
+  ];
+  const metaByPath = {};
+  for (const p of playlists) for (const t of p.tracks) metaByPath[t.path] = Object.assign({}, t);
+  const findPl = (guid) => playlists.find((p) => p.guid === guid) || null;
+  const mkFromPath = (path) => metaByPath[path] ? Object.assign({}, metaByPath[path]) : mk(path, String(path).split('/').pop().replace(/\.[^.]+$/, ''), '', '', 0);
+  const state = {
+    playlists, activeGuid: 'pl-main', current: tracks[0], playState: 'paused',
+    playingGuid: '', playingIndex: -1, calls: [], played: [], vfs: {}, listeners: {},
+  };
+  window.__qmock = state;
+  state.emit = (ev, data) => { for (const fn of (state.listeners[ev] || [])) { try { fn(data); } catch (e) {} } };
+  window.fb2k = {
+    async invoke(method, params) {
+      params = params || {};
+      state.calls.push({ method, params });
+      if (method === 'titleformat.eval') {
+        const pat = String(params.pattern || '');
+        const cur = state.current || {};
+        const map = {
+          '[%title%]': cur.title || '', '[%artist%]': cur.artist || '', '[%album artist%]': cur.artist || '',
+          '[%album%]': cur.album || '', '[%date%]': '2024', '[%codec%]': cur.codec || 'FLAC',
+          '[%bitrate%]': String(cur.bitrate || 320), '[%samplerate%]': String(cur.sampleRate || 44100),
+          '[%bitspersample%]': '16', '[$directory(%path%,1)]': cur.album || '',
+        };
+        return { success: true, result: map[pat] || '' };
+      }
+      if (method === 'playback.getState') return { success: true, state: state.playState };
+      if (method === 'playback.getCurrentTrack') return state.current ? { success: true, found: true, track: state.current } : { success: true, found: false };
+      if (method === 'playback.getCurrentTrackIndex') {
+        if (state.playingGuid) return { success: true, found: true, playlistGuid: state.playingGuid, index: state.playingIndex };
+        return { success: true, found: false };
+      }
+      if (method === 'playback.getPosition') return { success: true, position: 0, duration: 200 };
+      if (method === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -6, muted: false };
+      if (method === 'playback.getArtwork') return { success: true, found: false };
+      if (method === 'playback.getOutputDevices') return { success: true, devices: [], active: '' };
+      if (method === 'playback.getOrder') return { success: true, order: 0, shuffle: false, repeat: 'off' };
+      if (method === 'playback.getPlaybackMode') return { success: true, mode: 'default' };
+      if (method === 'playlist.getAll') {
+        return { success: true, playlists: playlists.map((p) => ({ guid: p.guid, name: p.name, trackCount: p.tracks.length, count: p.tracks.length, isActive: p.guid === state.activeGuid, isAutoplaylist: false, isLocked: false })) };
+      }
+      if (method === 'playlist.getActive') {
+        const p = findPl(state.activeGuid) || playlists[0];
+        return { success: true, playlist: { guid: p.guid, name: p.name, trackCount: p.tracks.length }, guid: p.guid, name: p.name };
+      }
+      if (method === 'playlist.create') {
+        const name = params.name || 'Playlist';
+        let p = playlists.find((x) => x.name === name);
+        if (!p) { p = { guid: 'pl-np-' + (playlists.length + 1), name, tracks: [] }; playlists.push(p); }
+        return { success: true, guid: p.guid };
+      }
+      if (method === 'playlist.clear') { const p = findPl(params.playlistGuid); if (p) p.tracks = []; return { success: true }; }
+      if (method === 'playlist.setActive') { const p = findPl(params.playlistGuid); if (p) state.activeGuid = p.guid; return { success: true, guid: state.activeGuid }; }
+      if (method === 'playlist.addPaths') {
+        const p = findPl(params.playlistGuid) || findPl(state.activeGuid);
+        if (!p) return { success: false };
+        let added = 0;
+        for (const raw of params.paths || []) {
+          const path = String(raw || '');
+          if (!path) continue;
+          if (/\.m3u8?$/i.test(path) && state.vfs[path]) {
+            const lines = String(state.vfs[path]).split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+            for (const line of lines) { p.tracks.push(mkFromPath(line)); added++; }
+          } else { p.tracks.push(mkFromPath(path)); added++; }
+        }
+        return { success: true, addedCount: added };
+      }
+      if (method === 'playlist.getTracks' || method === 'playlist.getItems') {
+        const p = findPl(params.playlistGuid || params.guid) || findPl(state.activeGuid) || playlists[0];
+        const all = p.tracks.map((t) => Object.assign({}, t));
+        const start = typeof params.start === 'number' ? params.start : 0;
+        const count = typeof params.count === 'number' ? params.count : all.length;
+        return { success: true, guid: p.guid, name: p.name, tracks: all.slice(start, start + count), items: all.slice(start, start + count), total: all.length };
+      }
+      if (method === 'playlist.playTrack') {
+        const p = findPl(params.playlistGuid) || findPl(state.activeGuid) || playlists[0];
+        const idx = params.index;
+        const tr = p && p.tracks[idx];
+        state.activeGuid = p ? p.guid : state.activeGuid;
+        state.playingGuid = p ? p.guid : '';
+        state.playingIndex = typeof idx === 'number' ? idx : -1;
+        if (tr) {
+          state.current = Object.assign({}, tr);
+          state.played.push({ guid: p ? p.guid : '', index: idx, path: tr.path || tr.absolutePath || '' });
+          state.emit('playback:trackChanged', { path: state.current.path });
+        }
+        return { success: true };
+      }
+      if (method === 'playlist.removeTracks') return { success: true };
+      if (method === 'file.write') { if (params.path) state.vfs[params.path] = params.content; return { success: true }; }
+      if (method === 'file.read') return state.vfs[params.path] !== undefined ? { success: true, content: state.vfs[params.path] } : { success: false, error: 'not found' };
+      if (method === 'file.exists') return { success: true, exists: params.path === '/usr/bin/curl' || params.path === '/usr/bin/python3' || !!state.vfs[params.path] || /^\/music\//.test(String(params.path || '')) };
+      if (method === 'file.getInfo') return { success: true, exists: false };
+      if (method === 'shell.spawn') return { success: false, exitCode: 1 };
+      if (method === 'http.get') return { success: false, error: 'mock' };
+      return { success: true };
+    },
+    on(ev, cb) { (state.listeners[ev] = state.listeners[ev] || []).push(cb); },
+    off() {},
+  };
+}
+
 async function run() {
   ok(!html.includes('id="libBarLyrics"'), 'static: mystery #libBarLyrics (🎵) button removed from body.html');
   ok(html.includes('#libBarVolMount #libClone_volTrack'), 'static: cloned volume slider CSS rule present');
@@ -488,6 +607,79 @@ async function run() {
     }));
     ok(midDown > 0 && midDown < 800, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown);
     ok(afterDown.libMode && afterDown.top >= afterDown.vh - 2, 'Bug4: collapse returns to amv-lib-mode with #npShell off-screen', JSON.stringify(afterDown));
+
+    // SECTION 5: NB-77 Chrome E2E — clicking an offset Now Playing queue row plays the exact displayed track
+    {
+      const ctxQ = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await ctxQ.addInitScript(queueClickMockInit);
+      const pq = await ctxQ.newPage();
+      pq.on('pageerror', (e) => pageErrors.push(String(e.message || e)));
+      pq.on('console', (msg) => {
+        if (msg.type() !== 'error') return;
+        const t = msg.text();
+        if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) consoleErrors.push(t);
+      });
+      await pq.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await pq.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+      await sleep(2400);
+
+      const expectTrack = await pq.evaluate(() => {
+        const s = window.__qmock;
+        const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+        const mkItem = (t, extra) => Object.assign({ path: t.path, local: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration }, extra || {});
+        // Playback queue holds the full 10-track active playlist (3 albums) ...
+        window.__amvNb65.setQueue(main.map((t) => mkItem(t)), 0, 'Main Playlist');
+        // ... while the Now Playing panel shows an album-scoped subset offset to playlist indices [5,6,7].
+        window.__amvNowPlaying.adoptQueue([5, 6, 7].map((idx) => mkItem(main[idx], { playlistGuid: 'pl-main', index: idx })), 0, { title: 'Album Scoped', playlistGuid: 'pl-main' });
+        window.__amvShell.openNowPlaying();
+        return { expected: main[6].path, row0: main[5].path, wrongIndex1: main[1].path, wrongIndex2: main[2].path };
+      });
+      await sleep(600);
+      await pq.evaluate(() => {
+        const p = document.getElementById('npQueuePanel');
+        if (p && !p.classList.contains('open')) document.getElementById('npQueueToggleBtn').click();
+      });
+      await sleep(450);
+
+      const before = await pq.evaluate(() => {
+        const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+        return {
+          count: rows.length,
+          titles: rows.map((r) => (r.querySelector('.npQTt')?.textContent || '').trim()),
+          dataI: rows.map((r) => r.dataset.i),
+          playing: rows.findIndex((r) => r.classList.contains('playing')),
+          activePlaylistTracks: window.__qmock.playlists.find((p) => p.guid === 'pl-main').tracks.length,
+        };
+      });
+      ok(before.count === 3 && before.activePlaylistTracks === 10, 'NB-77 E2E: 10-track multi-album playlist, 3-row offset queue rendered', JSON.stringify(before));
+      ok(before.titles[0] === 'Track 06' && before.titles[1] === 'Track 07' && before.titles[2] === 'Track 08', 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
+
+      await pq.evaluate(() => { window.__qmock.played.length = 0; });
+      await pq.click('#npQueueList .npQRow[data-i="1"]');
+      await pq.waitForFunction(() => window.__qmock.played.length > 0, null, { timeout: 6000 });
+      await sleep(150);
+      const e2e = await pq.evaluate(() => {
+        const played = window.__qmock.played.slice();
+        const last = played[played.length - 1];
+        const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+        return {
+          last,
+          qIndex: window.__amvNowPlaying.getQueue().index,
+          aqIndex: window.__amvQueue.queue() ? window.__amvQueue.queue().index : -1,
+          playingRow: rows.findIndex((r) => r.classList.contains('playing')),
+          currentPath: window.__qmock.current ? window.__qmock.current.path : '',
+          titles: rows.map((r) => (r.querySelector('.npQTt')?.textContent || '').trim()),
+        };
+      });
+      ok(e2e.last.path === expectTrack.expected, 'NB-77 E2E: playback request targets exact displayed track path ' + expectTrack.expected + ' (got ' + e2e.last.path + ')');
+      ok(e2e.last.path !== expectTrack.wrongIndex1 && e2e.last.path !== expectTrack.wrongIndex2 && e2e.last.path !== expectTrack.row0, 'NB-77 E2E: row 1 never plays playlist index 1/2 or another queue row');
+      ok(e2e.last.index === 1 && e2e.currentPath === expectTrack.expected, 'NB-77 E2E: playback request index 1 carries displayed track', JSON.stringify(e2e.last));
+      ok(e2e.qIndex === 1 && e2e.aqIndex === 1, 'NB-77 E2E: panel + playback queue index move to row 1 (' + e2e.qIndex + '/' + e2e.aqIndex + ')');
+      ok(e2e.playingRow === 1, 'NB-77 E2E: .playing highlight moves to clicked row 1 (' + e2e.playingRow + ')');
+      ok(e2e.titles.join('|') === before.titles.join('|'), 'NB-77 E2E: queue contents stay intact (not re-seeded to a wrong song)', JSON.stringify(e2e.titles));
+
+      await ctxQ.close();
+    }
 
     await ctx.close();
   } finally {

@@ -104,6 +104,130 @@ function mockInit() {
   };
 }
 
+function mockQueueInit() {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  try { localStorage.clear(); } catch (e) {}
+  const mk = (path, title, artist, album, dur) => ({
+    path, absolutePath: path, local: path, subsong: 0, title, artist, album,
+    duration: dur || 200, trackNumber: 1, totalTracks: 1, bitrate: 320,
+    codec: 'FLAC', format: 'FLAC', sampleRate: 44100,
+  });
+  const albums = ['Album One', 'Album Two', 'Album Three'];
+  const tracks = [];
+  for (let i = 0; i < 10; i++) {
+    const a = i < 3 ? 0 : (i < 6 ? 1 : 2);
+    tracks.push(mk('/music/album-' + (a + 1) + '/' + String(i + 1).padStart(2, '0') + '.flac', 'Track ' + String(i + 1).padStart(2, '0'), 'Artist ' + (a + 1), albums[a], 200 + i));
+  }
+  const other = [
+    mk('/music/other/01.flac', 'Other One', 'Other Artist', 'Other Album', 190),
+    mk('/music/other/02.flac', 'Other Two', 'Other Artist', 'Other Album', 195),
+  ];
+  const playlists = [
+    { guid: 'pl-main', name: 'Main Playlist', tracks: tracks.map((t) => Object.assign({}, t)) },
+    { guid: 'pl-other', name: 'Other Playlist', tracks: other.map((t) => Object.assign({}, t)) },
+  ];
+  const metaByPath = {};
+  for (const p of playlists) for (const t of p.tracks) metaByPath[t.path] = Object.assign({}, t);
+  const findPl = (guid) => playlists.find((p) => p.guid === guid) || null;
+  const mkFromPath = (path) => metaByPath[path] ? Object.assign({}, metaByPath[path]) : mk(path, String(path).split('/').pop().replace(/\.[^.]+$/, ''), '', '', 0);
+  const state = {
+    playlists, activeGuid: 'pl-main', current: tracks[0], playState: 'paused',
+    playingGuid: '', playingIndex: -1, calls: [], played: [], vfs: {}, listeners: {},
+  };
+  window.__qm = state;
+  window.fb2k = {
+    async invoke(method, params) {
+      params = params || {};
+      state.calls.push({ method, params });
+      if (method === 'playback.getState') return { success: true, state: state.playState };
+      if (method === 'playback.getCurrentTrack') return state.current ? { success: true, found: true, track: state.current } : { success: true, found: false };
+      if (method === 'playback.getCurrentTrackIndex') {
+        if (state.playingGuid) return { success: true, found: true, playlistGuid: state.playingGuid, index: state.playingIndex };
+        return { success: true, found: false };
+      }
+      if (method === 'playback.getPosition') return { success: true, position: 0, duration: 200 };
+      if (method === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -6, muted: false };
+      if (method === 'playback.getArtwork') return { success: true, found: false };
+      if (method === 'playback.getOutputDevices') return { success: true, devices: [], active: '' };
+      if (method === 'playback.getOrder') return { success: true, order: 0, shuffle: false, repeat: 'off' };
+      if (method === 'playback.getPlaybackMode') return { success: true, mode: 'default' };
+      if (method === 'titleformat.eval') return { success: true, result: '' };
+      if (method === 'playlist.getAll') {
+        return { success: true, playlists: playlists.map((p) => ({ guid: p.guid, name: p.name, trackCount: p.tracks.length, count: p.tracks.length, isActive: p.guid === state.activeGuid, isAutoplaylist: false, isLocked: false })) };
+      }
+      if (method === 'playlist.getActive') {
+        const p = findPl(state.activeGuid) || playlists[0];
+        return { success: true, playlist: { guid: p.guid, name: p.name, trackCount: p.tracks.length }, guid: p.guid, name: p.name };
+      }
+      if (method === 'playlist.create') {
+        const name = params.name || 'Playlist';
+        let p = playlists.find((x) => x.name === name);
+        if (!p) { p = { guid: 'pl-np-' + (playlists.length + 1), name, tracks: [] }; playlists.push(p); }
+        return { success: true, guid: p.guid };
+      }
+      if (method === 'playlist.clear') {
+        const p = findPl(params.playlistGuid);
+        if (p) p.tracks = [];
+        return { success: true };
+      }
+      if (method === 'playlist.setActive') {
+        const p = findPl(params.playlistGuid);
+        if (p) state.activeGuid = p.guid;
+        return { success: true, guid: state.activeGuid };
+      }
+      if (method === 'playlist.addPaths') {
+        const p = findPl(params.playlistGuid) || findPl(state.activeGuid);
+        if (!p) return { success: false };
+        let added = 0;
+        for (const raw of params.paths || []) {
+          const path = String(raw || '');
+          if (!path) continue;
+          if (/\.m3u8?$/i.test(path) && state.vfs[path]) {
+            const lines = String(state.vfs[path]).split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+            for (const line of lines) { p.tracks.push(mkFromPath(line)); added++; }
+          } else {
+            p.tracks.push(mkFromPath(path)); added++;
+          }
+        }
+        return { success: true, addedCount: added };
+      }
+      if (method === 'playlist.getTracks' || method === 'playlist.getItems') {
+        const p = findPl(params.playlistGuid || params.guid) || findPl(state.activeGuid) || playlists[0];
+        const all = p.tracks.map((t) => Object.assign({}, t));
+        const start = typeof params.start === 'number' ? params.start : 0;
+        const count = typeof params.count === 'number' ? params.count : all.length;
+        return { success: true, guid: p.guid, name: p.name, tracks: all.slice(start, start + count), items: all.slice(start, start + count), total: all.length };
+      }
+      if (method === 'playlist.playTrack') {
+        const p = findPl(params.playlistGuid) || findPl(state.activeGuid) || playlists[0];
+        const idx = params.index;
+        const tr = p && p.tracks[idx];
+        state.activeGuid = p ? p.guid : state.activeGuid;
+        state.playingGuid = p ? p.guid : '';
+        state.playingIndex = typeof idx === 'number' ? idx : -1;
+        if (tr) {
+          state.current = Object.assign({}, tr);
+          state.played.push({ guid: p ? p.guid : '', index: idx, path: tr.path || tr.absolutePath || '' });
+        }
+        return { success: true };
+      }
+      if (method === 'playlist.removeTracks') return { success: true };
+      if (method === 'file.write') { if (params.path) state.vfs[params.path] = params.content; return { success: true }; }
+      if (method === 'file.read') return state.vfs[params.path] !== undefined ? { success: true, content: state.vfs[params.path] } : { success: false, error: 'not found' };
+      if (method === 'file.exists') {
+        return { success: true, exists: params.path === '/usr/bin/curl' || params.path === '/usr/bin/python3' || !!state.vfs[params.path] || /^\/music\//.test(String(params.path || '')) };
+      }
+      if (method === 'file.getInfo') return { success: true, exists: false };
+      if (method === 'shell.spawn') return { success: false, exitCode: 1 };
+      if (method === 'http.get') return { success: false, error: 'mock' };
+      return { success: true };
+    },
+    on(ev, cb) { (state.listeners[ev] = state.listeners[ev] || []).push(cb); },
+    off() {},
+  };
+}
+
 function startServer() {
   return new Promise((resolve) => {
     const srv = createServer((req, res) => {
@@ -409,6 +533,148 @@ async function run() {
     ok(foot.lang.b <= (await p2.evaluate(() => window.innerHeight)) - 2, 'NB-75: VI/EN pill inside viewport, not clipped');
 
     await ctx2.close();
+  }
+
+  // ---- NB-77: clicking a Now Playing queue row plays the exact displayed track ----
+  {
+    const ctx3 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ctx3.addInitScript(mockQueueInit);
+    const p3 = await ctx3.newPage();
+    const errs3 = [];
+    p3.on('pageerror', (e) => errs3.push(String(e)));
+    await p3.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p3.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2200);
+    await p3.evaluate(() => {
+      window.__npMk = (t, extra) => Object.assign({ path: t.path, local: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration }, extra || {});
+    });
+
+    const clickRowAndSnap = async (row) => {
+      await p3.evaluate((row) => {
+        window.__qm.played.length = 0;
+        const el = document.querySelectorAll('#npQueueList .npQRow')[row];
+        if (!el) throw new Error('missing queue row ' + row);
+        el.click();
+      }, row);
+      await p3.waitForFunction(() => window.__qm.played.length > 0, null, { timeout: 6000 });
+      await sleep(80);
+      return p3.evaluate(() => {
+        const played = window.__qm.played.slice();
+        const q = window.__amvNowPlaying.getQueue();
+        const aq = window.__amvQueue.queue();
+        return {
+          last: played[played.length - 1],
+          qIndex: q.index,
+          aqIndex: aq ? aq.index : -1,
+          aqLen: aq && aq.items ? aq.items.length : -1,
+          playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+          titles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
+        };
+      });
+    };
+
+    const mkItem = (t, extra) => Object.assign({ path: t.path, local: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration }, extra || {});
+
+    // 1) active playlist has 10 tracks / 3 albums; album queue is offset [5,6,7]
+    const s1Expect = await p3.evaluate(() => {
+      const mkItem = window.__npMk;
+      const s = window.__qm;
+      const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+      window.__amvNb65.setQueue(main.map((t) => mkItem(t)), 0, 'Main Playlist');
+      window.__amvNowPlaying.adoptQueue([5, 6, 7].map((idx) => mkItem(main[idx], { playlistGuid: 'pl-main', index: idx })), 0, { title: 'Album Scoped', playlistGuid: 'pl-main' });
+      return { displayed: main[6].path, wrong: main[1].path };
+    });
+    let snap1 = await clickRowAndSnap(1);
+    ok(snap1.last.path === s1Expect.displayed, 'NB-77: album-scoped queue row 1 plays displayed track at playlist index 6 (' + snap1.last.path + ')');
+    ok(snap1.last.path !== s1Expect.wrong, 'NB-77: queue row 1 never plays playlist index 1 track');
+    ok(snap1.last.index === 1 && snap1.qIndex === 1 && snap1.aqIndex === 1, 'NB-77: queueIndex/highlight index moves to queue row 1 (play ' + snap1.last.index + ', panel ' + snap1.qIndex + ', aq ' + snap1.aqIndex + ')');
+    ok(snap1.aqLen === 3, 'NB-77: playback queue synced to the 3-row panel queue');
+    ok(snap1.playingRow === 1, 'NB-77: playing highlight moves to row 1 (' + snap1.playingRow + ')');
+
+    // 2) stale cached playlist index after the source playlist reordered
+    const s2Expect = await p3.evaluate(() => {
+      const mkItem = window.__npMk;
+      const s = window.__qm;
+      const pl = s.playlists.find((x) => x.guid === 'pl-main');
+      const orig = pl.tracks.slice();
+      window.__qmOrigMain = orig;
+      window.__amvNb65.setQueue(orig.slice(0, 3).map((t) => mkItem(t)), 0, 'Earlier Local Queue');
+      const moved = pl.tracks.splice(6, 1)[0];
+      pl.tracks.unshift(moved); // cached index 6 now points to a different track
+      window.__amvNowPlaying.adoptQueue([5, 6, 7].map((idx) => mkItem(orig[idx], { playlistGuid: 'pl-main', index: idx })), 0, { title: 'Stale Index Queue', playlistGuid: 'pl-main' });
+      return { displayed: orig[6].path, staleAtIndex6: pl.tracks[6].path };
+    });
+    let snap2 = await clickRowAndSnap(1);
+    ok(snap2.last.path === s2Expect.displayed, 'NB-77: stale cached playlist index resolves by path and plays displayed track (' + snap2.last.path + ')');
+    ok(snap2.last.path !== s2Expect.staleAtIndex6, 'NB-77: stale cached index does not play the shifted playlist slot');
+    ok(snap2.last.index === 1 && snap2.qIndex === 1 && snap2.playingRow === 1, 'NB-77: stale-index queue row 1 highlight follows displayed row');
+    await p3.evaluate(() => {
+      const pl = window.__qm.playlists.find((x) => x.guid === 'pl-main');
+      pl.tracks.splice(0, pl.tracks.length, ...window.__qmOrigMain);
+    });
+
+    // 3) queue item belongs to a non-active playlist (guid pl-other)
+    const s3Expect = await p3.evaluate(() => {
+      const mkItem = window.__npMk;
+      const s = window.__qm;
+      const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+      const other = s.playlists.find((x) => x.guid === 'pl-other').tracks;
+      s.activeGuid = 'pl-main';
+      window.__amvNb65.setQueue(main.slice(0, 3).map((t) => mkItem(t)), 0, 'Main Playlist');
+      return { displayed: other[1].path, wrong: main[1].path };
+    });
+    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-other', 0, 'Other Playlist'));
+    await sleep(100);
+    let snap3 = await clickRowAndSnap(1);
+    ok(snap3.last.path === s3Expect.displayed, 'NB-77: non-active playlist queue row plays pl-other displayed track (' + snap3.last.path + ')');
+    ok(snap3.last.path !== s3Expect.wrong, 'NB-77: non-active playlist queue row does not play index 1 of the active playlist');
+    ok(snap3.last.index === 1 && snap3.qIndex === 1 && snap3.playingRow === 1, 'NB-77: non-active playlist queue row highlight moves to row 1');
+
+    // 4) queue rows with Archive.org / Downcode remote URLs
+    const s4Expect = await p3.evaluate(() => {
+      const mkItem = window.__npMk;
+      const s = window.__qm;
+      const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+      window.__amvNb65.setQueue(main.slice(0, 3).map((t) => mkItem(t)), 0, 'Local Queue');
+      const archUrl = 'https://archive.org/download/ia-test/02.flac';
+      const dcUrl = 'https://drive.example.com/dc/03.flac';
+      window.__amvNowPlaying.adoptQueue([
+        mkItem(main[3]),
+        { url: archUrl, title: 'IA Remote', artist: 'IA Artist', album: 'IA Album', duration: 225, identifier: 'ia-test' },
+        { url: dcUrl, title: 'DC Remote', artist: 'DC Artist', album: 'DC Album', duration: 230 },
+      ], 0, { title: 'Mixed Remote Queue' });
+      return { archUrl, dcUrl, wrong: main[1].path };
+    });
+    let snap4a = await clickRowAndSnap(1);
+    ok(snap4a.last.path === s4Expect.archUrl, 'NB-77: Archive.org queue row plays its URL (' + snap4a.last.path + ')');
+    ok(snap4a.last.path !== s4Expect.wrong, 'NB-77: Archive.org queue row does not play a random local playlist index');
+    ok(snap4a.last.index === 1 && snap4a.qIndex === 1 && snap4a.playingRow === 1, 'NB-77: Archive.org queue row highlight moves to row 1');
+    let snap4b = await clickRowAndSnap(2);
+    ok(snap4b.last.path === s4Expect.dcUrl, 'NB-77: Downcode/stream URL queue row plays its URL (' + snap4b.last.path + ')');
+    ok(snap4b.last.path !== s4Expect.wrong, 'NB-77: Downcode/stream URL queue row does not play a random local playlist index');
+    ok(snap4b.last.index === 2 && snap4b.qIndex === 2 && snap4b.playingRow === 2, 'NB-77: Downcode/stream URL queue row highlight moves to row 2');
+
+    // 5) panel adopted a playlist while activeArchiveQueue still holds an earlier Archive album
+    const s5Expect = await p3.evaluate(() => {
+      const mkItem = window.__npMk;
+      const s = window.__qm;
+      const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+      window.__amvNb65.setQueue([
+        { url: 'https://archive.org/download/arch-album/01.flac', title: 'Arch 1', artist: 'AA', album: 'Arch Album', duration: 210, identifier: 'arch-album' },
+        { url: 'https://archive.org/download/arch-album/02.flac', title: 'Arch 2', artist: 'AA', album: 'Arch Album', duration: 211, identifier: 'arch-album' },
+        { url: 'https://archive.org/download/arch-album/03.flac', title: 'Arch 3', artist: 'AA', album: 'Arch Album', duration: 212, identifier: 'arch-album' },
+      ], 0, 'Archive Album');
+      return { displayed: main[1].path, wrong: 'https://archive.org/download/arch-album/02.flac' };
+    });
+    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-main', 3, 'Main Playlist'));
+    await sleep(100);
+    let snap5 = await clickRowAndSnap(1);
+    ok(snap5.last.path === s5Expect.displayed, 'NB-77: panel playlist differs from activeArchiveQueue -> panel row plays its own track (' + snap5.last.path + ')');
+    ok(snap5.last.path !== s5Expect.wrong, 'NB-77: panel playlist row does not play earlier Archive album item');
+    ok(snap5.last.index === 1 && snap5.qIndex === 1 && snap5.playingRow === 1, 'NB-77: panel playlist click moves highlight to row 1');
+
+    ok(errs3.length === 0, 'NB-77: no page errors (' + errs3.join(' | ') + ')');
+    await ctx3.close();
   }
 
   await context.close();
