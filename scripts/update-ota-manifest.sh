@@ -8,20 +8,7 @@ cd "$ROOT"
 
 A="AppleMusicCD/webview-ui/AppleMusicVinyl/index.html"
 B="webview-ui/AppleMusicVinyl/index.html"
-
-if ! cmp -s "$A" "$B"; then
-  echo "error: $A and $B differ; both copies must stay byte-for-byte identical" >&2
-  exit 1
-fi
-
-if command -v shasum >/dev/null 2>&1; then
-  SHA=$(shasum -a 256 "$B" | awk '{print $1}')
-elif command -v sha256sum >/dev/null 2>&1; then
-  SHA=$(sha256sum "$B" | awk '{print $1}')
-else
-  echo "error: neither shasum nor sha256sum is available" >&2
-  exit 1
-fi
+MARKER="AMV_VERSION (synced by scripts/update-ota-manifest.sh)"
 
 TODAY=$(date +%Y.%m.%d)
 VERSION=${1:-}
@@ -45,6 +32,52 @@ if [ -z "$VERSION" ]; then
   VERSION="$TODAY.$N"
 fi
 
+js_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g"
+}
+
+ESC_JS_VERSION=$(js_escape "$VERSION")
+VERSION_LINE="  const AMV_VERSION = '$ESC_JS_VERSION'; // $MARKER"
+
+HTML_TMP_A="$ROOT/.amv-version-a.tmp.$$"
+HTML_TMP_B="$ROOT/.amv-version-b.tmp.$$"
+JSON_TMP="$ROOT/version.json.tmp.$$"
+trap 'rm -f "$HTML_TMP_A" "$HTML_TMP_B" "$JSON_TMP"' EXIT HUP INT TERM
+
+for f in "$A" "$B"; do
+  COUNT=$(grep -cF "$MARKER" "$f" || true)
+  if [ "$COUNT" -ne 1 ]; then
+    echo "error: expected exactly one AMV_VERSION marker in $f (found $COUNT)" >&2
+    exit 1
+  fi
+done
+
+REPL="$VERSION_LINE" awk -v marker="$MARKER" '
+  index($0, marker) { print ENVIRON["REPL"]; next }
+  { print }
+' "$A" > "$HTML_TMP_A"
+REPL="$VERSION_LINE" awk -v marker="$MARKER" '
+  index($0, marker) { print ENVIRON["REPL"]; next }
+  { print }
+' "$B" > "$HTML_TMP_B"
+
+cat "$HTML_TMP_A" > "$A"
+cat "$HTML_TMP_B" > "$B"
+
+if ! cmp -s "$A" "$B"; then
+  echo "error: $A and $B differ; both copies must stay byte-for-byte identical" >&2
+  exit 1
+fi
+
+if command -v shasum >/dev/null 2>&1; then
+  SHA=$(shasum -a 256 "$B" | awk '{print $1}')
+elif command -v sha256sum >/dev/null 2>&1; then
+  SHA=$(sha256sum "$B" | awk '{print $1}')
+else
+  echo "error: neither shasum nor sha256sum is available" >&2
+  exit 1
+fi
+
 json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\r\t' '   '
 }
@@ -52,10 +85,7 @@ json_escape() {
 ESC_VERSION=$(json_escape "$VERSION")
 ESC_NOTES=$(json_escape "$NOTES")
 
-TMP="version.json.tmp.$$"
-trap 'rm -f "$TMP"' EXIT HUP INT TERM
-
-cat > "$TMP" <<EOF
+cat > "$JSON_TMP" <<EOF
 {
   "version": "$ESC_VERSION",
   "sha256": "$SHA",
@@ -64,6 +94,7 @@ cat > "$TMP" <<EOF
 }
 EOF
 
-mv "$TMP" version.json
+mv "$JSON_TMP" version.json
 trap - EXIT HUP INT TERM
+rm -f "$HTML_TMP_A" "$HTML_TMP_B"
 echo "version.json: version=$VERSION sha256=$SHA"
