@@ -128,8 +128,8 @@ Khung gồm ba phần:
 
 - Một tên "Hàng đợi" và một nút đóng mở; bỏ nút `☰` trong khung. Nút sáng khi **đang mở**. Số trên nút là số bài trong "Phát tiếp theo", bằng 0 thì ẩn.
 - Menu chuột phải và `⋯` của bài có "Phát tiếp theo" (chèn đầu) và "Thêm vào hàng đợi" (thêm cuối).
-- Hết các bài tự thêm thì phát tiếp bài kế sau chỗ đang nghe dở trong danh sách. foobar2000 có thể nhảy theo vị trí của bài được chèn nếu chèn dưới dạng mục playlist, nên dự định chèn theo đường dẫn file (`queue.addPaths`) và thử trên máy thật.
-- Component chỉ có `get`, `add`, `addPaths`, `clear`. Chèn đầu, bỏ một bài và đổi thứ tự là xoá hàng đợi rồi thêm lại.
+- Hết các bài tự thêm thì phát tiếp bài kế sau chỗ đang nghe dở trong danh sách. Vì vậy thêm bằng `gf/queue.add` theo đường dẫn file, không gắn vị trí playlist. Không dùng `queue.addPaths`: nó chép bài vào playlist `[WebView Queue]` và phát tiếp trong đó.
+- Mã nguồn `foo_js_panel` 1.20.0 (chung cho macOS và Windows) có sẵn `gf/queue.remove` và `gf/queue.reorder`, gọi được qua `window.fb2k.invoke`. Chèn đầu là thêm rồi đổi thứ tự.
 - Khung cập nhật theo `playback:queueChanged` và `playback:trackChanged`, nên thay đổi làm ngay trong foobar2000 cũng hiện ra.
 - Khi "Phát tiếp theo" có bài, nút Bài sau và lúc hết bài phải theo foobar2000, không đi qua `aqStep` (đường riêng hiện dùng cho nhạc online).
 - "Phát tiếp theo" trống: hiện gợi ý "Chuột phải một bài để thêm". Hết danh sách: "Hết danh sách".
@@ -150,7 +150,8 @@ Khung gồm ba phần:
 ### Khi làm
 
 - Giữ nguyên đĩa than, cần kim, lời bài hát, đĩa mini. Logic hàng đợi viết lại theo mục "Hàng đợi".
-- Việc đầu tiên: thử `queue.*` trên foobar2000 thật (tham số, sự kiện) trước khi viết giao diện. Kiểm tra bản Windows có các lệnh này không.
+- Việc đầu tiên: thử trên foobar2000 thật hai điều chỉ chạy mới biết: hết hàng đợi thì phát tiếp đúng chỗ, và thứ tự sự kiện.
+- Sửa lỗi đang có: menu chuột phải, thông báo và popup hẹn giờ nằm trong màn Đang phát nên không hiện khi đang ở Thư viện.
 - Test trước cho: thêm, chèn đầu, bỏ, đổi thứ tự, xoá; và Bài sau khi hàng đợi có bài.
 - Vị trí đĩa, thẻ và VU đang do `layout()` trong `src/features/app/preamble.view.js` tính, nên phải sửa hàm này.
 
