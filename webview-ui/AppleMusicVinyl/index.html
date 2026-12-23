@@ -545,8 +545,9 @@
     border: 1px solid rgba(255,255,255,.32);
     box-shadow: 0 10px 28px rgba(0,0,0,.46), 0 2px 8px rgba(var(--accent-rgb), .28), inset 0 1px 0 rgba(255,255,255,.40);
   }
-  #plFloatRow.float-top { display: flex; top: 4px; bottom: auto; }
-  #plFloatRow.float-bottom { display: flex; bottom: 6px; top: auto; }
+  #plFloatRow.float-top { display: flex; top: 2px; bottom: auto; }
+  #plFloatRow.float-bottom { display: flex; bottom: 8px; top: auto; }
+  #plList.float-active .plRow.playing { visibility: hidden; }
   #plList::-webkit-scrollbar { width: 6px; }
   #plList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
   #plSpacer { position: relative; width: 100%; }
@@ -3443,8 +3444,8 @@
   const plPicker = $('plPicker'), plPickBtn = $('plPickBtn'), plPickName = $('plPickName'), plPickCount = $('plPickCount');
   const plMenu = $('plMenu'), searchInput = $('searchInput'), searchClear = $('searchClear');
   const srcFilterEl = $('srcFilter');
-  const plList = $('plList'), plSpacer = $('plSpacer'), plEmpty = $('plEmpty');
-  const plFloatRow = $('plFloatRow'); plFloatRow._thumbKey = '';
+  const plListWrap = $('plListWrap'), plList = $('plList'), plSpacer = $('plSpacer'), plEmpty = $('plEmpty');
+  const plFloatRow = $('plFloatRow'); plFloatRow._thumbKey = ''; plFloatRow._row = null; plFloatRow._vi = -1;
   const plFootL = $('plFootL'), plFootR = $('plFootR'), jumpNow = $('jumpNow');
   const plClearBtn = $('plClearAll');
   let plClearCtl = null, favClearCtl = null;
@@ -4444,6 +4445,23 @@
   function isPlayingRow(r) {
     return pl.playingIndex >= 0 && rowGuid(r) === pl.playingGuid && r.index === pl.playingIndex;
   }
+  function wireRowActs(el, r) {
+    el._favBtn._entry = favEntryFromLibRow(r);
+    paintFavBtn(el._favBtn, favKeyOf(r.path, r.absolutePath, r.subsong));
+    el._addBtn._onAdd = () => {
+      const item = addItemFromPlaylistRow(r);
+      if (!item) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return null; }
+      return openAddToPlaylist([item], el._addBtn);
+    };
+    el._delBtn.title = pl.allMode && r.playlistName ? ('Xóa khỏi playlist “' + r.playlistName + '”') : 'Xóa khỏi playlist';
+    el._delBtn._onDel = () => deletePlaylistTrack(r);
+    if (isRemotePath(r.path)) {
+      const am = archiveMetaFor(r.path);
+      const op = getOriginalUrl(r.path);
+      let fn = ''; try { fn = iaDecode(op.split('?')[0].split('/').pop()); } catch (e) {}
+      paintDlBtn(el._dlBtn, { url: op, album: (am && (am.album || am.identifier)) || 'Online', fileName: fn, size: 0, title: r.title });
+    } else paintDlBtn(el._dlBtn, null);
+  }
   function renderRows(force) {
     const st = plList.scrollTop, vh = plList.clientHeight || 400;
     const first = Math.max(0, Math.floor(st / ROW_H) - 4);
@@ -4511,21 +4529,7 @@
       el.querySelector('.br').textContent = r.bitrate > 0 ? r.bitrate + ' kbps' : '';
       el.querySelector('.ln').textContent = fmtLen(r.duration);
       el.title = r.title + (r.artist ? ' — ' + r.artist : '') + (pl.allMode && r.playlistName ? ' · ' + r.playlistName : '');
-      el._favBtn._entry = favEntryFromLibRow(r);
-      paintFavBtn(el._favBtn, favKeyOf(r.path, r.absolutePath, r.subsong));
-      el._addBtn._onAdd = () => {
-        const item = addItemFromPlaylistRow(r);
-        if (!item) { showToast('Không có bài nào để thêm', { err: true, ms: 2400 }); return null; }
-        return openAddToPlaylist([item], el._addBtn);
-      };
-      el._delBtn.title = pl.allMode && r.playlistName ? ('Xóa khỏi playlist “' + r.playlistName + '”') : 'Xóa khỏi playlist';
-      el._delBtn._onDel = () => deletePlaylistTrack(r);
-      if (isRemotePath(r.path)) {
-        const am = archiveMetaFor(r.path);
-        const op = getOriginalUrl(r.path);
-        let fn = ''; try { fn = iaDecode(op.split('?')[0].split('/').pop()); } catch (e) {}
-        paintDlBtn(el._dlBtn, { url: op, album: (am && (am.album || am.identifier)) || 'Online', fileName: fn, size: 0, title: r.title });
-      } else paintDlBtn(el._dlBtn, null);
+      wireRowActs(el, r);
       const tk = thumbKey(r);
       if (el._thumbKey !== tk) { el._thumbKey = tk; attachThumb(el.querySelector('.thumb'), r); }
     }
@@ -4537,6 +4541,7 @@
   const REORDER_THRESHOLD = 6;
   function createPointerReorder(opts) {
     const el = opts.container;
+    const scrollEl = opts.scrollEl || el;
     let drag = null, ghost = null, line = null, raf = 0;
     let fromPos = -1, toPos = -1;
     let pointerX = 0, pointerY = 0, startX = 0, startY = 0;
@@ -4613,7 +4618,7 @@
     function autoScrollStep() {
       raf = 0;
       if (!drag || !drag.active) return;
-      const r = el.getBoundingClientRect();
+      const r = scrollEl.getBoundingClientRect();
       const edge = 44;
       let dy = 0;
       if (pointerY < r.top + edge) {
@@ -4624,10 +4629,10 @@
         dy = Math.max(2, Math.ceil(16 * t));
       }
       if (dy) {
-        const max = Math.max(0, el.scrollHeight - el.clientHeight);
-        const before = el.scrollTop;
-        el.scrollTop = Math.max(0, Math.min(max, before + dy));
-        if (el.scrollTop !== before) {
+        const max = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+        const before = scrollEl.scrollTop;
+        scrollEl.scrollTop = Math.max(0, Math.min(max, before + dy));
+        if (scrollEl.scrollTop !== before) {
           if (opts.onScroll) opts.onScroll();
           update();
         }
@@ -4752,7 +4757,8 @@
   }
 
   createPointerReorder({
-    container: plList,
+    container: plListWrap,
+    scrollEl: plList,
     rowSelector: '.plRow',
     actionSelector: '.rowAct, .playMini, button, input, select, textarea, a',
     canStart: canReorderPlaylistNow,
@@ -4870,12 +4876,25 @@
   }
   function updateFloatRow(r, posMode) {
     if (!r || !posMode) {
-      plFloatRow.classList.remove('float-top', 'float-bottom', 'run');
+      plFloatRow.classList.remove('float-top', 'float-bottom', 'run', 'dragging');
+      plFloatRow._row = null;
+      plFloatRow._vi = -1;
+      plList.classList.remove('float-active');
       return;
     }
+    const listCS = getComputedStyle(plList);
+    const padL = parseFloat(listCS.paddingLeft) || 0;
+    const padR = parseFloat(listCS.paddingRight) || 0;
+    const sb = Math.max(0, plList.offsetWidth - plList.clientWidth);
+    plFloatRow.style.left = padL + 'px';
+    plFloatRow.style.right = (padR + sb) + 'px';
+    plFloatRow.style.height = (ROW_H - 4) + 'px';
     plFloatRow.classList.toggle('float-top', posMode === 'top');
     plFloatRow.classList.toggle('float-bottom', posMode === 'bottom');
     plFloatRow.classList.toggle('run', state === 'playing');
+    plFloatRow.classList.toggle('dragging', plDragActiveFrom === plFloatRow._vi);
+    plFloatRow._row = r;
+    plList.classList.add('float-active');
     plFloatRow.querySelector('.tt').textContent = r.title;
     plFloatRow.querySelector('.ar').textContent = r.artist;
     plFloatRow.querySelector('.br').textContent = r.bitrate > 0 ? r.bitrate + ' kbps' : '';
@@ -4885,11 +4904,13 @@
       plFloatRow._thumbKey = tk;
       attachThumb(plFloatRow.querySelector('.thumb'), r);
     }
+    wireRowActs(plFloatRow, r);
   }
   function updateJump() {
     const vi = playingViewPos();
     if (vi < 0) {
       jumpNow.classList.remove('show');
+      plFloatRow._vi = -1;
       updateFloatRow(null, '');
       return;
     }
@@ -4899,6 +4920,7 @@
     if (top < st + 2) mode = 'top';
     else if (top + ROW_H > st + vh - 2) mode = 'bottom';
     jumpNow.classList.toggle('show', !!mode);
+    plFloatRow._vi = mode ? vi : -1;
     updateFloatRow(r, mode);
   }
   jumpNow.addEventListener('click', () => scrollToPlaying(true));
@@ -4907,6 +4929,16 @@
     ev.stopPropagation();
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     call('playback.playOrPause');
+  });
+  plFloatRow.addEventListener('contextmenu', (ev) => {
+    const row = plFloatRow._row;
+    if (!row) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const delLbl = pl.allMode && row.playlistName ? ('Xóa khỏi playlist “' + row.playlistName + '”') : 'Xóa khỏi playlist';
+    openRowCtxMenu(ev, [
+      { label: 'Phát bài này', icon: ROW_PLAY_SVG, action: () => playRow(row) },
+      { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
+    ]);
   });
 
   let lastFollowKey = '';
@@ -10501,6 +10533,7 @@ if __name__ == '__main__':
     el.insertBefore(el._favBtn, el._dlBtn);
     el.insertBefore(el._addBtn, el._favBtn);
   }
+  ensureRowActs(plFloatRow);
 
   // ---- favorites data ----
   function favEntryFromLibRow(r) {
