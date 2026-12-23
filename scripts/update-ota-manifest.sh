@@ -68,8 +68,10 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 $BUILD_SKIN
 
+DECL="const AMV_VERSION = "
 for f in "$A" "$B"; do
-  COUNT=$(grep -cF "$MARKER" "$f" || true)
+  # Count only the version declaration line; src/core/store.js also mentions the marker text.
+  COUNT=$(grep -F "$MARKER" "$f" | grep -cF "$DECL" || true)
   if [ "$COUNT" -ne 1 ]; then
     echo "error: expected exactly one AMV_VERSION marker in $f (found $COUNT)" >&2
     exit 1
