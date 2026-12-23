@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.7",
-  "sha256": "9119aa7eab27495a8596b29aed4a4e97804affd1f6961efb443c428268a9d84a",
+  "version": "2026.12.23.8",
+  "sha256": "b16eec17c432bcd4533f88bd3a856e54421039bbf8644f92d3dfb45566d2e6c0",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Decode URL-encoded %20 track titles"
+  "notes": "OTA auto-update"
 }
