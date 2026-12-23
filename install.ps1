@@ -1,4 +1,4 @@
-﻿# FoobarReborn — AppleMusicCD Liquid Glass skin installer / updater for foobar2000 Windows
+# FoobarReborn — AppleMusicCD Liquid Glass skin installer / updater for foobar2000 Windows
 #
 #   irm https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1 | iex
 #   .\install.ps1
@@ -590,7 +590,8 @@ function Invoke-FoobarRebornInstall {
 }
 
 $exitCode = 0
-$force = $ForceComponents.IsPresent
+[bool]$force = $false
+$force = [bool]($ForceComponents -and $ForceComponents.IsPresent)
 if (-not $force) {
     $envForce = $env:FORCE_COMPONENTS
     if ($envForce -and ($envForce.Trim() -match '^(1|true|yes|on)$')) { $force = $true }
