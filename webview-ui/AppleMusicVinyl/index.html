@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.20'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.21'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -429,6 +429,66 @@
       inset 0 1px 0 rgba(255,255,255,.38),
       inset 0 -1px 0 rgba(255,255,255,.08);
   }
+  #outDevBtn {
+    flex: 0 0 auto; height: 34px; min-width: 0; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 10px; border-radius: 999px; cursor: pointer;
+    color: rgba(255,255,255,.92); font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+    white-space: nowrap; overflow: hidden; background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.22);
+    -webkit-backdrop-filter: blur(28px) saturate(195%); backdrop-filter: blur(28px) saturate(195%);
+    box-shadow: 0 10px 26px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.36), inset 0 -1px 0 rgba(255,255,255,.06);
+    transition: background .16s ease, border-color .16s ease, transform .12s ease;
+  }
+  #outDevBtn:hover { background: rgba(255,255,255,.24); border-color: rgba(255,255,255,.36); }
+  #outDevBtn:active { transform: scale(.97); }
+  #outDevBtn[aria-expanded="true"] { background: rgba(var(--accent-rgb), .38); border-color: rgba(255,255,255,.42); }
+  #outDevBtn:focus-visible, .odItem:focus-visible, #outDevRefresh:focus-visible {
+    outline: 2px solid rgba(var(--accent-rgb), .95); outline-offset: 2px;
+  }
+  #outDevBtn svg { width: 14px; height: 14px; flex: none; }
+  #outDevBtn .odChev { width: 9px; height: 9px; opacity: .62; transition: transform .16s ease; }
+  #outDevBtn[aria-expanded="true"] .odChev { transform: rotate(180deg); }
+  #outDevName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #outDevMenu {
+    position: fixed; z-index: 90; display: none; flex-direction: column; gap: 6px;
+    width: min(300px, calc(100vw - 16px)); max-height: min(340px, calc(100vh - 90px)); box-sizing: border-box;
+    padding: 8px; border-radius: 16px; color: #fff;
+    background: linear-gradient(155deg, rgba(46,42,50,.94), rgba(20,18,24,.96));
+    -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
+    border: 1px solid rgba(255,255,255,.20);
+    box-shadow: 0 18px 44px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  #outDevMenu.open { display: flex; }
+  #outDevMenu .odHead {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 8px;
+    font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,255,255,.58);
+  }
+  #outDevRefresh {
+    flex: none; width: 26px; height: 26px; padding: 0; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.82); background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.16);
+  }
+  #outDevRefresh:hover { background: rgba(255,255,255,.20); color: #fff; }
+  #outDevRefresh svg { width: 14px; height: 14px; }
+  #outDevRefresh.spin svg { animation: odSpin .7s linear infinite; }
+  @keyframes odSpin { to { transform: rotate(360deg); } }
+  #outDevList { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+  #outDevList::-webkit-scrollbar { width: 5px; }
+  #outDevList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.20); border-radius: 3px; }
+  .odItem {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; box-sizing: border-box;
+    padding: 5px 10px; border: 0; border-radius: 9px; background: transparent; color: rgba(255,255,255,.88);
+    font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer;
+  }
+  .odItem:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .odItem.active { background: rgba(var(--accent-rgb), .24); color: #fff; }
+  .odItem:disabled { opacity: .5; cursor: default; }
+  .odCheck { flex: none; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent2); }
+  .odCheck svg { width: 13px; height: 13px; }
+  .odItem:not(.active) .odCheck { visibility: hidden; }
+  .odItemName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .odMsg { padding: 10px 8px; font-size: 12px; color: rgba(255,255,255,.65); text-align: center; }
 
   /* ==== Unified 2-column full-height Liquid Glass layout (playlist | player) ==== */
   #app { position: absolute; inset: 0; z-index: 1; display: flex; gap: 12px; padding: 14px; box-sizing: border-box; }
@@ -2089,7 +2149,15 @@
     <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
   </div>
   <div id="state"></div>
-  <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
+  <div id="vus">
+    <canvas id="vuL"></canvas>
+    <button id="outDevBtn" class="glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Thiết bị phát" aria-label="Thiết bị phát" data-i18n-title="od.label" data-i18n-aria-label="od.label">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      <span id="outDevName" data-i18n="od.label">Thiết bị phát</span>
+      <svg class="odChev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.2 6 7.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <canvas id="vuR"></canvas>
+  </div>
 </div>
 </div>
 <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
@@ -2465,7 +2533,17 @@
       'history.delAria': 'Xóa mục này khỏi lịch sử',
       'ota.reload': 'Tải lại',
       'ota.close': 'Đóng',
-      'ota.updated': 'Đã tải bản cập nhật mới{ver}'
+      'ota.updated': 'Đã tải bản cập nhật mới{ver}',
+      'od.label': 'Thiết bị phát',
+      'od.menuLabel': 'Chọn thiết bị phát',
+      'od.activePrefix': 'Đang phát qua',
+      'od.refresh': 'Làm mới',
+      'od.loading': 'Đang tải thiết bị phát…',
+      'od.empty': 'Không tìm thấy thiết bị phát',
+      'od.unavailable': 'Không có kết nối foobar2000',
+      'od.switched': 'Đã chuyển sang {name}',
+      'od.failed': 'Không đổi được thiết bị phát',
+      'od.refreshFailed': 'Không tải được danh sách thiết bị phát'
     },
     en: {
       'lang.switchTitle': 'Switch to Vietnamese (Tiếng Việt)',
@@ -2829,7 +2907,17 @@
       'history.delAria': 'Delete this item from history',
       'ota.reload': 'Reload',
       'ota.close': 'Close',
-      'ota.updated': 'New update downloaded{ver}'
+      'ota.updated': 'New update downloaded{ver}',
+      'od.label': 'Output device',
+      'od.menuLabel': 'Choose output device',
+      'od.activePrefix': 'Playing through',
+      'od.refresh': 'Refresh',
+      'od.loading': 'Loading output devices…',
+      'od.empty': 'No output devices found',
+      'od.unavailable': 'No foobar2000 connection',
+      'od.switched': 'Switched to {name}',
+      'od.failed': 'Could not change output device',
+      'od.refreshFailed': 'Could not load output devices'
     }
   };
   let lang = 'vi';
@@ -2921,6 +3009,10 @@
   setTimeout(positionLangSwitch, 80);
 })();
 </script>
+<div id="outDevMenu" role="menu" aria-hidden="true" aria-label="Chọn thiết bị phát" data-i18n-aria-label="od.menuLabel">
+  <div class="odHead"><span data-i18n="od.label">Thiết bị phát</span><button id="outDevRefresh" type="button" title="Làm mới" aria-label="Làm mới" data-i18n-title="od.refresh" data-i18n-aria-label="od.refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.2v4.4h-4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div id="outDevList"></div>
+</div>
 <script>
   // Block the WebView context menu (incl. "Inspect Element") and DevTools shortcuts.
   document.addEventListener('contextmenu', (e) => { e.preventDefault(); }, true);
@@ -2937,7 +3029,12 @@
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
-  const T = (k, v) => window.__amvLang.t(k, v);
+  const T = (k, v) => {
+    try {
+      if (window.__amvLang && typeof window.__amvLang.t === 'function') return window.__amvLang.t(k, v);
+    } catch (e) {}
+    return k;
+  };
   const amvVersionEl = $('amvVersion');
   const amvVersionStr = (typeof AMV_VERSION === 'string') ? AMV_VERSION.trim() : '';
   if (amvVersionEl) {
@@ -2947,6 +3044,7 @@
   const discWrap = $('discWrap'), artEl = $('art'), fallbackEl = $('fallback'), infoEl = $('info');
   const bgArtEl = $('bgArt'), rootStyle = document.documentElement.style;
   const titleEl = $('title'), subEl = $('sub'), badgesEl = $('badges'), stateEl = $('state'), vusEl = $('vus');
+  const outDevBtn = $('outDevBtn'), outDevName = $('outDevName'), outDevMenu = $('outDevMenu'), outDevList = $('outDevList'), outDevRefresh = $('outDevRefresh');
   const tonearmEl = $('tonearm'), armGroupEl = $('armGroup');
   const seekTrack = $('seekTrack'), seekFill = $('seekFill'), seekThumb = $('seekThumb');
   const tCurEl = $('tCur'), tDurEl = $('tDur');
@@ -3669,9 +3767,41 @@
     stateEl.style.left = Math.max(0, Math.round(W / 2 - cardW / 2) - 0) + 'px';
     stateEl.style.top = (infoTop - 16) + 'px'; stateEl.style.fontSize = '10.5px';
 
-    const vw = Math.min(Math.round((W - 22) / 2), Math.round(vuH * 1.68));
+    // Reserve centered space between the meters for the output-device pill.
+    const devGap = 10;
+    const minVw = 36;
+    let pillW = Math.max(92, Math.min(236, Math.round(W * 0.22)));
+    let vw = Math.max(minVw, Math.min(Math.floor((W - 16 - pillW - devGap * 2) / 2), Math.round(vuH * 1.68)));
+    // Keep the centered VU group clear of the fixed bottom-right language toggle/version badge
+    // whenever they share vertical space: shrink the meters first, then the pill if needed.
+    const langEl = document.getElementById('langSwitch');
+    if (langEl) {
+      const lr = langEl.getBoundingClientRect();
+      const stageBox = stageEl.getBoundingClientRect();
+      const vuBandTop = stageBox.top + vuTop;
+      const vuBandBottom = vuBandTop + vuH + 2;
+      const vertGap = Math.max(vuBandTop - lr.bottom, lr.top - vuBandBottom);
+      if (vertGap < 5) {
+        const clearance = 8;
+        const centerX = stageBox.left + stageBox.width / 2;
+        const maxGroupW = Math.max(0, (lr.left - clearance - centerX) * 2);
+        const chromeW = devGap * 2 + 4; // flex gaps + 1px canvas borders
+        if (vw * 2 + pillW + chromeW > maxGroupW) {
+          const fitVw = Math.floor((maxGroupW - pillW - chromeW) / 2);
+          if (fitVw >= minVw) {
+            vw = fitVw;
+          } else {
+            vw = minVw;
+            pillW = Math.max(72, Math.min(pillW, Math.floor(maxGroupW - chromeW - vw * 2)));
+          }
+        }
+      }
+    }
+    outDevBtn.style.width = pillW + 'px';
+    outDevBtn.style.height = Math.max(24, Math.min(34, vuH - 16)) + 'px';
     vusEl.style.top = vuTop + 'px';
-    vusEl.style.gap = '14px';
+    vusEl.style.gap = devGap + 'px';
+    if (outDevMenu.classList.contains('open')) positionOutDevMenu();
     for (const m of vu) {
       m.canvas.style.width = vw + 'px'; m.canvas.style.height = vuH + 'px';
       m.canvas.width = Math.round(vw * dpr); m.canvas.height = Math.round(vuH * dpr);
@@ -16363,9 +16493,220 @@ except Exception:
       try {
         if (lyricsOverlay && lyricsOverlay.classList.contains('show') && typeof currentLyricsRaw !== 'undefined' && currentLyricsRaw) renderLyrics(currentLyricsRaw);
       } catch (e) {}
+      if (typeof refreshOutDevLangUI === 'function') refreshOutDevLangUI();
     } catch (e) { console.error(e); }
   }
   document.addEventListener('amv-lang-change', refreshLangUI);
+  // ---------- Output device picker (foobar2000 native output device API) ----------
+  let outDevices = [];
+  let outDevCurrent = null;
+  let outDevLoaded = false;
+  let outDevBusy = false;
+  let outDevSig = '';
+  const OD_CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4 6.5 11.6 12.8 4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function outDevFingerprint() {
+    return JSON.stringify({ c: outDevCurrent ? [outDevCurrent.outputId, outDevCurrent.deviceId] : null, d: outDevices.map((d) => [d.name, d.outputId, d.deviceId]) });
+  }
+  function renderOutDevButton() {
+    if (!outDevBtn || !outDevName) return;
+    const hasDev = !!(outDevCurrent && outDevCurrent.name);
+    const name = hasDev ? outDevCurrent.name : (outDevLoaded && !outDevices.length ? T('od.unavailable') : T('od.label'));
+    outDevName.textContent = name;
+    const full = hasDev ? (T('od.activePrefix') + ': ' + name) : name;
+    outDevBtn.title = full;
+    outDevBtn.setAttribute('aria-label', full);
+    outDevBtn.classList.toggle('unavailable', !hasDev);
+  }
+  function renderOutDevMenu(force) {
+    if (!outDevMenu || !outDevList) return;
+    const sig = outDevBusy ? 'busy' : (outDevLoaded ? outDevFingerprint() : 'loading');
+    if (!force && sig === outDevSig) return;
+    outDevSig = sig;
+    outDevList.innerHTML = '';
+    if (!outDevLoaded) {
+      const m = document.createElement('div'); m.className = 'odMsg'; m.textContent = T('od.loading');
+      outDevList.appendChild(m);
+      return;
+    }
+    if (!outDevices.length) {
+      const m = document.createElement('div'); m.className = 'odMsg'; m.textContent = T('od.empty');
+      outDevList.appendChild(m);
+      return;
+    }
+    for (const d of outDevices) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'odItem' + (d.isCurrent ? ' active' : '');
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', d.isCurrent ? 'true' : 'false');
+      b.title = d.name;
+      b.disabled = outDevBusy;
+      const chk = document.createElement('span'); chk.className = 'odCheck'; chk.innerHTML = OD_CHECK_SVG;
+      const nm = document.createElement('span'); nm.className = 'odItemName'; nm.textContent = d.name;
+      b.appendChild(chk); b.appendChild(nm);
+      b.addEventListener('click', () => { chooseOutDevice(d); });
+      outDevList.appendChild(b);
+    }
+    if (outDevMenu.classList.contains('open')) {
+      try {
+        const focus = outDevList.querySelector('.odItem.active') || outDevList.querySelector('.odItem');
+        if (focus && document.activeElement !== outDevRefresh) focus.focus({ preventScroll: true });
+      } catch (e) {}
+    }
+  }
+  function outDevDevicesReady() { return outDevLoaded && outDevices.length > 0; }
+  function refreshOutDevLangUI() {
+    if (outDevMenu) outDevMenu.setAttribute('aria-label', T('od.menuLabel'));
+    if (outDevRefresh) {
+      outDevRefresh.title = T('od.refresh');
+      outDevRefresh.setAttribute('aria-label', T('od.refresh'));
+    }
+    renderOutDevButton();
+    renderOutDevMenu(true);
+  }
+  async function refreshOutDevices(opts) {
+    opts = opts || {};
+    if (opts.spin && outDevRefresh) outDevRefresh.classList.add('spin');
+    const r = await callResult('config.getOutputDevices', {});
+    if (outDevRefresh) outDevRefresh.classList.remove('spin');
+    if (!r.ok) {
+      outDevLoaded = true;
+      if (opts.reportError) showToast(T('od.refreshFailed') + (r.error ? ': ' + r.error : ''), { err: true, ms: 3200 });
+      renderOutDevButton();
+      renderOutDevMenu();
+      return false;
+    }
+    const raw = Array.isArray(r.data.devices) ? r.data.devices : [];
+    outDevices = raw.filter((d) => d && typeof d === 'object' && typeof d.name === 'string').map((d) => ({
+      name: d.name,
+      id: String(d.id || d.deviceId || ''),
+      outputId: String(d.outputId || ''),
+      deviceId: String(d.deviceId || d.id || ''),
+      isCurrent: !!d.isCurrent,
+    }));
+    outDevCurrent = outDevices.find((d) => d.isCurrent) || null;
+    outDevLoaded = true;
+    renderOutDevButton();
+    renderOutDevMenu();
+    return true;
+  }
+  function positionOutDevMenu() {
+    if (!outDevMenu || !outDevMenu.classList.contains('open')) return;
+    const br = outDevBtn.getBoundingClientRect();
+    const mr = outDevMenu.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight, m = 8;
+    let left = br.left + br.width / 2 - mr.width / 2;
+    left = Math.max(m, Math.min(vw - mr.width - m, left));
+    let top = br.top - mr.height - 10;
+    if (top < m) top = br.bottom + 10;
+    top = Math.max(m, Math.min(vh - mr.height - m, top));
+    outDevMenu.style.left = Math.round(left) + 'px';
+    outDevMenu.style.top = Math.round(top) + 'px';
+  }
+  async function openOutDevMenu() {
+    if (!outDevMenu || outDevMenu.classList.contains('open')) return;
+    outDevMenu.classList.add('open');
+    outDevMenu.setAttribute('aria-hidden', 'false');
+    outDevBtn.setAttribute('aria-expanded', 'true');
+    renderOutDevMenu(true);
+    positionOutDevMenu();
+    const hadDevices = outDevDevicesReady();
+    await refreshOutDevices({ reportError: false });
+    positionOutDevMenu();
+    if (outDevMenu.classList.contains('open')) {
+      if (!hadDevices) {
+        try {
+          const focus = outDevList.querySelector('.odItem.active') || outDevList.querySelector('.odItem');
+          if (focus) focus.focus({ preventScroll: true });
+        } catch (e) {}
+      }
+    }
+  }
+  function closeOutDevMenu(refocus) {
+    if (!outDevMenu || !outDevMenu.classList.contains('open')) return;
+    outDevMenu.classList.remove('open');
+    outDevMenu.setAttribute('aria-hidden', 'true');
+    outDevBtn.setAttribute('aria-expanded', 'false');
+    if (refocus) { try { outDevBtn.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  async function chooseOutDevice(d) {
+    if (!d || outDevBusy) return;
+    if (d.isCurrent) { closeOutDevMenu(true); return; }
+    outDevBusy = true;
+    renderOutDevMenu(true);
+    const r = await callResult('config.setOutputDevice', { outputId: d.outputId, deviceId: d.deviceId });
+    if (!r.ok) {
+      outDevBusy = false;
+      showToast(T('od.failed') + (r.error ? ': ' + r.error : ''), { err: true, ms: 3600 });
+      await refreshOutDevices({ reportError: false });
+      positionOutDevMenu();
+      return;
+    }
+    outDevBusy = false;
+    await refreshOutDevices({ reportError: false });
+    const cur = outDevCurrent;
+    const switched = !!(cur && cur.outputId === d.outputId && cur.deviceId === d.deviceId);
+    if (switched) {
+      showToast(T('od.switched', { name: cur.name }), { ms: 2200 });
+      closeOutDevMenu(true);
+    } else {
+      showToast(T('od.failed'), { err: true, ms: 3600 });
+      positionOutDevMenu();
+    }
+  }
+  if (outDevBtn) {
+    outDevBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (outDevMenu.classList.contains('open')) closeOutDevMenu(true);
+      else openOutDevMenu();
+    });
+  }
+  if (outDevMenu) {
+    outDevMenu.addEventListener('click', (ev) => ev.stopPropagation());
+    document.addEventListener('click', (ev) => {
+      if (!outDevMenu.classList.contains('open')) return;
+      if (outDevMenu.contains(ev.target) || outDevBtn.contains(ev.target)) return;
+      closeOutDevMenu(false);
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (!outDevMenu.classList.contains('open')) return;
+      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.stopPropagation(); closeOutDevMenu(true); return; }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        const items = [...outDevList.querySelectorAll('.odItem:not(:disabled)')];
+        if (!items.length) return;
+        const i = items.indexOf(document.activeElement);
+        const next = ev.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+        items[next].focus();
+        ev.preventDefault();
+      }
+    }, true);
+  }
+  if (outDevRefresh) {
+    outDevRefresh.title = T('od.refresh');
+    outDevRefresh.setAttribute('aria-label', T('od.refresh'));
+    outDevRefresh.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      outDevSig = '';
+      await refreshOutDevices({ reportError: true, spin: true });
+      positionOutDevMenu();
+      try { outDevRefresh.focus({ preventScroll: true }); } catch (e) {}
+    });
+  }
+  renderOutDevButton();
+  refreshOutDevices({ reportError: false });
+  setInterval(() => {
+    if (document.hidden || outDevBusy || (outDevMenu && outDevMenu.classList.contains('open'))) return;
+    refreshOutDevices({ reportError: false });
+  }, 8000);
+  window.addEventListener('focus', () => { if (!outDevBusy && !(outDevMenu && outDevMenu.classList.contains('open'))) refreshOutDevices({ reportError: false }); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !outDevBusy && !(outDevMenu && outDevMenu.classList.contains('open'))) refreshOutDevices({ reportError: false });
+  });
+  on('player.outputChanged', () => { if (!outDevBusy) refreshOutDevices({ reportError: false }); });
+  if (outDevMenu) outDevMenu.setAttribute('aria-label', T('od.menuLabel'));
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => { try { refreshOutDevLangUI(); } catch (e) {} });
+  }
 
   window.__amvState = { snapshot: lsSnapshot, save: lsSaveNow, restored: () => restoredLastTrack };
 
