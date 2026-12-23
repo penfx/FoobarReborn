@@ -1,8 +1,63 @@
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
-  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
-  .npQRow .npQIdx .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow .npQIdx { position: relative; font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
+  .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow.playing .npQIdx .eq { display: inline-flex; }
   .npQRow .npQIdx .eq i { display: block; width: 2px; height: 4px; border-radius: 1px; background: rgba(var(--accent-rgb), .95); animation: npQEq .9s ease-in-out infinite; }
   .npQRow .npQIdx .eq i:nth-child(2) { animation-delay: .15s; height: 8px; }
   .npQRow .npQIdx .eq i:nth-child(3) { animation-delay: .3s; height: 11px; }
   @keyframes npQEq { 0%, 100% { transform: scaleY(.45); opacity: .55; } 50% { transform: scaleY(1); opacity: 1; } }
   .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
+
+  /* Queue cover art + music-note fallback */
+  .npQRow .npQThumb {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: rgba(255, 255, 255, .08);
+  }
+  .npQRow .npQThumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    display: block;
+  }
+  .npQRow .npQThumb .npQThumbPh {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: rgba(255, 255, 255, .46);
+    background: linear-gradient(145deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .04));
+  }
+  .npQRow .npQThumb .npQThumbPh svg { width: 18px; height: 18px; display: block; }
+  .npQRow .npQThumb.hasArt .npQThumbPh { display: none; }
+
+  /* Single-line queue tail: active sync pill OR short format label, never an idle "…" pill */
+  .npQRow .npQTail {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .npQRow .npQSyncPill {
+    min-width: 0;
+    max-width: 64px;
+    flex: none;
+    white-space: nowrap;
+    font-size: 10px;
+    padding: 2px 5px;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .npQRow .npQSyncPill .iaFmtLbl {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
+  .npQRow .npQSyncPill.npQSyncFmt { color: rgba(255, 255, 255, .82); }

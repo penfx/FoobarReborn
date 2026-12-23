@@ -38,6 +38,12 @@
         size: t.size || 0,
         identifier: t.identifier || '',
         coverUrl: t.coverUrl || '',
+        cover: t.cover || '',
+        art: t.art || '',
+        artwork: t.artwork || '',
+        thumb: t.thumb || '',
+        format: t.format || t.codec || '',
+        codec: t.codec || '',
         source: t.source || '',
       };
     }

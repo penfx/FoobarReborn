@@ -1849,10 +1849,11 @@
   }
   .libNavPlNew:hover { background: rgba(255, 255, 255, .16); }
   .libNavBtn {
+    position: relative;
     display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
     border: 0; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer;
     background: transparent; color: rgba(255, 255, 255, .82); font: inherit; font-size: 13px; font-weight: 600;
-    transition: background .18s ease, color .18s ease, transform .18s ease;
+    transition: background .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
   }
   .libNavBtn .libNavIco {
     width: 18px; height: 18px; flex: none; opacity: .72; color: rgba(255, 255, 255, .88);
@@ -1861,7 +1862,24 @@
   .libNavBtn .libNavLblTxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; transform: translateX(1px); }
   .libNavBtn:hover .libNavIco { opacity: 1; }
-  .libNavBtn.on { background: rgba(var(--accent-rgb), .22); color: #fff; box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .25); }
+  .libNavBtn.on {
+    background: rgba(var(--accent-rgb), .26);
+    color: #fff;
+    font-weight: 700;
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .55), 0 2px 10px rgba(var(--accent-rgb), .14);
+  }
+  .libNavBtn.on::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent, #fa465f);
+    box-shadow: 0 0 8px rgba(var(--accent-rgb), .55);
+  }
+  .libNavBtn.on .libNavLblTxt { color: #fff; }
   .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
   .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
   #libNav { position: relative; }
@@ -1884,10 +1902,7 @@
     max-height: 200px;
     overflow: hidden;
   }
-  #app.amv-lib-mode #libMain:has(#side.iaMode) #libTopBar,
-  #app.amv-lib-mode #libMain:has(#side.dcMode) #libTopBar {
-    display: none !important;
-  }
+  #app.amv-lib-mode #libTopBar { display: none !important; }
   .libViewIcon.hasIco {
     background: rgba(var(--accent-rgb), .18);
     border-color: rgba(var(--accent-rgb), .35);
@@ -1946,7 +1961,7 @@
   #libPlayerBar {
     grid-area: player;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto;
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
@@ -1997,18 +2012,56 @@
   .libBarOutBtn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 11px; }
   .libBarTransport { display: flex; align-items: center; gap: 4px; justify-content: center; }
   .libBarTransport .ctl { width: 34px; height: 34px; }
-  #libBarVolMount #volTrack { width: 80px; }
+  #libBarVolMount { display: flex; align-items: center; min-width: 0; }
+  #libBarVolMount .volGroup { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #libBarVolMount #libClone_btnMute { width: 30px; height: 30px; flex: none; }
+  #libBarVolMount #libClone_btnMute svg { width: 17px; height: 17px; display: block; }
+  #libBarVolMount #libClone_btnMute.muted { color: var(--accent2); }
+  #libBarVolMount #libClone_volTrack {
+    position: relative; min-width: 88px; width: 88px; height: 22px;
+    display: flex; align-items: center; cursor: pointer; flex: none; touch-action: none;
+  }
+  #libBarVolMount #libClone_volBg {
+    position: relative; width: 100%; height: 4px; border-radius: 999px;
+    background: rgba(255, 255, 255, .22); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .20);
+    transition: height .14s ease;
+  }
+  #libBarVolMount #libClone_volTrack:hover #libClone_volBg,
+  #libBarVolMount #libClone_volTrack.dragging #libClone_volBg { height: 5px; }
+  #libBarVolMount #libClone_volFill {
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .72), #fff);
+  }
+  #libBarVolMount #libClone_volTrack.muted #libClone_volFill { background: rgba(255, 255, 255, .30); }
+  #libBarVolMount #libClone_volThumb {
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45), 0 0 0 3px rgba(255, 255, 255, .10);
+    opacity: .85; transform: scale(.88); transition: opacity .14s ease, transform .14s ease; pointer-events: none;
+  }
+  #libBarVolMount #libClone_volTrack:hover #libClone_volThumb,
+  #libBarVolMount #libClone_volTrack.dragging #libClone_volThumb { opacity: 1; transform: scale(1); }
+  #libBarVolMount #libClone_volDb {
+    min-width: 46px; text-align: right; font-size: 11px; font-weight: 600; letter-spacing: .01em;
+    color: rgba(255, 255, 255, .62); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
   #app {
     --amv-sheet-dur: 380ms;
     --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
     position: relative;
+    height: 100%;
+    max-height: 100vh;
     overflow: hidden;
+    box-sizing: border-box;
   }
   /* Stage mode drops the library-mode height lock; without this #app grows past the
      viewport (libShell content stacks) and the bottom of the stage gets clipped. */
   #app.amv-stage-mode {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
     height: 100%;
     max-height: 100vh;
     overflow: hidden;
@@ -2019,25 +2072,53 @@
     transform-origin: center center;
     will-change: transform, opacity;
   }
+  /* Keep the library shell laid out under the sheet while Now Playing slides in/out. */
   #app.amv-stage-mode #libShell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 240px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "nav main"
+      "nav player";
+    gap: 10px;
+    padding: 12px 12px 10px;
+    box-sizing: border-box;
+    height: 100%;
     pointer-events: none;
     transform: scale(0.975);
     opacity: .48;
   }
+  #app.amv-stage-mode #libMain:has(#side.iaMode) #libTopBar,
+  #app.amv-stage-mode #libMain:has(#side.dcMode) #libTopBar {
+    display: none !important;
+  }
   #npShell {
     display: grid;
-    position: absolute;
+    position: fixed;
     inset: 0;
-    z-index: 20;
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    z-index: 50;
+    width: 100%;
+    height: 100%;
+    max-height: 100vh;
+    grid-template-columns: minmax(0, 0px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     gap: 10px;
     padding: 12px;
     box-sizing: border-box;
+    overflow: hidden;
     /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
     background: #141417;
     transform: translate3d(0, 100%, 0);
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease);
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
     will-change: transform;
+    pointer-events: none;
+    visibility: visible;
+    backface-visibility: hidden;
+  }
+  #app.amv-lib-mode #npShell {
+    transform: translate3d(0, 100%, 0);
     pointer-events: none;
     visibility: visible;
   }
@@ -2049,37 +2130,48 @@
     #libShell, #npShell, .npQueuePanel { transition: none !important; }
   }
   .npQueuePanel {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
     border-radius: 20px;
     overflow: hidden;
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease);
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear 0s;
     transform: translate3d(0, 0, 0);
     opacity: 1;
   }
   .npQueuePanel:not(.open) {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    bottom: 12px;
+    width: min(320px, calc(100% - 24px));
     transform: translate3d(-12px, 0, 0);
     opacity: 0;
     pointer-events: none;
-    width: 0;
-    min-width: 0;
     padding: 0;
     border: none;
     overflow: hidden;
     visibility: hidden;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear var(--amv-sheet-dur);
   }
   #npShell:has(.npQueuePanel.open) { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
-  #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 1fr); }
+  #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
   .npQHead {
+    position: relative;
+    z-index: 1;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     padding: 12px 12px 8px;
+    min-width: 0;
     border-bottom: 1px solid rgba(255, 255, 255, .10);
   }
-  .npQTitle { font-size: 15px; font-weight: 800; }
-  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; }
+  .npQTitles { flex: 1 1 auto; min-width: 0; }
+  .npQTitle { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQueueClear {
     margin-left: auto;
     border: 0;
@@ -2121,27 +2213,31 @@
   .npQRow:hover { background: rgba(255, 255, 255, .08); }
   .npQRow.playing { background: rgba(var(--accent-rgb), .18); }
   .npQRow .npQThumb {
-    width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .12) center/cover; flex: none;
+    width: 36px; height: 36px; border-radius: 8px; overflow: hidden; flex: none;
+    position: relative; display: flex; align-items: center; justify-content: center;
+    background: rgba(255, 255, 255, .08);
   }
   .npQRow .npQBody { min-width: 0; overflow: hidden; }
   .npQRow .npQTt { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQRow .npQTail {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
     flex: none;
     min-width: 0;
+    white-space: nowrap;
   }
-  .npQRow .npQSyncPill { min-width: 0; max-width: 72px; flex: none; }
+  .npQRow .npQSyncPill { min-width: 0; max-width: 64px; flex: none; }
   .npQRow .npQSyncPill[style*="display: none"],
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQDur { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; flex: none; }
   .npQRow .npQDel {
     border: 0; background: transparent; color: rgba(255, 255, 255, .45); cursor: pointer; font-size: 18px;
     width: 28px; height: 28px; border-radius: 8px; line-height: 1; flex: none; justify-self: end;
-    opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
+    white-space: nowrap; opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
   }
   .npQRow:hover .npQDel, .npQRow:focus-within .npQDel { opacity: 1; }
   .npQRow .npQDel:hover { background: rgba(255, 255, 255, .12); color: #fff; }
@@ -2149,14 +2245,27 @@
   .npQRow.playing .npQIdx .eq { display: inline-flex; }
   .npQRow.playing .npQIdx .npQNum { display: none; }
   .npStageWrap {
+    grid-column: 2;
+    grid-row: 1;
     position: relative;
+    width: 100%;
+    height: 100%;
     min-width: 0;
     min-height: 0;
     border-radius: 22px;
     overflow: hidden;
+    container-type: inline-size;
+  }
+  #npShell:not(:has(.npQueuePanel.open)) #npStageWrap {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
   #app.amv-stage-mode #npStageWrap #stage {
     position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
     inset: 0 !important;
     width: 100% !important;
     height: 100% !important;
@@ -2164,8 +2273,8 @@
   }
   .npStageToolbar {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 12px;
+    left: 12px;
     z-index: 35;
     display: flex;
     align-items: center;
@@ -2192,8 +2301,17 @@
   }
   .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
   .npCollapseBtn { font-size: 17px; padding: 0; justify-content: center; }
-  .npQueueToggleBtn { position: relative; }
-  .npQueueToggleBtn[aria-expanded="false"] { background: rgba(var(--accent-rgb), .28); }
+  .npQueueToggleBtn {
+    position: relative;
+    white-space: nowrap;
+    border: 1px solid rgba(255, 255, 255, .12);
+  }
+  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(255, 255, 255, .14); }
+  .npQueueToggleBtn[aria-expanded="false"] {
+    background: rgba(var(--accent-rgb), .26);
+    border-color: rgba(var(--accent-rgb), .48);
+  }
+  .npQueueToggleBtn[aria-expanded="false"]:hover { background: rgba(var(--accent-rgb), .36); }
   .npQueueIco { width: 18px; height: 18px; flex: none; }
   .npQueueBadge {
     min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
@@ -2202,9 +2320,16 @@
   }
   .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
   .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
+  @container (max-width: 620px) {
+    .npQueueToggleLbl { display: none; }
+  }
+  @container (max-width: 400px) {
+    #app.amv-stage-mode #npStageWrap #stage #artModeSwitch { top: 62px !important; }
+  }
   @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
   @media (max-width: 960px) {
-    #app.amv-lib-mode #libShell {
+    #app.amv-lib-mode #libShell,
+    #app.amv-stage-mode #libShell {
       grid-template-columns: 1fr;
       grid-template-areas: "main" "player";
     }
@@ -2235,16 +2360,83 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-  /* Now Playing stage: art mode switch clears the toolbar */
-  #app.amv-stage-mode #artModeSwitch { left: auto !important; right: 10px !important; top: 10px !important; }
+  /* Now Playing stage: art mode switch sits centered between the queue toolbar and the lyrics pill. */
+  #app.amv-stage-mode #artModeSwitch {
+    left: 50% !important;
+    right: auto !important;
+    top: 12px !important;
+    transform: translateX(-50%) !important;
+    z-index: 20;
+  }
+  #app.amv-stage-mode #lyricsBtn {
+    right: 12px !important;
+    top: 12px !important;
+    z-index: 35;
+  }
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
-  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
-  .npQRow .npQIdx .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow .npQIdx { position: relative; font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
+  .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow.playing .npQIdx .eq { display: inline-flex; }
   .npQRow .npQIdx .eq i { display: block; width: 2px; height: 4px; border-radius: 1px; background: rgba(var(--accent-rgb), .95); animation: npQEq .9s ease-in-out infinite; }
   .npQRow .npQIdx .eq i:nth-child(2) { animation-delay: .15s; height: 8px; }
   .npQRow .npQIdx .eq i:nth-child(3) { animation-delay: .3s; height: 11px; }
   @keyframes npQEq { 0%, 100% { transform: scaleY(.45); opacity: .55; } 50% { transform: scaleY(1); opacity: 1; } }
-  .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }</style>
+  .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
+
+  /* Queue cover art + music-note fallback */
+  .npQRow .npQThumb {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: rgba(255, 255, 255, .08);
+  }
+  .npQRow .npQThumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    display: block;
+  }
+  .npQRow .npQThumb .npQThumbPh {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: rgba(255, 255, 255, .46);
+    background: linear-gradient(145deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .04));
+  }
+  .npQRow .npQThumb .npQThumbPh svg { width: 18px; height: 18px; display: block; }
+  .npQRow .npQThumb.hasArt .npQThumbPh { display: none; }
+
+  /* Single-line queue tail: active sync pill OR short format label, never an idle "…" pill */
+  .npQRow .npQTail {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .npQRow .npQSyncPill {
+    min-width: 0;
+    max-width: 64px;
+    flex: none;
+    white-space: nowrap;
+    font-size: 10px;
+    padding: 2px 5px;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .npQRow .npQSyncPill .iaFmtLbl {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
+  .npQRow .npQSyncPill.npQSyncFmt { color: rgba(255, 255, 255, .82); }
+</style>
 </head>
 <body>
   <div id="bgLayer"><img id="bgArt" alt=""><div id="bgMesh"></div></div>
@@ -2484,7 +2676,6 @@
       </div>
       <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
       <div class="libBarTransport" id="libBarTransport"></div>
-      <button type="button" id="libBarLyrics" class="libBarIconBtn" title="Lyrics" data-i18n-title="lyrics.toggle">&#127925;</button>
       <button type="button" id="libBarQueue" class="libBarIconBtn" title="Queue" data-i18n-title="shell.queueToggle">&#9776;</button>
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
@@ -11547,8 +11738,44 @@ if __name__ == '__main__':
     return s || fallback || 'file';
   }
   function dcExt(name) {
-    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || ''));
+    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || '').split(/[?#]/)[0]);
     return m ? m[1].toLowerCase() : '';
+  }
+  function dcFmtFromExt(ext) {
+    const e = String(ext || '').toLowerCase().replace(/^\./, '');
+    if (!e) return '';
+    const known = { flac: 'FLAC', wav: 'WAV', wave: 'WAV', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF', alac: 'ALAC', ape: 'APE', wv: 'WV', shn: 'SHN', m4a: 'AAC', mp4: 'AAC', mp3: 'MP3', opus: 'OPUS', ogg: 'OGG', oga: 'OGG', wma: 'WMA', dsf: 'DSF', dff: 'DFF', dsd: 'DSD' };
+    if (known[e]) return known[e];
+    if (typeof iaFmtLabel === 'function') {
+      const l = String(iaFmtLabel({ name: 'x.' + e }) || '').trim();
+      if (l) return l.toUpperCase();
+    }
+    return e.toUpperCase();
+  }
+  function dcTrackFmt(t) {
+    if (!t) return '';
+    const raw = String(t.fmt || '').trim();
+    if (raw && /^[A-Za-z0-9]{2,8}$/.test(raw)) return raw.toUpperCase();
+    const ext = String(t.ext || '').trim().replace(/^\./, '').toLowerCase() || dcExt(t.name) || dcExt(t.path);
+    if (ext) {
+      const l = dcFmtFromExt(ext);
+      if (l) return l;
+    }
+    if (typeof iaFmtLabel === 'function') {
+      for (const nm of [t.name, t.path, t.title]) {
+        if (!nm) continue;
+        const l = String(iaFmtLabel({ name: String(nm), format: t.format || t.mimeType || '' }) || '').trim();
+        if (l) return l.toUpperCase();
+      }
+    }
+    for (const u of [t.localPath, t.url, t.key]) {
+      const e = dcExt(u);
+      if (e) {
+        const l = dcFmtFromExt(e);
+        if (l) return l;
+      }
+    }
+    return '';
   }
   function dcParent(path) {
     const s = String(path || ''); const i = s.lastIndexOf('/');
@@ -11616,11 +11843,16 @@ if __name__ == '__main__':
         if (seg) trackTitle = seg + ' · ' + trackTitle;
       }
       trackTitle = decodeDisplayText(trackTitle);
+      const tExt = dcExt(n.name) || dcExt(n.path) || String(n.ext || '').replace(/^\./, '').toLowerCase();
+      const tFmt = dcTrackFmt({
+        fmt: '', ext: tExt, name: n.name, path: n.path, format: n.format || n.mimeType || '',
+        localPath: isLocal ? String(n.localPath) : '',
+      });
       return {
         kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
         name: n.name, path: n.path || n.name,
         title: trackTitle, size: n.size || 0,
-        ext: dcExt(n.name), fmt: iaFmtLabel({ name: n.name }),
+        ext: tExt, fmt: tFmt,
         gdrive: gd, source: isGd ? 'gdrive' : 'transfer',
         localPath: isLocal ? String(n.localPath) : amvJoinPath(DC_CACHE, xh, nm),
         state: isLocal ? 'ready' : 'idle', progress: isLocal ? 1 : 0, err: '', el: null, fmEl: null, lnEl: null,
@@ -12060,6 +12292,14 @@ if __name__ == '__main__':
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
     if (fm) {
+      const fmtLabel = dcTrackFmt(t);
+      if (fmtLabel) {
+        fm._bufLabel = fmtLabel;
+        fm.dataset.bufLabel = fmtLabel;
+        if (t.fmt !== fmtLabel) t.fmt = fmtLabel;
+        const lbl = fm.querySelector('.iaFmtLbl');
+        if (lbl && !lbl.textContent) lbl.textContent = fmtLabel;
+      }
       fm.classList.toggle('buf-ready', t.state === 'ready');
       fm.classList.toggle('buf-loading', t.state === 'downloading');
       const pct = t.state === 'ready' ? 100 : Math.max(0, Math.min(99, Math.round((t.progress || 0) * 100)));
@@ -12112,9 +12352,12 @@ if __name__ == '__main__':
       idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
       idx.querySelector('.num').textContent = String(i + 1);
       const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = decodeDisplayText(t.title);
+      const fmtLabel = dcTrackFmt(t) || '';
+      if (fmtLabel) t.fmt = fmtLabel;
       const fm = document.createElement('span'); fm.className = 'iaFmt';
+      fm._bufLabel = fmtLabel; fm.dataset.bufLabel = fmtLabel;
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
-      const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = t.fmt; fm.appendChild(lbl);
+      const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = fmtLabel; fm.appendChild(lbl);
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();
@@ -18066,7 +18309,15 @@ except Exception:
     pill.classList.toggle('buf-ready', state === 'cached');
     pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
     const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || '';
+    let base = pill._bufLabel || pill.dataset.bufLabel || '';
+    if (!base) {
+      const cur = lbl ? String(lbl.textContent || '').trim() : '';
+      if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) {
+        base = cur;
+        pill._bufLabel = base;
+        pill.dataset.bufLabel = base;
+      }
+    }
     if (state === 'cached') pill.title = T('buf.bufferedTitle');
     else if (state === 'downloading' || state === 'queued') {
       let pct = st.pct;
@@ -19583,6 +19834,12 @@ except Exception:
         size: t.size || 0,
         identifier: t.identifier || '',
         coverUrl: t.coverUrl || '',
+        cover: t.cover || '',
+        art: t.art || '',
+        artwork: t.artwork || '',
+        thumb: t.thumb || '',
+        format: t.format || t.codec || '',
+        codec: t.codec || '',
         source: t.source || '',
       };
     }
@@ -19989,22 +20246,152 @@ except Exception:
       return 'idle';
     }
 
-    function paintQueuePill(pill, url) {
-      if (!pill) return;
-      const state = syncStatusState(url);
-      const active = state && state !== 'idle';
-      pill.classList.toggle('npQSyncIdle', !active);
-      if (!active) {
-        pill.style.display = 'none';
-        pill.innerHTML = '';
+    function cleanCoverUrl(v) {
+      if (v && typeof v === 'object') v = v.url || v.src || '';
+      const s = String(v == null ? '' : v).trim();
+      if (!s || s.indexOf('[object ') === 0) return '';
+      if (/^(?:javascript|vbscript):/i.test(s)) return '';
+      return s;
+    }
+
+    function explicitCoverUrl(t) {
+      if (!t) return '';
+      return cleanCoverUrl(t.cover || t.art || t.artwork || t.thumb || t.coverUrl);
+    }
+
+    function derivedCoverUrl(t) {
+      if (!t) return '';
+      const id = t.identifier || '';
+      if (id) {
+        if (typeof iaThumbUrl === 'function') {
+          try {
+            const u = cleanCoverUrl(iaThumbUrl(id));
+            if (u) return u;
+          } catch (e) {}
+        }
+        return 'https://archive.org/services/img/' + encodeURIComponent(id);
+      }
+      const rawPath = String(t.local || t.path || '');
+      if (!rawPath || /^https?:\/\//i.test(rawPath)) return '';
+      const sm = /\|subsong:(\d+)$/i.exec(rawPath);
+      const p = rawPath.replace(/\|subsong:\d+$/i, '');
+      if (!p) return '';
+      let url = '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=96';
+      if (sm) url += '&subsong=' + encodeURIComponent(sm[1]);
+      return url;
+    }
+
+    function liveArtSrc() {
+      for (const id of ['art', 'coverArt']) {
+        const el = document.getElementById(id);
+        if (el && el.getAttribute('src') && el.style.display !== 'none') return cleanCoverUrl(el.getAttribute('src'));
+      }
+      return '';
+    }
+
+    function normAlbum(v) {
+      return String(v == null ? '' : v).trim().toLowerCase();
+    }
+
+    function sameAlbum(a, b) {
+      if (!a || !b) return false;
+      const aa = normAlbum(a.album);
+      const ab = normAlbum(b.album);
+      if (!aa || aa !== ab) return false;
+      const arA = normAlbum(a.artist || a.albumArtist);
+      const arB = normAlbum(b.artist || b.albumArtist);
+      return !arA || !arB || arA === arB;
+    }
+
+    function resolveRowCover(t, i, idx, tracks, liveSrc) {
+      const exp = explicitCoverUrl(t);
+      if (exp) return exp;
+      const cur = tracks[idx];
+      if (liveSrc && (i === idx || (cur && sameAlbum(t, cur)))) return liveSrc;
+      return derivedCoverUrl(t);
+    }
+
+    const NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.6V6.6l9-2v10.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="6.7" cy="17.7" rx="2.4" ry="1.8" fill="currentColor"/><ellipse cx="15.7" cy="15.2" rx="2.4" ry="1.8" fill="currentColor"/></svg>';
+
+    function paintThumb(thumb, url) {
+      if (!thumb) return;
+      url = cleanCoverUrl(url);
+      if (thumb._coverUrl === url && thumb._coverState) return;
+      thumb._coverUrl = url;
+      thumb.textContent = '';
+      thumb.classList.remove('hasArt', 'noArt');
+      if (!url) {
+        thumb._coverState = 'fallback';
+        thumb.classList.add('noArt');
+        const ph = document.createElement('span');
+        ph.className = 'npQThumbPh';
+        ph.innerHTML = NOTE_SVG;
+        thumb.appendChild(ph);
         return;
       }
-      pill.style.display = '';
-      if (!pill.querySelector('.iaFmtLbl')) {
-        pill.className = 'iaFmt bufPill npQSyncPill';
-        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl">…</span>';
+      thumb._coverState = 'loading';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.addEventListener('load', () => {
+        thumb._coverState = 'ok';
+        thumb.classList.add('hasArt');
+        thumb.classList.remove('noArt');
+      });
+      img.addEventListener('error', () => {
+        thumb._coverState = 'failed';
+        thumb.textContent = '';
+        thumb.classList.remove('hasArt');
+        thumb.classList.add('noArt');
+        const ph = document.createElement('span');
+        ph.className = 'npQThumbPh';
+        ph.innerHTML = NOTE_SVG;
+        thumb.appendChild(ph);
+      });
+      img.src = url;
+      thumb.appendChild(img);
+    }
+
+    function formatLabel(t) {
+      const raw = String((t && (t.format || t.codec)) || '').trim().toUpperCase();
+      if (!raw) return '';
+      const token = raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+      if ((token === 'WAVE' || token === 'WAV')) return 'WAV';
+      if (token === 'AIFF' || token === 'AIF') return 'AIFF';
+      return token.length >= 2 && token.length <= 5 ? token : '';
+    }
+
+    function paintQueuePill(pill, url, fmt) {
+      if (!pill) return;
+      if (fmt !== undefined) pill._fmt = fmt || '';
+      const format = pill._fmt || '';
+      pill._bufUrl = url || '';
+      const state = syncStatusState(url);
+      const active = state && state !== 'idle';
+      if (!active) {
+        if (format) {
+          pill.className = 'iaFmt npQSyncPill npQSyncFmt';
+          pill.style.display = '';
+          pill._bufLabel = format;
+          pill.innerHTML = '<span class="iaFmtLbl"></span>';
+          pill.querySelector('.iaFmtLbl').textContent = format;
+          pill.title = format;
+          return;
+        }
+        pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
+        pill.style.display = 'none';
+        pill.innerHTML = '';
+        pill.removeAttribute('title');
+        return;
       }
-      pill._bufUrl = url;
+      pill.classList.remove('npQSyncIdle', 'npQSyncFmt');
+      pill.style.display = '';
+      if (!pill.querySelector('.iaFmtLbl') || !pill.querySelector('.bufFill')) {
+        pill.className = 'iaFmt bufPill npQSyncPill';
+        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl"></span>';
+      }
+      pill._bufLabel = format || '✓';
       if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, url);
     }
 
@@ -20013,9 +20400,15 @@ except Exception:
       panel.classList.toggle('open', open);
       const ext = document.getElementById('npQueueToggleBtn');
       const badge = document.getElementById('npQueueBadge');
-      if (ext) ext.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (ext) {
+        ext.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const label = T('shell.queueToggle');
+        ext.setAttribute('aria-label', label);
+        ext.setAttribute('title', label);
+      }
       if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (badge && panel) badge.dataset.empty = badge.textContent === '0' ? '1' : '0';
+      requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
     function toggleQueue() {
@@ -20044,17 +20437,19 @@ except Exception:
         });
       }
       listEl.textContent = '';
+      const liveSrc = liveArtSrc();
       tracks.forEach((t, i) => {
         const el = document.createElement('div');
         el.className = 'npQRow' + (i === idx ? ' playing' : '');
         el.dataset.i = String(i);
+        el._track = t;
         el.setAttribute('role', 'listitem');
         const num = document.createElement('span');
         num.className = 'npQIdx';
         num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
         const thumb = document.createElement('div');
         thumb.className = 'npQThumb';
-        if (t.coverUrl) thumb.style.backgroundImage = 'url("' + String(t.coverUrl).replace(/"/g, '') + '")';
+        paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
         const body = document.createElement('div');
         body.className = 'npQBody';
         body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
@@ -20063,6 +20458,7 @@ except Exception:
         const pill = document.createElement('span');
         pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
         const u = rowUrl(t);
+        const fmt = formatLabel(t);
         const dur = document.createElement('span');
         dur.className = 'npQDur';
         dur.textContent = fmtDur(t.duration);
@@ -20075,7 +20471,7 @@ except Exception:
         tail.className = 'npQTail';
         tail.append(pill, dur, del);
         el.append(num, thumb, body, tail);
-        paintQueuePill(pill, u);
+        paintQueuePill(pill, u, fmt);
         el.addEventListener('click', (ev) => {
           if (ev.target === del) return;
           if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
@@ -20093,9 +20489,51 @@ except Exception:
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
         const u = pill._bufUrl || '';
-        paintQueuePill(pill, u);
+        paintQueuePill(pill, u, pill._fmt);
       }
       if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
+    }
+
+    function refreshLiveThumbs() {
+      const live = liveArtSrc();
+      if (!live) return;
+      const q = window.__amvNowPlaying && window.__amvNowPlaying.getQueue
+        ? window.__amvNowPlaying.getQueue()
+        : { tracks: [], index: 0 };
+      const tracks = q.tracks || [];
+      const idx = q.index || 0;
+      const cur = tracks[idx];
+      for (const row of listEl.querySelectorAll('.npQRow')) {
+        const i = parseInt(row.dataset.i, 10);
+        const t = tracks[i] || row._track;
+        if (!t || explicitCoverUrl(t)) continue;
+        if (i !== idx && !(cur && sameAlbum(t, cur))) continue;
+        const thumb = row.querySelector('.npQThumb');
+        if (thumb) paintThumb(thumb, live);
+      }
+    }
+
+    let liveThumbRaf = 0;
+    function scheduleLiveThumbRefresh() {
+      if (liveThumbRaf) return;
+      liveThumbRaf = requestAnimationFrame(() => {
+        liveThumbRaf = 0;
+        try { refreshLiveThumbs(); } catch (e) {}
+      });
+    }
+
+    function observeLiveArt() {
+      if (typeof MutationObserver !== 'function') return;
+      const mo = new MutationObserver(scheduleLiveThumbRefresh);
+      for (const id of ['art', 'coverArt']) {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['src', 'style'] });
+      }
+      try {
+        if (window.fb2k && typeof window.fb2k.on === 'function') {
+          window.fb2k.on('playback:trackChanged', scheduleLiveThumbRefresh);
+        }
+      } catch (e) {}
     }
 
     if (toggleBtn && panel) toggleBtn.addEventListener('click', toggleQueue);
@@ -20112,8 +20550,10 @@ except Exception:
       window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
       window.__amvBus.on('sync:status', paintAll);
       window.__amvBus.on('sync:complete', paintAll);
+      window.__amvBus.on('playback:trackChanged', scheduleLiveThumbRefresh);
     }
     document.addEventListener('amv-lang-change', render);
+    observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));
     if (window.__amvNowPlaying) {
@@ -20203,9 +20643,53 @@ except Exception:
       searchInput.addEventListener('input', syncGlobalSearchFromSide);
     }
 
+    let libNavActive = '';
     function setLibNavActive(nav) {
+      libNavActive = nav || '';
       if (!libNav) return;
-      for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', b.dataset.libNav === nav);
+      for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', !!nav && b.dataset.libNav === nav);
+    }
+
+    function deriveModeNav() {
+      const side = document.getElementById('side');
+      if (side) {
+        if (side.classList.contains('iaMode')) return 'online-ia';
+        if (side.classList.contains('dcMode')) return 'online-dc';
+        if (side.classList.contains('favMode')) return 'smart-fav';
+      }
+      try {
+        if (typeof favMode !== 'undefined' && favMode) return 'smart-fav';
+      } catch (e) {}
+      try {
+        const activeMenuPl = document.querySelector('#plMenu .plItem.active[data-guid]');
+        if (activeMenuPl && activeMenuPl.dataset.guid) return 'pl-' + activeMenuPl.dataset.guid;
+      } catch (e) {}
+      try {
+        if (typeof pl !== 'undefined' && pl && !pl.allMode && pl.guid) return 'pl-' + pl.guid;
+      } catch (e) {}
+      return '';
+    }
+
+    function syncLibNavFromState() {
+      let want = deriveModeNav();
+      if (want && want.startsWith('pl-')) {
+        const host = document.getElementById('libNavPlaylists');
+        const has = host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === want);
+        if (!has) want = host && host.querySelector('.libNavBtn') ? 'lib-all' : '';
+      }
+      if (!want) {
+        const cur = libNavActive;
+        const allActive = !!document.querySelector('#plMenu .plItem.allEntry.active');
+        if (!allActive && cur && cur.startsWith('pl-')) {
+          const host = document.getElementById('libNavPlaylists');
+          if (host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === cur)) want = cur;
+        }
+        if (!want) {
+          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'smart-fav') want = 'lib-all';
+          else want = cur;
+        }
+      }
+      setLibNavActive(want);
     }
 
     function clickTab(tab) {
@@ -20392,37 +20876,62 @@ except Exception:
 
     function wireCloneVolume(trackC) {
       let dragging = false;
+      const fillC = () => document.getElementById('libClone_volFill');
+      const thumbC = () => document.getElementById('libClone_volThumb');
+      const dbC = () => document.getElementById('libClone_volDb');
       const pctFrom = (ev) => {
         const rect = trackC.getBoundingClientRect();
         if (!rect.width) return 0;
         return Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
       };
+      const paint = (pct) => {
+        const f = fillC(), th = thumbC(), db = dbC();
+        if (f) f.style.width = pct.toFixed(1) + '%';
+        if (th) th.style.left = pct.toFixed(1) + '%';
+        if (db) {
+          if (pct <= 0) db.textContent = '-\u221e dB';
+          else db.textContent = (20 * Math.log10(pct / 100)).toFixed(1) + ' dB';
+        }
+      };
       let lastSent = 0;
-      const send = (pct) => { lastSent = performance.now(); bridgeInvoke('playback.setVolume', { volume: Math.round(pct * 10) / 10 }); };
+      const send = (pct) => {
+        lastSent = performance.now();
+        paint(pct);
+        bridgeInvoke('playback.setVolume', { volume: Math.round(pct * 10) / 10 });
+      };
       trackC.addEventListener('pointerdown', (ev) => {
         dragging = true;
+        trackC.classList.add('dragging');
         try { trackC.setPointerCapture(ev.pointerId); } catch (e) {}
         send(pctFrom(ev));
         ev.preventDefault();
       });
       trackC.addEventListener('pointermove', (ev) => {
         if (!dragging) return;
-        if (performance.now() - lastSent > 30) send(pctFrom(ev));
+        const pct = pctFrom(ev);
+        paint(pct);
+        if (performance.now() - lastSent > 30) send(pct);
       });
       const end = (ev) => {
         if (!dragging) return;
         dragging = false;
+        trackC.classList.remove('dragging');
         send(pctFrom(ev));
-        scheduleSync();
+        setTimeout(syncBarMeta, 160);
       };
       trackC.addEventListener('pointerup', end);
-      trackC.addEventListener('pointercancel', () => { dragging = false; });
+      trackC.addEventListener('pointercancel', () => {
+        dragging = false;
+        trackC.classList.remove('dragging');
+      });
       trackC.addEventListener('wheel', (ev) => {
         ev.preventDefault();
-        const fill = document.getElementById('volFill');
-        const cur = fill ? parseFloat(fill.style.width) || 0 : 0;
+        const f = fillC();
+        const cur = f ? parseFloat(f.style.width) || 0 : 0;
         send(Math.max(0, Math.min(100, cur + (ev.deltaY < 0 ? 3 : -3))));
       }, { passive: false });
+      trackC._dragging = () => dragging;
+      return paint;
     }
 
     function wireBarSeek() {
@@ -20581,7 +21090,9 @@ except Exception:
       const ctlSrc = document.querySelector('#info .ctlGroup');
       const volSrc = document.querySelector('#info .volGroup');
       if (libBarTransport && ctlSrc && libBarTransport.firstElementChild) mirrorStyles(ctlSrc, libBarTransport.firstElementChild);
-      if (volMount && volSrc && volMount.firstElementChild) mirrorStyles(volSrc, volMount.firstElementChild);
+      const volTrackC = document.getElementById('libClone_volTrack');
+      const volDragging = !!(volTrackC && volTrackC._dragging && volTrackC._dragging());
+      if (volMount && volSrc && volMount.firstElementChild && !volDragging) mirrorStyles(volSrc, volMount.firstElementChild);
       // seek / time
       const tr = document.getElementById('libBarSeekTrack');
       const dragging = tr && tr._dragging ? tr._dragging() : false;
@@ -20664,7 +21175,7 @@ except Exception:
       syncLibTopChrome();
       const side = document.getElementById('side');
       if (side && typeof MutationObserver === 'function') {
-        const tabMo = new MutationObserver(() => syncLibTopChrome());
+        const tabMo = new MutationObserver(() => { syncLibNavFromState(); syncLibTopChrome(); });
         tabMo.observe(side, { attributes: true, attributeFilter: ['class'] });
       }
       document.addEventListener('amv-lang-change', decorateNavButtons);
@@ -20688,6 +21199,7 @@ except Exception:
         btn.appendChild(lbl);
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
+          ev.stopPropagation();
           clickTab('lib');
           if (guid) await selectPlaylistByGuid(guid);
           else item.click();
@@ -20699,6 +21211,7 @@ except Exception:
         host.appendChild(btn);
       }
       decorateNavButtons();
+      syncLibNavFromState();
     }
     const pickBtn = document.getElementById('plPickBtn');
     if (pickBtn) pickBtn.addEventListener('click', () => setTimeout(refreshLibPlaylists, 400));

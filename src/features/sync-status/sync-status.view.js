@@ -25,7 +25,15 @@
     pill.classList.toggle('buf-ready', state === 'cached');
     pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
     const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || '';
+    let base = pill._bufLabel || pill.dataset.bufLabel || '';
+    if (!base) {
+      const cur = lbl ? String(lbl.textContent || '').trim() : '';
+      if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) {
+        base = cur;
+        pill._bufLabel = base;
+        pill.dataset.bufLabel = base;
+      }
+    }
     if (state === 'cached') pill.title = T('buf.bufferedTitle');
     else if (state === 'downloading' || state === 'queued') {
       let pct = st.pct;

@@ -1,0 +1,504 @@
+#!/usr/bin/env node
+/**
+ * NB-76: Comprehensive Chrome UI Smoke Test covering ALL screens & all 8 fixes.
+ * Runs real Google Chrome (with Chromium fallback), mocks fb2k IPC (including
+ * titleformat.eval, playlist.*, shell.spawn/file.read for Downcode G-Drive),
+ * asserts layout/geometry/animation/artwork/badges/highlights across viewports,
+ * and writes 4 verification screenshots when NB76_SHOT_DIR is set.
+ */
+import { createServer } from 'node:http';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
+const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+const SHOT_DIR = process.env.NB76_SHOT_DIR || '';
+if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
+
+let pass = 0;
+let fail = 0;
+const ok = (cond, msg, detail = '') => {
+  if (cond) { pass++; console.log('PASS', msg); }
+  else { fail++; console.log('FAIL', msg, detail ? '-> ' + detail : ''); }
+};
+
+const COVER_A = 'data:image/svg+xml;base64,' + Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#1e3a8a"/></linearGradient></defs><rect width="240" height="240" fill="url(#g)"/><circle cx="120" cy="120" r="70" fill="#0f172a" opacity="0.55"/><circle cx="120" cy="120" r="24" fill="#38bdf8"/></svg>'
+).toString('base64');
+const COVER_B = 'data:image/svg+xml;base64,' + Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f97316"/><stop offset="100%" stop-color="#9a3412"/></linearGradient></defs><rect width="240" height="240" fill="url(#g)"/><rect x="58" y="58" width="124" height="124" rx="28" fill="#fff" opacity="0.22"/></svg>'
+).toString('base64');
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function rectsOverlap(a, b, pad = 0) {
+  return !(
+    a.right + pad <= b.left ||
+    b.right + pad <= a.left ||
+    a.bottom + pad <= b.top ||
+    b.bottom + pad <= a.top
+  );
+}
+
+async function launchChrome() {
+  let chromium;
+  try {
+    chromium = (await import(join(__dirname, '..', 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+  } catch {
+    chromium = (await import('playwright-core')).chromium;
+  }
+  const candidates = [
+    process.env.CHROME_EXECUTABLE_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/Users/utninh/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].filter(Boolean);
+  for (const executablePath of candidates) {
+    if (!existsSync(executablePath)) continue;
+    try {
+      const browser = await chromium.launch({
+        executablePath,
+        headless: true,
+        args: ['--no-sandbox', '--disable-gpu-sandbox', '--disable-dev-shm-usage'],
+      });
+      console.log('INFO launched browser:', executablePath);
+      return browser;
+    } catch (e) {
+      console.log('WARN failed launching', executablePath, String(e.message || e));
+    }
+  }
+  return chromium.launch({ headless: true, args: ['--no-sandbox'] });
+}
+
+function mockInit(coverA, coverB) {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  const mk = (p, title, artist, album, dur, ext, br, sr, cover) => ({
+    path: p, absolutePath: p, subsong: 0, title, artist, album,
+    duration: dur, trackNumber: 1, totalTracks: 1,
+    format: ext.toUpperCase(), codec: ext.toUpperCase(), bitrate: br, sampleRate: sr, samplerate: sr, bitDepth: 16, channels: 2,
+    cover, art: cover,
+  });
+  const t1 = mk('/music/cao-thai-son/01.flac', 'Dieu Ngot Ngao Nhat', 'Cao Thai Son', 'Dieu Ngot Ngao Nhat', 295, 'flac', 941, 44100, coverA);
+  const t2 = mk('/music/cao-thai-son/02.flac', 'Anh Se Khong Niu Keo', 'Cao Thai Son', 'Dieu Ngot Ngao Nhat', 313, 'flac', 962, 44100, coverA);
+  const t3 = mk('/music/cao-thai-son/03.wav', 'Giac Mo Khong Co That', 'Cao Thai Son', 'Dieu Ngot Ngao Nhat', 338, 'wav', 1411, 44100, coverB);
+  const t4 = mk('/music/quan/01.mp3', 'Coffee Morning', 'Acoustic Trio', 'Quan', 214, 'mp3', 320, 44100, coverB);
+  const t5 = mk('/music/ia/01.flac', 'Autumn Leaves', 'Jazz Quartet', 'Live 1962', 310, 'flac', 890, 44100, coverA);
+  const playlists = [
+    { guid: 'pl-default', name: 'Default Playlist', tracks: [t1, t2, t3] },
+    { guid: 'pl-archive', name: 'Danh sách Archive.org', tracks: [t5, t2] },
+    { guid: 'pl-quan', name: 'Quán', tracks: [t4, t1] },
+  ];
+  const vfs = {};
+  const state = {
+    playlists, activeGuid: 'pl-archive', current: t1, playState: 'playing',
+    volume: 72, volumeDb: -4.2, muted: false, listeners: {}, calls: [],
+    emit(ev, data) { for (const fn of (this.listeners[ev] || [])) { try { fn(data); } catch (e) {} } },
+  };
+  window.__mock = state;
+  const gdriveNodes = [
+    { t: 0, id: 'f1', h: 'f1', name: '01 - Xuan Nay Con Khong Ve - Huong Lan.flac', path: 'Asia 009 - Xuan/01 - Xuan Nay Con Khong Ve - Huong Lan.flac', size: 32000000, gdrive: { mode: 'file', id: 'f1' } },
+    { t: 0, id: 'f2', h: 'f2', name: '02 - Ca Khuc Mung Xuan - Kieu Nga.wav', path: 'Asia 009 - Xuan/02 - Ca Khuc Mung Xuan - Kieu Nga.wav', size: 48000000, gdrive: { mode: 'file', id: 'f2' } },
+    { t: 0, id: 'f3', h: 'f3', name: '03 - Chuc Tet - Tuong Si Tuong.mp3', path: 'Asia 009 - Xuan/03 - Chuc Tet - Tuong Si Tuong.mp3', size: 9500000, gdrive: { mode: 'file', id: 'f3' } },
+    { t: 0, id: 'f4', h: 'f4', name: '04 - Tinh Xuan - Le Thu.alac', path: 'Asia 009 - Xuan/04 - Tinh Xuan - Le Thu.alac', size: 28000000, gdrive: { mode: 'file', id: 'f4' } },
+    { t: 0, id: 'f5', h: 'f5', name: '05 - Tam Su Ngay Xuan - Thien Trang.dsf', path: 'Asia 009 - Xuan/05 - Tam Su Ngay Xuan - Thien Trang.dsf', size: 80000000, gdrive: { mode: 'file', id: 'f5' } },
+  ];
+  window.fb2k = {
+    async invoke(method, params) {
+      params = params || {};
+      state.calls.push({ method, params });
+      if (method === 'titleformat.eval') {
+        const pat = String(params.pattern || '');
+        const cur = state.current;
+        const map = {
+          '[%title%]': cur.title,
+          '[%artist%]': cur.artist,
+          '[%album artist%]': cur.artist,
+          '[%album%]': cur.album,
+          '[%date%]': '2024',
+          '[%codec%]': cur.codec,
+          '[%bitrate%]': String(cur.bitrate),
+          '[%samplerate%]': String(cur.sampleRate),
+          '[%bitspersample%]': '16',
+          '[$directory(%path%,1)]': cur.album,
+        };
+        return { success: true, result: map[pat] || '' };
+      }
+      if (method === 'playback.getState') return { success: true, state: state.playState };
+      if (method === 'playback.getCurrentTrack') return { success: true, found: true, track: state.current };
+      if (method === 'playback.getPosition') return { success: true, position: 42, duration: state.current?.duration || 295 };
+      if (method === 'playback.getVolume') return { success: true, volume: state.volume, volumeDb: state.volumeDb, muted: state.muted };
+      if (method === 'playback.setVolume') {
+        if (typeof params.volume === 'number') {
+          state.volume = params.volume;
+          state.volumeDb = Math.round(((params.volume / 100) * 60 - 60) * 10) / 10;
+        }
+        state.emit('volumeChanged', { volume: state.volume, volumeDb: state.volumeDb, muted: state.muted });
+        return { success: true, volume: state.volume, volumeDb: state.volumeDb, muted: state.muted };
+      }
+      if (method === 'playback.setMuted') {
+        state.muted = !!params.muted;
+        state.emit('volumeChanged', { volume: state.volume, volumeDb: state.volumeDb, muted: state.muted });
+        return { success: true, muted: state.muted };
+      }
+      if (method === 'playback.getArtwork') return { success: true, found: true, dataUrl: state.current?.cover || coverA };
+      if (method === 'playback.getOutputDevices') return { success: true, devices: [{ id: 'd1', name: 'USB DAC (Default)', active: true }, { id: 'd2', name: 'MacBook Speakers', active: false }], active: 'd1' };
+      if (method === 'playback.getOrder') return { success: true, order: 0, shuffle: false, repeat: 'off' };
+      if (method === 'playback.getPlaybackMode') return { success: true, mode: 'default' };
+      if (method === 'playlist.getAll') return { success: true, playlists: state.playlists.map((p) => ({ guid: p.guid, name: p.name, trackCount: p.tracks.length, count: p.tracks.length, isActive: p.guid === state.activeGuid })) };
+      if (method === 'playlist.getActive') {
+        const p = state.playlists.find((x) => x.guid === state.activeGuid) || state.playlists[0];
+        return { success: true, playlist: { guid: p.guid, name: p.name, trackCount: p.tracks.length, count: p.tracks.length }, guid: p.guid, name: p.name };
+      }
+      if (method === 'playlist.getItems' || method === 'playlist.getTracks') {
+        const gid = params.playlistGuid || params.guid || state.activeGuid;
+        const p = state.playlists.find((x) => x.guid === gid) || state.playlists[0];
+        return { success: true, guid: p.guid, name: p.name, items: p.tracks, tracks: p.tracks, total: p.tracks.length };
+      }
+      if (method === 'playlist.setActive' || method === 'playlist.switch') {
+        const gid = params.playlistGuid || params.guid;
+        const p = state.playlists.find((x) => x.guid === gid || x.name === params.name);
+        if (p) { state.activeGuid = p.guid; state.emit('playlistChanged', { guid: p.guid, name: p.name }); }
+        return { success: true, guid: state.activeGuid };
+      }
+      if (method === 'playlist.getPlaying') return { success: true, guid: state.activeGuid, index: 0 };
+      if (method === 'library.getStats') return { success: true, count: 5 };
+      if (method === 'file.mkdir' || method === 'file.write') { if (params.path && typeof params.content === 'string') vfs[params.path] = params.content; return { success: true }; }
+      if (method === 'file.delete') { if (params.path) delete vfs[params.path]; return { success: true }; }
+      if (method === 'file.exists') return { success: true, exists: !!vfs[params.path] };
+      if (method === 'file.read') {
+        if (params.path && vfs[params.path] !== undefined) return { success: true, content: vfs[params.path] };
+        return { success: false, error: 'not found' };
+      }
+      if (method === 'shell.spawn') {
+        const args = Array.isArray(params.args) ? params.args.map(String) : [];
+        if (args.includes('--version') || args.some((a) => /python3 --version/.test(a))) {
+          return { success: true, exitCode: 0, stdout: 'Python 3.12.0' };
+        }
+        const outIdx = args.findIndex((a) => a.endsWith('.json') && a.includes('/r'));
+        const outPath = outIdx >= 0 ? args[outIdx] : '';
+        if (outPath && args.includes('resolve_input')) {
+          vfs[outPath] = JSON.stringify({ ok: true, kind: 'gdrive', norm: '8537-4398', link: 'https://drive.google.com/drive/folders/asia009', host: 'drive.google.com', gdriveType: 'folder', gdriveId: 'asia009', resourceKey: '', note: 'Asia 009 - Xuân' });
+        } else if (outPath && args.includes('gdlist')) {
+          vfs[outPath] = JSON.stringify({ ok: true, kind: 'gdrive', gdriveType: 'folder', gdriveId: 'asia009', title: 'Asia 009 - Xuân', total: 5, cacheKey: 'gdrive-folder-asia009', nodes: gdriveNodes });
+        }
+        return { success: true, exitCode: 0, stdout: 'Python 3.12.0' };
+      }
+      if (method === 'http.get') return { success: false, error: 'mock' };
+      return { success: true };
+    },
+    on(ev, cb) { if (!state.listeners[ev]) state.listeners[ev] = []; state.listeners[ev].push(cb); },
+    off() {},
+    addEventListener(ev, cb) { this.on(ev, cb); },
+    removeEventListener() {},
+  };
+}
+
+async function run() {
+  ok(!html.includes('id="libBarLyrics"'), 'static: mystery #libBarLyrics (🎵) button removed from body.html');
+  ok(html.includes('#libBarVolMount #libClone_volTrack'), 'static: cloned volume slider CSS rule present');
+  ok(html.includes('dcTrackFmt'), 'static: Downcode dcTrackFmt helper present');
+  ok(html.includes('fm._bufLabel = fmtLabel'), 'static: Downcode sets fm._bufLabel');
+  ok(html.includes('position: fixed;'), 'static: #npShell fixed full-viewport sheet');
+
+  const srv = createServer((req, res) => {
+    const u = (req.url || '').split('?')[0];
+    if (u === '/' || u === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); return; }
+    if (u === '/~art/track') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#0284c7"/></svg>'); return; }
+    res.writeHead(404); res.end('');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const baseUrl = 'http://127.0.0.1:' + srv.address().port + '/';
+
+  const browser = await launchChrome();
+  const pageErrors = [];
+  const consoleErrors = [];
+
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => pageErrors.push(String(e.message || e)));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const t = msg.text();
+        if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) consoleErrors.push(t);
+      }
+    });
+    await page.addInitScript(mockInit, COVER_A, COVER_B);
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await sleep(950);
+    await page.evaluate(() => { if (window.__amvShell && window.__amvShell.closeNowPlaying) window.__amvShell.closeNowPlaying(); });
+    await sleep(450);
+
+    // SECTION 1: Library mode, Duplicate header, Bottom player bar
+    const libInit = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const bar = document.getElementById('libTopBar');
+      const lyricsBtn = document.getElementById('libBarLyrics');
+      const volTrack = document.getElementById('libClone_volTrack');
+      const volBg = document.getElementById('libClone_volBg');
+      const volDb = document.getElementById('libClone_volDb');
+      const lang = document.getElementById('langSwitch');
+      const fmt = document.getElementById('libBarFmt');
+      const title = document.getElementById('libBarTitle');
+      return {
+        isLibMode: app.classList.contains('amv-lib-mode'),
+        topBarDisplay: bar ? getComputedStyle(bar).display : 'missing',
+        topBarH: bar ? bar.getBoundingClientRect().height : 0,
+        hasLibBarLyrics: !!lyricsBtn,
+        volTrackRect: volTrack ? volTrack.getBoundingClientRect() : null,
+        volBgRect: volBg ? volBg.getBoundingClientRect() : null,
+        volBgColor: volBg ? getComputedStyle(volBg).backgroundColor : '',
+        volDbText: volDb ? volDb.textContent.trim() : '',
+        langRect: lang ? lang.getBoundingClientRect() : null,
+        vh: window.innerHeight, vw: window.innerWidth,
+        title: title ? title.textContent.trim() : '',
+        fmt: fmt ? fmt.textContent.trim() : '',
+      };
+    });
+
+    ok(libInit.isLibMode, 'lib: starts in amv-lib-mode');
+    ok(libInit.topBarDisplay === 'none' || libInit.topBarH === 0, 'Bug5: #libTopBar hidden on Playlist view', JSON.stringify({ d: libInit.topBarDisplay, h: libInit.topBarH }));
+    ok(!libInit.hasLibBarLyrics, 'Bug7: no mystery #libBarLyrics (🎵) button in #libPlayerBar');
+    ok(libInit.volTrackRect && libInit.volTrackRect.width >= 60 && libInit.volTrackRect.height >= 14, 'Bug7: #libClone_volTrack visible (>=60px wide)', JSON.stringify(libInit.volTrackRect));
+    ok(libInit.volBgRect && libInit.volBgRect.width >= 60 && libInit.volBgRect.height >= 3 && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(libInit.volBgColor), 'Bug7: #libClone_volBg track bar visible (>=60x3)', JSON.stringify({ r: libInit.volBgRect, bg: libInit.volBgColor }));
+    ok(libInit.langRect && libInit.langRect.bottom <= libInit.vh + 1 && libInit.langRect.right <= libInit.vw + 1, 'bar: VI/EN pill inside viewport', JSON.stringify(libInit.langRect));
+    ok(libInit.title && libInit.title !== '—', 'bar: live track title rendered', libInit.title);
+    ok(libInit.fmt.includes(' · '), 'bar: live format badge uses dot separator', libInit.fmt);
+
+    for (const nav of ['lib-all', 'lib-albums', 'lib-artists', 'lib-local', 'smart-history', 'smart-fav', 'online-ia', 'online-dc']) {
+      await page.click('[data-lib-nav="' + nav + '"]');
+      await sleep(220);
+      const st = await page.evaluate((target) => {
+        const active = [...document.querySelectorAll('#libNav .libNavBtn.on')];
+        const bar = document.getElementById('libTopBar');
+        const btn = document.querySelector('[data-lib-nav="' + target + '"]');
+        return {
+          activeCount: active.length,
+          targetOn: !!(btn && btn.classList.contains('on')),
+          bg: btn ? getComputedStyle(btn).backgroundColor : '',
+          topBarHidden: !bar || getComputedStyle(bar).display === 'none' || bar.getBoundingClientRect().height === 0,
+        };
+      }, nav);
+      ok(st.targetOn && st.activeCount === 1, 'Bug6: sidebar nav ' + nav + ' uniquely highlighted', JSON.stringify(st));
+      ok(!/rgba?\(\s*0,\s*0,\s*0,\s*0\s*\)|transparent/.test(st.bg), 'Bug6: sidebar nav ' + nav + ' has visible highlight bg', st.bg);
+      ok(st.topBarHidden, 'Bug5: #libTopBar hidden on ' + nav + ' view');
+    }
+
+    const plNames = await page.evaluate(() => [...document.querySelectorAll('#libNav .libNavPlList .libNavBtn')].map((b) => b.textContent.trim()));
+    ok(plNames.length >= 2, 'sidebar: dynamic PLAYLISTS populated', JSON.stringify(plNames));
+    for (const target of ['Quán', 'Danh sách Archive.org']) {
+      const clicked = await page.evaluate((name) => {
+        const b = [...document.querySelectorAll('#libNav .libNavPlList .libNavBtn')].find((x) => x.textContent.trim() === name);
+        if (b) { b.click(); return true; }
+        return false;
+      }, target);
+      await sleep(260);
+      const st = await page.evaluate(() => {
+        const on = [...document.querySelectorAll('#libNav .libNavBtn.on')];
+        const bar = document.getElementById('libTopBar');
+        return {
+          onCount: on.length,
+          onText: on[0] ? on[0].textContent.trim() : '',
+          onBg: on[0] ? getComputedStyle(on[0]).backgroundColor : '',
+          topBarHidden: !bar || getComputedStyle(bar).display === 'none' || bar.getBoundingClientRect().height === 0,
+        };
+      });
+      ok(clicked && st.onCount === 1 && st.onText === target, 'Bug6: playlist ' + target + ' highlighted uniquely on click', JSON.stringify(st));
+      ok(st.topBarHidden, 'Bug5: #libTopBar hidden on playlist ' + target);
+    }
+
+    const barEmojis = await page.evaluate(() => document.getElementById('libPlayerBar').textContent);
+    ok(!barEmojis.includes('🎵') && !barEmojis.includes('🎶'), 'Bug7: no 🎵 emoji anywhere inside #libPlayerBar');
+
+    if (SHOT_DIR) {
+      await page.screenshot({ path: join(SHOT_DIR, 'nb76-playlist-sidebar.png') });
+      console.log('SHOT nb76-playlist-sidebar.png');
+    }
+
+    // SECTION 2: Bug 8 — Real Downcode G-Drive flow (#dcCode + #dcSubmit)
+    await page.click('[data-lib-nav="online-dc"]');
+    await sleep(260);
+    await page.fill('#dcCode', '8537-4398');
+    await page.click('#dcSubmit');
+    await sleep(600);
+    const dcCheck = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#dcTracks .dcTrk')];
+      const labels = rows.map((r) => (r.querySelector('.iaFmtLbl')?.textContent || '').trim());
+      const title = (document.getElementById('dcTitle')?.textContent || '').trim();
+      return { rowCount: rows.length, labels, title };
+    });
+    ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
+    ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+
+    if (SHOT_DIR) {
+      await page.screenshot({ path: join(SHOT_DIR, 'nb76-downcode-fmt.png') });
+      console.log('SHOT nb76-downcode-fmt.png');
+    }
+
+    // SECTION 3: Bug 4 — Smooth slide-up / slide-down animation
+    await page.evaluate(() => { if (window.__amvShell && window.__amvShell.replaceQueue) window.__amvShell.replaceQueue([], 0); });
+    await page.evaluate(({ coverA, coverB }) => {
+      if (window.__amvShell && window.__amvShell.replaceQueue) {
+        window.__amvShell.replaceQueue([
+          { path: '/music/cao-thai-son/01.flac', title: 'Dieu Ngot Ngao Nhat', artist: 'Cao Thai Son', duration: 295, cover: coverA },
+          { path: '/music/cao-thai-son/02.flac', title: 'Anh Se Khong Niu Keo', artist: 'Cao Thai Son', duration: 313, cover: coverA },
+          { path: '/music/cao-thai-son/03.wav', title: 'Giac Mo Khong Co That', artist: 'Cao Thai Son', duration: 338, cover: coverB },
+          { path: '/music/cao-thai-son/04.flac', title: 'Anh Sai Roi', artist: 'Cao Thai Son', duration: 299, cover: coverA },
+        ], 0, { source: 'test-album' });
+      }
+    }, { coverA: COVER_A, coverB: COVER_B });
+    await sleep(150);
+
+    const closedSheet = await page.evaluate(() => {
+      const np = document.getElementById('npShell');
+      const cs = getComputedStyle(np);
+      const r = np.getBoundingClientRect();
+      return { position: cs.position, transitionProperty: cs.transitionProperty, transitionDuration: cs.transitionDuration, top: Math.round(r.top), vh: window.innerHeight };
+    });
+    ok(closedSheet.position === 'fixed', 'Bug4: #npShell is position: fixed', closedSheet.position);
+    ok(closedSheet.transitionProperty.includes('transform'), 'Bug4: #npShell transition-property includes transform', closedSheet.transitionProperty);
+    ok(parseFloat(closedSheet.transitionDuration) > 0, 'Bug4: #npShell transition-duration > 0', closedSheet.transitionDuration);
+    ok(closedSheet.top >= closedSheet.vh - 2, 'Bug4: closed #npShell off-screen at bottom', JSON.stringify(closedSheet));
+
+    await page.click('#libBarStageBtn');
+    await sleep(90);
+    const midUp = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
+    await sleep(500);
+    const openSheet = await page.evaluate(() => ({
+      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
+      stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
+    }));
+    ok(openSheet.stageMode && openSheet.top === 0, 'Bug4: opened #npShell slides to top === 0', JSON.stringify(openSheet));
+    ok(midUp > 0 && midUp < closedSheet.vh, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' vh=' + closedSheet.vh);
+
+    // SECTION 4: Bug 1, 2, 3 — Now Playing Queue open/closed, Artwork, No idle '...', No overlap
+    await sleep(250);
+    const qOpenCheck = await page.evaluate(() => {
+      const panel = document.getElementById('npQueuePanel');
+      const stage = document.getElementById('stage');
+      const art = document.getElementById('artModeSwitch');
+      const lyr = document.getElementById('lyricsBtn');
+      const tb = document.querySelector('.npStageToolbar');
+      const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+      const thumbs = rows.map((r) => {
+        const img = r.querySelector('.npQThumb img');
+        return { hasImg: !!img, natW: img ? img.naturalWidth : 0, visible: img ? getComputedStyle(img).display !== 'none' : false };
+      });
+      const visibleIdleEllipsis = rows.filter((r) => {
+        const p = r.querySelector('.npQSyncPill');
+        if (!p) return false;
+        const st = getComputedStyle(p);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+        const t = p.textContent.trim();
+        return t === '…' || t === '...' || t === '';
+      }).length;
+      const titles = rows.map((r) => (r.querySelector('.npQTt')?.textContent || '').trim());
+      return {
+        panelOpen: panel.classList.contains('open'),
+        stageRect: stage.getBoundingClientRect(),
+        artRect: art ? art.getBoundingClientRect() : null,
+        lyrRect: lyr ? lyr.getBoundingClientRect() : null,
+        tbRect: tb ? tb.getBoundingClientRect() : null,
+        vh: window.innerHeight, rowCount: rows.length, thumbs, visibleIdleEllipsis, titles,
+      };
+    });
+
+    ok(qOpenCheck.panelOpen, 'queue: #npQueuePanel starts open');
+    ok(qOpenCheck.rowCount >= 2, 'queue: renders queue rows', String(qOpenCheck.rowCount));
+    ok(qOpenCheck.thumbs.every((t) => t.hasImg && t.visible && t.natW > 0), 'Bug1: every .npQThumb renders real loaded album art <img>', JSON.stringify(qOpenCheck.thumbs));
+    ok(qOpenCheck.visibleIdleEllipsis === 0, 'Bug1: ZERO idle ellipsis/empty pills in queue rows', String(qOpenCheck.visibleIdleEllipsis));
+    const eqInRow = await page.evaluate(() => { const eq = document.querySelector('#npQueueList .npQRow.playing .eq'); if (!eq) return { ok: true, none: true }; const r = eq.getBoundingClientRect(); const row = eq.closest('.npQRow').getBoundingClientRect(); return { ok: r.top >= row.top - 2 && r.bottom <= row.bottom + 2, eqTop: Math.round(r.top), rowTop: Math.round(row.top) }; });
+    ok(eqInRow.ok, 'Bug1: playing equalizer stays inside its .npQRow (never floats onto header)', JSON.stringify(eqInRow));
+    ok(qOpenCheck.titles.every((t) => !t.includes('/tmp/') && !t.includes('%20')), 'Bug1: clean decoded titles in queue', JSON.stringify(qOpenCheck.titles));
+    ok(Math.abs(qOpenCheck.stageRect.top) <= 16 && qOpenCheck.stageRect.height >= qOpenCheck.vh - 40, 'Bug2: #stage fills viewport height from top with queue open', JSON.stringify(qOpenCheck.stageRect));
+    ok(qOpenCheck.artRect && qOpenCheck.lyrRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue open)', JSON.stringify({ art: qOpenCheck.artRect, lyr: qOpenCheck.lyrRect }));
+    ok(qOpenCheck.artRect && qOpenCheck.tbRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue open)', JSON.stringify({ art: qOpenCheck.artRect, tb: qOpenCheck.tbRect }));
+
+    if (SHOT_DIR) {
+      await page.screenshot({ path: join(SHOT_DIR, 'nb76-stage-queue-open.png') });
+      console.log('SHOT nb76-stage-queue-open.png');
+    }
+
+    await page.click('#npQueueToggleBtn');
+    await sleep(450);
+    const qClosedCheck = await page.evaluate(() => {
+      const panel = document.getElementById('npQueuePanel');
+      const stage = document.getElementById('stage');
+      const art = document.getElementById('artModeSwitch');
+      const lyr = document.getElementById('lyricsBtn');
+      const tb = document.querySelector('.npStageToolbar');
+      const btn = document.getElementById('npQueueToggleBtn');
+      return {
+        panelOpen: panel.classList.contains('open'),
+        ariaExpanded: btn ? btn.getAttribute('aria-expanded') : '',
+        stageRect: stage.getBoundingClientRect(),
+        artRect: art ? art.getBoundingClientRect() : null,
+        lyrRect: lyr ? lyr.getBoundingClientRect() : null,
+        tbRect: tb ? tb.getBoundingClientRect() : null,
+        vh: window.innerHeight,
+      };
+    });
+    ok(!qClosedCheck.panelOpen && qClosedCheck.ariaExpanded === 'false', 'Bug2: clicking #npQueueToggleBtn closes queue panel');
+    ok(Math.abs(qClosedCheck.stageRect.top) <= 16 && qClosedCheck.stageRect.height >= qClosedCheck.vh - 40, 'Bug2: #stage stays locked at top & full height when queue CLOSED', JSON.stringify(qClosedCheck.stageRect));
+    ok(qClosedCheck.artRect && qClosedCheck.lyrRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, lyr: qClosedCheck.lyrRect }));
+    ok(qClosedCheck.artRect && qClosedCheck.tbRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, tb: qClosedCheck.tbRect }));
+
+    if (SHOT_DIR) {
+      await page.screenshot({ path: join(SHOT_DIR, 'nb76-stage-queue-closed.png') });
+      console.log('SHOT nb76-stage-queue-closed.png');
+    }
+
+    for (const vw of [900, 1440]) {
+      await page.setViewportSize({ width: vw, height: 760 });
+      await sleep(150);
+      for (const open of [false, true]) {
+        await page.evaluate((wantOpen) => {
+          const p = document.getElementById('npQueuePanel');
+          if (p.classList.contains('open') !== wantOpen) document.getElementById('npQueueToggleBtn').click();
+        }, open);
+        await sleep(250);
+        const geo = await page.evaluate(() => ({
+          stageTop: Math.round(document.getElementById('stage').getBoundingClientRect().top),
+          art: document.getElementById('artModeSwitch').getBoundingClientRect(),
+          lyr: document.getElementById('lyricsBtn').getBoundingClientRect(),
+          tb: document.querySelector('.npStageToolbar').getBoundingClientRect(),
+        }));
+        ok(Math.abs(geo.stageTop) <= 16, 'responsive ' + vw + 'px (queue=' + open + '): #stage pinned near top', String(geo.stageTop));
+        ok(!rectsOverlap(geo.art, geo.lyr, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears lyricsBtn');
+        ok(!rectsOverlap(geo.art, geo.tb, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears toolbar');
+      }
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await sleep(100);
+    await page.click('#npCollapseBtn');
+    await sleep(90);
+    const midDown = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
+    await sleep(500);
+    const afterDown = await page.evaluate(() => ({
+      libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
+      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
+      vh: window.innerHeight,
+    }));
+    ok(midDown > 0 && midDown < 800, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown);
+    ok(afterDown.libMode && afterDown.top >= afterDown.vh - 2, 'Bug4: collapse returns to amv-lib-mode with #npShell off-screen', JSON.stringify(afterDown));
+
+    await ctx.close();
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+
+  ok(pageErrors.length === 0, 'zero uncaught pageerrors', pageErrors.join(' | '));
+  ok(consoleErrors.length === 0, 'zero console.errors', consoleErrors.join(' | '));
+  console.log('\nRESULT: ' + pass + ' passed, ' + fail + ' failed');
+  if (fail > 0) process.exit(1);
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });

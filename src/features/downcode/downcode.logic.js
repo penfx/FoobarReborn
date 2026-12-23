@@ -2383,8 +2383,44 @@ if __name__ == '__main__':
     return s || fallback || 'file';
   }
   function dcExt(name) {
-    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || ''));
+    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || '').split(/[?#]/)[0]);
     return m ? m[1].toLowerCase() : '';
+  }
+  function dcFmtFromExt(ext) {
+    const e = String(ext || '').toLowerCase().replace(/^\./, '');
+    if (!e) return '';
+    const known = { flac: 'FLAC', wav: 'WAV', wave: 'WAV', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF', alac: 'ALAC', ape: 'APE', wv: 'WV', shn: 'SHN', m4a: 'AAC', mp4: 'AAC', mp3: 'MP3', opus: 'OPUS', ogg: 'OGG', oga: 'OGG', wma: 'WMA', dsf: 'DSF', dff: 'DFF', dsd: 'DSD' };
+    if (known[e]) return known[e];
+    if (typeof iaFmtLabel === 'function') {
+      const l = String(iaFmtLabel({ name: 'x.' + e }) || '').trim();
+      if (l) return l.toUpperCase();
+    }
+    return e.toUpperCase();
+  }
+  function dcTrackFmt(t) {
+    if (!t) return '';
+    const raw = String(t.fmt || '').trim();
+    if (raw && /^[A-Za-z0-9]{2,8}$/.test(raw)) return raw.toUpperCase();
+    const ext = String(t.ext || '').trim().replace(/^\./, '').toLowerCase() || dcExt(t.name) || dcExt(t.path);
+    if (ext) {
+      const l = dcFmtFromExt(ext);
+      if (l) return l;
+    }
+    if (typeof iaFmtLabel === 'function') {
+      for (const nm of [t.name, t.path, t.title]) {
+        if (!nm) continue;
+        const l = String(iaFmtLabel({ name: String(nm), format: t.format || t.mimeType || '' }) || '').trim();
+        if (l) return l.toUpperCase();
+      }
+    }
+    for (const u of [t.localPath, t.url, t.key]) {
+      const e = dcExt(u);
+      if (e) {
+        const l = dcFmtFromExt(e);
+        if (l) return l;
+      }
+    }
+    return '';
   }
   function dcParent(path) {
     const s = String(path || ''); const i = s.lastIndexOf('/');
@@ -2452,11 +2488,16 @@ if __name__ == '__main__':
         if (seg) trackTitle = seg + ' · ' + trackTitle;
       }
       trackTitle = decodeDisplayText(trackTitle);
+      const tExt = dcExt(n.name) || dcExt(n.path) || String(n.ext || '').replace(/^\./, '').toLowerCase();
+      const tFmt = dcTrackFmt({
+        fmt: '', ext: tExt, name: n.name, path: n.path, format: n.format || n.mimeType || '',
+        localPath: isLocal ? String(n.localPath) : '',
+      });
       return {
         kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
         name: n.name, path: n.path || n.name,
         title: trackTitle, size: n.size || 0,
-        ext: dcExt(n.name), fmt: iaFmtLabel({ name: n.name }),
+        ext: tExt, fmt: tFmt,
         gdrive: gd, source: isGd ? 'gdrive' : 'transfer',
         localPath: isLocal ? String(n.localPath) : amvJoinPath(DC_CACHE, xh, nm),
         state: isLocal ? 'ready' : 'idle', progress: isLocal ? 1 : 0, err: '', el: null, fmEl: null, lnEl: null,
@@ -2896,6 +2937,14 @@ if __name__ == '__main__':
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
     if (fm) {
+      const fmtLabel = dcTrackFmt(t);
+      if (fmtLabel) {
+        fm._bufLabel = fmtLabel;
+        fm.dataset.bufLabel = fmtLabel;
+        if (t.fmt !== fmtLabel) t.fmt = fmtLabel;
+        const lbl = fm.querySelector('.iaFmtLbl');
+        if (lbl && !lbl.textContent) lbl.textContent = fmtLabel;
+      }
       fm.classList.toggle('buf-ready', t.state === 'ready');
       fm.classList.toggle('buf-loading', t.state === 'downloading');
       const pct = t.state === 'ready' ? 100 : Math.max(0, Math.min(99, Math.round((t.progress || 0) * 100)));
@@ -2948,9 +2997,12 @@ if __name__ == '__main__':
       idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
       idx.querySelector('.num').textContent = String(i + 1);
       const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = decodeDisplayText(t.title);
+      const fmtLabel = dcTrackFmt(t) || '';
+      if (fmtLabel) t.fmt = fmtLabel;
       const fm = document.createElement('span'); fm.className = 'iaFmt';
+      fm._bufLabel = fmtLabel; fm.dataset.bufLabel = fmtLabel;
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
-      const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = t.fmt; fm.appendChild(lbl);
+      const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = fmtLabel; fm.appendChild(lbl);
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();

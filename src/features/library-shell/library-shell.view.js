@@ -80,9 +80,53 @@
       searchInput.addEventListener('input', syncGlobalSearchFromSide);
     }
 
+    let libNavActive = '';
     function setLibNavActive(nav) {
+      libNavActive = nav || '';
       if (!libNav) return;
-      for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', b.dataset.libNav === nav);
+      for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', !!nav && b.dataset.libNav === nav);
+    }
+
+    function deriveModeNav() {
+      const side = document.getElementById('side');
+      if (side) {
+        if (side.classList.contains('iaMode')) return 'online-ia';
+        if (side.classList.contains('dcMode')) return 'online-dc';
+        if (side.classList.contains('favMode')) return 'smart-fav';
+      }
+      try {
+        if (typeof favMode !== 'undefined' && favMode) return 'smart-fav';
+      } catch (e) {}
+      try {
+        const activeMenuPl = document.querySelector('#plMenu .plItem.active[data-guid]');
+        if (activeMenuPl && activeMenuPl.dataset.guid) return 'pl-' + activeMenuPl.dataset.guid;
+      } catch (e) {}
+      try {
+        if (typeof pl !== 'undefined' && pl && !pl.allMode && pl.guid) return 'pl-' + pl.guid;
+      } catch (e) {}
+      return '';
+    }
+
+    function syncLibNavFromState() {
+      let want = deriveModeNav();
+      if (want && want.startsWith('pl-')) {
+        const host = document.getElementById('libNavPlaylists');
+        const has = host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === want);
+        if (!has) want = host && host.querySelector('.libNavBtn') ? 'lib-all' : '';
+      }
+      if (!want) {
+        const cur = libNavActive;
+        const allActive = !!document.querySelector('#plMenu .plItem.allEntry.active');
+        if (!allActive && cur && cur.startsWith('pl-')) {
+          const host = document.getElementById('libNavPlaylists');
+          if (host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === cur)) want = cur;
+        }
+        if (!want) {
+          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'smart-fav') want = 'lib-all';
+          else want = cur;
+        }
+      }
+      setLibNavActive(want);
     }
 
     function clickTab(tab) {
@@ -269,37 +313,62 @@
 
     function wireCloneVolume(trackC) {
       let dragging = false;
+      const fillC = () => document.getElementById('libClone_volFill');
+      const thumbC = () => document.getElementById('libClone_volThumb');
+      const dbC = () => document.getElementById('libClone_volDb');
       const pctFrom = (ev) => {
         const rect = trackC.getBoundingClientRect();
         if (!rect.width) return 0;
         return Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
       };
+      const paint = (pct) => {
+        const f = fillC(), th = thumbC(), db = dbC();
+        if (f) f.style.width = pct.toFixed(1) + '%';
+        if (th) th.style.left = pct.toFixed(1) + '%';
+        if (db) {
+          if (pct <= 0) db.textContent = '-\u221e dB';
+          else db.textContent = (20 * Math.log10(pct / 100)).toFixed(1) + ' dB';
+        }
+      };
       let lastSent = 0;
-      const send = (pct) => { lastSent = performance.now(); bridgeInvoke('playback.setVolume', { volume: Math.round(pct * 10) / 10 }); };
+      const send = (pct) => {
+        lastSent = performance.now();
+        paint(pct);
+        bridgeInvoke('playback.setVolume', { volume: Math.round(pct * 10) / 10 });
+      };
       trackC.addEventListener('pointerdown', (ev) => {
         dragging = true;
+        trackC.classList.add('dragging');
         try { trackC.setPointerCapture(ev.pointerId); } catch (e) {}
         send(pctFrom(ev));
         ev.preventDefault();
       });
       trackC.addEventListener('pointermove', (ev) => {
         if (!dragging) return;
-        if (performance.now() - lastSent > 30) send(pctFrom(ev));
+        const pct = pctFrom(ev);
+        paint(pct);
+        if (performance.now() - lastSent > 30) send(pct);
       });
       const end = (ev) => {
         if (!dragging) return;
         dragging = false;
+        trackC.classList.remove('dragging');
         send(pctFrom(ev));
-        scheduleSync();
+        setTimeout(syncBarMeta, 160);
       };
       trackC.addEventListener('pointerup', end);
-      trackC.addEventListener('pointercancel', () => { dragging = false; });
+      trackC.addEventListener('pointercancel', () => {
+        dragging = false;
+        trackC.classList.remove('dragging');
+      });
       trackC.addEventListener('wheel', (ev) => {
         ev.preventDefault();
-        const fill = document.getElementById('volFill');
-        const cur = fill ? parseFloat(fill.style.width) || 0 : 0;
+        const f = fillC();
+        const cur = f ? parseFloat(f.style.width) || 0 : 0;
         send(Math.max(0, Math.min(100, cur + (ev.deltaY < 0 ? 3 : -3))));
       }, { passive: false });
+      trackC._dragging = () => dragging;
+      return paint;
     }
 
     function wireBarSeek() {
@@ -458,7 +527,9 @@
       const ctlSrc = document.querySelector('#info .ctlGroup');
       const volSrc = document.querySelector('#info .volGroup');
       if (libBarTransport && ctlSrc && libBarTransport.firstElementChild) mirrorStyles(ctlSrc, libBarTransport.firstElementChild);
-      if (volMount && volSrc && volMount.firstElementChild) mirrorStyles(volSrc, volMount.firstElementChild);
+      const volTrackC = document.getElementById('libClone_volTrack');
+      const volDragging = !!(volTrackC && volTrackC._dragging && volTrackC._dragging());
+      if (volMount && volSrc && volMount.firstElementChild && !volDragging) mirrorStyles(volSrc, volMount.firstElementChild);
       // seek / time
       const tr = document.getElementById('libBarSeekTrack');
       const dragging = tr && tr._dragging ? tr._dragging() : false;
@@ -541,7 +612,7 @@
       syncLibTopChrome();
       const side = document.getElementById('side');
       if (side && typeof MutationObserver === 'function') {
-        const tabMo = new MutationObserver(() => syncLibTopChrome());
+        const tabMo = new MutationObserver(() => { syncLibNavFromState(); syncLibTopChrome(); });
         tabMo.observe(side, { attributes: true, attributeFilter: ['class'] });
       }
       document.addEventListener('amv-lang-change', decorateNavButtons);
@@ -565,6 +636,7 @@
         btn.appendChild(lbl);
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
+          ev.stopPropagation();
           clickTab('lib');
           if (guid) await selectPlaylistByGuid(guid);
           else item.click();
@@ -576,6 +648,7 @@
         host.appendChild(btn);
       }
       decorateNavButtons();
+      syncLibNavFromState();
     }
     const pickBtn = document.getElementById('plPickBtn');
     if (pickBtn) pickBtn.addEventListener('click', () => setTimeout(refreshLibPlaylists, 400));

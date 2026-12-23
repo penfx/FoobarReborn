@@ -57,10 +57,11 @@
   }
   .libNavPlNew:hover { background: rgba(255, 255, 255, .16); }
   .libNavBtn {
+    position: relative;
     display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
     border: 0; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer;
     background: transparent; color: rgba(255, 255, 255, .82); font: inherit; font-size: 13px; font-weight: 600;
-    transition: background .18s ease, color .18s ease, transform .18s ease;
+    transition: background .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
   }
   .libNavBtn .libNavIco {
     width: 18px; height: 18px; flex: none; opacity: .72; color: rgba(255, 255, 255, .88);
@@ -69,7 +70,24 @@
   .libNavBtn .libNavLblTxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; transform: translateX(1px); }
   .libNavBtn:hover .libNavIco { opacity: 1; }
-  .libNavBtn.on { background: rgba(var(--accent-rgb), .22); color: #fff; box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .25); }
+  .libNavBtn.on {
+    background: rgba(var(--accent-rgb), .26);
+    color: #fff;
+    font-weight: 700;
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .55), 0 2px 10px rgba(var(--accent-rgb), .14);
+  }
+  .libNavBtn.on::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent, #fa465f);
+    box-shadow: 0 0 8px rgba(var(--accent-rgb), .55);
+  }
+  .libNavBtn.on .libNavLblTxt { color: #fff; }
   .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
   .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
   #libNav { position: relative; }
@@ -92,10 +110,7 @@
     max-height: 200px;
     overflow: hidden;
   }
-  #app.amv-lib-mode #libMain:has(#side.iaMode) #libTopBar,
-  #app.amv-lib-mode #libMain:has(#side.dcMode) #libTopBar {
-    display: none !important;
-  }
+  #app.amv-lib-mode #libTopBar { display: none !important; }
   .libViewIcon.hasIco {
     background: rgba(var(--accent-rgb), .18);
     border-color: rgba(var(--accent-rgb), .35);
@@ -154,7 +169,7 @@
   #libPlayerBar {
     grid-area: player;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto;
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
@@ -205,18 +220,56 @@
   .libBarOutBtn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 11px; }
   .libBarTransport { display: flex; align-items: center; gap: 4px; justify-content: center; }
   .libBarTransport .ctl { width: 34px; height: 34px; }
-  #libBarVolMount #volTrack { width: 80px; }
+  #libBarVolMount { display: flex; align-items: center; min-width: 0; }
+  #libBarVolMount .volGroup { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #libBarVolMount #libClone_btnMute { width: 30px; height: 30px; flex: none; }
+  #libBarVolMount #libClone_btnMute svg { width: 17px; height: 17px; display: block; }
+  #libBarVolMount #libClone_btnMute.muted { color: var(--accent2); }
+  #libBarVolMount #libClone_volTrack {
+    position: relative; min-width: 88px; width: 88px; height: 22px;
+    display: flex; align-items: center; cursor: pointer; flex: none; touch-action: none;
+  }
+  #libBarVolMount #libClone_volBg {
+    position: relative; width: 100%; height: 4px; border-radius: 999px;
+    background: rgba(255, 255, 255, .22); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .20);
+    transition: height .14s ease;
+  }
+  #libBarVolMount #libClone_volTrack:hover #libClone_volBg,
+  #libBarVolMount #libClone_volTrack.dragging #libClone_volBg { height: 5px; }
+  #libBarVolMount #libClone_volFill {
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .72), #fff);
+  }
+  #libBarVolMount #libClone_volTrack.muted #libClone_volFill { background: rgba(255, 255, 255, .30); }
+  #libBarVolMount #libClone_volThumb {
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45), 0 0 0 3px rgba(255, 255, 255, .10);
+    opacity: .85; transform: scale(.88); transition: opacity .14s ease, transform .14s ease; pointer-events: none;
+  }
+  #libBarVolMount #libClone_volTrack:hover #libClone_volThumb,
+  #libBarVolMount #libClone_volTrack.dragging #libClone_volThumb { opacity: 1; transform: scale(1); }
+  #libBarVolMount #libClone_volDb {
+    min-width: 46px; text-align: right; font-size: 11px; font-weight: 600; letter-spacing: .01em;
+    color: rgba(255, 255, 255, .62); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
   #app {
     --amv-sheet-dur: 380ms;
     --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
     position: relative;
+    height: 100%;
+    max-height: 100vh;
     overflow: hidden;
+    box-sizing: border-box;
   }
   /* Stage mode drops the library-mode height lock; without this #app grows past the
      viewport (libShell content stacks) and the bottom of the stage gets clipped. */
   #app.amv-stage-mode {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
     height: 100%;
     max-height: 100vh;
     overflow: hidden;
@@ -227,25 +280,53 @@
     transform-origin: center center;
     will-change: transform, opacity;
   }
+  /* Keep the library shell laid out under the sheet while Now Playing slides in/out. */
   #app.amv-stage-mode #libShell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 240px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "nav main"
+      "nav player";
+    gap: 10px;
+    padding: 12px 12px 10px;
+    box-sizing: border-box;
+    height: 100%;
     pointer-events: none;
     transform: scale(0.975);
     opacity: .48;
   }
+  #app.amv-stage-mode #libMain:has(#side.iaMode) #libTopBar,
+  #app.amv-stage-mode #libMain:has(#side.dcMode) #libTopBar {
+    display: none !important;
+  }
   #npShell {
     display: grid;
-    position: absolute;
+    position: fixed;
     inset: 0;
-    z-index: 20;
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    z-index: 50;
+    width: 100%;
+    height: 100%;
+    max-height: 100vh;
+    grid-template-columns: minmax(0, 0px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     gap: 10px;
     padding: 12px;
     box-sizing: border-box;
+    overflow: hidden;
     /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
     background: #141417;
     transform: translate3d(0, 100%, 0);
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease);
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
     will-change: transform;
+    pointer-events: none;
+    visibility: visible;
+    backface-visibility: hidden;
+  }
+  #app.amv-lib-mode #npShell {
+    transform: translate3d(0, 100%, 0);
     pointer-events: none;
     visibility: visible;
   }
@@ -257,37 +338,48 @@
     #libShell, #npShell, .npQueuePanel { transition: none !important; }
   }
   .npQueuePanel {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 0;
     border-radius: 20px;
     overflow: hidden;
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease);
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear 0s;
     transform: translate3d(0, 0, 0);
     opacity: 1;
   }
   .npQueuePanel:not(.open) {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    bottom: 12px;
+    width: min(320px, calc(100% - 24px));
     transform: translate3d(-12px, 0, 0);
     opacity: 0;
     pointer-events: none;
-    width: 0;
-    min-width: 0;
     padding: 0;
     border: none;
     overflow: hidden;
     visibility: hidden;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear var(--amv-sheet-dur);
   }
   #npShell:has(.npQueuePanel.open) { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
-  #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 1fr); }
+  #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
   .npQHead {
+    position: relative;
+    z-index: 1;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     padding: 12px 12px 8px;
+    min-width: 0;
     border-bottom: 1px solid rgba(255, 255, 255, .10);
   }
-  .npQTitle { font-size: 15px; font-weight: 800; }
-  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; }
+  .npQTitles { flex: 1 1 auto; min-width: 0; }
+  .npQTitle { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQueueClear {
     margin-left: auto;
     border: 0;
@@ -329,27 +421,31 @@
   .npQRow:hover { background: rgba(255, 255, 255, .08); }
   .npQRow.playing { background: rgba(var(--accent-rgb), .18); }
   .npQRow .npQThumb {
-    width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .12) center/cover; flex: none;
+    width: 36px; height: 36px; border-radius: 8px; overflow: hidden; flex: none;
+    position: relative; display: flex; align-items: center; justify-content: center;
+    background: rgba(255, 255, 255, .08);
   }
   .npQRow .npQBody { min-width: 0; overflow: hidden; }
   .npQRow .npQTt { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQRow .npQTail {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
     flex: none;
     min-width: 0;
+    white-space: nowrap;
   }
-  .npQRow .npQSyncPill { min-width: 0; max-width: 72px; flex: none; }
+  .npQRow .npQSyncPill { min-width: 0; max-width: 64px; flex: none; }
   .npQRow .npQSyncPill[style*="display: none"],
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQDur { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; flex: none; }
   .npQRow .npQDel {
     border: 0; background: transparent; color: rgba(255, 255, 255, .45); cursor: pointer; font-size: 18px;
     width: 28px; height: 28px; border-radius: 8px; line-height: 1; flex: none; justify-self: end;
-    opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
+    white-space: nowrap; opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
   }
   .npQRow:hover .npQDel, .npQRow:focus-within .npQDel { opacity: 1; }
   .npQRow .npQDel:hover { background: rgba(255, 255, 255, .12); color: #fff; }
@@ -357,14 +453,27 @@
   .npQRow.playing .npQIdx .eq { display: inline-flex; }
   .npQRow.playing .npQIdx .npQNum { display: none; }
   .npStageWrap {
+    grid-column: 2;
+    grid-row: 1;
     position: relative;
+    width: 100%;
+    height: 100%;
     min-width: 0;
     min-height: 0;
     border-radius: 22px;
     overflow: hidden;
+    container-type: inline-size;
+  }
+  #npShell:not(:has(.npQueuePanel.open)) #npStageWrap {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
   #app.amv-stage-mode #npStageWrap #stage {
     position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
     inset: 0 !important;
     width: 100% !important;
     height: 100% !important;
@@ -372,8 +481,8 @@
   }
   .npStageToolbar {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 12px;
+    left: 12px;
     z-index: 35;
     display: flex;
     align-items: center;
@@ -400,8 +509,17 @@
   }
   .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
   .npCollapseBtn { font-size: 17px; padding: 0; justify-content: center; }
-  .npQueueToggleBtn { position: relative; }
-  .npQueueToggleBtn[aria-expanded="false"] { background: rgba(var(--accent-rgb), .28); }
+  .npQueueToggleBtn {
+    position: relative;
+    white-space: nowrap;
+    border: 1px solid rgba(255, 255, 255, .12);
+  }
+  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(255, 255, 255, .14); }
+  .npQueueToggleBtn[aria-expanded="false"] {
+    background: rgba(var(--accent-rgb), .26);
+    border-color: rgba(var(--accent-rgb), .48);
+  }
+  .npQueueToggleBtn[aria-expanded="false"]:hover { background: rgba(var(--accent-rgb), .36); }
   .npQueueIco { width: 18px; height: 18px; flex: none; }
   .npQueueBadge {
     min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
@@ -410,9 +528,16 @@
   }
   .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
   .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
+  @container (max-width: 620px) {
+    .npQueueToggleLbl { display: none; }
+  }
+  @container (max-width: 400px) {
+    #app.amv-stage-mode #npStageWrap #stage #artModeSwitch { top: 62px !important; }
+  }
   @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
   @media (max-width: 960px) {
-    #app.amv-lib-mode #libShell {
+    #app.amv-lib-mode #libShell,
+    #app.amv-stage-mode #libShell {
       grid-template-columns: 1fr;
       grid-template-areas: "main" "player";
     }
@@ -443,5 +568,16 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-  /* Now Playing stage: art mode switch clears the toolbar */
-  #app.amv-stage-mode #artModeSwitch { left: auto !important; right: 10px !important; top: 10px !important; }
+  /* Now Playing stage: art mode switch sits centered between the queue toolbar and the lyrics pill. */
+  #app.amv-stage-mode #artModeSwitch {
+    left: 50% !important;
+    right: auto !important;
+    top: 12px !important;
+    transform: translateX(-50%) !important;
+    z-index: 20;
+  }
+  #app.amv-stage-mode #lyricsBtn {
+    right: 12px !important;
+    top: 12px !important;
+    z-index: 35;
+  }

@@ -90,22 +90,152 @@
       return 'idle';
     }
 
-    function paintQueuePill(pill, url) {
-      if (!pill) return;
-      const state = syncStatusState(url);
-      const active = state && state !== 'idle';
-      pill.classList.toggle('npQSyncIdle', !active);
-      if (!active) {
-        pill.style.display = 'none';
-        pill.innerHTML = '';
+    function cleanCoverUrl(v) {
+      if (v && typeof v === 'object') v = v.url || v.src || '';
+      const s = String(v == null ? '' : v).trim();
+      if (!s || s.indexOf('[object ') === 0) return '';
+      if (/^(?:javascript|vbscript):/i.test(s)) return '';
+      return s;
+    }
+
+    function explicitCoverUrl(t) {
+      if (!t) return '';
+      return cleanCoverUrl(t.cover || t.art || t.artwork || t.thumb || t.coverUrl);
+    }
+
+    function derivedCoverUrl(t) {
+      if (!t) return '';
+      const id = t.identifier || '';
+      if (id) {
+        if (typeof iaThumbUrl === 'function') {
+          try {
+            const u = cleanCoverUrl(iaThumbUrl(id));
+            if (u) return u;
+          } catch (e) {}
+        }
+        return 'https://archive.org/services/img/' + encodeURIComponent(id);
+      }
+      const rawPath = String(t.local || t.path || '');
+      if (!rawPath || /^https?:\/\//i.test(rawPath)) return '';
+      const sm = /\|subsong:(\d+)$/i.exec(rawPath);
+      const p = rawPath.replace(/\|subsong:\d+$/i, '');
+      if (!p) return '';
+      let url = '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=96';
+      if (sm) url += '&subsong=' + encodeURIComponent(sm[1]);
+      return url;
+    }
+
+    function liveArtSrc() {
+      for (const id of ['art', 'coverArt']) {
+        const el = document.getElementById(id);
+        if (el && el.getAttribute('src') && el.style.display !== 'none') return cleanCoverUrl(el.getAttribute('src'));
+      }
+      return '';
+    }
+
+    function normAlbum(v) {
+      return String(v == null ? '' : v).trim().toLowerCase();
+    }
+
+    function sameAlbum(a, b) {
+      if (!a || !b) return false;
+      const aa = normAlbum(a.album);
+      const ab = normAlbum(b.album);
+      if (!aa || aa !== ab) return false;
+      const arA = normAlbum(a.artist || a.albumArtist);
+      const arB = normAlbum(b.artist || b.albumArtist);
+      return !arA || !arB || arA === arB;
+    }
+
+    function resolveRowCover(t, i, idx, tracks, liveSrc) {
+      const exp = explicitCoverUrl(t);
+      if (exp) return exp;
+      const cur = tracks[idx];
+      if (liveSrc && (i === idx || (cur && sameAlbum(t, cur)))) return liveSrc;
+      return derivedCoverUrl(t);
+    }
+
+    const NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.6V6.6l9-2v10.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="6.7" cy="17.7" rx="2.4" ry="1.8" fill="currentColor"/><ellipse cx="15.7" cy="15.2" rx="2.4" ry="1.8" fill="currentColor"/></svg>';
+
+    function paintThumb(thumb, url) {
+      if (!thumb) return;
+      url = cleanCoverUrl(url);
+      if (thumb._coverUrl === url && thumb._coverState) return;
+      thumb._coverUrl = url;
+      thumb.textContent = '';
+      thumb.classList.remove('hasArt', 'noArt');
+      if (!url) {
+        thumb._coverState = 'fallback';
+        thumb.classList.add('noArt');
+        const ph = document.createElement('span');
+        ph.className = 'npQThumbPh';
+        ph.innerHTML = NOTE_SVG;
+        thumb.appendChild(ph);
         return;
       }
-      pill.style.display = '';
-      if (!pill.querySelector('.iaFmtLbl')) {
-        pill.className = 'iaFmt bufPill npQSyncPill';
-        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl">…</span>';
+      thumb._coverState = 'loading';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.addEventListener('load', () => {
+        thumb._coverState = 'ok';
+        thumb.classList.add('hasArt');
+        thumb.classList.remove('noArt');
+      });
+      img.addEventListener('error', () => {
+        thumb._coverState = 'failed';
+        thumb.textContent = '';
+        thumb.classList.remove('hasArt');
+        thumb.classList.add('noArt');
+        const ph = document.createElement('span');
+        ph.className = 'npQThumbPh';
+        ph.innerHTML = NOTE_SVG;
+        thumb.appendChild(ph);
+      });
+      img.src = url;
+      thumb.appendChild(img);
+    }
+
+    function formatLabel(t) {
+      const raw = String((t && (t.format || t.codec)) || '').trim().toUpperCase();
+      if (!raw) return '';
+      const token = raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+      if ((token === 'WAVE' || token === 'WAV')) return 'WAV';
+      if (token === 'AIFF' || token === 'AIF') return 'AIFF';
+      return token.length >= 2 && token.length <= 5 ? token : '';
+    }
+
+    function paintQueuePill(pill, url, fmt) {
+      if (!pill) return;
+      if (fmt !== undefined) pill._fmt = fmt || '';
+      const format = pill._fmt || '';
+      pill._bufUrl = url || '';
+      const state = syncStatusState(url);
+      const active = state && state !== 'idle';
+      if (!active) {
+        if (format) {
+          pill.className = 'iaFmt npQSyncPill npQSyncFmt';
+          pill.style.display = '';
+          pill._bufLabel = format;
+          pill.innerHTML = '<span class="iaFmtLbl"></span>';
+          pill.querySelector('.iaFmtLbl').textContent = format;
+          pill.title = format;
+          return;
+        }
+        pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
+        pill.style.display = 'none';
+        pill.innerHTML = '';
+        pill.removeAttribute('title');
+        return;
       }
-      pill._bufUrl = url;
+      pill.classList.remove('npQSyncIdle', 'npQSyncFmt');
+      pill.style.display = '';
+      if (!pill.querySelector('.iaFmtLbl') || !pill.querySelector('.bufFill')) {
+        pill.className = 'iaFmt bufPill npQSyncPill';
+        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl"></span>';
+      }
+      pill._bufLabel = format || '✓';
       if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, url);
     }
 
@@ -114,9 +244,15 @@
       panel.classList.toggle('open', open);
       const ext = document.getElementById('npQueueToggleBtn');
       const badge = document.getElementById('npQueueBadge');
-      if (ext) ext.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (ext) {
+        ext.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const label = T('shell.queueToggle');
+        ext.setAttribute('aria-label', label);
+        ext.setAttribute('title', label);
+      }
       if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (badge && panel) badge.dataset.empty = badge.textContent === '0' ? '1' : '0';
+      requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
     function toggleQueue() {
@@ -145,17 +281,19 @@
         });
       }
       listEl.textContent = '';
+      const liveSrc = liveArtSrc();
       tracks.forEach((t, i) => {
         const el = document.createElement('div');
         el.className = 'npQRow' + (i === idx ? ' playing' : '');
         el.dataset.i = String(i);
+        el._track = t;
         el.setAttribute('role', 'listitem');
         const num = document.createElement('span');
         num.className = 'npQIdx';
         num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
         const thumb = document.createElement('div');
         thumb.className = 'npQThumb';
-        if (t.coverUrl) thumb.style.backgroundImage = 'url("' + String(t.coverUrl).replace(/"/g, '') + '")';
+        paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
         const body = document.createElement('div');
         body.className = 'npQBody';
         body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
@@ -164,6 +302,7 @@
         const pill = document.createElement('span');
         pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
         const u = rowUrl(t);
+        const fmt = formatLabel(t);
         const dur = document.createElement('span');
         dur.className = 'npQDur';
         dur.textContent = fmtDur(t.duration);
@@ -176,7 +315,7 @@
         tail.className = 'npQTail';
         tail.append(pill, dur, del);
         el.append(num, thumb, body, tail);
-        paintQueuePill(pill, u);
+        paintQueuePill(pill, u, fmt);
         el.addEventListener('click', (ev) => {
           if (ev.target === del) return;
           if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
@@ -194,9 +333,51 @@
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
         const u = pill._bufUrl || '';
-        paintQueuePill(pill, u);
+        paintQueuePill(pill, u, pill._fmt);
       }
       if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
+    }
+
+    function refreshLiveThumbs() {
+      const live = liveArtSrc();
+      if (!live) return;
+      const q = window.__amvNowPlaying && window.__amvNowPlaying.getQueue
+        ? window.__amvNowPlaying.getQueue()
+        : { tracks: [], index: 0 };
+      const tracks = q.tracks || [];
+      const idx = q.index || 0;
+      const cur = tracks[idx];
+      for (const row of listEl.querySelectorAll('.npQRow')) {
+        const i = parseInt(row.dataset.i, 10);
+        const t = tracks[i] || row._track;
+        if (!t || explicitCoverUrl(t)) continue;
+        if (i !== idx && !(cur && sameAlbum(t, cur))) continue;
+        const thumb = row.querySelector('.npQThumb');
+        if (thumb) paintThumb(thumb, live);
+      }
+    }
+
+    let liveThumbRaf = 0;
+    function scheduleLiveThumbRefresh() {
+      if (liveThumbRaf) return;
+      liveThumbRaf = requestAnimationFrame(() => {
+        liveThumbRaf = 0;
+        try { refreshLiveThumbs(); } catch (e) {}
+      });
+    }
+
+    function observeLiveArt() {
+      if (typeof MutationObserver !== 'function') return;
+      const mo = new MutationObserver(scheduleLiveThumbRefresh);
+      for (const id of ['art', 'coverArt']) {
+        const el = document.getElementById(id);
+        if (el) mo.observe(el, { attributes: true, attributeFilter: ['src', 'style'] });
+      }
+      try {
+        if (window.fb2k && typeof window.fb2k.on === 'function') {
+          window.fb2k.on('playback:trackChanged', scheduleLiveThumbRefresh);
+        }
+      } catch (e) {}
     }
 
     if (toggleBtn && panel) toggleBtn.addEventListener('click', toggleQueue);
@@ -213,8 +394,10 @@
       window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
       window.__amvBus.on('sync:status', paintAll);
       window.__amvBus.on('sync:complete', paintAll);
+      window.__amvBus.on('playback:trackChanged', scheduleLiveThumbRefresh);
     }
     document.addEventListener('amv-lang-change', render);
+    observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));
     if (window.__amvNowPlaying) {
