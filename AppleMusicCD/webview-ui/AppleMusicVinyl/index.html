@@ -13172,8 +13172,22 @@ if __name__ == '__main__':
   // NB-64 hotfix: stream proxy (127.0.0.1) + progressive /tmp/amv-buffer-cache buffer are DISABLED.
   // Archive.org plays its direct https://archive.org/download/... URL; Downcode/G-Drive plays the
   // fully downloaded file in the Downcode cache. Set to true to re-enable the buffer/proxy.
-  const AMV_STREAM_BUFFER_ENABLED = false;
-  function amvStreamBufferOn() { return AMV_STREAM_BUFFER_ENABLED !== false; }
+  // NB-65: three independent switches.
+  //  - AMV_STREAM_PROXY_ENABLED: local HTTP stream proxy 127.0.0.1:4382x (stays OFF).
+  //  - AMV_PREFETCH_CACHE_ENABLED: background prefetch of upcoming Archive.org tracks into /tmp/amv-buffer-cache
+  //    (complete, verified files only; foobar2000 plays direct https URLs or verified local cache files).
+  //  - AMV_PROGRESSIVE_QUALITY_UPGRADE_ENABLED: start on the lighter MP3 variant, download the HQ FLAC/WAV in the
+  //    background and hot-swap at the current position once the HQ file is verified on disk.
+  const AMV_STREAM_PROXY_ENABLED = false;
+  const AMV_PREFETCH_CACHE_ENABLED = true;
+  const AMV_PROGRESSIVE_QUALITY_UPGRADE_ENABLED = true;
+  const AMV_STREAM_BUFFER_ENABLED = AMV_STREAM_PROXY_ENABLED;   // legacy alias: proxy only
+  function amvStreamBufferOn() { return AMV_STREAM_PROXY_ENABLED === true; }
+  function amvStreamProxyOn() { return AMV_STREAM_PROXY_ENABLED === true; }
+  function amvPrefetchOn() { return AMV_PREFETCH_CACHE_ENABLED === true; }
+  function amvUpgradeOn() { return AMV_PROGRESSIVE_QUALITY_UPGRADE_ENABLED === true; }
+  // Local cache files may be used/produced when prefetch or the quality upgrade is enabled.
+  function amvCacheOn() { return amvPrefetchOn() || amvUpgradeOn(); }
   // Map a proxy stream URL / buffer-cache path back to something playable without the buffer.
   function amvDirectFallbackPath(pth) {
     const s = String(pth || '');
@@ -13300,7 +13314,7 @@ if __name__ == '__main__':
     return base;
   }
   async function strWriteProxyScript() {
-    if (!amvStreamBufferOn()) return false;
+    if (!amvStreamProxyOn()) return false;
     if (typeof STREAM_PROXY_B64 !== 'string' || !STREAM_PROXY_B64) return false;
     try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
     try {
@@ -13335,7 +13349,7 @@ if __name__ == '__main__':
     } catch (e) {}
   }
   async function strEnsureProxy() {
-    if (!amvStreamBufferOn()) return false;
+    if (!amvStreamProxyOn()) return false;
     if (strProxy.ready === true) {
       if (await strHealth(strProxy.port, strProxy.token)) return true;
       strProxy.ready = null;   // proxy died or was replaced: start again
@@ -13448,7 +13462,7 @@ if __name__ == '__main__':
     }, 400);
   }
   async function strOpenStream(desc, origUrl, meta, reqId) {
-    if (!amvStreamBufferOn()) return null;
+    if (!amvStreamProxyOn()) return null;
     const ext = bufExtOf(origUrl);
     const id = bufHash(origUrl + '|' + (desc.cachePath || '')).slice(0, 16);
     const reg = Object.assign({}, desc, {
@@ -13749,12 +13763,139 @@ if __name__ == '__main__':
   }
   function bufAlbumViewLeave() { bufAlbumViewKey = ''; }
 
+  // ---- NB-65: corrupted-file guard -------------------------------------------------------
+  // A cache file is only "ready" when it is a complete download with valid audio magic bytes.
+  // Old broken files (HTML quota/error pages, partial proxy chunks stored as .flac, MP3 bytes
+  // under a .flac name, truncated downloads) are rejected and deleted automatically.
+  // argv: <file> [expectedSize] [resultFile]; prints ok | bad-<reason> | missing
+  const BUF_VALIDATE_PY = [
+    'import sys, os',
+    'p = sys.argv[1]',
+    'res = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else ""',
+    'exp = 0',
+    'try:',
+    '    exp = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else 0',
+    'except Exception:',
+    '    exp = 0',
+    'def done(msg):',
+    '    if res:',
+    '        try:',
+    '            w = open(res, "w")',
+    '            w.write(msg)',
+    '            w.close()',
+    '        except Exception:',
+    '            pass',
+    '    sys.stdout.write(msg)',
+    'try:',
+    '    sz = os.path.getsize(p)',
+    '    f = open(p, "rb")',
+    '    b = f.read(512)',
+    '    f.close()',
+    'except Exception:',
+    '    done("missing")',
+    '    sys.exit(0)',
+    'def verdict():',
+    '    if sz < 4096:',
+    '        return "bad-small"',
+    '    if exp > 0 and sz != exp:',
+    '        return "bad-size"',
+    '    try:',
+    '        want = int(open(p + ".len", "r").read().strip() or "0")',
+    '    except Exception:',
+    '        want = 0',
+    '    if want > 0 and sz != want:',
+    '        return "bad-truncated"',
+    '    h = b',
+    '    if h[:3] == b"\\xef\\xbb\\xbf":',
+    '        h = h[3:]',
+    '    h = h.lstrip()',
+    '    if h[:1] in (b"<", b"{", b"["):',
+    '        return "bad-html"',
+    '    if b"<html" in b.lower() or b"<!doctype" in b.lower():',
+    '        return "bad-html"',
+    '    ext = os.path.splitext(p)[1].lower().lstrip(".")',
+    '    def mp3(x):',
+    '        if x[:3] == b"ID3":',
+    '            return True',
+    '        return len(x) >= 2 and x[0] == 0xFF and (x[1] & 0xE0) == 0xE0 and (x[1] & 0x06) != 0',
+    '    def flac(x):',
+    '        return x[:4] == b"fLaC"',
+    '    def wav(x):',
+    '        return x[:4] in (b"RIFF", b"RF64") and x[8:12] == b"WAVE"',
+    '    def ogg(x):',
+    '        return x[:4] == b"OggS"',
+    '    def mp4(x):',
+    '        return len(x) >= 8 and x[4:8] == b"ftyp"',
+    '    def aac(x):',
+    '        return len(x) >= 2 and x[0] == 0xFF and (x[1] & 0xF6) == 0xF0',
+    '    def aiff(x):',
+    '        return x[:4] == b"FORM" and x[8:12] in (b"AIFF", b"AIFC")',
+    '    def ape(x):',
+    '        return x[:4] in (b"MAC ", b"wvpk")',
+    '    if ext == "flac":',
+    '        ok = flac(b)',
+    '    elif ext in ("wav", "wave"):',
+    '        ok = wav(b)',
+    '    elif ext == "mp3":',
+    '        ok = mp3(b)',
+    '    elif ext in ("ogg", "oga", "opus"):',
+    '        ok = ogg(b)',
+    '    elif ext in ("m4a", "mp4"):',
+    '        ok = mp4(b)',
+    '    elif ext == "aac":',
+    '        ok = aac(b) or mp3(b)',
+    '    elif ext in ("aif", "aiff"):',
+    '        ok = aiff(b)',
+    '    else:',
+    '        ok = flac(b) or wav(b) or mp3(b) or ogg(b) or mp4(b) or aac(b) or aiff(b) or ape(b)',
+    '    return "ok" if ok else "bad-magic"',
+    'done(verdict())',
+  ].join('\n');
+  const BUF_MIN_AUDIO_BYTES = 4096;
+  const bufValidCache = new Map();   // norm path -> { size, modified, ok }
+  // true = valid audio; false = missing/corrupt (corrupt files are deleted when deleteBad)
+  async function bufValidateFile(path, expectedSize, deleteBad) {
+    const p = bufNormPath(path);
+    if (!p) return false;
+    let gi = null;
+    try { gi = await call('file.getInfo', { path: p }); } catch (e) { gi = null; }
+    if (!(gi && gi.exists && gi.isFile !== false)) { bufValidCache.delete(p); return false; }
+    const size = Number(gi.size) || 0;
+    const modified = Number(gi.modified) || 0;
+    const exp = Number(expectedSize) > 0 ? Math.floor(Number(expectedSize)) : 0;
+    const hit = bufValidCache.get(p);
+    if (!exp && hit && hit.size === size && hit.modified === modified) return hit.ok;
+    let ok = null;
+    if (size < BUF_MIN_AUDIO_BYTES) ok = false;
+    else {
+      const res = p + '.chk';
+      try {
+        const py = await pyExecutableAsync();
+        await call('shell.spawn', { executable: py, args: ['-S', '-c', BUF_VALIDATE_PY, p, exp ? String(exp) : '', res], waitForExitMs: 8000 });
+      } catch (e) {}
+      let txt = '';
+      try { const rr = await call('file.read', { path: res }); txt = rr && typeof rr.content === 'string' ? rr.content.trim() : ''; } catch (e) { txt = ''; }
+      try { await call('file.delete', { path: res, moveToTrash: false }); } catch (e) {}
+      if (txt === 'ok') ok = true;
+      else if (txt.indexOf('bad') === 0 || txt === 'missing') ok = false;
+      else ok = null;   // validator could not run: not ready, but do not delete
+    }
+    if (ok === false && deleteBad !== false) {
+      try { await call('file.delete', { path: p, moveToTrash: false }); } catch (e) {}
+      try { await call('file.delete', { path: p + '.len', moveToTrash: false }); } catch (e) {}
+      bufReady.delete(bufBase(p));
+      bufValidCache.delete(p);
+      return false;
+    }
+    if (ok !== null && !exp) bufValidCache.set(p, { size, modified, ok });
+    return ok === true;
+  }
+  // Existing cache file is complete + valid audio (corrupt files are deleted).
   async function bufFileOk(path) {
-    const r = await call('file.getInfo', { path });
-    return !!(r && r.exists && r.isFile && r.size > 0);
+    return (await bufValidateFile(path, 0, true)) === true;
   }
   async function bufIsReady(url) {
-    if (!amvStreamBufferOn()) return false;
+    if (!amvCacheOn()) return false;
     if (!isRemotePath(url) || isBufPath(url)) return false;
     const cp = bufCachePathFor(url);
     const ok = await bufFileOk(cp);
@@ -13779,24 +13920,66 @@ if __name__ == '__main__':
     iaTagEnrichFromBuffer(url, cachePath, meta);
   }
 
-  const BUF_SCRIPT = [
-    'dir="$1"; name="$2"; url="$3"; tok="$4"',
-    'mkdir -p "$dir" || exit 0',
-    'out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"',
-    'if [ -s "$out" ]; then exit 0; fi',
-    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then rm -f "$part"; exit 0; fi',
-    'rm -f "$part"',
-    '/usr/bin/curl -L --fail --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -o "$part" "$url" &',
-    'cpid=$!',
-    'echo "$tok $cpid" > "$pidf"',
-    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then kill "$cpid" 2>/dev/null; fi',
-    'wait "$cpid"',
-    'code=$?',
-    'rm -f "$pidf"',
-    'ok=1',
-    'if [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; then ok=0; fi',
-    'if [ "$code" -eq 0 ] && [ "$ok" -eq 1 ] && [ -s "$part" ]; then mv -f "$part" "$out"; else rm -f "$part"; fi',
-  ].join('\n');
+  // NB-65: download into a per-job ".part", verify curl success + HTTP 2xx + Content-Length + audio magic bytes,
+  // and only then atomically rename to the final cache name. Invalid existing files are replaced.
+  const BUF_SCRIPT = String.raw`
+vld="$6"
+dir="$1"; name="$2"; url="$3"; tok="$4"; exp="$5"
+mkdir -p "$dir" || exit 0
+out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"; hdr="$dir/$name.$tok.hdr"
+aborted() { [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; }
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
+# 0 = valid audio, 1 = invalid, 2 = validator unavailable
+check() {
+  [ -n "$PY" ] || return 2
+  r=$("$PY" -S -c "$vld" "$1" "$2" 2>/dev/null)
+  case "$r" in ok) return 0;; bad*|missing) return 1;; esac
+  return 2
+}
+if [ -s "$out" ]; then
+  check "$out" ""
+  case $? in 0) exit 0;; 1) rm -f "$out" "$out.len";; *) exit 0;; esac
+fi
+if aborted; then exit 0; fi
+rm -f "$part" "$hdr"
+CURL=/usr/bin/curl; [ -x "$CURL" ] || CURL=curl
+"$CURL" -fL --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -D "$hdr" -o "$part" -w "%{http_code}" "$url" > "$hdr.code" 2>/dev/null &
+cpid=$!
+echo "$tok $cpid" > "$pidf"
+if aborted; then kill "$cpid" 2>/dev/null; fi
+wait "$cpid"
+code=$?
+rm -f "$pidf"
+http=$(tr -dc "0-9" < "$hdr.code" 2>/dev/null)
+rm -f "$hdr.code"
+ok=1
+if aborted; then ok=0; fi
+case "$http" in 2??) ;; *) ok=0;; esac
+# Content-Length of the final response (after redirects), ignored when the body is encoded
+clen=""
+if [ -f "$hdr" ]; then
+  clen=$(tr -d '\r' < "$hdr" | awk 'tolower($1) == "content-length:" { v = $2 } tolower($1) == "content-encoding:" || tolower($1) == "transfer-encoding:" { enc = 1 } /^HTTP\// { v = ""; enc = 0 } END { if (!enc) print v }')
+fi
+rm -f "$hdr"
+sz=0; [ -f "$part" ] && sz=$(wc -c < "$part" | tr -d ' \t')
+case "$clen" in ""|*[!0-9]*) clen="";; esac
+if [ -n "$clen" ] && [ "$clen" -gt 0 ] && [ "$sz" != "$clen" ]; then ok=0; fi
+case "$exp" in ""|*[!0-9]*) exp="";; esac
+if [ -n "$exp" ] && [ "$exp" -gt 0 ] && [ -z "$clen" ] && [ "$sz" != "$exp" ]; then ok=0; fi
+if [ "$code" -eq 0 ] && [ "$ok" -eq 1 ]; then
+  check "$part" ""
+  [ $? -eq 0 ] || ok=0
+else
+  ok=0
+fi
+if [ "$ok" -eq 1 ] && ! aborted; then
+  if [ -n "$clen" ] && [ "$clen" -gt 0 ]; then echo "$clen" > "$out.len.tmp" && mv -f "$out.len.tmp" "$out.len"; else rm -f "$out.len"; fi
+  mv -f "$part" "$out"
+else
+  rm -f "$part"
+fi
+exit 0
+`;
   const BUF_KILL_SCRIPT = [
     'dir="$1"; name="$2"; tok="$3"',
     'out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"',
@@ -13949,11 +14132,35 @@ if __name__ == '__main__':
 
   async function bufOnTrackChanged(newPath) {
     if (!newPath) return;
+    // NB-65: a track that started outside aqPlayIndex (playlist auto-advance, double click on a row)
+    // on a lighter variant still gets the background HQ upgrade + hot-swap.
+    if (!amvStreamProxyOn() && amvUpgradeOn()) {
+      try {
+        const nu = getOriginalUrl(newPath);
+        if (isRemotePath(nu) && !(upg && upg.targetUrl && iaSameTrackGroup(nu, upg))) {
+          const pl = typeof iaQualityPlan === 'function' ? iaQualityPlan(nu) : null;
+          if (pl && pl.target && pl.low && iaKey(nu) !== iaKey(pl.target.url)) {
+            upg = { targetUrl: pl.target.url, lowUrl: nu, state: 'waiting', at: Date.now() };
+            paintUpgBadge();
+          } else if (upg && upg.state === 'waiting' && pl && pl.target && iaKey(nu) === iaKey(pl.target.url) && isBufPath(newPath)) {
+            upg = null; paintUpgBadge();
+          }
+        }
+      } catch (e) {}
+    }
     const newUrl = getOriginalUrl(newPath);
     if (!isRemotePath(newUrl)) { bufTrackSwitchPreempt(); return; }
     // the upgrade flow already owns the priority job for this track (also ignore low -> FLAC handoff)
     if (upg && upg.targetUrl) {
-      try { if (iaSameTrackGroup(newUrl, upg)) return; } catch (e) {}
+      let same = false;
+      try { same = iaSameTrackGroup(newUrl, upg); } catch (e) { same = false; }
+      if (same) {
+        // make sure the HQ download is running for this upgrade
+        if (!amvStreamProxyOn() && upg.state === 'waiting' && !(await bufIsReady(upg.targetUrl)) && bufPriorityKey !== iaKey(upg.targetUrl)) {
+          try { bufSetPriority(upg.targetUrl); } catch (e) {}
+        }
+        return;
+      }
     }
     bufTrackSwitchPreempt();
     const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(newUrl) : null;
@@ -14178,7 +14385,7 @@ if __name__ == '__main__':
   }
 
   function bufBrowseAlbum(it) {
-    if (!amvStreamBufferOn()) return;
+    if (!amvPrefetchOn()) return;
     const tracks = it && Array.isArray(it.tracks) ? it.tracks : [];
     const aid = String((it && (it.id || it.key || it.identifier)) || '');
     const aidKey = bufNormAlbumKey(aid);
@@ -14253,7 +14460,11 @@ if __name__ == '__main__':
   }
 
   function bufPump() {
-    if (!amvStreamBufferOn()) { bufQueued.length = 0; return; }
+    if (!amvCacheOn()) { bufQueued.length = 0; return; }
+    if (!amvPrefetchOn()) {
+      // prefetch off: only the playing track's HQ upgrade download may run
+      for (let i = bufQueued.length - 1; i >= 0; i--) if (!(bufQueued[i].lane === 'priority' || bufQueued[i].priority)) bufQueued.splice(i, 1);
+    }
     if (bufForegroundActive()) { bufPaintIndicators(); return; }
     if (bufPriorityKey) {
       const k = bufPriorityKey;
@@ -14283,7 +14494,8 @@ if __name__ == '__main__':
     bufPaintIndicators();
   }
   async function bufStart(job) {
-    if (!amvStreamBufferOn()) return;
+    if (!amvCacheOn()) return;
+    if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return;
     if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
     const key = job.key;
     const cp = bufCachePathFor(job.url);
@@ -14318,7 +14530,7 @@ if __name__ == '__main__':
     if (!bufIsLive(entry)) return;
     let sp = null;
     try {
-      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token] });
+      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
       sp = await entry.spawnPromise;
     } catch (e) { sp = null; }
     if (entry.aborted || !bufIsLive(entry)) {
@@ -14383,6 +14595,16 @@ if __name__ == '__main__':
       setTimeout(poll, 1200);
     };
     setTimeout(poll, 1000);
+  }
+
+  function bufExpectedSizeFor(url, meta) {
+    const m = Number(meta && meta.size) || 0;
+    if (m > 0) return Math.floor(m);
+    try {
+      const list = typeof iaVariantsOf === 'function' ? iaVariantsOf(url) : null;
+      if (list) { const v = list.find((x) => x && iaKey(x.url) === iaKey(url)); const n = v ? (parseInt(v.size, 10) || 0) : 0; if (n > 0) return n; }
+    } catch (e) {}
+    return 0;
   }
 
   function bufMetaForUrl(url, hint) {
@@ -14469,7 +14691,7 @@ if __name__ == '__main__':
   }
   let bufWinTimer = 0;
   function scheduleBufWindow(delay) {
-    if (!amvStreamBufferOn()) return;
+    if (!amvPrefetchOn()) return;
     if (bufWinTimer) clearTimeout(bufWinTimer);
     bufWinTimer = setTimeout(() => { bufWinTimer = 0; bufUpdateWindow().catch(() => {}); }, delay || 400);
   }
@@ -14792,7 +15014,7 @@ if __name__ == '__main__':
   }
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');
-    if (!amvStreamBufferOn()) { if (b) b.remove(); return; }
+    if (!amvCacheOn()) { if (b) b.remove(); return; }
     const curRaw = track && state !== 'stopped' ? String(track.absolutePath || track.path || '') : '';
     const u = getOriginalUrl(curRaw);
     if (!curRaw || !isRemotePath(u)) { if (b) b.remove(); return; }
@@ -14812,7 +15034,11 @@ if __name__ == '__main__':
       else if (isTarget && iaQuality === 'high') { b.textContent = '⚡ ' + iaFmtLabel({ name: ou.split('?')[0], format: '' }); b.title = T('buf.highTitle'); }
       else { b.textContent = '⚡ BUFFERED'; b.title = T('buf.localTitle'); }
     }
-    else if (typeof isStrPath === 'function' && isStrPath(curRaw)) { b.textContent = '⚡ STREAM'; b.title = T('buf.streamTitle'); }
+    else if (typeof isStrPath === 'function' && isStrPath(curRaw)) {
+      // stream proxy disabled: never show the STREAM badge
+      if (amvStreamProxyOn()) { b.textContent = '⚡ STREAM'; b.title = T('buf.streamTitle'); }
+      else { b.textContent = 'BUFFER ' + ready + '/' + total; b.title = T('buf.preCountTitle', { ready: ready, total: total }); }
+    }
     else { b.textContent = 'BUFFER ' + ready + '/' + total; b.title = T('buf.preCountTitle', { ready: ready, total: total }); }
     const first = badgesEl.firstChild;
     if (b.parentNode !== badgesEl) badgesEl.insertBefore(b, first);
@@ -15616,7 +15842,7 @@ except Exception:
 
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
-    if (!amvStreamBufferOn()) return Promise.resolve(null);
+    if (!amvCacheOn()) return Promise.resolve(null);
     const k = iaKey(url);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
@@ -15646,7 +15872,7 @@ except Exception:
       if (!bufIsLive(entry)) return null;
       let sp = null;
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token] });
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
         sp = await entry.spawnPromise;
       } catch (e) { sp = null; }
       if (!bufIsLive(entry)) return null;
@@ -15747,7 +15973,42 @@ except Exception:
     const first = q.items[0] || {};
     return 'aq:' + String(first.identifier || q.name || '') + ':' + q.items.length;
   }
+  // NB-65: best playable path for an Archive.org queue item without the stream proxy:
+  // verified HQ cache file -> verified fast-start (MP3) cache file -> direct https fast-start URL.
+  async function aqBestPathNoProxy(url) {
+    let plan = null;
+    try { plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(url) : null; } catch (e) { plan = null; }
+    const target = plan && plan.target && plan.target.url ? plan.target.url : url;
+    if (amvCacheOn()) {
+      try { if (await bufIsReady(target)) return bufNormPath(bufCachePathFor(target)); } catch (e) {}
+    }
+    let start = target;
+    try { const fast = typeof bufFastStartVariant === 'function' ? bufFastStartVariant(url) : null; if (fast && fast.url) start = fast.url; } catch (e) {}
+    if (amvCacheOn() && iaKey(start) !== iaKey(target)) {
+      try { if (await bufIsReady(start)) return bufNormPath(bufCachePathFor(start)); } catch (e) {}
+    }
+    if (!amvUpgradeOn() && iaKey(start) !== iaKey(url)) start = url;
+    return start;
+  }
   async function aqResolveItemPath(item, reqId, overridePath) {
+    if (!amvStreamProxyOn()) {
+      if (item && item.local) return bufNormPath(item.local);
+      if (overridePath) {
+        const ov = String(overridePath);
+        if (isBufPath(ov)) {
+          // a cached file is only handed to foobar2000 when it is verified; otherwise its original URL
+          if (amvCacheOn() && await bufFileOk(bufNormPath(ov))) return bufNormPath(ov);
+          return amvDirectFallbackPath(ov);
+        }
+        if (isStrPath(ov)) return amvDirectFallbackPath(ov);
+        return ov;
+      }
+      if (!item || !item.url) return '';
+      if (!amvCacheOn()) return amvDirectFallbackPath(item.url);
+      const u = amvDirectFallbackPath(item.url);
+      if (!u || !/^https?:\/\//i.test(u)) return u;
+      return await aqBestPathNoProxy(u);
+    }
     if (!amvStreamBufferOn()) {
       if (item && item.local) return bufNormPath(item.local);
       const d = amvDirectFallbackPath(overridePath || (item && item.url) || '');
@@ -15830,7 +16091,65 @@ except Exception:
         return nowPlayingActivate(aqAlbumSig(q), paths, index);
       }
       let url = item.url;
-      if (!amvStreamBufferOn()) {
+      if (!amvStreamProxyOn() && amvCacheOn() && /^https?:\/\//i.test(amvDirectFallbackPath(url) || '')) {
+        // NB-65: progressive quality without the stream proxy.
+        //  1. HQ target verified on disk -> play the local HQ file now
+        //  2. fast-start (MP3) variant verified on disk -> play it now, upgrade to HQ in the background
+        //  3. otherwise -> play the direct https fast-start URL immediately (never 127.0.0.1),
+        //     download the HQ target in the background and hot-swap when it is verified on disk
+        //  + prefetch upcoming tracks of the album (scheduleBufWindow)
+        url = amvDirectFallbackPath(url);
+        miniHide();
+        aqHideLoading();
+        aqMarkRow(item.url, false);
+        if (!archiveMetaFor(url)) {
+          archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
+          saveArchiveMeta();
+        }
+        const nplan = await aqPlanStart(url);
+        if (reqId !== playRequestId) return true;
+        const target = nplan.target || url;
+        let startUrl = nplan.url || url;
+        if (!amvUpgradeOn() && iaKey(startUrl) !== iaKey(url)) startUrl = url;
+        let playPath = '';
+        let playingLow = false;
+        if (nplan.cached && await bufIsReady(nplan.url)) {
+          playPath = bufNormPath(bufCachePathFor(nplan.url));
+          playingLow = iaKey(nplan.url) !== iaKey(target);
+          bufRemember(nplan.url, playPath, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
+        } else {
+          if (iaKey(startUrl) !== iaKey(target) && await bufIsReady(startUrl)) {
+            playPath = bufNormPath(bufCachePathFor(startUrl));
+            bufRemember(startUrl, playPath, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration });
+          } else {
+            playPath = startUrl;
+          }
+          playingLow = iaKey(startUrl) !== iaKey(target);
+        }
+        if (reqId !== playRequestId) return true;
+        if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
+        const nov = {};
+        nov[index] = playPath;
+        const npaths = await aqBuildNowPlayingPaths(q, reqId, nov);
+        if (reqId !== playRequestId) return true;
+        if (!npaths[index] || (isBufPath(npaths[index]) && !(await bufFileOk(bufNormPath(npaths[index]))))) npaths[index] = playPath;
+        if (isStrPath(npaths[index])) npaths[index] = amvDirectFallbackPath(npaths[index]) || playPath;
+        const nok = await nowPlayingActivate(aqAlbumSig(q), npaths, index);
+        if (reqId !== playRequestId) return true;
+        if (!nok) { showToast(T('buf.playFail'), { ms: 3000 }); return true; }
+        upg = null;
+        if (playingLow && amvUpgradeOn()) {
+          upg = { targetUrl: target, lowUrl: startUrl, state: 'waiting', at: Date.now() };
+          upgStartPriorityDownload(target);
+        } else if (!playingLow && amvPrefetchOn() && !(await bufIsReady(target))) {
+          // already on the target quality streamed directly: cache the verified HQ file for later plays
+          upgStartPriorityDownload(target);
+        }
+        paintUpgBadge();
+        if (amvPrefetchOn()) scheduleBufWindow(300);
+        return true;
+      }
+      if (!amvStreamProxyOn()) {
         url = amvDirectFallbackPath(url);
         miniHide();
         aqHideLoading();
@@ -15995,7 +16314,27 @@ except Exception:
       return !!(list && list.some((v) => iaKey(v.url) === iaKey(u)));
     }
     const it = activeArchiveQueue.items[activeArchiveQueue.index];
-    return !!(it && it.local && bufNormPath(it.local).replace(/\|subsong:\d+$/, '') === bufNormPath(cur).replace(/^file:\/\//, ''));
+    if (it && it.local && bufNormPath(it.local).replace(/\|subsong:\d+$/, '') === bufNormPath(cur).replace(/^file:\/\//, '')) return true;
+    // NB-65: a direct https Archive.org URL (fast-start variant) of the queue counts as the active queue,
+    // so next/previous and end-of-track advance go through aqPlayIndex (upgrade + prefetch).
+    if (!amvStreamProxyOn() && amvCacheOn() && /^https?:\/\//i.test(cur) && !isStrPath(cur)) {
+      const k = iaKey(cur);
+      for (let i = 0; i < activeArchiveQueue.items.length; i++) {
+        const q = activeArchiveQueue.items[i];
+        if (!q || q.local || !q.url) continue;
+        let hit = iaKey(q.url) === k;
+        if (!hit) { const list = iaVariantsOf(q.url); hit = !!(list && list.some((v) => iaKey(v.url) === k)); }
+        if (hit) { if (i !== activeArchiveQueue.index && !aqIndexIsCurrent(k)) activeArchiveQueue.index = i; return true; }
+      }
+    }
+    return false;
+  }
+  function aqIndexIsCurrent(k) {
+    const it = activeArchiveQueue && activeArchiveQueue.items[activeArchiveQueue.index];
+    if (!it || !it.url) return false;
+    if (iaKey(it.url) === k) return true;
+    const list = iaVariantsOf(it.url);
+    return !!(list && list.some((v) => iaKey(v.url) === k));
   }
 
   async function aqStep(dir) {
@@ -16300,6 +16639,7 @@ except Exception:
   window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl, swap: () => ({ active: swapCtl.active, phase: swapCtl.phase, armHold: swapCtl.armHold, spinHold: swapCtl.spinHold, expect: swapCtl.expectPath }), arm: () => armAngle, album: () => albumTrackPos(), mounted: () => mountedAlbumKey };
 
   window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
+  window.__amvNb65 = { flags: () => ({ proxy: AMV_STREAM_PROXY_ENABLED, prefetch: AMV_PREFETCH_CACHE_ENABLED, upgrade: AMV_PROGRESSIVE_QUALITY_UPGRADE_ENABLED }), ready: (u) => bufIsReady(u), fileOk: (p) => bufFileOk(p), cachePathFor: (u) => bufCachePathFor(u), register: (it) => iaRegisterVariants(it), setQueue: (items, i, n) => aqSetQueue(items, i, n), openStream: (u) => strOpenStream({ sourceType: 'http', url: u }, u, {}, 0), ensureProxy: () => strEnsureProxy(), plan: (u) => aqPlanStart(u), resolve: (it, ov) => aqResolveItemPath(it, 0, ov), dcResolve: (a, t, ov) => dcResolveTrackPath(a, t, 0, ov), priority: () => bufPriorityKey, browse: (it) => bufBrowseAlbum(it) };
   window.__amvNowPlaying = {
     name: NOW_PLAYING_PL_NAME,
     loaded: () => nowPlayingLoaded,
