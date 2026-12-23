@@ -33,6 +33,9 @@ for (const s of [
   'sync:error',
   'window.__amvSyncStatus',
   'AMVBus.on(\'sync:status\'',
+  'function plCurrentPlaybackAliases',
+  'function plPlayingFollowKey',
+  'function plRowMatchesActiveQueueUrl',
 ]) {
   check(html.includes(s), 'static: ' + s);
 }

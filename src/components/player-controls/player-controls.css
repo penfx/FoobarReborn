@@ -481,7 +481,8 @@
   .plRow .ar { font-size: 11.5px; color: rgba(255,255,255,.60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   .plRow.playing .ar { color: rgba(255,255,255,.82); }
   .plRow .br { width: 66px; flex: none; text-align: right; font-size: 11px; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .plRow .iaFmt { width: 54px; flex: none; font-size: 10px; padding: 2px 5px; text-align: center; }
+  .plRow .iaFmt { width: 54px; flex: none; font-size: 10px; padding: 2px 5px; text-align: center; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+  .plRow .iaFmt.buf-loading .iaFmtLbl { font-size: 10px; font-weight: 700; letter-spacing: -0.02em; }
   .plRow .br.hasBufFmt { display: none; }
   .plRow .ln { width: 42px; flex: none; text-align: right; font-size: 11.5px; color: rgba(255,255,255,.66); font-variant-numeric: tabular-nums; }
   #plEmpty {
