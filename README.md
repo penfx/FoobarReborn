@@ -42,6 +42,7 @@ irm https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1 | iex
 - Kéo-thả file/thư mục từ Finder vào playlist; xoá bài trong playlist.
 - **♥ Yêu thích** trong dropdown playlist, đồng bộ playlist `Yêu thích`.
 - **Playlist tùy chỉnh**: tạo, đổi tên, xóa playlist trong dropdown playlist; nút **+** “Thêm vào playlist” ở bài đang phát, danh sách bài, Archive.org và Downcode & G-Drive (từng bài hoặc cả album), có thể tạo playlist mới ngay trong bảng chọn.
+- **Ghim playlist**: bấm biểu tượng ghim trên playlist trong dropdown để hiện nhanh ngay cạnh **Yêu thích** trên thanh lọc, theo thứ tự ghim; tên và số bài tự cập nhật, bỏ ghim hoặc xóa playlist sẽ tự ẩn.
 - **Hẹn giờ tắt nhạc** 15 phút, 30 phút, 1/3/5/6 giờ hoặc tuỳ ý.
 - Nhớ tab, album, hàng đợi, bài đang nghe và vị trí khi mở lại.
 - **Tự động cập nhật OTA**: cài 1 lần duy nhất, tự kiểm tra & tải bản mới từ GitHub (bản mới được áp dụng khi bấm Tải lại hoặc ở lần mở foobar2000 tiếp theo).
