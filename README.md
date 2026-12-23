@@ -33,7 +33,7 @@ irm https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1 | iex
 - Thanh tua và thời gian đã phát / còn lại.
 - Lời bài hát đồng bộ, tự tìm trên **LRCLIB**, lưu `.lrc`.
 - **Archive.org**: tìm nhạc, dán link, phát trực tuyến, chọn chất lượng Lossless / Cao / Nhẹ.
-- Phát mượt từ bộ đệm trên máy, tự đệm trước tối đa 5 bài song song, tự chuyển sang lossless khi tải xong.
+- Phát mượt từ bộ đệm trên máy (progressive stream qua proxy Python cục bộ — nghe được sau ~1–2 giây, không cần tải full trước), tự đệm trước tối đa 5 bài song song, tự chuyển sang lossless khi tải xong.
 - Tải bài Archive.org về máy.
 - **Downcode & G-Drive**: nhập mã downcode.org hoặc dán trực tiếp link Google Drive / transfer.it / archive.org; đọc danh sách bài trong file `.zip` lớn trên Drive mà không cần tải hết cả file, hỗ trợ thư mục Drive công khai, nghe và tải từng bài về máy (`~/Music/Downcode/<Album>/`).
 - **Lịch sử**: mục **Lịch sử** nằm trong tab **Archive.org** (Tìm kiếm | Lịch sử) và **Downcode & G-Drive** (Tải mã & Link | Lịch sử), mỗi bên lưu riêng album/từ khóa đã mở; dòng đầu **tên album** (hoặc từ khóa), dòng dưới mã/link/identifier và số bài; bấm để mở lại, tìm/lọc, xóa từng mục hoặc xóa lịch sử của tab đó.
