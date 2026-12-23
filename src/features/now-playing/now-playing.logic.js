@@ -16,6 +16,12 @@
       if (window.__amvBus && typeof window.__amvBus.emit === 'function') window.__amvBus.emit(type, detail);
     }
 
+    function decodeLoose(v) {
+      let s = String(v == null ? '' : v);
+      if (!s || s.indexOf('%') < 0) return s;
+      try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { return s; }
+    }
+
     function normTrack(t) {
       if (!t) return null;
       if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t };
@@ -25,9 +31,9 @@
         path,
         url: t.url || (remote ? path : ''),
         local: t.local || (!remote && path ? path : ''),
-        title: t.title || '',
-        artist: t.artist || '',
-        album: t.album || '',
+        title: decodeLoose(t.title || ''),
+        artist: decodeLoose(t.artist || t.albumArtist || ''),
+        album: decodeLoose(t.album || ''),
         duration: t.duration || 0,
         size: t.size || 0,
         identifier: t.identifier || '',

@@ -1796,6 +1796,10 @@
     flex-direction: column;
     padding: 0;
     gap: 0;
+    height: 100%;
+    max-height: 100vh;
+    overflow: hidden;
+    box-sizing: border-box;
   }
   #app.amv-lib-mode #libShell {
     flex: 1 1 auto;
@@ -1845,14 +1849,22 @@
   }
   .libNavPlNew:hover { background: rgba(255, 255, 255, .16); }
   .libNavBtn {
-    display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+    display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
     border: 0; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer;
     background: transparent; color: rgba(255, 255, 255, .82); font: inherit; font-size: 13px; font-weight: 600;
-    transition: background .14s ease, color .14s ease;
+    transition: background .18s ease, color .18s ease, transform .18s ease;
   }
-  .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; }
-  .libNavBtn.on { background: rgba(var(--accent-rgb), .22); color: #fff; }
-  .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; }
+  .libNavBtn .libNavIco {
+    width: 18px; height: 18px; flex: none; opacity: .72; color: rgba(255, 255, 255, .88);
+    transition: opacity .18s ease, color .18s ease;
+  }
+  .libNavBtn .libNavLblTxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; transform: translateX(1px); }
+  .libNavBtn:hover .libNavIco { opacity: 1; }
+  .libNavBtn.on { background: rgba(var(--accent-rgb), .22); color: #fff; box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .25); }
+  .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
+  .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+  #libNav { position: relative; }
   #libMain {
     grid-area: main;
     min-width: 0;
@@ -1868,7 +1880,20 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    transition: opacity .22s ease, max-height .28s ease, padding .28s ease;
+    max-height: 200px;
+    overflow: hidden;
   }
+  #app.amv-lib-mode #libMain:has(#side.iaMode) #libTopBar,
+  #app.amv-lib-mode #libMain:has(#side.dcMode) #libTopBar {
+    display: none !important;
+  }
+  .libViewIcon.hasIco {
+    background: rgba(var(--accent-rgb), .18);
+    border-color: rgba(var(--accent-rgb), .35);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .libViewIcon.hasIco svg { width: 22px; height: 22px; opacity: .9; }
   .libGlobalSearchWrap { position: relative; }
   .libGlobalSearchWrap .mag {
     position: absolute; left: 12px; top: 50%; margin-top: -8px; width: 16px; height: 16px;
@@ -1921,13 +1946,34 @@
   #libPlayerBar {
     grid-area: player;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto auto;
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
     border-radius: 18px;
     min-height: 72px;
   }
+  .libBarChrome {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+    flex: none;
+    padding-left: 4px;
+  }
+  #app.amv-lib-mode #libPlayerBar #langSwitch,
+  #app.amv-lib-mode #libPlayerBar #amvVersion {
+    position: static !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    margin: 0;
+  }
+  #app.amv-lib-mode #libPlayerBar #langSwitch { height: 22px; min-height: 22px; }
+  #app.amv-lib-mode #libPlayerBar #amvVersion { font-size: 9px; }
   .libBarArtBtn {
     display: flex; align-items: center; gap: 6px; border: 0; padding: 0; cursor: pointer;
     background: transparent; color: inherit;
@@ -1953,9 +1999,33 @@
   .libBarTransport .ctl { width: 34px; height: 34px; }
   #libBarVolMount #volTrack { width: 80px; }
 
-  /* ==== Full-screen Now Playing Stage ==== */
+  /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
+  #app {
+    --amv-sheet-dur: 380ms;
+    --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    position: relative;
+    overflow: hidden;
+  }
+  /* Stage mode drops the library-mode height lock; without this #app grows past the
+     viewport (libShell content stacks) and the bottom of the stage gets clipped. */
+  #app.amv-stage-mode {
+    height: 100%;
+    max-height: 100vh;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  #libShell {
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease);
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+  #app.amv-stage-mode #libShell {
+    pointer-events: none;
+    transform: scale(0.975);
+    opacity: .48;
+  }
   #npShell {
-    display: none;
+    display: grid;
     position: absolute;
     inset: 0;
     z-index: 20;
@@ -1963,13 +2033,20 @@
     gap: 10px;
     padding: 12px;
     box-sizing: border-box;
-  }
-  #app.amv-stage-mode #libShell {
-    visibility: hidden;
+    /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
+    background: #141417;
+    transform: translate3d(0, 100%, 0);
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease);
+    will-change: transform;
     pointer-events: none;
+    visibility: visible;
   }
   #app.amv-stage-mode #npShell {
-    display: grid;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #libShell, #npShell, .npQueuePanel { transition: none !important; }
   }
   .npQueuePanel {
     display: flex;
@@ -1977,13 +2054,23 @@
     min-width: 0;
     border-radius: 20px;
     overflow: hidden;
-    transition: margin .22s ease, opacity .22s ease, transform .22s ease;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease);
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
   }
   .npQueuePanel:not(.open) {
-    margin-left: -300px;
+    transform: translate3d(-12px, 0, 0);
     opacity: 0;
     pointer-events: none;
+    width: 0;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    overflow: hidden;
+    visibility: hidden;
   }
+  #npShell:has(.npQueuePanel.open) { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+  #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 1fr); }
   .npQHead {
     display: flex;
     align-items: flex-start;
@@ -2023,24 +2110,44 @@
   }
   .npQRow {
     display: grid;
-    grid-template-columns: 28px 36px minmax(0, 1fr) auto auto;
-    gap: 8px;
+    grid-template-columns: 28px 36px minmax(0, 1fr) auto;
+    gap: 6px;
     align-items: center;
-    padding: 8px;
+    padding: 6px 8px;
     border-radius: 10px;
     cursor: pointer;
+    min-height: 44px;
   }
   .npQRow:hover { background: rgba(255, 255, 255, .08); }
   .npQRow.playing { background: rgba(var(--accent-rgb), .18); }
   .npQRow .npQThumb {
-    width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .12) center/cover;
+    width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .12) center/cover; flex: none;
   }
+  .npQRow .npQBody { min-width: 0; overflow: hidden; }
   .npQRow .npQTt { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); }
-  .npQRow .iaFmt { min-width: 52px; }
-  .npQRow .npQDel {
-    border: 0; background: transparent; color: rgba(255, 255, 255, .55); cursor: pointer; font-size: 16px;
+  .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQRow .npQTail {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: none;
+    min-width: 0;
   }
+  .npQRow .npQSyncPill { min-width: 0; max-width: 72px; flex: none; }
+  .npQRow .npQSyncPill[style*="display: none"],
+  .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
+  .npQRow .npQDur { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; flex: none; }
+  .npQRow .npQDel {
+    border: 0; background: transparent; color: rgba(255, 255, 255, .45); cursor: pointer; font-size: 18px;
+    width: 28px; height: 28px; border-radius: 8px; line-height: 1; flex: none; justify-self: end;
+    opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
+  }
+  .npQRow:hover .npQDel, .npQRow:focus-within .npQDel { opacity: 1; }
+  .npQRow .npQDel:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+  .npQRow .npQIdx .eq { display: none; }
+  .npQRow.playing .npQIdx .eq { display: inline-flex; }
+  .npQRow.playing .npQIdx .npQNum { display: none; }
   .npStageWrap {
     position: relative;
     min-width: 0;
@@ -2055,18 +2162,47 @@
     height: 100% !important;
     flex: none !important;
   }
-  .npCollapseBtn {
+  .npStageToolbar {
     position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 30;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    cursor: pointer;
-    font-size: 18px;
-    color: #fff;
+    top: 10px;
+    left: 10px;
+    z-index: 35;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 14px;
   }
+  .npToolbarBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 10px;
+    padding: 0 10px;
+    height: 36px;
+    min-width: 36px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(255, 255, 255, .10);
+    transition: background .14s ease, transform .14s ease;
+  }
+  .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
+  .npCollapseBtn { font-size: 17px; padding: 0; justify-content: center; }
+  .npQueueToggleBtn { position: relative; }
+  .npQueueToggleBtn[aria-expanded="false"] { background: rgba(var(--accent-rgb), .28); }
+  .npQueueIco { width: 18px; height: 18px; flex: none; }
+  .npQueueBadge {
+    min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+    border-radius: 999px; font-size: 10px; font-weight: 800; line-height: 18px; text-align: center;
+    background: rgba(var(--accent-rgb), .95); color: #fff;
+  }
+  .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
+  .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
+  @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
   @media (max-width: 960px) {
     #app.amv-lib-mode #libShell {
       grid-template-columns: 1fr;
@@ -2074,8 +2210,14 @@
     }
     #libNav { display: none; }
   }
-  /* ==== NB-74: bottom bar live sync + clearance for the VI/EN + version pill ==== */
-  #app.amv-lib-mode #libShell { padding-bottom: 34px; }
+  /* ==== NB-74/75: bottom bar clearance (lang now in nav footer in library mode) ==== */
+  #app.amv-lib-mode #libShell { padding-bottom: 10px; }
+  #app.amv-stage-mode .libBarChrome #langSwitch {
+    position: fixed; right: 90px; bottom: 8px; z-index: 60;
+  }
+  #app.amv-stage-mode .libBarChrome #amvVersion {
+    position: fixed; right: 10px; bottom: 8px; z-index: 60;
+  }
   .libBarThumb { position: relative; }
   .libBarThumb:not(.hasArt)::after {
     content: '\266B'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -2093,14 +2235,15 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-  /* Now Playing stage: collapse button and Vinyl/Square switch side by side */
-  #app.amv-stage-mode #artModeSwitch { left: 52px !important; top: 5px !important; }
-  #app.amv-stage-mode .npCollapseBtn { top: 0; left: 0; }
-
-  /* VI / EN + version pill: keep fully inside the viewport, above stage content edges */
-  #langSwitch, #amvVersion { z-index: 60; }
+  /* Now Playing stage: art mode switch clears the toolbar */
+  #app.amv-stage-mode #artModeSwitch { left: auto !important; right: 10px !important; top: 10px !important; }
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
-  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: right; font-variant-numeric: tabular-nums; }
+  .npQRow .npQIdx { font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
+  .npQRow .npQIdx .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow .npQIdx .eq i { display: block; width: 2px; height: 4px; border-radius: 1px; background: rgba(var(--accent-rgb), .95); animation: npQEq .9s ease-in-out infinite; }
+  .npQRow .npQIdx .eq i:nth-child(2) { animation-delay: .15s; height: 8px; }
+  .npQRow .npQIdx .eq i:nth-child(3) { animation-delay: .3s; height: 11px; }
+  @keyframes npQEq { 0%, 100% { transform: scaleY(.45); opacity: .55; } 50% { transform: scaleY(1); opacity: 1; } }
   .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }</style>
 </head>
 <body>
@@ -2129,22 +2272,22 @@
       <div class="libNavBrand" data-i18n="shell.brand">AMV</div>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
-        <button type="button" class="libNavBtn on" data-lib-nav="lib-all" data-i18n="shell.allTracks">All Tracks</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-albums" data-i18n="shell.albums">Albums</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-artists" data-i18n="shell.artists">Artists</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-local" data-i18n="shell.localFiles">Local Files</button>
+        <button type="button" class="libNavBtn on" data-lib-nav="lib-all"><span class="libNavLblTxt" data-i18n="shell.allTracks">All Tracks</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-albums"><span class="libNavLblTxt" data-i18n="shell.albums">Albums</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-artists"><span class="libNavLblTxt" data-i18n="shell.artists">Artists</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-local"><span class="libNavLblTxt" data-i18n="shell.localFiles">Local Files</span></button>
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-history" data-i18n="shell.recentlyPlayed">Recently Played</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-top" data-i18n="shell.mostPlayed">Most Played</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-fav" data-i18n="shell.favorites">Favorites</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-new" data-i18n="shell.recentlyAdded">Recently Added</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-history"><span class="libNavLblTxt" data-i18n="shell.recentlyPlayed">Recently Played</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-top"><span class="libNavLblTxt" data-i18n="shell.mostPlayed">Most Played</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-fav"><span class="libNavLblTxt" data-i18n="shell.favorites">Favorites</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-new"><span class="libNavLblTxt" data-i18n="shell.recentlyAdded">Recently Added</span></button>
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
-        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-i18n="tabs.archive">Archive.org</button>
-        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-i18n="tabs.downcode">Downcode &amp; G-Drive</button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
       </section>
       <section class="libNavSec libNavSecPlaylists">
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
@@ -2346,6 +2489,12 @@
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
       <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
+      <div class="libBarChrome" id="libBarChrome">
+        <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
+          <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
+        </button>
+        <div id="amvVersion" aria-hidden="true"></div>
+      </div>
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
@@ -2361,7 +2510,14 @@
       <div id="npQueueList" class="npQueueList" role="list"></div>
     </aside>
     <div id="npStageWrap" class="npStageWrap">
-      <button type="button" id="npCollapseBtn" class="glass npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary">&#8595;</button>
+      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
+        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
+          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
+          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
+        </button>
+      </div>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
@@ -2561,10 +2717,6 @@
     </div>
   </div>
 </div>
-<button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
-  <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
-</button>
-<div id="amvVersion" aria-hidden="true"></div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
 <script>
 /* ======================= i18n: Tiếng Việt / English ======================= */
@@ -2605,6 +2757,9 @@
       'shell.queueToggle': 'Hàng đợi',
       'shell.nowPlayingQueue': 'Đang phát',
       'shell.queueMeta': '{title} · {n} bài · {dur}',
+      'shell.nowPlayingToolbar': 'Đang phát',
+      'shell.comingSoonBrowse': 'Chế độ xem theo album/nghệ sĩ sắp có — đang hiển thị danh sách phát.',
+      'shell.smartListHint': 'Dùng bộ lọc và tìm kiếm trong danh sách bên dưới.',
       'picker.choose': 'Chọn playlist',
       'search.placeholder': 'Tìm bài hát, ca sĩ...',
       'search.favPlaceholder': 'Tìm trong Yêu thích...',
@@ -3003,6 +3158,9 @@
       'shell.queueToggle': 'Queue',
       'shell.nowPlayingQueue': 'Now Playing',
       'shell.queueMeta': '{title} · {n} tracks · {dur}',
+      'shell.nowPlayingToolbar': 'Now Playing',
+      'shell.comingSoonBrowse': 'Album/artist browse coming soon — showing playlist below.',
+      'shell.smartListHint': 'Use search and filters in the track list below.',
       'picker.choose': 'Choose playlist',
       'search.placeholder': 'Search songs, artists...',
       'search.favPlaceholder': 'Search favorites...',
@@ -3486,15 +3644,24 @@
     } catch (e) { return null; }
   }
   // Same bridge call, but keeps the error code/message so callers can explain failures.
+  // bridge.js runs before the main IIFE, so the IIFE-local T() is not in scope here.
+  // Resolve translations safely so error paths never throw ReferenceError.
+  function bridgeText(key) {
+    try { if (typeof T === 'function') return T(key); } catch (e) {}
+    try {
+      if (window.__amvLang && typeof window.__amvLang.t === 'function') return window.__amvLang.t(key);
+    } catch (e) {}
+    return key;
+  }
   async function callResult(method, params) {
     try {
-      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: T('common.bridgeMissing') };
+      if (!FB || typeof FB.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: bridgeText('common.bridgeMissing') };
       const r = await FB.invoke(method, params || {});
-      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: T('common.bridgeEmpty') };
-      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || T('common.bridgeError') };
+      if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: bridgeText('common.bridgeEmpty') };
+      if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || bridgeText('common.bridgeError') };
       return { ok: true, data: r };
     } catch (e) {
-      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || T('dc.unknownErr')) };
+      return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || bridgeText('dc.unknownErr')) };
     }
   }
   function on(event, fn) {
@@ -5614,6 +5781,7 @@
       const active = !favMode && !pl.allMode && x.guid === pl.guid;
       const it = document.createElement('div');
       it.className = 'plItem' + (active ? ' active' : '');
+      if (x.guid) it.dataset.guid = x.guid;
       if (plMenuRenamingGuid === x.guid && canManagePlaylist(x)) {
         it.classList.add('editing');
         const inp = document.createElement('input');
@@ -5726,6 +5894,9 @@
       setTimeout(() => { const i = document.getElementById('plCreateInput'); if (i) i.focus(); }, 0);
     }
     plMenu.appendChild(createWrap);
+    try {
+      if (window.__amvShell && typeof window.__amvShell.refreshPlaylists === 'function') window.__amvShell.refreshPlaylists();
+    } catch (e) {}
   }
   plPickBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -19390,6 +19561,12 @@ except Exception:
       if (window.__amvBus && typeof window.__amvBus.emit === 'function') window.__amvBus.emit(type, detail);
     }
 
+    function decodeLoose(v) {
+      let s = String(v == null ? '' : v);
+      if (!s || s.indexOf('%') < 0) return s;
+      try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { return s; }
+    }
+
     function normTrack(t) {
       if (!t) return null;
       if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t };
@@ -19399,9 +19576,9 @@ except Exception:
         path,
         url: t.url || (remote ? path : ''),
         local: t.local || (!remote && path ? path : ''),
-        title: t.title || '',
-        artist: t.artist || '',
-        album: t.album || '',
+        title: decodeLoose(t.title || ''),
+        artist: decodeLoose(t.artist || t.albumArtist || ''),
+        album: decodeLoose(t.album || ''),
         duration: t.duration || 0,
         size: t.size || 0,
         identifier: t.identifier || '',
@@ -19738,6 +19915,52 @@ except Exception:
       }
     }
 
+    function decodeDisplayText(v) {
+      let s = String(v == null ? '' : v);
+      if (!s || s.indexOf('%') < 0) return s;
+      const decodeRun = (run) => {
+        try { return decodeURIComponent(run); } catch (e) {}
+        return run;
+      };
+      for (let pass = 0; pass < 2; pass++) {
+        if (!/%[0-9A-Fa-f]{2}/.test(s)) break;
+        const next = s.replace(/(?:%[0-9A-Fa-f]{2})+/g, decodeRun);
+        if (next === s) break;
+        s = next;
+      }
+      return s;
+    }
+
+    function basenameFromPath(path) {
+      let s = decodeDisplayText(path).replace(/^file:\/\//i, '');
+      const q = s.indexOf('?');
+      if (q >= 0) s = s.slice(0, q);
+      const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+      if (slash >= 0) s = s.slice(slash + 1);
+      return s.replace(/\.(flac|mp3|m4a|wav|aac|ogg|opus|aiff?)$/i, '');
+    }
+
+    function isUglyPathLabel(s) {
+      if (!s) return true;
+      if (/^\/tmp\//i.test(s) || /^amv-do/i.test(s)) return true;
+      if (/%[0-9A-Fa-f]{2}/.test(s)) return true;
+      if (s.length > 48 && s.includes('...')) return true;
+      return false;
+    }
+
+    function rowTitle(t) {
+      const ti = decodeDisplayText(t.title || '').trim();
+      if (ti && !isUglyPathLabel(ti)) return ti;
+      const fromPath = basenameFromPath(t.local || t.path || t.url || '');
+      if (fromPath && !isUglyPathLabel(fromPath)) return fromPath;
+      return ti || fromPath || '—';
+    }
+
+    function rowArtist(t) {
+      const ar = decodeDisplayText(t.artist || t.albumArtist || '').trim();
+      return ar;
+    }
+
     function fmtDur(sec) {
       const s = Math.max(0, Math.floor(sec || 0));
       const m = Math.floor(s / 60);
@@ -19755,11 +19978,64 @@ except Exception:
       return t.url || t.local || t.path || '';
     }
 
+    function syncStatusState(url) {
+      if (!url) return 'idle';
+      try {
+        if (window.__amvSyncStatus && typeof window.__amvSyncStatus.displayForUrl === 'function') {
+          const st = window.__amvSyncStatus.displayForUrl(url);
+          return (st && st.state) || 'idle';
+        }
+      } catch (e) {}
+      return 'idle';
+    }
+
+    function paintQueuePill(pill, url) {
+      if (!pill) return;
+      const state = syncStatusState(url);
+      const active = state && state !== 'idle';
+      pill.classList.toggle('npQSyncIdle', !active);
+      if (!active) {
+        pill.style.display = 'none';
+        pill.innerHTML = '';
+        return;
+      }
+      pill.style.display = '';
+      if (!pill.querySelector('.iaFmtLbl')) {
+        pill.className = 'iaFmt bufPill npQSyncPill';
+        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl">…</span>';
+      }
+      pill._bufUrl = url;
+      if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, url);
+    }
+
+    function setQueueOpen(open) {
+      if (!panel) return;
+      panel.classList.toggle('open', open);
+      const ext = document.getElementById('npQueueToggleBtn');
+      const badge = document.getElementById('npQueueBadge');
+      if (ext) ext.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (badge && panel) badge.dataset.empty = badge.textContent === '0' ? '1' : '0';
+    }
+
+    function toggleQueue() {
+      if (!panel) return;
+      setQueueOpen(!panel.classList.contains('open'));
+    }
+
+    function updateQueueBadge(n) {
+      const badge = document.getElementById('npQueueBadge');
+      if (!badge) return;
+      badge.textContent = String(n || 0);
+      badge.dataset.empty = !n ? '1' : '0';
+    }
+
     function render() {
       const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], index: 0, sourceMeta: {} };
       const tracks = q.tracks || [];
       const idx = q.index || 0;
       const src = q.sourceMeta && q.sourceMeta.title ? String(q.sourceMeta.title) : T('shell.nowPlayingQueue');
+      updateQueueBadge(tracks.length);
       if (metaEl) {
         metaEl.textContent = T('shell.queueMeta', {
           title: src,
@@ -19773,18 +20049,20 @@ except Exception:
         el.className = 'npQRow' + (i === idx ? ' playing' : '');
         el.dataset.i = String(i);
         el.setAttribute('role', 'listitem');
+        const num = document.createElement('span');
+        num.className = 'npQIdx';
+        num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
         const thumb = document.createElement('div');
         thumb.className = 'npQThumb';
         if (t.coverUrl) thumb.style.backgroundImage = 'url("' + String(t.coverUrl).replace(/"/g, '') + '")';
         const body = document.createElement('div');
+        body.className = 'npQBody';
         body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
-        body.querySelector('.npQTt').textContent = t.title || rowUrl(t) || '—';
-        body.querySelector('.npQAr').textContent = t.artist || '';
+        body.querySelector('.npQTt').textContent = rowTitle(t);
+        body.querySelector('.npQAr').textContent = rowArtist(t);
         const pill = document.createElement('span');
-        pill.className = 'iaFmt bufPill';
-        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl">…</span>';
+        pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
         const u = rowUrl(t);
-        pill._bufUrl = u;
         const dur = document.createElement('span');
         dur.className = 'npQDur';
         dur.textContent = fmtDur(t.duration);
@@ -19793,10 +20071,11 @@ except Exception:
         del.className = 'npQDel';
         del.textContent = '×';
         del.title = T('pl.ctx.remove');
-        const num = document.createElement('span');
-        num.className = 'npQIdx';
-        num.textContent = String(i + 1);
-        el.append(num, thumb, body, pill, dur, del);
+        const tail = document.createElement('div');
+        tail.className = 'npQTail';
+        tail.append(pill, dur, del);
+        el.append(num, thumb, body, tail);
+        paintQueuePill(pill, u);
         el.addEventListener('click', (ev) => {
           if (ev.target === del) return;
           if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
@@ -19808,21 +20087,20 @@ except Exception:
           render();
         });
         listEl.appendChild(el);
-        if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, u);
       });
     }
 
     function paintAll() {
-      if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
-      for (const pill of listEl.querySelectorAll('.iaFmt')) {
-        const u = pill._bufUrl;
-        if (u && typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, u);
+      for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
+        const u = pill._bufUrl || '';
+        paintQueuePill(pill, u);
       }
+      if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
     }
 
-    if (toggleBtn && panel) {
-      toggleBtn.addEventListener('click', () => panel.classList.toggle('open'));
-    }
+    if (toggleBtn && panel) toggleBtn.addEventListener('click', toggleQueue);
+    const extToggle = document.getElementById('npQueueToggleBtn');
+    if (extToggle && panel) extToggle.addEventListener('click', toggleQueue);
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
         if (window.__amvNowPlaying.clearQueue) window.__amvNowPlaying.clearQueue();
@@ -19830,14 +20108,19 @@ except Exception:
       });
     }
 
-  if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+    if (window.__amvBus && typeof window.__amvBus.on === 'function') {
       window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
       window.__amvBus.on('sync:status', paintAll);
       window.__amvBus.on('sync:complete', paintAll);
     }
     document.addEventListener('amv-lang-change', render);
     render();
-    if (window.__amvNowPlaying) window.__amvNowPlaying.renderQueuePanel = render;
+    setQueueOpen(panel && panel.classList.contains('open'));
+    if (window.__amvNowPlaying) {
+      window.__amvNowPlaying.renderQueuePanel = render;
+      window.__amvNowPlaying.toggleQueuePanel = toggleQueue;
+      window.__amvNowPlaying.setQueuePanelOpen = setQueueOpen;
+    }
   })();  // Library shell: vertical nav, bottom player bar, stage mode transitions.
   (function () {
     'use strict';
@@ -19866,9 +20149,14 @@ except Exception:
       return app.classList.contains('amv-stage-mode');
     }
 
+    function syncShellAttr() {
+      app.setAttribute('data-shell-mode', isStage() ? 'stage' : 'library');
+    }
+
     function openNowPlaying() {
       app.classList.remove('amv-lib-mode');
       app.classList.add('amv-stage-mode');
+      syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'false');
       emitMode('stage');
     }
@@ -19876,6 +20164,7 @@ except Exception:
     function closeNowPlaying() {
       app.classList.add('amv-lib-mode');
       app.classList.remove('amv-stage-mode');
+      syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'true');
       emitMode('library');
     }
@@ -19919,42 +20208,129 @@ except Exception:
       for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', b.dataset.libNav === nav);
     }
 
+    function clickTab(tab) {
+      const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
+      if (b) b.click();
+    }
+
+    const LIB_VIEW_ICONS = {
+      'lib-all': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-ia': '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+      'online-dc': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    };
+
+    function syncLibTopChrome() {
+      const side = document.getElementById('side');
+      const icon = document.getElementById('libViewIcon');
+      const meta = document.getElementById('libViewMeta');
+      if (!side) return;
+      const onIa = side.classList.contains('iaMode');
+      const onDc = side.classList.contains('dcMode');
+      if (icon) {
+        const navOn = libNav && libNav.querySelector('.libNavBtn.on');
+        const nav = navOn ? navOn.dataset.libNav : '';
+        const svg = LIB_VIEW_ICONS[nav] || '';
+        if (onIa || onDc) {
+          icon.classList.add('hasIco');
+          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : 'online-dc'] || '';
+        } else if (svg) {
+          icon.classList.add('hasIco');
+          icon.innerHTML = svg;
+        } else {
+          icon.classList.remove('hasIco');
+          icon.innerHTML = '';
+        }
+      }
+      if (meta) {
+        if (onIa || onDc) meta.textContent = '';
+        else if (!meta.textContent) meta.textContent = '';
+      }
+    }
+
+    const NAV_SVG = {
+      'lib-all': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'lib-albums': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" fill="currentColor"/></svg>',
+      'lib-artists': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 16.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      'lib-local': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5 10 4l5 3.5V15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      'smart-history': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.5v4l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      'smart-top': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M6 8l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      'smart-fav': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.2 4.4 9.8a4 4 0 0 1 5.6-5.7l.1.1.1-.1a4 4 0 0 1 5.6 5.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      'smart-new': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+      'online-ia': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+      'online-dc': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
+    };
+
+    function decorateNavButtons() {
+      if (!libNav) return;
+      for (const b of libNav.querySelectorAll('.libNavBtn[data-lib-nav]')) {
+        if (b.querySelector('.libNavIco')) continue;
+        const key = String(b.dataset.libNav || '');
+        const svg = NAV_SVG[key.startsWith('pl-') ? 'playlist' : key] || NAV_SVG.playlist;
+        b.insertAdjacentHTML('afterbegin', svg);
+      }
+    }
+
+    async function selectPlaylistByGuid(guid) {
+      if (!guid) return false;
+      const esc = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(guid) : String(guid).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const item = document.querySelector('#plMenu .plItem[data-guid="' + esc + '"]');
+      if (item) { item.click(); return true; }
+      return false;
+    }
+
     async function handleNav(nav) {
       setLibNavActive(nav);
       const titleEl = document.getElementById('libViewTitle');
+      const metaEl = document.getElementById('libViewMeta');
       try {
-        function clickTab(tab) {
-          const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
-          if (b) b.click();
+        if (nav && nav.startsWith('pl-')) {
+          clickTab('lib');
+          const guid = nav.slice(3);
+          await selectPlaylistByGuid(guid);
+          syncLibTopChrome();
+          return;
         }
         if (nav === 'lib-all' || nav === 'smart-new') {
           clickTab('lib');
           const ae = document.querySelector('#plMenu .allEntry');
           if (ae) ae.click();
           if (titleEl) titleEl.textContent = T('shell.allTracks');
+          if (metaEl) metaEl.textContent = T(nav === 'smart-new' ? 'shell.recentlyAdded' : '');
         } else if (nav === 'lib-local') {
           clickTab('lib');
           const pill = document.querySelector('#srcFilter .srcPill[data-src="local"]');
           if (pill) pill.click();
           if (titleEl) titleEl.textContent = T('shell.localFiles');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {
           clickTab('lib');
+          const ae = document.querySelector('#plMenu .allEntry');
+          if (ae) ae.click();
           if (titleEl) titleEl.textContent = nav === 'lib-albums' ? T('shell.albums') : T('shell.artists');
+          if (metaEl) metaEl.textContent = T('shell.comingSoonBrowse');
         } else if (nav === 'smart-fav') {
           clickTab('lib');
           const fe = document.querySelector('#plMenu .favEntry');
           if (fe) fe.click();
           if (titleEl) titleEl.textContent = T('shell.favorites');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'smart-history' || nav === 'smart-top') {
           clickTab('lib');
+          const ae = document.querySelector('#plMenu .allEntry');
+          if (ae) ae.click();
           if (titleEl) titleEl.textContent = nav === 'smart-history' ? T('shell.recentlyPlayed') : T('shell.mostPlayed');
+          if (metaEl) metaEl.textContent = T('shell.smartListHint');
         } else if (nav === 'online-ia') {
           clickTab('ia');
           if (titleEl) titleEl.textContent = T('tabs.archive');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'online-dc') {
           clickTab('dc');
           if (titleEl) titleEl.textContent = T('tabs.downcode');
+          if (metaEl) metaEl.textContent = '';
         }
+        syncLibTopChrome();
       } catch (e) {
         console.error(e);
       }
@@ -20095,7 +20471,11 @@ except Exception:
       const lyr = document.getElementById('libBarLyrics');
       if (lyr) lyr.addEventListener('click', () => { const b = document.getElementById('lyricsBtn'); if (b) b.click(); });
       const q = document.getElementById('libBarQueue');
-      if (q) q.addEventListener('click', () => { openNowPlaying(); const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); });
+      if (q) q.addEventListener('click', () => {
+        openNowPlaying();
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.setQueuePanelOpen === 'function') window.__amvNowPlaying.setQueuePanelOpen(true);
+        else { const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); }
+      });
       const fav = document.getElementById('libBarFav');
       if (fav) fav.addEventListener('click', () => { const b = document.getElementById('favNowBtn'); if (b) b.click(); setTimeout(syncBarMeta, 250); });
       const out = document.getElementById('libBarOutDev');
@@ -20263,6 +20643,8 @@ except Exception:
       mode: () => (isStage() ? 'stage' : 'library'),
       focusSearch,
       setLibNav: handleNav,
+      refreshPlaylists: refreshLibPlaylists,
+      syncTopChrome: syncLibTopChrome,
     };
 
     if (window.__amvNowPlaying) {
@@ -20270,6 +20652,8 @@ except Exception:
     }
 
     window.addEventListener('load', () => {
+      syncShellAttr();
+      decorateNavButtons();
       cloneControls();
       wireBarButtons();
       wireBarSeek();
@@ -20277,6 +20661,13 @@ except Exception:
       observeStage();
       setInterval(syncBarMeta, 500);
       refreshLibPlaylists();
+      syncLibTopChrome();
+      const side = document.getElementById('side');
+      if (side && typeof MutationObserver === 'function') {
+        const tabMo = new MutationObserver(() => syncLibTopChrome());
+        tabMo.observe(side, { attributes: true, attributeFilter: ['class'] });
+      }
+      document.addEventListener('amv-lang-change', decorateNavButtons);
     });
 
     function refreshLibPlaylists() {
@@ -20285,18 +20676,29 @@ except Exception:
       if (!host || !menu) return;
       host.textContent = '';
       for (const item of menu.querySelectorAll('.plItem:not(.allEntry):not(.favEntry)')) {
+        const guid = item.dataset.guid || '';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'libNavBtn';
-        btn.dataset.libNav = 'pl-' + (item.dataset.guid || item.textContent);
+        btn.dataset.libNav = 'pl-' + (guid || (item.querySelector('.nm') && item.querySelector('.nm').textContent) || 'x');
         const nm = item.querySelector('.nm');
-        btn.textContent = nm ? nm.textContent : item.textContent;
-        btn.addEventListener('click', () => {
-          item.click();
+        const lbl = document.createElement('span');
+        lbl.className = 'libNavLblTxt';
+        lbl.textContent = nm ? nm.textContent : item.textContent.trim();
+        btn.appendChild(lbl);
+        btn.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          clickTab('lib');
+          if (guid) await selectPlaylistByGuid(guid);
+          else item.click();
           setLibNavActive(btn.dataset.libNav);
+          const vt = document.getElementById('libViewTitle');
+          if (vt) vt.textContent = lbl.textContent;
+          syncLibTopChrome();
         });
         host.appendChild(btn);
       }
+      decorateNavButtons();
     }
     const pickBtn = document.getElementById('plPickBtn');
     if (pickBtn) pickBtn.addEventListener('click', () => setTimeout(refreshLibPlaylists, 400));

@@ -531,6 +531,7 @@
       const active = !favMode && !pl.allMode && x.guid === pl.guid;
       const it = document.createElement('div');
       it.className = 'plItem' + (active ? ' active' : '');
+      if (x.guid) it.dataset.guid = x.guid;
       if (plMenuRenamingGuid === x.guid && canManagePlaylist(x)) {
         it.classList.add('editing');
         const inp = document.createElement('input');
@@ -643,6 +644,9 @@
       setTimeout(() => { const i = document.getElementById('plCreateInput'); if (i) i.focus(); }, 0);
     }
     plMenu.appendChild(createWrap);
+    try {
+      if (window.__amvShell && typeof window.__amvShell.refreshPlaylists === 'function') window.__amvShell.refreshPlaylists();
+    } catch (e) {}
   }
   plPickBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();

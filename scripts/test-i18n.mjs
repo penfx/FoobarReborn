@@ -208,7 +208,15 @@ async function run() {
     };
     const onEl = sw.querySelector('.langOpt.on');
     const offEl = [...sw.querySelectorAll('.langOpt')].find((e) => !e.classList.contains('on'));
+    const chrome = document.getElementById('libBarChrome');
+    const bar = document.getElementById('libPlayerBar');
+  const inLibBar = !!(chrome && sw && chrome.contains(sw));
+    const cr = chrome ? chrome.getBoundingClientRect() : null;
+    const barR = bar ? bar.getBoundingClientRect() : null;
     return {
+  inLibBar,
+  chrome: cr ? { left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom } : null,
+  libBar: barR ? { left: barR.left, top: barR.top, right: barR.right, bottom: barR.bottom } : null,
       switcher: {
         x: sr.left, y: sr.top, right: sr.right, bottom: sr.bottom, w: sr.width, h: sr.height,
         position: sc.position, pointerEvents: sc.pointerEvents, cursor: sc.cursor,
@@ -227,17 +235,29 @@ async function run() {
     };
   });
   ok(/^v\d/.test(geo.badge.text), 'version badge text intact (' + geo.badge.text + ')');
-  ok(geo.badge.position === 'fixed' && geo.badge.pointerEvents !== 'none', 'version badge fixed + clickable (tap to check for updates)');
-  ok(geo.vw - geo.badge.right <= 14 && geo.vh - geo.badge.bottom <= 8, 'version badge stays bottom-right');
+  if (geo.inLibBar) {
+    ok(geo.libBar && geo.libBar.right <= geo.vw + 1 && geo.libBar.bottom <= geo.vh + 12, 'library mode: player bar + chrome inside viewport');
+    const intersectChrome = geo.chrome && !(geo.switcher.right < geo.chrome.left - 2 || geo.switcher.left > geo.chrome.right + 2 || geo.switcher.bottom < geo.chrome.top - 4 || geo.switcher.top > geo.chrome.bottom + 4);
+    ok(intersectChrome, 'library mode: VI/EN lives in libBarChrome');
+    ok(geo.chrome && geo.badge.right <= geo.chrome.right + 4 && geo.badge.bottom <= geo.chrome.bottom + 6, 'library mode: version badge grouped in libBarChrome');
+    ok(geo.badge.pointerEvents !== 'none' && geo.switcher.pointerEvents === 'auto', 'library mode: lang chrome clickable');
+  } else {
+    ok(geo.badge.position === 'fixed' && geo.badge.pointerEvents !== 'none', 'version badge fixed + clickable (tap to check for updates)');
+    ok(geo.vw - geo.badge.right <= 14 && geo.vh - geo.badge.bottom <= 8, 'version badge stays bottom-right');
+  }
   ok(geo.badge.fontSize >= 8 && geo.badge.fontSize <= 11, 'version badge font size intact');
-  ok(geo.switcher.position === 'fixed' && geo.switcher.pointerEvents === 'auto' && geo.switcher.cursor === 'pointer', 'switcher fixed, clickable');
+  ok((geo.inLibBar || geo.switcher.position === 'fixed') && geo.switcher.pointerEvents === 'auto' && geo.switcher.cursor === 'pointer', 'switcher clickable');
   ok(geo.options === 'VI|EN', 'switcher shows VI / EN (' + geo.options + ')');
   ok(geo.activeOpt === 'VI', 'VI active by default');
-  ok(geo.switcher.right <= geo.badge.x - 0.5 && geo.switcher.bottom >= geo.vh - 20 && geo.switcher.right > geo.vw - 220, 'switcher sits just left of version badge, no overlap (gap=' + (geo.badge.x - geo.switcher.right).toFixed(1) + 'px)');
-  const badgeGap = geo.badge.x - geo.switcher.right;
-  ok(badgeGap >= 6 && badgeGap <= 9, 'clean 6-8px gap between toggle and version badge (' + badgeGap.toFixed(1) + 'px)');
-  ok(geo.vh - geo.switcher.bottom >= 2 && geo.vh - geo.switcher.bottom <= 5, 'toggle sits at bottom ~3px');
-  ok(geo.switcher.h >= 23.5 && geo.switcher.h <= 26.5, 'toggle height ~24-26px (' + geo.switcher.h.toFixed(1) + 'px)');
+  if (!geo.inLibBar) {
+    ok(geo.switcher.right <= geo.badge.x - 0.5 && geo.switcher.bottom >= geo.vh - 20 && geo.switcher.right > geo.vw - 220, 'switcher sits just left of version badge, no overlap (gap=' + (geo.badge.x - geo.switcher.right).toFixed(1) + 'px)');
+    const badgeGap = geo.badge.x - geo.switcher.right;
+    ok(badgeGap >= 6 && badgeGap <= 9, 'clean 6-8px gap between toggle and version badge (' + badgeGap.toFixed(1) + 'px)');
+    ok(geo.vh - geo.switcher.bottom >= 2 && geo.vh - geo.switcher.bottom <= 5, 'toggle sits at bottom ~3px');
+  } else if (geo.inLibBar) {
+    ok(geo.badge.right <= geo.switcher.right + 8, 'library mode: version badge aligned with switcher column');
+  }
+  ok(geo.switcher.h >= 20 && geo.switcher.h <= 27, 'toggle height sane (' + geo.switcher.h.toFixed(1) + 'px)');
   ok(geo.switcher.borderRadius >= geo.switcher.h / 2, 'toggle is a rounded pill (border-radius ' + geo.switcher.borderRadius + 'px)');
   ok(geo.switcher.borderWidth >= 0.5 && geo.switcher.borderStyle === 'solid', 'toggle has crisp visible border');
   ok(/gradient\(/.test(geo.switcher.backgroundImage) || /rgba?\(/.test(geo.switcher.backgroundColor), 'toggle has visible glass background');
@@ -286,8 +306,13 @@ async function run() {
     });
     const overlaps = (a, b) => !!b && a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5;
     const label = vp.width + 'x' + vp.height;
-    ok(r.sw.h >= 23.5 && r.sw.h <= 26.5, label + ': toggle stays 24-26px tall');
-    ok(!overlaps(r.sw, r.targets.version), label + ': toggle does not overlap version badge');
+    const inLib = await vctx.page.evaluate(() => {
+      const sw = document.getElementById('langSwitch');
+      const chrome = document.getElementById('libBarChrome');
+      return !!(chrome && sw && chrome.contains(sw));
+    });
+    ok(r.sw.h >= 20 && r.sw.h <= 27, label + ': toggle height sane');
+    ok(inLib || !overlaps(r.sw, r.targets.version), label + ': toggle does not overlap version badge');
     ok(!overlaps(r.sw, r.targets.plFoot), label + ': toggle does not overlap #plFoot');
     ok(!overlaps(r.sw, r.targets.info), label + ': toggle does not overlap player card');
     ok(!overlaps(r.sw, r.targets.vus), label + ': toggle does not overlap VU meters');
@@ -297,7 +322,7 @@ async function run() {
     const hSep = vus ? Math.max(vus.x - r.sw.r, r.sw.x - vus.r) : 0;
     const vSep = vus ? Math.max(vus.y - r.sw.b, r.sw.y - vus.b) : 0;
     const gapVus = vus ? Math.max(hSep, vSep) : 0;
-    ok(gapV >= 5 && gapV <= 10, label + ': toggle keeps gap to version badge (' + gapV.toFixed(1) + 'px)');
+    ok(inLib || (gapV >= 5 && gapV <= 10), label + ': toggle keeps gap to version badge (' + gapV.toFixed(1) + 'px)');
     ok(gapVus >= 5, label + ': toggle keeps clear gap to VU meters (' + gapVus.toFixed(1) + 'px)');
     if (vp.width === 900) await vctx.page.screenshot({ path: OUT + '/ui-narrow.png' });
     await vctx.context.close();

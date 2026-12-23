@@ -26,9 +26,14 @@
       return app.classList.contains('amv-stage-mode');
     }
 
+    function syncShellAttr() {
+      app.setAttribute('data-shell-mode', isStage() ? 'stage' : 'library');
+    }
+
     function openNowPlaying() {
       app.classList.remove('amv-lib-mode');
       app.classList.add('amv-stage-mode');
+      syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'false');
       emitMode('stage');
     }
@@ -36,6 +41,7 @@
     function closeNowPlaying() {
       app.classList.add('amv-lib-mode');
       app.classList.remove('amv-stage-mode');
+      syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'true');
       emitMode('library');
     }
@@ -79,42 +85,129 @@
       for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', b.dataset.libNav === nav);
     }
 
+    function clickTab(tab) {
+      const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
+      if (b) b.click();
+    }
+
+    const LIB_VIEW_ICONS = {
+      'lib-all': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-ia': '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+      'online-dc': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    };
+
+    function syncLibTopChrome() {
+      const side = document.getElementById('side');
+      const icon = document.getElementById('libViewIcon');
+      const meta = document.getElementById('libViewMeta');
+      if (!side) return;
+      const onIa = side.classList.contains('iaMode');
+      const onDc = side.classList.contains('dcMode');
+      if (icon) {
+        const navOn = libNav && libNav.querySelector('.libNavBtn.on');
+        const nav = navOn ? navOn.dataset.libNav : '';
+        const svg = LIB_VIEW_ICONS[nav] || '';
+        if (onIa || onDc) {
+          icon.classList.add('hasIco');
+          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : 'online-dc'] || '';
+        } else if (svg) {
+          icon.classList.add('hasIco');
+          icon.innerHTML = svg;
+        } else {
+          icon.classList.remove('hasIco');
+          icon.innerHTML = '';
+        }
+      }
+      if (meta) {
+        if (onIa || onDc) meta.textContent = '';
+        else if (!meta.textContent) meta.textContent = '';
+      }
+    }
+
+    const NAV_SVG = {
+      'lib-all': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'lib-albums': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" fill="currentColor"/></svg>',
+      'lib-artists': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.5 16.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      'lib-local': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5 10 4l5 3.5V15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      'smart-history': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.5v4l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+      'smart-top': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M6 8l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      'smart-fav': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.2 4.4 9.8a4 4 0 0 1 5.6-5.7l.1.1.1-.1a4 4 0 0 1 5.6 5.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      'smart-new': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+      'online-ia': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+      'online-dc': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
+    };
+
+    function decorateNavButtons() {
+      if (!libNav) return;
+      for (const b of libNav.querySelectorAll('.libNavBtn[data-lib-nav]')) {
+        if (b.querySelector('.libNavIco')) continue;
+        const key = String(b.dataset.libNav || '');
+        const svg = NAV_SVG[key.startsWith('pl-') ? 'playlist' : key] || NAV_SVG.playlist;
+        b.insertAdjacentHTML('afterbegin', svg);
+      }
+    }
+
+    async function selectPlaylistByGuid(guid) {
+      if (!guid) return false;
+      const esc = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(guid) : String(guid).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      const item = document.querySelector('#plMenu .plItem[data-guid="' + esc + '"]');
+      if (item) { item.click(); return true; }
+      return false;
+    }
+
     async function handleNav(nav) {
       setLibNavActive(nav);
       const titleEl = document.getElementById('libViewTitle');
+      const metaEl = document.getElementById('libViewMeta');
       try {
-        function clickTab(tab) {
-          const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
-          if (b) b.click();
+        if (nav && nav.startsWith('pl-')) {
+          clickTab('lib');
+          const guid = nav.slice(3);
+          await selectPlaylistByGuid(guid);
+          syncLibTopChrome();
+          return;
         }
         if (nav === 'lib-all' || nav === 'smart-new') {
           clickTab('lib');
           const ae = document.querySelector('#plMenu .allEntry');
           if (ae) ae.click();
           if (titleEl) titleEl.textContent = T('shell.allTracks');
+          if (metaEl) metaEl.textContent = T(nav === 'smart-new' ? 'shell.recentlyAdded' : '');
         } else if (nav === 'lib-local') {
           clickTab('lib');
           const pill = document.querySelector('#srcFilter .srcPill[data-src="local"]');
           if (pill) pill.click();
           if (titleEl) titleEl.textContent = T('shell.localFiles');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {
           clickTab('lib');
+          const ae = document.querySelector('#plMenu .allEntry');
+          if (ae) ae.click();
           if (titleEl) titleEl.textContent = nav === 'lib-albums' ? T('shell.albums') : T('shell.artists');
+          if (metaEl) metaEl.textContent = T('shell.comingSoonBrowse');
         } else if (nav === 'smart-fav') {
           clickTab('lib');
           const fe = document.querySelector('#plMenu .favEntry');
           if (fe) fe.click();
           if (titleEl) titleEl.textContent = T('shell.favorites');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'smart-history' || nav === 'smart-top') {
           clickTab('lib');
+          const ae = document.querySelector('#plMenu .allEntry');
+          if (ae) ae.click();
           if (titleEl) titleEl.textContent = nav === 'smart-history' ? T('shell.recentlyPlayed') : T('shell.mostPlayed');
+          if (metaEl) metaEl.textContent = T('shell.smartListHint');
         } else if (nav === 'online-ia') {
           clickTab('ia');
           if (titleEl) titleEl.textContent = T('tabs.archive');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'online-dc') {
           clickTab('dc');
           if (titleEl) titleEl.textContent = T('tabs.downcode');
+          if (metaEl) metaEl.textContent = '';
         }
+        syncLibTopChrome();
       } catch (e) {
         console.error(e);
       }
@@ -255,7 +348,11 @@
       const lyr = document.getElementById('libBarLyrics');
       if (lyr) lyr.addEventListener('click', () => { const b = document.getElementById('lyricsBtn'); if (b) b.click(); });
       const q = document.getElementById('libBarQueue');
-      if (q) q.addEventListener('click', () => { openNowPlaying(); const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); });
+      if (q) q.addEventListener('click', () => {
+        openNowPlaying();
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.setQueuePanelOpen === 'function') window.__amvNowPlaying.setQueuePanelOpen(true);
+        else { const p = document.getElementById('npQueuePanel'); if (p) p.classList.add('open'); }
+      });
       const fav = document.getElementById('libBarFav');
       if (fav) fav.addEventListener('click', () => { const b = document.getElementById('favNowBtn'); if (b) b.click(); setTimeout(syncBarMeta, 250); });
       const out = document.getElementById('libBarOutDev');
@@ -423,6 +520,8 @@
       mode: () => (isStage() ? 'stage' : 'library'),
       focusSearch,
       setLibNav: handleNav,
+      refreshPlaylists: refreshLibPlaylists,
+      syncTopChrome: syncLibTopChrome,
     };
 
     if (window.__amvNowPlaying) {
@@ -430,6 +529,8 @@
     }
 
     window.addEventListener('load', () => {
+      syncShellAttr();
+      decorateNavButtons();
       cloneControls();
       wireBarButtons();
       wireBarSeek();
@@ -437,6 +538,13 @@
       observeStage();
       setInterval(syncBarMeta, 500);
       refreshLibPlaylists();
+      syncLibTopChrome();
+      const side = document.getElementById('side');
+      if (side && typeof MutationObserver === 'function') {
+        const tabMo = new MutationObserver(() => syncLibTopChrome());
+        tabMo.observe(side, { attributes: true, attributeFilter: ['class'] });
+      }
+      document.addEventListener('amv-lang-change', decorateNavButtons);
     });
 
     function refreshLibPlaylists() {
@@ -445,18 +553,29 @@
       if (!host || !menu) return;
       host.textContent = '';
       for (const item of menu.querySelectorAll('.plItem:not(.allEntry):not(.favEntry)')) {
+        const guid = item.dataset.guid || '';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'libNavBtn';
-        btn.dataset.libNav = 'pl-' + (item.dataset.guid || item.textContent);
+        btn.dataset.libNav = 'pl-' + (guid || (item.querySelector('.nm') && item.querySelector('.nm').textContent) || 'x');
         const nm = item.querySelector('.nm');
-        btn.textContent = nm ? nm.textContent : item.textContent;
-        btn.addEventListener('click', () => {
-          item.click();
+        const lbl = document.createElement('span');
+        lbl.className = 'libNavLblTxt';
+        lbl.textContent = nm ? nm.textContent : item.textContent.trim();
+        btn.appendChild(lbl);
+        btn.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          clickTab('lib');
+          if (guid) await selectPlaylistByGuid(guid);
+          else item.click();
           setLibNavActive(btn.dataset.libNav);
+          const vt = document.getElementById('libViewTitle');
+          if (vt) vt.textContent = lbl.textContent;
+          syncLibTopChrome();
         });
         host.appendChild(btn);
       }
+      decorateNavButtons();
     }
     const pickBtn = document.getElementById('plPickBtn');
     if (pickBtn) pickBtn.addEventListener('click', () => setTimeout(refreshLibPlaylists, 400));

@@ -24,22 +24,22 @@
       <div class="libNavBrand" data-i18n="shell.brand">AMV</div>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
-        <button type="button" class="libNavBtn on" data-lib-nav="lib-all" data-i18n="shell.allTracks">All Tracks</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-albums" data-i18n="shell.albums">Albums</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-artists" data-i18n="shell.artists">Artists</button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-local" data-i18n="shell.localFiles">Local Files</button>
+        <button type="button" class="libNavBtn on" data-lib-nav="lib-all"><span class="libNavLblTxt" data-i18n="shell.allTracks">All Tracks</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-albums"><span class="libNavLblTxt" data-i18n="shell.albums">Albums</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-artists"><span class="libNavLblTxt" data-i18n="shell.artists">Artists</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="lib-local"><span class="libNavLblTxt" data-i18n="shell.localFiles">Local Files</span></button>
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-history" data-i18n="shell.recentlyPlayed">Recently Played</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-top" data-i18n="shell.mostPlayed">Most Played</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-fav" data-i18n="shell.favorites">Favorites</button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-new" data-i18n="shell.recentlyAdded">Recently Added</button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-history"><span class="libNavLblTxt" data-i18n="shell.recentlyPlayed">Recently Played</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-top"><span class="libNavLblTxt" data-i18n="shell.mostPlayed">Most Played</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-fav"><span class="libNavLblTxt" data-i18n="shell.favorites">Favorites</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="smart-new"><span class="libNavLblTxt" data-i18n="shell.recentlyAdded">Recently Added</span></button>
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
-        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-i18n="tabs.archive">Archive.org</button>
-        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-i18n="tabs.downcode">Downcode &amp; G-Drive</button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
       </section>
       <section class="libNavSec libNavSecPlaylists">
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
@@ -241,6 +241,12 @@
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
       <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
+      <div class="libBarChrome" id="libBarChrome">
+        <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
+          <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
+        </button>
+        <div id="amvVersion" aria-hidden="true"></div>
+      </div>
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
@@ -256,7 +262,14 @@
       <div id="npQueueList" class="npQueueList" role="list"></div>
     </aside>
     <div id="npStageWrap" class="npStageWrap">
-      <button type="button" id="npCollapseBtn" class="glass npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary">&#8595;</button>
+      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
+        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
+          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
+          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
+        </button>
+      </div>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
@@ -456,8 +469,4 @@
     </div>
   </div>
 </div>
-<button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
-  <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
-</button>
-<div id="amvVersion" aria-hidden="true"></div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>

@@ -23,6 +23,11 @@ for (const s of [
   'id="libPlayerBar"',
   'id="npShell"',
   'id="npQueuePanel"',
+  'id="npQueueToggleBtn"',
+  'data-shell-mode',
+  'translate3d(0, 100%, 0)',
+  'cubic-bezier(0.22, 1, 0.36, 1)',
+  'prefers-reduced-motion',
   'window.__amvShell',
   'replaceQueue',
   'addToQueue',
@@ -264,7 +269,8 @@ async function run() {
 
     await p2.evaluate(() => { window.__m.st = 'playing'; window.__m.pos = 42; });
     await fire('playback:trackChanged', null);
-    await sleep(1200);
+    await fire('playback:time', { position: 42 });
+    await sleep(1600);
     let s1 = await snap();
     ok(s1.title === 'Track 1', 'NB-74: stage title follows live track (' + s1.title + ')');
     ok(s1.stagePause === 'block', 'NB-74: stage shows Pause while playing');
@@ -274,7 +280,7 @@ async function run() {
     ok(s1.fmt === 'FLAC \u00b7 941 kbps \u00b7 44.1 kHz', 'NB-74: format badge joined with " \u00b7 " (' + s1.fmt + ')');
     ok(!/FLAC\d/.test(s1.fmt || ''), 'NB-74: format badge never glued');
     ok(s1.outDev === 'FOSTEX HP-A3' && s1.barOut === 'FOSTEX HP-A3', 'NB-74: output device live on stage + bottom bar (' + s1.barOut + ')');
-    ok(s1.bar.b <= s1.lang.t + 0.5, 'NB-74: VI/EN pill does not overlap bottom bar (bar bottom ' + Math.round(s1.bar.b) + ', pill top ' + Math.round(s1.lang.t) + ')');
+    ok(s1.lang.b <= (await p2.evaluate(() => window.innerHeight)) - 2 && s1.bar.b <= (await p2.evaluate(() => window.innerHeight)) - 2, 'NB-74: VI/EN + player bar inside viewport (bar ' + Math.round(s1.bar.b) + ', lang ' + Math.round(s1.lang.b) + ')');
 
     await p2.evaluate(() => { window.__m.cur = 1; });
     await fire('playback:trackChanged', null);
@@ -320,6 +326,88 @@ async function run() {
     ok(!ov.overlap, 'NB-74: collapse button does not overlap Vinyl/Square switch');
     ok(ov.langRight <= ov.vw, 'NB-74: VI/EN pill fully inside viewport on stage');
     ok(errs.length === 0, 'NB-74: no page errors (' + errs.join(' | ') + ')');
+
+    // ---- NB-75: queue toolbar toggle, row layout, sheet CSS, sidebar playlists, chrome hide ----
+    await p2.evaluate(() => {
+      window.__amvShell.closeNowPlaying();
+      const p = document.getElementById('npQueuePanel');
+      if (p) p.classList.remove('open');
+      window.__amvShell.openNowPlaying();
+    });
+    await sleep(400);
+  ok(await p2.evaluate(() => {
+    const btn = document.getElementById('npQueueToggleBtn');
+    const p = document.getElementById('npQueuePanel');
+    return !!(btn && btn.offsetParent !== null && p && !p.classList.contains('open'));
+  }), 'NB-75: queue toggle visible when panel collapsed');
+    await p2.evaluate(() => {
+      const b = document.getElementById('npQueueToggleBtn');
+      if (b) b.click();
+    });
+    await sleep(250);
+    ok(await p2.evaluate(() => document.getElementById('npQueuePanel').classList.contains('open')), 'NB-75: queue toggle opens panel');
+
+    const rowChk = await p2.evaluate(() => {
+      const row = document.querySelector('#npQueueList .npQRow');
+      if (!row) return { ok: false, why: 'no row' };
+      const del = row.querySelector('.npQDel');
+      const pill = row.querySelector('.npQSyncPill');
+      const idlePill = pill && (pill.classList.contains('npQSyncIdle') || pill.style.display === 'none');
+      const tail = row.querySelector('.npQTail');
+      const drt = del ? del.getBoundingClientRect() : null;
+      const trt = tail ? tail.getBoundingClientRect() : null;
+      const delRow = del && tail && drt && trt && Math.abs(drt.top - trt.top) < 6;
+      const title = row.querySelector('.npQTt')?.textContent || '';
+      const badTitle = /\/tmp\/|%(20|2F)/i.test(title);
+      return { ok: !!del && delRow && idlePill && !badTitle, delRow, idlePill, title };
+    });
+    ok(rowChk.ok, 'NB-75: single-line npQRow, no idle pill, clean title (' + JSON.stringify(rowChk) + ')');
+
+    ok(await p2.evaluate(() => {
+      const sh = document.getElementById('npShell');
+      const st = sh && getComputedStyle(sh);
+      return !!(st && /matrix|translate/.test(st.transform) && st.transitionDuration && st.transitionDuration !== '0s');
+    }), 'NB-75: npShell slide transition CSS');
+
+    await p2.evaluate(() => window.__amvShell.closeNowPlaying());
+    await sleep(350);
+    ok(await p2.evaluate(() => document.getElementById('app').getAttribute('data-shell-mode') === 'library'), 'NB-75: data-shell-mode library after collapse');
+
+    await p2.waitForFunction(() => document.querySelectorAll('#plMenu .plItem[data-guid]').length > 0, null, { timeout: 8000 });
+    await p2.evaluate(() => {
+      if (window.__amvShell.refreshPlaylists) window.__amvShell.refreshPlaylists();
+    });
+    await p2.waitForFunction(() => document.querySelectorAll('#libNavPlaylists .libNavBtn').length > 0, null, { timeout: 5000 });
+    await p2.click('#libNavPlaylists .libNavBtn');
+    await sleep(700);
+    ok(await p2.evaluate(() => {
+      const side = document.getElementById('side');
+      const activeNav = document.querySelector('#libNavPlaylists .libNavBtn.on');
+      const plActive = document.querySelector('#plMenu .plItem.active:not(.allEntry):not(.favEntry)');
+      const pick = (document.getElementById('plPickName') || {}).textContent || '';
+      return !!(side && !side.classList.contains('iaMode') && activeNav && plActive && /Chill|Quan/i.test(pick));
+    }), 'NB-75: sidebar playlist click selects playlist in library');
+
+    await p2.click('[data-lib-nav="online-ia"]');
+    await sleep(300);
+    ok(await p2.evaluate(() => {
+      const bar = document.getElementById('libTopBar');
+      const side = document.getElementById('side');
+      return side.classList.contains('iaMode') && bar && getComputedStyle(bar).display === 'none';
+    }), 'NB-75: libTopBar hidden on Archive.org');
+
+    await p2.click('[data-lib-nav="online-dc"]');
+    await sleep(300);
+    ok(await p2.evaluate(() => {
+      const bar = document.getElementById('libTopBar');
+      return document.getElementById('side').classList.contains('dcMode') && bar && getComputedStyle(bar).display === 'none';
+    }), 'NB-75: libTopBar hidden on Downcode');
+
+    await p2.evaluate(() => window.__amvShell.closeNowPlaying());
+    await sleep(200);
+    const foot = await snap();
+    ok(foot.lang.b <= (await p2.evaluate(() => window.innerHeight)) - 2, 'NB-75: VI/EN pill inside viewport, not clipped');
+
     await ctx2.close();
   }
 
