@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.36",
-  "sha256": "03d27d72d005450b724e8a2987c99c435741a011c0883d670e60b1e857529a28",
+  "version": "2026.12.23.37",
+  "sha256": "479ae7f67cf469c974cb4e7c105fa86c3cf331651fbfb3b728520de6bc9aa720",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "OTA auto-update"
+  "notes": "Fix Now Playing queue art/layout/transitions, sidebar highlight, duplicate header, volume slider, Downcode format badges (#NB-76)"
 }
