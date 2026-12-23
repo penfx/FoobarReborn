@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
+<script>
+  (function () {
+    var mode = 'vinyl';
+    try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
+    document.documentElement.setAttribute('data-art-mode', mode);
+  })();
+</script>
 <style>
   :root {
     --c1: 42, 34, 54;
@@ -63,6 +70,79 @@
   /* ---- Vinyl picture disc + tonearm ---- */
   #discWrap { position: absolute; z-index: 2; transition: opacity .28s ease, transform .28s ease; }
   #discWrap.dimmed { opacity: 0.12; transform: scale(0.96); pointer-events: none; }
+  #discWrap.modeIn, #tonearm.modeIn { animation: vinylModeIn .22s cubic-bezier(.2,.8,.2,1); }
+  @keyframes vinylModeIn {
+    from { opacity: 0; transform: scale(.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* ---- Static square cover mode ---- */
+  #coverWrap {
+    position: absolute; z-index: 2; display: none; pointer-events: none;
+    transform-origin: 50% 50%;
+    transition: opacity .28s ease, transform .28s ease;
+  }
+  html[data-art-mode="cover"] #coverWrap { display: block; }
+  html[data-art-mode="cover"] #discWrap,
+  html[data-art-mode="cover"] #tonearm { display: none !important; }
+  #coverWrap.dimmed { opacity: 0.12; transform: scale(0.96); }
+  #cover {
+    position: absolute; inset: 0; overflow: hidden; border-radius: 50px;
+    background: radial-gradient(circle at 50% 42%, #25252a 0%, #131315 72%);
+    box-shadow:
+      0 26px 60px rgba(0,0,0,.58),
+      0 8px 20px rgba(0,0,0,.42),
+      0 0 0 1px rgba(255,255,255,.10),
+      inset 0 1px 0 rgba(255,255,255,.34),
+      inset 0 0 0 1px rgba(255,255,255,.14);
+    animation: coverIn .24s cubic-bezier(.2,.8,.2,1) both;
+  }
+  #coverArt {
+    position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit;
+    object-fit: contain; display: none; background: transparent;
+    -webkit-user-drag: none;
+  }
+  #coverFallback {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.16);
+    background: radial-gradient(circle at 50% 40%, #2a2a2f 0%, #1a1a1d 55%, #0e0e10 100%);
+  }
+  #coverFallback span { line-height: 1; }
+  #cover::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(155deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,0) 28%, rgba(255,255,255,0) 74%, rgba(255,255,255,.05) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.10);
+    mix-blend-mode: screen;
+  }
+  @keyframes coverIn {
+    from { opacity: 0; transform: scale(.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* ---- Artwork mode segmented switch (Liquid Glass) ---- */
+  #artModeSwitch {
+    position: absolute; top: 0; left: 0; z-index: 12;
+    display: inline-flex; align-items: center; gap: 2px;
+    height: 30px; padding: 3px; border-radius: 999px; box-sizing: border-box;
+    max-width: calc(100% - 2px);
+  }
+  #artModeSwitch .artModeBtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 100%; padding: 0 11px; border: 0; border-radius: 999px; background: transparent;
+    color: rgba(255,255,255,.74); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .01em;
+    white-space: nowrap; cursor: pointer;
+    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+  }
+  #artModeSwitch .artModeBtn:hover { color: #fff; background: rgba(255,255,255,.10); }
+  #artModeSwitch .artModeBtn.on {
+    background: rgba(var(--accent-rgb), 0.78);
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,.4);
+  }
+  #artModeSwitch .artModeBtn svg { width: 12px; height: 12px; flex: none; opacity: .9; }
+  #artModeSwitch.compact { height: 28px; padding: 2px; gap: 1px; }
+  #artModeSwitch.compact .artModeBtn { padding: 0 7px; font-size: 10.5px; gap: 0; }
+  #artModeSwitch.compact .artModeBtn svg { display: none; }
   #disc {
     position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
     box-shadow:
@@ -1456,6 +1536,24 @@
     <span>Lời</span>
   </button>
 
+  <div id="artModeSwitch" class="glass" role="group" aria-label="Kiểu hiển thị bìa đĩa">
+    <button class="artModeBtn on" type="button" data-art-mode="vinyl" aria-pressed="true" title="Đĩa quay — đĩa than có hiệu ứng quay" aria-label="Đĩa quay">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></svg>
+      <span>Đĩa quay</span>
+    </button>
+    <button class="artModeBtn" type="button" data-art-mode="cover" aria-pressed="false" title="Bìa vuông — ảnh bìa tĩnh" aria-label="Bìa vuông">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Bìa vuông</span>
+    </button>
+  </div>
+
+  <div id="coverWrap" aria-hidden="true">
+    <div id="cover">
+      <img id="coverArt" alt="">
+      <div id="coverFallback"><span>&#9835;</span></div>
+    </div>
+  </div>
+
   <div id="discWrap">
     <div id="disc">
       <img id="art" alt="">
@@ -1644,6 +1742,41 @@
   const lyricsBtn = $('lyricsBtn'), lyricsOverlay = $('lyricsOverlay'), lyricsScroll = $('lyricsScroll');
   const lyricsFoot = $('lyricsFoot'), lyricsSrc = $('lyricsSrc'), saveLyricsBtn = $('saveLyricsBtn');
   const spinner = [artEl, fallbackEl];
+  const coverWrap = $('coverWrap'), coverEl = $('cover'), coverArtEl = $('coverArt'), coverFallbackEl = $('coverFallback');
+  const modeSwitchEl = $('artModeSwitch'), artModeBtns = Array.from(modeSwitchEl.querySelectorAll('[data-art-mode]'));
+  let artMode = document.documentElement.getAttribute('data-art-mode') === 'cover' ? 'cover' : 'vinyl';
+  let stageHeaderBottom = 38;
+  function syncArtModeUI() {
+    document.documentElement.setAttribute('data-art-mode', artMode);
+    for (const b of artModeBtns) {
+      const on = b.getAttribute('data-art-mode') === artMode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    coverWrap.setAttribute('aria-hidden', artMode === 'cover' ? 'false' : 'true');
+  }
+  function setArtMode(mode, persist) {
+    const prev = artMode;
+    artMode = mode === 'cover' ? 'cover' : 'vinyl';
+    syncArtModeUI();
+    if (persist) { try { localStorage.setItem('amv.artMode', artMode); } catch (e) {} }
+    layout();
+    if (persist && prev === 'cover' && artMode === 'vinyl' && typeof lyricsOpen !== 'undefined' && !lyricsOpen) {
+      for (const el of [discWrap, tonearmEl]) {
+        el.classList.remove('modeIn');
+        void el.offsetWidth;
+        el.classList.add('modeIn');
+        clearTimeout(el._modeInT);
+        el._modeInT = setTimeout(() => el.classList.remove('modeIn'), 280);
+      }
+    }
+  }
+  for (const b of artModeBtns) {
+    b.addEventListener('click', () => {
+      const m = b.getAttribute('data-art-mode');
+      if (m && m !== artMode) setArtMode(m, true);
+    });
+  }
 
   // ---------- safe bridge ----------
   const FB = window.fb2k;
@@ -2150,6 +2283,7 @@
     lyricsBtn.classList.toggle('active', lyricsOpen);
     lyricsOverlay.classList.toggle('open', lyricsOpen);
     discWrap.classList.toggle('dimmed', lyricsOpen);
+    coverWrap.classList.toggle('dimmed', lyricsOpen);
     if (lyricsOpen && lyricsSynced && activeLyricIdx >= 0 && lyricsLines[activeLyricIdx].el) {
       const el = lyricsLines[activeLyricIdx].el;
       const targetTop = el.offsetTop - lyricsScroll.clientHeight * 0.42 + el.clientHeight * 0.5;
@@ -2254,6 +2388,35 @@
     lyricsOverlay.style.height = Math.max(60, cdBottom - 40) + 'px';
     lyricsBtn.style.right = '2px';
     lyricsBtn.style.top = '0px';
+
+    // Artwork mode switch: top-left pill, compact/stacked on narrow stages or when the disc leaves little room
+    modeSwitchEl.classList.remove('compact', 'stacked');
+    modeSwitchEl.style.left = '0px';
+    modeSwitchEl.style.top = '0px';
+    const fullSwW = modeSwitchEl.offsetWidth || 184;
+    const compactSw = W < 360 || fullSwW > (discLeft - 8);
+    modeSwitchEl.classList.toggle('compact', compactSw);
+    const swW = modeSwitchEl.offsetWidth || 184;
+    const swH = modeSwitchEl.offsetHeight || 30;
+    const lyrW = lyricsBtn.offsetWidth || 62;
+    const stacked = W < (swW + lyrW + 14);
+    modeSwitchEl.classList.toggle('stacked', stacked);
+    modeSwitchEl.style.top = stacked ? '34px' : '0px';
+    stageHeaderBottom = stacked ? (34 + swH) : Math.max(swH, lyricsBtn.offsetHeight || 30);
+
+    // Static square cover: centered in the disc area below the top controls, never clipped by the info card
+    const coverTopLimit = Math.max(cdTop + 4, stageHeaderBottom + 8);
+    const coverBottomLimit = cdBottom - 4;
+    const coverAvailH = Math.max(48, coverBottomLimit - coverTopLimit);
+    const coverMaxW = Math.max(48, Math.min(Math.round(W * 0.78), W - 16));
+    const C = Math.max(40, Math.min(coverMaxW, coverAvailH));
+    const coverLeft = Math.round((W - C) / 2);
+    const coverTop = Math.round(coverTopLimit + (coverAvailH - C) / 2);
+    coverWrap.style.left = coverLeft + 'px';
+    coverWrap.style.top = coverTop + 'px';
+    coverWrap.style.width = C + 'px';
+    coverWrap.style.height = C + 'px';
+    coverFallbackEl.firstChild.style.fontSize = Math.round(C * 0.24) + 'px';
 
     infoEl.style.top = infoTop + 'px';
     stateEl.style.left = Math.max(0, Math.round(W / 2 - cardW / 2) - 0) + 'px';
@@ -2398,8 +2561,14 @@
     if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
     img.classList.toggle('visible', !!st.visible);
   }
+  function artTargetRect() {
+    const el = (artMode === 'cover' && coverWrap) ? coverWrap : discWrap;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return r;
+    return discWrap.getBoundingClientRect();
+  }
   function bgCentre() {
-    const r = discWrap.getBoundingClientRect();
+    const r = artTargetRect();
     if (r.width > 0) return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
     return { cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
   }
@@ -2460,9 +2629,14 @@
 
   // ---------- disc artwork: held back while the outgoing disc slides away during a swap ----------
   const artHold = { on: false, pending: null };
+  function coverArtApply(src) {
+    if (src) { coverArtEl.src = src; coverArtEl.style.display = 'block'; coverFallbackEl.style.display = 'none'; }
+    else { coverArtEl.style.display = 'none'; coverArtEl.removeAttribute('src'); coverFallbackEl.style.display = 'flex'; }
+  }
   function discArtApply(src) {
     if (src) { artEl.src = src; artEl.style.display = 'block'; fallbackEl.style.display = 'none'; }
     else { artEl.style.display = 'none'; fallbackEl.style.display = 'flex'; artEl.removeAttribute('src'); }
+    coverArtApply(src || '');
   }
   function discArtSet(src) {
     if (artHold.on) { artHold.pending = { src: src || '' }; return; }
@@ -2867,9 +3041,11 @@
     lastFrame = now;
     try {
       swapReleaseCheck(now);
-      spinStep(dt);
       const tInfo = updateSeekUI(now);
-      tonearmStep(dt, tInfo.progress);
+      if (artMode !== 'cover') {
+        spinStep(dt);
+        tonearmStep(dt, tInfo.progress);
+      }
       updateLyricsSync(tInfo.pos);
       vuStep(dt, now);
       drawVUs();
@@ -12357,15 +12533,17 @@ except Exception:
   const mini = { state: 'hidden', owner: 0, artSeq: 0, artKey: '', hideTimer: 0, dockResolve: null, swapResolve: null, C: 2 * Math.PI * 46.4 };
   function miniPlace() {
     if (!miniCdEl) return;
-    const dl = parseFloat(discWrap.style.left) || 0, dt = parseFloat(discWrap.style.top) || 0;
-    const D = parseFloat(discWrap.style.width) || discWrap.offsetWidth || 300;
+    const srcEl = (artMode === 'cover' && coverWrap) ? coverWrap : discWrap;
+    const dl = parseFloat(srcEl.style.left) || 0, dt = parseFloat(srcEl.style.top) || 0;
+    const D = parseFloat(srcEl.style.width) || srcEl.offsetWidth || 300;
     const S = Math.round(Math.max(50, Math.min(70, D * 0.19)));
     miniCdEl.style.width = S + 'px';
     miniCdEl.style.height = S + 'px';
-    // upper-left corner of the main disc, slightly overlapping its rim; kept inside the stage
+    // upper-left corner of the main artwork, slightly overlapping its rim; kept inside the stage
     let left = dl - S * 0.34;
     let top = dt - S * 0.30;
     left = Math.max(2, left);
+    if (artMode === 'cover') top = Math.max(top, stageHeaderBottom + 2);
     const maxTop = (stageEl.clientHeight || 600) - S - 2;
     top = Math.min(Math.max(2, top), maxTop);
     miniCdEl.style.left = Math.round(left) + 'px';
@@ -12545,7 +12723,7 @@ except Exception:
         // ---- Phase 2: eject the current main disc to the right ----
         swapCtl.phase = 'eject';
         const hadDisc = !!(track && state !== 'stopped') || artEl.style.display !== 'none' || fallbackEl.style.display !== 'none';
-        if (hadDisc && discEl) {
+        if (hadDisc && discEl && artMode !== 'cover') {
           const wr = discWrap.getBoundingClientRect();
           const dx = Math.round(Math.max(wr.width * 1.15, window.innerWidth - wr.left + 24));
           discEl.style.transition = 'none';
@@ -12574,7 +12752,7 @@ except Exception:
             if (gen !== swapCtl.gen || mini.state !== 'docking') { res(false); return; }
             const t = Math.max(0, Math.min(1, (now - t0) / SWAP_FLY_MS));
             const e = ease(t);
-            const d = discWrap.getBoundingClientRect();
+            const d = artTargetRect();
             const tx = d.left - stageLeft() - miniCdEl.offsetLeft, ty = d.top - stageTop() - miniCdEl.offsetTop;
             const sc = d.width / S0;
             const dist = Math.hypot(tx, ty);
@@ -12909,6 +13087,7 @@ except Exception:
   if (favorites.length) scheduleFavPlaylistSync();
 
   layout();
+  syncArtModeUI();
   showFallback();
   syncVolume().catch(() => {});
   syncVolumeUI().catch(() => {});
