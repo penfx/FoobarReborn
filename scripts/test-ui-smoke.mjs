@@ -347,7 +347,7 @@ async function run() {
         if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) consoleErrors.push(t);
       }
     });
-    await page.addInitScript(mockInit, COVER_A, COVER_B);
+    await page.addInitScript(`(${mockInit})(${JSON.stringify(COVER_A)}, ${JSON.stringify(COVER_B)})`);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await sleep(950);
     await page.evaluate(() => { if (window.__amvShell && window.__amvShell.closeNowPlaying) window.__amvShell.closeNowPlaying(); });
