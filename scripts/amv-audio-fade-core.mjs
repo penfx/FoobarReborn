@@ -20,6 +20,10 @@ export function createAudioFadeController(deps) {
   let eotDone = false;
   let safetyTimer = null;
   let userCancelled = false;
+  let owned = false;      // we faded to 0 % (== -100 dB, which foobar2000 reports as muted)
+  let lastGood = null;    // last volume > 0 seen while no fade was active
+  let watch = null;
+  const FALLBACK_MS = deps.fallbackMs ?? 700;
 
   function easeOut(t) {
     const x = Math.max(0, Math.min(1, t));
@@ -54,8 +58,14 @@ export function createAudioFadeController(deps) {
   function armSafety(ms) {
     clearSafety();
     safetyTimer = setTimeout(() => {
+      safetyTimer = null;
+      if (!owned && !phase && !pendingFadeIn) return;
+      gen += 1;
+      phase = '';
+      pendingFadeIn = false;
+      volHold = false;
+      clearWatch();
       restoreNow().catch(() => {});
-      cancelInternal({ restore: false });
     }, ms + 600);
   }
 
@@ -77,9 +87,46 @@ export function createAudioFadeController(deps) {
     await call('playback.setVolume', { volume: roundVol(v) });
   }
 
+  function clearWatch() {
+    if (watch) {
+      clearTimeout(watch);
+      watch = null;
+    }
+  }
+  function armWatch(ms) {
+    clearWatch();
+    watch = setTimeout(() => {
+      watch = null;
+      watchdog().catch(() => {});
+    }, ms);
+  }
+  function targetVol() {
+    if (baseline !== null && baseline > 0) return baseline;
+    if (lastGood !== null && lastGood > 0) return lastGood;
+    return null;
+  }
+  async function watchdog() {
+    if (phase === 'in') return;
+    if (!owned && !pendingFadeIn) return;
+    if (userCancelled) return;
+    const st = await readState();
+    if (phase === 'in') return;
+    if (st && st.state === 'playing') {
+      pendingFadeIn = false;
+      if (owned) {
+        gen += 1;
+        await trackFadeIn(FADE_IN_MS);
+      }
+      eotDone = false;
+      return;
+    }
+    armWatch(500);
+  }
+
   async function cancelInternal(opts) {
     const restore = !opts || opts.restore !== false;
-    const needRestore = restore && baseline !== null && phase;
+    const needRestore = restore && (owned || (baseline !== null && phase));
+    clearWatch();
     gen += 1;
     phase = '';
     pendingFadeIn = false;
@@ -100,12 +147,16 @@ export function createAudioFadeController(deps) {
   }
 
   async function restoreNow() {
-    if (baseline === null) return;
-    const b = baseline;
+    const b = owned || baseline !== null ? targetVol() : null;
+    baseline = null;
+    if (b === null || !(b > 0)) {
+      owned = false;
+      return;
+    }
     try {
       await setVol(b);
     } catch (e) {}
-    baseline = null;
+    owned = false;
     if (typeof hooks.onRestored === 'function') hooks.onRestored(b);
   }
 
@@ -122,6 +173,8 @@ export function createAudioFadeController(deps) {
     const myGen = ++gen;
     phase = opts && opts.eot ? 'eot-out' : 'out';
     volHold = true;
+    owned = true;
+    lastGood = from;
     armSafety(ms);
     const t0 = performance.now();
     while (performance.now() - t0 < ms) {
@@ -139,8 +192,12 @@ export function createAudioFadeController(deps) {
   }
 
   async function trackFadeIn(ms) {
-    if (shouldSkip() || baseline === null) {
+    clearWatch();
+    if (baseline === null || !(baseline > 0)) baseline = targetVol();
+    if (shouldSkip() || baseline === null || !(baseline > 0)) {
       volHold = false;
+      if (owned && !shouldSkip()) await restoreNow();
+      else if (!owned) baseline = null;
       return;
     }
     const myGen = gen;
@@ -155,10 +212,19 @@ export function createAudioFadeController(deps) {
       await setVol(to * easeInOut(t));
       await sleep(16);
     }
-    if (myGen === gen && !userCancelled) await setVol(to);
+    if (myGen !== gen || userCancelled) {
+      if (owned && !userCancelled && !phase) {
+        baseline = to;
+        await restoreNow();
+      }
+      volHold = false;
+      return;
+    }
+    await setVol(to);
     phase = '';
     volHold = false;
     baseline = null;
+    owned = false;
     clearSafety();
     if (typeof hooks.onFadeInDone === 'function') hooks.onFadeInDone(to);
   }
@@ -168,9 +234,21 @@ export function createAudioFadeController(deps) {
     if (shouldSkip()) return;
     const st = await readState();
     if (st && st.state === 'playing') {
-      pendingFadeIn = true;
-      await trackFadeOut(FADE_OUT_MS);
+      const v = await readVolume();
+      if (v && !(v.volume > 0)) {
+        const b = targetVol();
+        if (b !== null && b > 0) {
+          baseline = b;
+          owned = true;
+          pendingFadeIn = true;
+          armSafety(FADE_OUT_MS + 1500);
+        }
+      } else {
+        pendingFadeIn = true;
+        await trackFadeOut(FADE_OUT_MS);
+      }
     }
+    if ((owned || pendingFadeIn) && !watch) armWatch(FALLBACK_MS + 300);
   }
 
   async function beforeCdSwap() {
@@ -178,26 +256,45 @@ export function createAudioFadeController(deps) {
   }
 
   async function onTrackChanged() {
+    if (!pendingFadeIn && !owned) return;
     if (shouldSkip()) {
       pendingFadeIn = false;
       eotDone = false;
+      clearWatch();
+      if (owned && !shouldSkipExternal()) await restoreNow();
       return;
     }
-    const needIn = pendingFadeIn;
-    pendingFadeIn = false;
-    if (!needIn) return;
-    if (shouldSkipExternal()) return;
+    if (phase === 'in') return;
     const st = await readState();
-    if (!st || st.state !== 'playing') return;
-    const v = await readVolume();
-    if (v && (v.muted || v.isMuted)) {
-      baseline = null;
-      eotDone = false;
+    if (!st || st.state !== 'playing') {
+      pendingFadeIn = true;
+      armWatch(FALLBACK_MS);
       return;
     }
-    if (baseline === null && v && typeof v.volume === 'number') baseline = v.volume;
+    pendingFadeIn = false;
+    if (!owned) {
+      const v = await readVolume();
+      if (v && (v.muted || v.isMuted)) {
+        baseline = null;
+        eotDone = false;
+        clearWatch();
+        return;
+      }
+    }
+    clearWatch();
     await trackFadeIn(FADE_IN_MS);
     eotDone = false;
+  }
+
+  async function onStateChanged() {
+    if (!pendingFadeIn || phase === 'in') return;
+    const st = await readState();
+    if (st && st.state === 'playing') await onTrackChanged();
+  }
+
+  function observeVolume(v) {
+    if (!v || owned || volHold || phase) return;
+    if (typeof v.volume === 'number' && v.volume > 0 && !(v.muted || v.isMuted)) lastGood = v.volume;
   }
 
   function tickEndOfTrack(pos, dur, trackKey) {
@@ -258,7 +355,7 @@ export function createAudioFadeController(deps) {
       if (!enabled) cancelInternal({ restore: true });
     },
     get state() {
-      return { enabled, phase, volHold, baseline, pendingFadeIn, eotDone, gen };
+      return { enabled, phase, volHold, baseline, pendingFadeIn, eotDone, gen, owned, lastGood };
     },
     get volHold() {
       return volHold;
@@ -270,6 +367,8 @@ export function createAudioFadeController(deps) {
     beforeManualChange,
     beforeCdSwap,
     onTrackChanged,
+    onStateChanged,
+    observeVolume,
     tickEndOfTrack,
     noteUserVolume,
     noteUserMute,
