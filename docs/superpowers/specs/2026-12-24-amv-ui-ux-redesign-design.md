@@ -83,16 +83,16 @@ Vấn đề cần sửa: hàng đợi có hai tên và hai nút đóng mở, nú
 ### Bố cục
 
 ```
-[← Thư viện] [☰ Hàng đợi 3]           [ Đĩa | Bìa | Lời ]
+[← Thư viện] [☰ Hàng đợi 2]           [ Đĩa | Bìa | Lời ]
 ┌─ Hàng đợi ───────────┐                    ĐĨA
-│ Từ: playlist · n bài │        VU                        VU
-│ các bài              │          ┌──────── Thẻ ────────┐
-│                      │          │ tên bài, nghệ sĩ    │
+│ Đang phát            │        VU                        VU
+│ Phát tiếp theo [Xoá] │          ┌──────── Thẻ ────────┐
+│  ≡ bài bạn thêm    × │          │ tên bài, nghệ sĩ    │
 │                      │          │ thanh tua           │
-│                      │          │ điều khiển          │
-│                      │          │ âm lượng            │
-│                      │          │ nút phụ có chữ      │
-│ [Xoá hàng đợi]       │          │ định dạng, thiết bị │
+│ Sau đó, từ: …        │          │ điều khiển          │
+│    bài trong danh    │          │ âm lượng            │
+│    sách đang phát    │          │ nút phụ có chữ      │
+│                      │          │ định dạng, thiết bị │
 └──────────────────────┘          └─────────────────────┘
 ```
 
@@ -116,11 +116,28 @@ Vấn đề cần sửa: hàng đợi có hai tên và hai nút đóng mở, nú
 
 ### Hàng đợi
 
-- Một tên "Hàng đợi" và một nút đóng mở; bỏ nút `☰` trong khung. Nút sáng khi **đang mở**.
-- Đầu khung: "Từ: {nguồn} · {n} bài · {tổng thời gian}".
-- "Xoá hàng đợi" chỉ xoá hàng đợi, không xoá playlist; tooltip ghi rõ.
-- Trống: "Chưa có bài nào, hãy chọn bài trong Thư viện".
-- Nhớ trạng thái mở/đóng (`amv.npQueueOpen`), mặc định mở.
+Lỗi đang có (đã tái hiện trên mock): sửa hàng đợi chỉ đổi bản hiển thị của skin. foobar2000 vẫn phát theo playlist của nó, và hàng đợi tự đầy lại khi sang bài. Vì vậy hàng đợi chuyển sang dùng hàng đợi phát của foobar2000 (`queue.*`).
+
+Khung gồm ba phần:
+
+| Phần | Nội dung | Thao tác |
+|---|---|---|
+| Đang phát | Bài hiện tại | |
+| Phát tiếp theo | Bài người dùng tự thêm, đọc từ `queue.get` | Bấm để phát, kéo đổi thứ tự, `×` để bỏ, `Xoá` bỏ hết |
+| Sau đó, từ: {nguồn} | Các bài sau bài hiện tại trong danh sách đang phát | Chỉ bấm để phát, không sửa playlist của người dùng |
+
+- Một tên "Hàng đợi" và một nút đóng mở; bỏ nút `☰` trong khung. Nút sáng khi **đang mở**. Số trên nút là số bài trong "Phát tiếp theo", bằng 0 thì ẩn.
+- Menu chuột phải và `⋯` của bài có "Phát tiếp theo" (chèn đầu) và "Thêm vào hàng đợi" (thêm cuối).
+- Component chỉ có `get`, `add`, `addPaths`, `clear`. Chèn đầu, bỏ một bài và đổi thứ tự là xoá hàng đợi rồi thêm lại.
+- Khung cập nhật theo `playback:queueChanged` và `playback:trackChanged`, nên thay đổi làm ngay trong foobar2000 cũng hiện ra.
+- Khi "Phát tiếp theo" có bài, nút Bài sau và lúc hết bài phải theo foobar2000, không đi qua `aqStep` (đường riêng hiện dùng cho nhạc online).
+- "Phát tiếp theo" trống: hiện gợi ý "Chuột phải một bài để thêm". Hết danh sách: "Hết danh sách".
+- Đang trộn bài: tiêu đề phần dưới là "Trong danh sách: {nguồn}", kèm "thứ tự phát ngẫu nhiên".
+- Không phát gì và không có bài nào: "Chưa có bài nào, hãy chọn bài trong Thư viện".
+- Component không có `queue.*`: ẩn "Phát tiếp theo" và hai mục menu, chỉ còn danh sách.
+- Đợt này áp dụng cho bài trong playlist và Yêu thích. Bài online chưa tải trong Archive.org và Downcode chưa có hai mục menu.
+- Bỏ hàng đợi riêng của skin lưu trong `amv.npQueue.v1`.
+- Nhớ trạng thái mở/đóng khung (`amv.npQueueOpen`), mặc định mở.
 
 ### Cửa sổ nhỏ và bàn phím
 
@@ -131,7 +148,9 @@ Vấn đề cần sửa: hàng đợi có hai tên và hai nút đóng mở, nú
 
 ### Khi làm
 
-- Giữ nguyên logic hàng đợi, đĩa than, cần kim, lời bài hát, đĩa mini.
+- Giữ nguyên đĩa than, cần kim, lời bài hát, đĩa mini. Logic hàng đợi viết lại theo mục "Hàng đợi".
+- Việc đầu tiên: thử `queue.*` trên foobar2000 thật (tham số, sự kiện) trước khi viết giao diện. Kiểm tra bản Windows có các lệnh này không.
+- Test trước cho: thêm, chèn đầu, bỏ, đổi thứ tự, xoá; và Bài sau khi hàng đợi có bài.
 - Vị trí đĩa, thẻ và VU đang do `layout()` trong `src/features/app/preamble.view.js` tính, nên phải sửa hàm này.
 
 ## 7. Năm mục thư viện
