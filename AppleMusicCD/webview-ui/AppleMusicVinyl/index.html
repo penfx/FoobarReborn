@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.19'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.20'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -10529,7 +10529,12 @@ if __name__ == '__main__':
           return [{ path: bufNormPath(cp), title: curT.title || '', duration: curT.duration || 0 }];
         }, addb);
       };
-      el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln); el.appendChild(addb);
+      const favb = makeFavBtn();
+      const favEntry = favEntryFromDcTrack(album, t);
+      favb._entry = favEntry;
+      paintFavBtn(favb, favEntry.key);
+      el._favBtn = favb;
+      el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln); el.appendChild(addb); el.appendChild(favb);
       t.el = el; t.fmEl = fm; t.lnEl = ln;
       el.title = decodeDisplayText(t.path);
       el.addEventListener('click', (ev) => {
@@ -10545,6 +10550,7 @@ if __name__ == '__main__':
     });
     dcUpdatePlayingMarks();
     dcUpdateButtons();
+    updateDcFavMarks();
   }
   async function dcFileReady(path) {
     if (!path) return false;
@@ -11372,24 +11378,192 @@ if __name__ == '__main__':
   function saveFavorites() {
     try { localStorage.setItem(FAV_KEY, JSON.stringify(favorites)); } catch (e) {}
   }
-  // Stable identity: stream URL for online tracks, native file path (+ subsong) for local files
-  function favKeyOf(path, absPath, subsong) {
-    const p = String(path || absPath || '');
-    if (!p) return '';
-    if (isRemotePath(p) || isRemotePath(absPath)) return 'u:' + iaKey(isRemotePath(p) ? p : absPath);
-    let s = String(absPath || p).replace(/^file:\/\//i, '');
-    try { s = decodeURIComponent(s); } catch (e) {}
+  // Canonical local path for stable favorite identity: strips file://, decodes %HH, unifies /private/tmp with /tmp,
+  // drops transient ".part" suffixes so legacy keys still match the final cached file.
+  function favNormLocalPath(v) {
+    let s = String(v || '');
+    if (!s) return '';
+    if (/^file:\/\//i.test(s)) {
+      s = s.replace(/^file:\/\/(?:localhost)?/i, '');
+      try { s = decodeURIComponent(s); } catch (e) {}
+    } else {
+      try { s = decodeURIComponent(s); } catch (e) {}
+    }
+    s = s.replace(/\\/g, '/');
+    if (/^\/private\/tmp(?=\/|$)/.test(s)) s = s.slice(8);
+    else if (/^\/private\/var(?=\/|$)/.test(s)) s = '/var' + s.slice(12);
+    if (/\.part$/i.test(s)) s = s.slice(0, -5);
+    return s;
+  }
+  function favLocalKey(normPath, sub) {
+    if (!normPath) return '';
+    return 'f:' + normPath + (sub ? '|subsong:' + sub : '');
+  }
+  function favRemoteTarget(url) {
+    const raw = String(url || '');
+    const k = typeof iaKey === 'function' ? iaKey(raw) : '';
+    if (!k) {
+      const n = favNormLocalPath(raw);
+      return { key: favLocalKey(n, 0), path: n, remote: false, localPath: n };
+    }
+    return { key: 'u:' + k, path: raw, remote: true, rawRemote: raw };
+  }
+  // Cache path of a proxy stream URL (persisted strMap byCache plus legacy byOrig entry for the same stream).
+  function favStreamCachePath(p) {
+    const s = String(p || '');
+    if (typeof isStrPath !== 'function' || !isStrPath(s)) return '';
+    try {
+      if (typeof strMap === 'undefined' || !strMap) return '';
+      if (strMap.byCache) {
+        if (strMap.byCache[s]) return String(strMap.byCache[s]);
+        const sk0 = typeof strStreamKey === 'function' ? strStreamKey(s) : '';
+        if (sk0 && strMap.byCache['id:' + sk0]) return String(strMap.byCache['id:' + sk0]);
+      }
+      const orig = typeof getOriginalUrl === 'function' ? getOriginalUrl(s) : '';
+      const ok = orig && typeof iaKey === 'function' ? iaKey(orig) : '';
+      const rec = ok && strMap.byOrig ? strMap.byOrig[ok] : null;
+      if (rec && rec.cachePath && rec.streamUrl === s) return String(rec.cachePath);
+    } catch (e) {}
+    return '';
+  }
+  // Single source of truth for favorite identity + playable path.
+  // - Downcode / G-Drive streams resolve to their deterministic cache path so streamed and cached plays share one key.
+  // - Archive.org proxy streams and buffer-cache paths resolve to their original URL.
+  // - Local files normalize path aliases (/private/tmp, file://, %HH, .part, backslashes).
+  function favResolveTarget(path, absPath, subsong) {
     const sub = parseInt(subsong, 10) || 0;
-    return 'f:' + s + (sub ? '|subsong:' + sub : '');
+    const cands = [];
+    for (const v of [path, absPath]) { const s = String(v || ''); if (s) cands.push(s); }
+    for (const s of cands) {
+      if (typeof isStrPath === 'function' && isStrPath(s)) {
+        const cp = favStreamCachePath(s);
+        if (cp) {
+          const ncp = favNormLocalPath(cp);
+          if (!(typeof isBufPath === 'function' && isBufPath(ncp))) {
+            return { key: favLocalKey(ncp, sub), path: ncp, remote: false, localPath: ncp };
+          }
+          try {
+            const orig = getOriginalUrl(ncp);
+            if (orig && /^https?:\/\//i.test(orig)) return favRemoteTarget(orig);
+          } catch (e) {}
+        }
+        try {
+          const orig = getOriginalUrl(s);
+          if (orig && orig !== s && /^https?:\/\//i.test(orig)) return favRemoteTarget(orig);
+        } catch (e) {}
+        const sk = (typeof strStreamKey === 'function' && strStreamKey(s)) || s;
+        return { key: 'u:stream:' + sk, path: s, remote: true, rawRemote: s };
+      }
+    }
+    for (const s of cands) {
+      if (typeof isBufPath === 'function' && isBufPath(s)) {
+        const n = favNormLocalPath(s);
+        try {
+          let orig = getOriginalUrl(s);
+          if (!(orig && /^https?:\/\//i.test(orig)) && n !== s) orig = getOriginalUrl(n);
+          if (orig && /^https?:\/\//i.test(orig)) return favRemoteTarget(orig);
+        } catch (e) {}
+        return { key: favLocalKey(n, sub), path: n, remote: false, localPath: n };
+      }
+    }
+    for (const s of cands) {
+      if (/^https?:\/\//i.test(s)) {
+        let u = s;
+        try { const o = getOriginalUrl(s); if (o && /^https?:\/\//i.test(o)) u = o; } catch (e) {}
+        return favRemoteTarget(u);
+      }
+    }
+    const raw = String(absPath || path || '');
+    if (!raw) return { key: '', path: '', remote: false, localPath: '' };
+    const n = favNormLocalPath(raw);
+    return { key: favLocalKey(n, sub), path: n, remote: false, localPath: n };
+  }
+  function favKeyOf(path, absPath, subsong) {
+    return favResolveTarget(path, absPath, subsong).key;
+  }
+  function favCanonicalStoredKey(f) {
+    if (!f) return '';
+    const sub = parseInt(f.subsong, 10) || 0;
+    const k = String(f.key || '');
+    const fromRaw = (raw, subArg) => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      try { return favResolveTarget(s, s, subArg).key || ''; } catch (e) { return ''; }
+    };
+    if (k.indexOf('f:') === 0) {
+      let rest = k.slice(2);
+      let ks = 0;
+      const m = /\|subsong:(\d+)$/.exec(rest);
+      if (m) { ks = parseInt(m[1], 10) || 0; rest = rest.slice(0, m.index); }
+      const key = fromRaw(rest, ks || sub);
+      if (key) return key;
+    } else if (k.indexOf('u:') === 0) {
+      const rest = k.slice(2);
+      if (/^stream:/.test(rest)) return k;
+      if (rest && /^(?:https?:\/\/|file:\/\/|\/)/i.test(rest)) {
+        const key = fromRaw(rest, sub);
+        if (key && key !== 'u:') return key;
+      }
+      const kp = fromRaw(f.path || f.absolutePath, sub);
+      if (kp) return kp;
+      return k;
+    } else if (/^(?:https?:|file:|\/)/i.test(k)) {
+      const key = fromRaw(k, sub);
+      if (key) return key;
+    }
+    const kp = fromRaw(f.path || f.absolutePath, sub);
+    return kp || k;
+  }
+  // Migrate stored favorites (alias paths, legacy/cache keys, duplicates) once all lookup maps are loaded.
+  function migrateFavorites() {
+    let changed = false;
+    const out = [];
+    const byKey = new Map();
+    for (const f of favorites) {
+      if (!f) continue;
+      const key = favCanonicalStoredKey(f);
+      if (!key) continue;
+      const rec = Object.assign({}, f, { key });
+      if (key.indexOf('f:') === 0) {
+        let p = String(rec.path || rec.absolutePath || '');
+        const m = /\|subsong:(\d+)$/.exec(key);
+        if (!p && m) p = key.slice(2, m.index);
+        const np = favNormLocalPath(p);
+        if (np && np !== rec.path) { rec.path = np; changed = true; }
+      }
+      if (key !== String(f.key || '')) changed = true;
+      const prev = byKey.get(key);
+      if (prev) {
+        for (const fld of ['artist', 'album', 'coverUrl', 'archiveIdentifier', 'format']) {
+          if (!prev[fld] && rec[fld]) prev[fld] = rec[fld];
+        }
+        if (!(prev.duration > 0) && rec.duration > 0) prev.duration = rec.duration;
+        changed = true;
+        continue;
+      }
+      byKey.set(key, rec);
+      out.push(rec);
+    }
+    const removed = out.length !== favorites.length;
+    favorites = out;
+    favKeys = new Set(favorites.map((f) => f.key));
+    if (changed || removed) saveFavorites();
   }
   function isFavKey(k) { return !!k && favKeys.has(k); }
   function currentKey() {
-    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) return restoredLastTrack.key || '';
+    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) {
+      const lt = restoredLastTrack;
+      if (!lt) return '';
+      return favCanonicalStoredKey(lt) || lt.key || favKeyOf(lt.originalUrl || lt.path, lt.path, lt.subsong) || '';
+    }
     if (!track || state === 'stopped') return '';
     return favKeyOf(track.path, track.absolutePath || track.handle, track.subsong);
   }
   function currentPath() {
-    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) return restoredLastTrack.originalUrl || restoredLastTrack.path || '';
+    if ((!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing()) {
+      const lt = restoredLastTrack;
+      return lt ? (lt.originalUrl || lt.path || '') : '';
+    }
     return track ? String(track.path || track.absolutePath || track.handle || '') : '';
   }
 
@@ -11489,11 +11663,12 @@ if __name__ == '__main__':
 
   // ---- favorites data ----
   function favEntryFromLibRow(r) {
-    const remote = isRemotePath(r.path);
-    const am = remote ? archiveMetaFor(r.path) : null;
+    const tgt = favResolveTarget(r.path, r.absolutePath, r.subsong);
+    const remote = tgt.remote;
+    const am = remote ? archiveMetaFor(tgt.path || r.path) : null;
     return {
-      key: favKeyOf(r.path, r.absolutePath, r.subsong),
-      path: remote ? getOriginalUrl(isRemotePath(r.path) ? r.path : r.absolutePath) : (r.absolutePath || r.path),
+      key: tgt.key,
+      path: remote ? (getOriginalUrl(tgt.path || r.path) || tgt.path || r.path) : (tgt.localPath || tgt.path || r.path),
       subsong: r.subsong || 0,
       title: decodeDisplayText(r.title || ''), artist: decodeDisplayText(r.artist || ''), album: decodeDisplayText(r.album || (am ? am.album : '') || ''),
       duration: r.duration || 0,
@@ -11506,7 +11681,7 @@ if __name__ == '__main__':
   }
   function favEntryFromIaTrack(it, t) {
     return {
-      key: 'u:' + iaKey(t.url),
+      key: favKeyOf(t.url, '', 0),
       path: t.url, subsong: 0,
       title: decodeDisplayText(t.title || ''), artist: decodeDisplayText(t.artist || it.creator || ''), album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''),
       duration: t.duration || 0, format: t.fmt || '', size: t.size || 0,
@@ -11514,28 +11689,49 @@ if __name__ == '__main__':
       fileName: t.name || '', addedAt: Date.now(),
     };
   }
+  function favEntryFromDcTrack(album, t) {
+    const lp = favNormLocalPath((t && (t.localPath || t.path)) || '');
+    const fmt = (t && (t.fmt || (t.ext ? String(t.ext).toUpperCase() : ''))) || '';
+    return {
+      key: lp ? favKeyOf(lp, lp, 0) : '', path: lp, subsong: 0,
+      title: decodeDisplayText((t && t.title) || ''),
+      artist: decodeDisplayText((t && t.artist) || ''),
+      album: decodeDisplayText((album && album.title) || ''),
+      duration: (t && t.duration) || 0,
+      format: decodeDisplayText(fmt),
+      source: 'local', coverUrl: '', archiveIdentifier: '', addedAt: Date.now(),
+    };
+  }
   async function favEntryFromCurrent() {
+    const restored = (!track || state === 'stopped') && typeof lsRestoredShowing === 'function' && lsRestoredShowing();
+    const lt = restored ? restoredLastTrack : null;
     const p = currentPath();
     if (!p) return null;
-    const remote = isRemotePath(p);
-    const am = remote ? archiveMetaFor(p) : null;
+    const tgt = favResolveTarget(p, restored ? (lt && (lt.path || lt.originalUrl)) || '' : (track && (track.absolutePath || track.handle)) || '', restored ? (lt && lt.subsong) : (track && track.subsong));
+    const remote = tgt.remote;
+    const am = remote ? archiveMetaFor(tgt.path || p) : null;
     const vals = await Promise.all([tf('[%title%]'), tf('[%artist%]'), tf('[%album artist%]'), tf('[%album%]'), tf('[%codec%]')]);
     let [title, artist, albumArtist, album, codec] = vals;
     title = decodeDisplayText(title);
     artist = decodeDisplayText(artist);
     albumArtist = decodeDisplayText(albumArtist);
     album = decodeDisplayText(album);
-    const rawTrackTitle = decodeDisplayText((track && track.title) || '');
+    const rawTrackTitle = decodeDisplayText((track && track.title) || (lt && lt.title) || '');
     if (remote) {
-      const d = iaDisplayFor(p, title || rawTrackTitle, artist || albumArtist, album);
+      const d = iaDisplayFor(tgt.path || p, title || rawTrackTitle, artist || albumArtist, album);
       if (d) { title = d.title; if (!artist && !albumArtist) artist = d.artist; album = d.album; }
-      if (!title || /^https?:\/\//i.test(title)) title = fileTitle(getOriginalUrl(p) || p);
+      if (!title || /^https?:\/\//i.test(title)) title = fileTitle(getOriginalUrl(tgt.path || p) || tgt.path || p);
     }
+    const outPath = remote ? (getOriginalUrl(tgt.path || p) || tgt.path || p) : (tgt.localPath || tgt.path || p);
+    const subOut = restored ? ((lt && lt.subsong) || 0) : ((track && track.subsong) || 0);
+    const dur = track && typeof track.duration === 'number' ? track.duration
+      : (restored && lt && typeof lt.duration === 'number' ? lt.duration : (time.dur || 0));
+    const badgeFmt = (restored && lt && Array.isArray(lt.badges) && lt.badges[0] && lt.badges[0].t && !/^ARCHIVE\.ORG$/i.test(lt.badges[0].t)) ? lt.badges[0].t : '';
     return {
-      key: currentKey(), path: remote ? getOriginalUrl(p) : (track.absolutePath || p), subsong: track.subsong || 0,
+      key: currentKey(), path: outPath, subsong: subOut,
       title: decodeDisplayText(title || rawTrackTitle || ''), artist: decodeDisplayText(artist || albumArtist || ''), album: decodeDisplayText(album || ''),
-      duration: typeof track.duration === 'number' ? track.duration : (time.dur || 0),
-      format: (codec || '').toUpperCase(),
+      duration: dur,
+      format: (codec || badgeFmt || '').toUpperCase(),
       source: remote ? 'archive' : 'local',
       coverUrl: am ? (am.coverUrl || '') : '', archiveIdentifier: am ? (am.identifier || '') : '',
       addedAt: Date.now(),
@@ -11544,15 +11740,16 @@ if __name__ == '__main__':
 
   function toggleFavorite(entry) {
     if (!entry || !entry.key) return false;
-    const i = favorites.findIndex((f) => f.key === entry.key);
+    const key = favCanonicalStoredKey(entry) || entry.key;
+    const i = favorites.findIndex((f) => f.key === key);
     let added;
     if (i >= 0) { favorites.splice(i, 1); added = false; }
-    else { favorites.push(entry); added = true; }
+    else { entry = Object.assign({}, entry, { key }); favorites.push(entry); added = true; }
     favKeys = new Set(favorites.map((f) => f.key));
     saveFavorites();
-    refreshFavUI();
+    try { refreshFavUI(); } catch (err) { try { console.error(err); } catch (e) {} try { updateCardActs(); } catch (e) {} }
     showToast(added ? T('fav.toast.added', { title: decodeDisplayText(entry.title || '') }) : T('fav.toast.removed', { title: decodeDisplayText(entry.title || '') }), { ms: 2200 });
-    scheduleFavPlaylistSync();
+    try { scheduleFavPlaylistSync(); } catch (e) {}
     return added;
   }
 
@@ -11856,6 +12053,7 @@ if __name__ == '__main__':
     const on = isFavKey(k);
     favNowBtn.classList.toggle('on', on);
     favNowBtn.title = on ? T('fav.remove') : T('fav.add');
+    favNowBtn.setAttribute('data-i18n-title', on ? 'fav.remove' : 'fav.add');
     const p = getOriginalUrl(currentPath());
     if (k && isRemotePath(p)) {
       const am = archiveMetaFor(p);
@@ -12000,6 +12198,7 @@ if __name__ == '__main__':
     if (favMode) renderFavList();
     else applyFilter();
     updateIaFavMarks();
+    updateDcFavMarks();
     updateCardActs();
     renderPlaylistMenu();
     updatePickerLabel();
@@ -12010,8 +12209,20 @@ if __name__ == '__main__':
       const t = ia.item.tracks[parseInt(el.dataset.i, 10)];
       if (!t || !el._favBtn) continue;
       el._favBtn._entry = favEntryFromIaTrack(ia.item, t);
-      paintFavBtn(el._favBtn, 'u:' + iaKey(t.url));
+      paintFavBtn(el._favBtn, favKeyOf(t.url, '', 0));
       if (el._dlBtn) paintDlBtn(el._dlBtn, { url: t.url, album: decodeDisplayText(t.album || ia.item.guessAlbum || ia.item.title || ia.item.id), fileName: String(t.name || '').split('/').pop(), size: t.size || 0, title: decodeDisplayText(t.title) });
+    }
+  }
+  function updateDcFavMarks() {
+    if (typeof dc === 'undefined' || !dc || !dc.album || !dc.album.tracks) return;
+    const wrap = typeof dcTracks !== 'undefined' && dcTracks ? dcTracks : $('dcTracks');
+    if (!wrap) return;
+    for (const el of wrap.querySelectorAll('.iaTrk')) {
+      const t = dc.album.tracks[parseInt(el.dataset.i, 10)];
+      if (!t || !el._favBtn) continue;
+      const entry = favEntryFromDcTrack(dc.album, t);
+      el._favBtn._entry = entry;
+      paintFavBtn(el._favBtn, entry.key);
     }
   }
 
@@ -12336,10 +12547,10 @@ if __name__ == '__main__':
     'echo "$b64" | /usr/bin/base64 -D > "$out" 2>/dev/null || echo "$b64" | base64 -d > "$out"',
   ].join('\n');
   let strProxy = { port: STR_PROXY_PORT, token: '', ready: null, spawnBusy: false };
-  let strMap = { byStream: {}, byOrig: {} };
+  let strMap = { byStream: {}, byOrig: {}, byCache: {} };
   try {
     const v = JSON.parse(localStorage.getItem(STR_MAP_KEY) || 'null');
-    if (v && typeof v === 'object') { strMap.byStream = v.byStream || {}; strMap.byOrig = v.byOrig || {}; }
+    if (v && typeof v === 'object') { strMap.byStream = v.byStream || {}; strMap.byOrig = v.byOrig || {}; strMap.byCache = v.byCache || {}; }
   } catch (e) {}
   function saveStrMap() { try { localStorage.setItem(STR_MAP_KEY, JSON.stringify(strMap)); } catch (e) {} }
   function amvIsWindows() {
@@ -12467,14 +12678,22 @@ if __name__ == '__main__':
     } catch (e) { return null; }
   }
   function strRemember(origUrl, streamUrl, cachePath, meta) {
-    const k = iaKey(origUrl);
-    if (!k || !streamUrl) return;
+    if (!streamUrl) return;
+    origUrl = String(origUrl || '');
     const sk = strStreamKey(streamUrl);
+    if (!strMap.byCache) strMap.byCache = {};
     strMap.byStream[streamUrl] = origUrl;
     if (sk) strMap.byStream['id:' + sk] = origUrl;
-    strMap.byOrig[k] = { streamUrl, cachePath, at: Date.now(), meta: meta || {} };
+    if (cachePath) {
+      strMap.byCache[streamUrl] = cachePath;
+      if (sk) strMap.byCache['id:' + sk] = cachePath;
+    }
+    const k = iaKey(origUrl);
+    if (k) {
+      strMap.byOrig[k] = { streamUrl, cachePath, at: Date.now(), meta: meta || {} };
+      if (cachePath) bufRemember(origUrl, cachePath, meta);
+    }
     saveStrMap();
-    if (cachePath) bufRemember(origUrl, cachePath, meta);
   }
   function strOrigFromPath(p) {
     const s = String(p || '');
@@ -15356,15 +15575,17 @@ except Exception:
   function lsCaptureTrack() {
     if (!track || state === 'stopped') return lsLastTrackCache;
     const raw = String(track.absolutePath || track.path || track.handle || '');
-    const orig = getOriginalUrl(raw);
-    const remote = isRemotePath(orig);
-    const am = remote ? archiveMetaFor(orig) : null;
+    const tgt = favResolveTarget(track.path || raw, track.absolutePath || track.handle || raw, track.subsong);
+    const remote = tgt.remote;
+    const pth = remote ? (getOriginalUrl(tgt.path || raw) || tgt.path || raw) : (tgt.localPath || tgt.path || raw);
+    const orig = remote ? pth : '';
+    const am = remote ? archiveMetaFor(pth) : null;
     const pos = state === 'playing' ? time.pos + (time.at > 0 ? (performance.now() - time.at) / 1000 : 0) : time.pos;
     const lt = {
-      key: favKeyOf(track.path, track.absolutePath || track.handle, track.subsong),
-      originalUrl: remote ? orig : '', path: remote ? orig : raw, subsong: track.subsong || 0,
+      key: tgt.key || favKeyOf(track.path, track.absolutePath || track.handle, track.subsong),
+      originalUrl: remote ? orig : '', path: pth, subsong: track.subsong || 0,
       title: decodeDisplayText(titleEl.textContent || (track && track.title) || ''), artist: '', album: '',
-      coverUrl: am ? (am.coverUrl || '') : '', identifier: am ? (am.identifier || '') : (remote ? archiveIdFromUrl(orig) : ''),
+      coverUrl: am ? (am.coverUrl || '') : '', identifier: am ? (am.identifier || '') : (remote ? archiveIdFromUrl(pth) : ''),
       subText: subEl.textContent || '',
       position: Math.max(0, Math.round((pos || 0) * 10) / 10), duration: time.dur || track.duration || 0,
       badges: [...badgesEl.children].filter((b) => !/bufBadge|upgBadge|aqPill/.test(b.id || '')).map((b) => ({ t: b.textContent, hot: b.classList.contains('hot') })),
@@ -15571,7 +15792,9 @@ except Exception:
       const st = await call('playback.getState');
       const live = st && (st.state === 'playing' || st.state === 'paused');
       if (!live && s.lastTrack && (s.lastTrack.path || s.lastTrack.originalUrl)) {
+        const ltKey = favCanonicalStoredKey(s.lastTrack) || s.lastTrack.key || favKeyOf(s.lastTrack.originalUrl || s.lastTrack.path, s.lastTrack.path, s.lastTrack.subsong);
         restoredLastTrack = Object.assign({}, s.lastTrack, {
+          key: ltKey,
           title: decodeDisplayText(s.lastTrack.title || ''),
           subText: decodeDisplayText(s.lastTrack.subText || ''),
         });
@@ -16163,6 +16386,7 @@ except Exception:
   } catch (e) {}
   // Media Library mode was removed; clear any stale saved flag so old sessions open cleanly on Playlist.
   try { localStorage.removeItem('amv.libMode'); } catch (e) {}
+  migrateFavorites();
   setSideTab(savedTab, false);
   if (favMode) setFavMode(true, false);
   else setFavMode(false, false);
