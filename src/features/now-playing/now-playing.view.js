@@ -150,9 +150,11 @@
     function resolveRowCover(t, i, idx, tracks, liveSrc) {
       const exp = explicitCoverUrl(t);
       if (exp) return exp;
+      const derived = derivedCoverUrl(t);
+      if (derived) return derived;
       const cur = tracks[idx];
       if (liveSrc && (i === idx || (cur && sameAlbum(t, cur)))) return liveSrc;
-      return derivedCoverUrl(t);
+      return '';
     }
 
     const NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.6V6.6l9-2v10.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="6.7" cy="17.7" rx="2.4" ry="1.8" fill="currentColor"/><ellipse cx="15.7" cy="15.2" rx="2.4" ry="1.8" fill="currentColor"/></svg>';
@@ -206,6 +208,10 @@
       return token.length >= 2 && token.length <= 5 ? token : '';
     }
 
+    function setPillClass(pill, cls) {
+      if (pill.className !== cls) pill.className = cls;
+    }
+
     function paintQueuePill(pill, url, fmt) {
       if (!pill) return;
       if (fmt !== undefined) pill._fmt = fmt || '';
@@ -215,24 +221,31 @@
       const active = state && state !== 'idle';
       if (!active) {
         if (format) {
-          pill.className = 'iaFmt npQSyncPill npQSyncFmt';
-          pill.style.display = '';
+          setPillClass(pill, 'iaFmt npQSyncPill npQSyncFmt');
+          if (pill.style.display === 'none') pill.style.display = '';
           pill._bufLabel = format;
-          pill.innerHTML = '<span class="iaFmtLbl"></span>';
-          pill.querySelector('.iaFmtLbl').textContent = format;
-          pill.title = format;
+          let lbl = pill.querySelector('.iaFmtLbl');
+          if (!lbl || pill.children.length !== 1) {
+            pill.textContent = '';
+            lbl = document.createElement('span');
+            lbl.className = 'iaFmtLbl';
+            pill.appendChild(lbl);
+          }
+          if (lbl.textContent !== format) lbl.textContent = format;
+          if (pill.title !== format) pill.title = format;
           return;
         }
-        pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
-        pill.style.display = 'none';
-        pill.innerHTML = '';
-        pill.removeAttribute('title');
+        setPillClass(pill, 'iaFmt bufPill npQSyncPill npQSyncIdle');
+        if (pill.style.display !== 'none') pill.style.display = 'none';
+        if (pill.firstChild) pill.textContent = '';
+        if (pill.hasAttribute('title')) pill.removeAttribute('title');
         return;
       }
-      pill.classList.remove('npQSyncIdle', 'npQSyncFmt');
-      pill.style.display = '';
+      if (pill.classList.contains('npQSyncIdle')) pill.classList.remove('npQSyncIdle');
+      if (pill.classList.contains('npQSyncFmt')) pill.classList.remove('npQSyncFmt');
+      if (pill.style.display === 'none') pill.style.display = '';
       if (!pill.querySelector('.iaFmtLbl') || !pill.querySelector('.bufFill')) {
-        pill.className = 'iaFmt bufPill npQSyncPill';
+        setPillClass(pill, 'iaFmt bufPill npQSyncPill');
         pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl"></span>';
       }
       pill._bufLabel = format || '✓';
@@ -263,8 +276,82 @@
     function updateQueueBadge(n) {
       const badge = document.getElementById('npQueueBadge');
       if (!badge) return;
-      badge.textContent = String(n || 0);
-      badge.dataset.empty = !n ? '1' : '0';
+      const txt = String(n || 0);
+      if (badge.textContent !== txt) badge.textContent = txt;
+      const empty = !n ? '1' : '0';
+      if (badge.dataset.empty !== empty) badge.dataset.empty = empty;
+    }
+
+    function rowKey(t) {
+      if (!t) return '';
+      return [t.url || '', t.local || '', t.path || '', t.subsong || 0, t.identifier || '', t.title || '', t.artist || '', t.album || '', t.duration || 0].join('\u0001');
+    }
+
+    function setText(el, sel, text) {
+      const node = el.querySelector(sel);
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+
+    function syncRow(el, t, i, idx, tracks, liveSrc) {
+      el._track = t;
+      el._index = i;
+      if (el.dataset.i !== String(i)) el.dataset.i = String(i);
+      setText(el, '.npQNum', String(i + 1));
+      setText(el, '.npQTt', rowTitle(t));
+      setText(el, '.npQAr', rowArtist(t));
+      setText(el, '.npQDur', fmtDur(t.duration));
+      const playing = i === idx;
+      if (el.classList.contains('playing') !== playing) el.classList.toggle('playing', playing);
+      const thumb = el.querySelector('.npQThumb');
+      if (thumb) paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
+      const pill = el.querySelector('.npQSyncPill');
+      if (pill) paintQueuePill(pill, rowUrl(t), formatLabel(t));
+    }
+
+    function createRow(t, i, idx, tracks, liveSrc) {
+      const el = document.createElement('div');
+      el.className = 'npQRow' + (i === idx ? ' playing' : '');
+      el.setAttribute('role', 'listitem');
+      el._index = i;
+      const num = document.createElement('span');
+      num.className = 'npQIdx';
+      num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
+      const thumb = document.createElement('div');
+      thumb.className = 'npQThumb';
+      const body = document.createElement('div');
+      body.className = 'npQBody';
+      body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
+      const pill = document.createElement('span');
+      pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
+      const dur = document.createElement('span');
+      dur.className = 'npQDur';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'npQDel';
+      del.textContent = '×';
+      del.title = T('pl.ctx.remove');
+      const tail = document.createElement('div');
+      tail.className = 'npQTail';
+      tail.append(pill, dur, del);
+      el.append(num, thumb, body, tail);
+      el.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest('.npQDel')) return;
+        const t = el._track;
+        const i = el._index;
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.playQueueIndex === 'function') window.__amvNowPlaying.playQueueIndex(i, t);
+        else if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
+        else if (window.__amvNowPlaying.replaceQueue) {
+          const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], sourceMeta: {} };
+          window.__amvNowPlaying.replaceQueue(q.tracks || [], i, q.sourceMeta);
+        }
+      });
+      del.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        window.__amvNowPlaying.removeFromQueue(el._index);
+        render();
+      });
+      syncRow(el, t, i, idx, tracks, liveSrc);
+      return el;
     }
 
     function render() {
@@ -274,61 +361,27 @@
       const src = q.sourceMeta && q.sourceMeta.title ? String(q.sourceMeta.title) : T('shell.nowPlayingQueue');
       updateQueueBadge(tracks.length);
       if (metaEl) {
-        metaEl.textContent = T('shell.queueMeta', {
+        const metaTxt = T('shell.queueMeta', {
           title: src,
           n: tracks.length,
           dur: fmtDur(totalDur(tracks)),
         });
+        if (metaEl.textContent !== metaTxt) metaEl.textContent = metaTxt;
+      }
+      const liveSrc = liveArtSrc();
+      // Reconcile rows in place: an index-only change (track switch) must not tear down
+      // and re-create every row/thumbnail (which made art flash on every event/poll tick).
+      const sig = tracks.map(rowKey).join('\u0002');
+      const rows = listEl.children;
+      if (listEl._rowSig === sig && rows.length === tracks.length) {
+        for (let i = 0; i < tracks.length; i++) syncRow(rows[i], tracks[i], i, idx, tracks, liveSrc);
+        return;
       }
       listEl.textContent = '';
-      const liveSrc = liveArtSrc();
-      tracks.forEach((t, i) => {
-        const el = document.createElement('div');
-        el.className = 'npQRow' + (i === idx ? ' playing' : '');
-        el.dataset.i = String(i);
-        el._track = t;
-        el.setAttribute('role', 'listitem');
-        const num = document.createElement('span');
-        num.className = 'npQIdx';
-        num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
-        const thumb = document.createElement('div');
-        thumb.className = 'npQThumb';
-        paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
-        const body = document.createElement('div');
-        body.className = 'npQBody';
-        body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
-        body.querySelector('.npQTt').textContent = rowTitle(t);
-        body.querySelector('.npQAr').textContent = rowArtist(t);
-        const pill = document.createElement('span');
-        pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
-        const u = rowUrl(t);
-        const fmt = formatLabel(t);
-        const dur = document.createElement('span');
-        dur.className = 'npQDur';
-        dur.textContent = fmtDur(t.duration);
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'npQDel';
-        del.textContent = '×';
-        del.title = T('pl.ctx.remove');
-        const tail = document.createElement('div');
-        tail.className = 'npQTail';
-        tail.append(pill, dur, del);
-        el.append(num, thumb, body, tail);
-        paintQueuePill(pill, u, fmt);
-        el.addEventListener('click', (ev) => {
-          if (ev.target && ev.target.closest && ev.target.closest('.npQDel')) return;
-          if (window.__amvNowPlaying && typeof window.__amvNowPlaying.playQueueIndex === 'function') window.__amvNowPlaying.playQueueIndex(i, t);
-          else if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
-          else if (window.__amvNowPlaying.replaceQueue) window.__amvNowPlaying.replaceQueue(tracks, i, q.sourceMeta);
-        });
-        del.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          window.__amvNowPlaying.removeFromQueue(i);
-          render();
-        });
-        listEl.appendChild(el);
-      });
+      listEl._rowSig = sig;
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < tracks.length; i++) frag.appendChild(createRow(tracks[i], i, idx, tracks, liveSrc));
+      listEl.appendChild(frag);
     }
 
     function paintAll() {
@@ -351,7 +404,7 @@
       for (const row of listEl.querySelectorAll('.npQRow')) {
         const i = parseInt(row.dataset.i, 10);
         const t = tracks[i] || row._track;
-        if (!t || explicitCoverUrl(t)) continue;
+        if (!t || explicitCoverUrl(t) || derivedCoverUrl(t)) continue;
         if (i !== idx && !(cur && sameAlbum(t, cur))) continue;
         const thumb = row.querySelector('.npQThumb');
         if (thumb) paintThumb(thumb, live);

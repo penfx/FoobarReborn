@@ -232,6 +232,14 @@ function startServer() {
   return new Promise((resolve) => {
     const srv = createServer((req, res) => {
       try {
+        const pathname = (req.url || '').split('?')[0];
+        if (pathname === '/~art/track') {
+          const p = new URL(req.url, 'http://x').searchParams.get('path') || '';
+          const color = /album-1\//.test(p) ? '#0284c7' : /album-2\//.test(p) ? '#dc2626' : /album-3\//.test(p) ? '#16a34a' : '#9333ea';
+          res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+          res.end('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="' + color + '"/></svg>');
+          return;
+        }
         const body = readFileSync(join(ROOT, 'index.html'));
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(body);
@@ -244,6 +252,105 @@ function startServer() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function installFlickerObservers() {
+  const state = window.__nb78Obs = {
+    artSrc: [], coverSrc: [], bgSrc: [], libBar: [],
+    rowAdds: 0, rowRemoves: 0, thumbAdds: 0, thumbRemoves: 0,
+    imgAdds: 0, imgRemoves: 0, thumbMut: [], rowMut: [],
+  };
+  const watchSrc = (id, arr) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let last = el.getAttribute('src');
+    new MutationObserver(() => {
+      const v = el.getAttribute('src');
+      if (v !== last) { last = v; arr.push(v); }
+    }).observe(el, { attributes: true, attributeFilter: ['src'] });
+  };
+  watchSrc('art', state.artSrc);
+  watchSrc('coverArt', state.coverSrc);
+  watchSrc('bgArt', state.bgSrc);
+  const lb = document.getElementById('libBarThumb');
+  if (lb) {
+    let lastBg = lb.style.backgroundImage;
+    new MutationObserver(() => {
+      const v = lb.style.backgroundImage;
+      if (v !== lastBg) { lastBg = v; state.libBar.push(v); }
+    }).observe(lb, { attributes: true, attributeFilter: ['style'] });
+  }
+  const addCounts = (n, sign) => {
+    if (n.nodeType !== 1) return;
+    if (n.classList.contains('npQRow')) state[sign === 1 ? 'rowAdds' : 'rowRemoves']++;
+    if (n.classList.contains('npQThumb')) state[sign === 1 ? 'thumbAdds' : 'thumbRemoves']++;
+    if (n.tagName === 'IMG' && n.closest && n.closest('.npQThumb')) state[sign === 1 ? 'imgAdds' : 'imgRemoves']++;
+    if (n.querySelector) {
+      state[sign === 1 ? 'rowAdds' : 'rowRemoves'] += n.querySelectorAll('.npQRow').length;
+      state[sign === 1 ? 'thumbAdds' : 'thumbRemoves'] += n.querySelectorAll('.npQThumb').length;
+      state[sign === 1 ? 'imgAdds' : 'imgRemoves'] += n.querySelectorAll('.npQThumb img').length;
+    }
+  };
+  const list = document.getElementById('npQueueList');
+  if (list) {
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'childList') {
+          for (const n of m.addedNodes) addCounts(n, 1);
+          for (const n of m.removedNodes) addCounts(n, -1);
+        } else if (m.type === 'attributes') {
+          const t = m.target;
+          if (t.tagName === 'IMG' && t.closest && t.closest('.npQThumb')) state.thumbMut.push((m.attributeName || '') + ':' + (t.getAttribute('src') || ''));
+          else if (t.classList && t.classList.contains('npQThumb')) state.thumbMut.push((m.attributeName || '') + ':' + t.className);
+          else if (t.classList && t.classList.contains('npQRow')) state.rowMut.push((m.attributeName || '') + ':' + t.className);
+        }
+      }
+    }).observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'class', 'style'] });
+  }
+  window.__nb78Steady = () => {
+    const s = window.__nb78Obs;
+    return { rowAdds: s.rowAdds, rowRemoves: s.rowRemoves, thumbAdds: s.thumbAdds, thumbRemoves: s.thumbRemoves, imgAdds: s.imgAdds, imgRemoves: s.imgRemoves, thumbMut: s.thumbMut.length, rowMut: s.rowMut.length };
+  };
+  window.__nb78Report = () => {
+    const s = window.__nb78Obs;
+    return {
+      artSrc: s.artSrc.slice(), coverSrc: s.coverSrc.slice(), bgSrc: s.bgSrc.slice(), libBar: s.libBar.slice(),
+      rowAdds: s.rowAdds, rowRemoves: s.rowRemoves, thumbAdds: s.thumbAdds, thumbRemoves: s.thumbRemoves,
+      imgAdds: s.imgAdds, imgRemoves: s.imgRemoves, thumbMut: s.thumbMut.slice(), rowMut: s.rowMut.slice(),
+    };
+  };
+}
+
+async function startSyncPoll(page, url) {
+  await page.evaluate((u) => {
+    if (window.__nb78Poll) clearInterval(window.__nb78Poll);
+    window.__nb78Poll = setInterval(() => {
+      try {
+        if (window.__amvSyncStatus) window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'archive', loaded: 1024, total: 8192, pct: 13 });
+      } catch (e) {}
+    }, 150);
+  }, url);
+}
+
+async function stopSyncPoll(page) {
+  await page.evaluate(() => { if (window.__nb78Poll) { clearInterval(window.__nb78Poll); window.__nb78Poll = 0; } });
+}
+
+function nb78AssertFlicker(ok, arg) {
+  const { label, rep, steadyDelta, expectedPath, playedPath, playingRow } = arg;
+  const uniq = (a) => [...new Set(a.filter((x) => x != null && x !== ''))];
+  ok(playedPath === expectedPath, label + ': clicked track actually plays (' + playedPath + ')');
+  ok(playingRow === arg.expectedRow, label + ': .playing highlight lands on clicked row (' + playingRow + ')');
+  ok(rep.artSrc.length <= 1 && uniq(rep.artSrc).length <= 1, label + ': #art src mutates at most once (' + JSON.stringify(rep.artSrc) + ')');
+  ok(rep.coverSrc.length <= 1 && uniq(rep.coverSrc).length <= 1, label + ': #coverArt src mutates at most once (' + JSON.stringify(rep.coverSrc) + ')');
+  ok(rep.bgSrc.length <= 1 && uniq(rep.bgSrc).length <= 1, label + ': #bgArt src mutates at most once (' + JSON.stringify(rep.bgSrc) + ')');
+  ok(rep.libBar.length <= 1 && uniq(rep.libBar).length <= 1, label + ': #libBarThumb background mutates at most once (' + JSON.stringify(rep.libBar) + ')');
+  ok(rep.artSrc.length >= 1 && decodeURIComponent(rep.artSrc[rep.artSrc.length - 1] || '').includes(expectedPath), label + ': main art settled on clicked track cover (' + rep.artSrc[rep.artSrc.length - 1] + ')');
+  ok(rep.rowAdds === 0 && rep.rowRemoves === 0, label + ': queue rows never torn down/recreated on track switch (' + rep.rowAdds + '/' + rep.rowRemoves + ')');
+  ok(rep.thumbAdds === 0 && rep.thumbRemoves === 0 && rep.imgAdds === 0 && rep.imgRemoves === 0, label + ': thumbnail DOM/images never recreated (' + JSON.stringify({ ta: rep.thumbAdds, tr: rep.thumbRemoves, ia: rep.imgAdds, ir: rep.imgRemoves }) + ')');
+  ok(rep.thumbMut.length === 0, label + ': zero thumbnail src/class/style mutations (' + JSON.stringify(rep.thumbMut.slice(0, 8)) + ')');
+  const zero = steadyDelta.rowAdds === 0 && steadyDelta.rowRemoves === 0 && steadyDelta.thumbAdds === 0 && steadyDelta.thumbRemoves === 0 && steadyDelta.imgAdds === 0 && steadyDelta.imgRemoves === 0 && steadyDelta.thumbMut === 0 && steadyDelta.rowMut === 0;
+  ok(zero, label + ': ZERO queue/thumbnail mutations across polling ticks (' + JSON.stringify(steadyDelta) + ')');
+}
 
 async function run() {
   const { srv, url } = await startServer();
@@ -675,6 +782,131 @@ async function run() {
 
     ok(errs3.length === 0, 'NB-77: no page errors (' + errs3.join(' | ') + ')');
     await ctx3.close();
+  }
+
+  // ---- NB-78: track switch must not flicker/reload art or thrash queue thumbnails on poll ticks ----
+  {
+    const ctx4 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ctx4.addInitScript(mockQueueInit);
+    const p4 = await ctx4.newPage();
+    const errs4 = [], conErr4 = [];
+    p4.on('pageerror', (e) => errs4.push(String(e.message || e)));
+    p4.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const t = msg.text();
+      if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErr4.push(t);
+    });
+    await p4.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p4.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2300);
+    await p4.evaluate(() => {
+      const s = window.__qm;
+      const main = s.playlists.find((x) => x.guid === 'pl-main').tracks;
+      const mkItem = (t) => ({ path: t.path, local: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration });
+      window.__amvNb65.setQueue(main.map(mkItem), 0, 'Main Playlist');
+      window.__amvNowPlaying.adoptQueue(main.map(mkItem), 0, { title: 'Main Playlist' });
+      window.__amvShell.openNowPlaying();
+      const p = document.getElementById('npQueuePanel');
+      if (p && !p.classList.contains('open')) document.getElementById('npQueueToggleBtn').click();
+    });
+    await sleep(900);
+    await p4.waitForFunction(() => {
+      const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')];
+      return imgs.length >= 10 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+    }, null, { timeout: 10000 });
+    await p4.evaluate(installFlickerObservers);
+    await startSyncPoll(p4, '/music/album-2/04.flac');
+    await sleep(350);
+    await p4.evaluate(() => {
+      window.__qm.played.length = 0;
+      document.querySelector('#npQueueList .npQRow[data-i="3"]').click();
+    });
+    await p4.waitForFunction(() => window.__qm.played.length > 0, null, { timeout: 6000 });
+    await p4.evaluate(() => {
+      const cbs = (window.__qm.listeners && window.__qm.listeners['playback:trackChanged']) || [];
+      for (const fn of cbs) { try { fn({ path: window.__qm.current.path }); } catch (e) {} }
+    });
+    await sleep(900);
+    const s0q = await p4.evaluate(() => window.__nb78Steady());
+    await sleep(2200);
+    const s1q = await p4.evaluate(() => window.__nb78Steady());
+    const repq = await p4.evaluate(() => window.__nb78Report());
+    const infq = await p4.evaluate(() => ({
+      playedPath: ((window.__qm.played.slice(-1)[0]) || {}).path || '',
+      playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+      qIndex: window.__amvNowPlaying.getQueue().index,
+      rowTitles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
+      thumbsLoaded: (() => { const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')]; return imgs.length === 10 && imgs.every((i) => i.complete && i.naturalWidth > 0); })(),
+    }));
+    const dq = {};
+    for (const k of Object.keys(s1q)) dq[k] = s1q[k] - s0q[k];
+    nb78AssertFlicker(ok, {
+      label: 'NB-78 queue click', rep: repq, steadyDelta: dq,
+      expectedPath: '/music/album-2/04.flac', expectedRow: 3,
+      playedPath: infq.playedPath, playingRow: infq.playingRow,
+    });
+    ok(infq.qIndex === 3, 'NB-78 queue click: queue index follows clicked row 3 (' + infq.qIndex + ')');
+    ok(infq.rowTitles[3] === 'Track 04' && infq.rowTitles.length === 10, 'NB-78 queue click: queue rows stay intact (' + JSON.stringify(infq.rowTitles.slice(0, 5)) + ')');
+    ok(infq.thumbsLoaded, 'NB-78 queue click: every thumbnail still loaded after polling ticks');
+    ok(errs4.length === 0, 'NB-78 queue click: zero uncaught pageerrors (' + errs4.join(' | ') + ')');
+    ok(conErr4.length === 0, 'NB-78 queue click: zero console.errors (' + conErr4.join(' | ') + ')');
+    await stopSyncPoll(p4);
+    await ctx4.close();
+  }
+  {
+    const ctx5 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ctx5.addInitScript(mockQueueInit);
+    const p5 = await ctx5.newPage();
+    const errs5 = [], conErr5 = [];
+    p5.on('pageerror', (e) => errs5.push(String(e.message || e)));
+    p5.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const t = msg.text();
+      if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErr5.push(t);
+    });
+    await p5.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p5.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2300);
+    await p5.waitForFunction(() => {
+      const row = document.querySelector('#plList .plRow[data-index="4"]');
+      return !!(row && row.style.display !== 'none' && row.querySelector('.playMini'));
+    }, null, { timeout: 8000 });
+    await p5.evaluate(installFlickerObservers);
+    await startSyncPoll(p5, '/music/album-2/05.flac');
+    await sleep(350);
+    await p5.evaluate(() => {
+      window.__qm.played.length = 0;
+      const row = document.querySelector('#plList .plRow[data-index="4"]');
+      if (!row) throw new Error('missing playlist row 4');
+      row.querySelector('.playMini').click();
+    });
+    await p5.waitForFunction(() => window.__qm.played.length > 0, null, { timeout: 6000 });
+    await p5.evaluate(() => {
+      const cbs = (window.__qm.listeners && window.__qm.listeners['playback:trackChanged']) || [];
+      for (const fn of cbs) { try { fn({ path: window.__qm.current.path }); } catch (e) {} }
+    });
+    await sleep(900);
+    const s0p = await p5.evaluate(() => window.__nb78Steady());
+    await sleep(2200);
+    const s1p = await p5.evaluate(() => window.__nb78Steady());
+    const repp = await p5.evaluate(() => window.__nb78Report());
+    const infop = await p5.evaluate(() => ({
+      playedPath: ((window.__qm.played.slice(-1)[0]) || {}).path || '',
+      playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+      qIndex: window.__amvNowPlaying.getQueue().index,
+    }));
+    const dp = {};
+    for (const k of Object.keys(s1p)) dp[k] = s1p[k] - s0p[k];
+    nb78AssertFlicker(ok, {
+      label: 'NB-78 playlist click', rep: repp, steadyDelta: dp,
+      expectedPath: '/music/album-2/05.flac', expectedRow: 4,
+      playedPath: infop.playedPath, playingRow: infop.playingRow,
+    });
+    ok(infop.qIndex === 4, 'NB-78 playlist click: queue follows playlist row 4 (' + infop.qIndex + ')');
+    ok(errs5.length === 0, 'NB-78 playlist click: zero uncaught pageerrors (' + errs5.join(' | ') + ')');
+    ok(conErr5.length === 0, 'NB-78 playlist click: zero console.errors (' + conErr5.join(' | ') + ')');
+    await stopSyncPoll(p5);
+    await ctx5.close();
   }
 
   await context.close();
