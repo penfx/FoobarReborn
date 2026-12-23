@@ -14,7 +14,7 @@ import { chromium } from '/Users/utninh/yoga/node_modules/playwright-core/index.
 const EXE = '/Users/utninh/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
-const OUT = '/tmp/nb53';
+const OUT = '/tmp/nb53b';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function startServer() {
@@ -123,8 +123,8 @@ function ok(cond, msg) {
   else { failed++; console.log('  FAIL ' + msg); }
 }
 
-async function openPage(browser) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+async function openPage(browser, viewport) {
+  const context = await browser.newContext({ viewport: viewport || { width: 1280, height: 800 } });
   await context.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith('http://127.0.0.1:')) return route.continue();
@@ -175,8 +175,28 @@ async function run() {
     const bg = document.getElementById('amvVersion');
     const sr = sw.getBoundingClientRect(), br = bg.getBoundingClientRect();
     const sc = getComputedStyle(sw), bc = getComputedStyle(bg);
+    const optStyle = (e) => {
+      const c = getComputedStyle(e);
+      return {
+        text: e.textContent.trim(), fontSize: parseFloat(c.fontSize), fontWeight: c.fontWeight,
+        paddingLeft: parseFloat(c.paddingLeft), paddingRight: parseFloat(c.paddingRight),
+        borderRadius: c.borderRadius, color: c.color, backgroundImage: c.backgroundImage,
+        backgroundColor: c.backgroundColor, boxShadow: c.boxShadow, height: e.getBoundingClientRect().height,
+      };
+    };
+    const onEl = sw.querySelector('.langOpt.on');
+    const offEl = [...sw.querySelectorAll('.langOpt')].find((e) => !e.classList.contains('on'));
     return {
-      switcher: { x: sr.left, y: sr.top, right: sr.right, bottom: sr.bottom, w: sr.width, h: sr.height, position: sc.position, pointerEvents: sc.pointerEvents, cursor: sc.cursor },
+      switcher: {
+        x: sr.left, y: sr.top, right: sr.right, bottom: sr.bottom, w: sr.width, h: sr.height,
+        position: sc.position, pointerEvents: sc.pointerEvents, cursor: sc.cursor,
+        borderRadius: parseFloat(sc.borderRadius), borderWidth: parseFloat(sc.borderTopWidth),
+        borderStyle: sc.borderTopStyle, borderColor: sc.borderTopColor,
+        backgroundImage: sc.backgroundImage, backgroundColor: sc.backgroundColor,
+        backdropFilter: sc.backdropFilter || sc.webkitBackdropFilter || '',
+      },
+      optOn: onEl ? optStyle(onEl) : null,
+      optOff: offEl ? optStyle(offEl) : null,
       badge: { x: br.left, y: br.top, right: br.right, bottom: br.bottom, w: br.width, h: br.height, position: bc.position, pointerEvents: bc.pointerEvents, fontSize: parseFloat(bc.fontSize), text: bg.textContent, opacity: parseFloat(bc.opacity), visibility: bc.visibility, display: bc.display },
       vw: innerWidth, vh: innerHeight,
       activeOpt: (sw.querySelector('.langOpt.on') || {}).textContent || '',
@@ -192,6 +212,21 @@ async function run() {
   ok(geo.options === 'VI|EN', 'switcher shows VI / EN (' + geo.options + ')');
   ok(geo.activeOpt === 'VI', 'VI active by default');
   ok(geo.switcher.right <= geo.badge.x - 0.5 && geo.switcher.bottom >= geo.vh - 20 && geo.switcher.right > geo.vw - 220, 'switcher sits just left of version badge, no overlap (gap=' + (geo.badge.x - geo.switcher.right).toFixed(1) + 'px)');
+  const badgeGap = geo.badge.x - geo.switcher.right;
+  ok(badgeGap >= 6 && badgeGap <= 9, 'clean 6-8px gap between toggle and version badge (' + badgeGap.toFixed(1) + 'px)');
+  ok(geo.vh - geo.switcher.bottom >= 2 && geo.vh - geo.switcher.bottom <= 5, 'toggle sits at bottom ~3px');
+  ok(geo.switcher.h >= 23.5 && geo.switcher.h <= 26.5, 'toggle height ~24-26px (' + geo.switcher.h.toFixed(1) + 'px)');
+  ok(geo.switcher.borderRadius >= geo.switcher.h / 2, 'toggle is a rounded pill (border-radius ' + geo.switcher.borderRadius + 'px)');
+  ok(geo.switcher.borderWidth >= 0.5 && geo.switcher.borderStyle === 'solid', 'toggle has crisp visible border');
+  ok(/gradient\(/.test(geo.switcher.backgroundImage) || /rgba?\(/.test(geo.switcher.backgroundColor), 'toggle has visible glass background');
+  ok(/blur\(/.test(geo.switcher.backdropFilter), 'toggle uses backdrop blur (' + geo.switcher.backdropFilter + ')');
+  ok(geo.optOn && geo.optOff && geo.optOn.fontSize >= 11 && geo.optOn.fontSize <= 12 && geo.optOff.fontSize >= 11 && geo.optOff.fontSize <= 12, 'segment font size 11-12px (' + (geo.optOn && geo.optOn.fontSize) + 'px)');
+  ok(geo.optOn && geo.optOff && parseInt(geo.optOn.fontWeight, 10) >= 700 && parseInt(geo.optOff.fontWeight, 10) >= 700, 'segment font weight bold');
+  ok(geo.optOn && geo.optOff && geo.optOn.paddingLeft >= 8 && geo.optOn.paddingLeft <= 10 && geo.optOn.paddingRight >= 8 && geo.optOn.paddingRight <= 10, 'segment horizontal padding ~8-10px (' + (geo.optOn && geo.optOn.paddingLeft) + 'px)');
+  ok(geo.optOn && geo.optOff && geo.optOn.height >= 16 && geo.optOn.height <= 22, 'active segment pill height ' + (geo.optOn && geo.optOn.height) + 'px');
+  ok(geo.optOn && geo.optOff && geo.optOn.backgroundImage !== geo.optOff.backgroundImage, 'active segment has distinct pill background');
+  ok(geo.optOn && geo.optOff && geo.optOn.color !== geo.optOff.color, 'active segment text color differs from inactive (' + (geo.optOn && geo.optOn.color) + ' vs ' + (geo.optOff && geo.optOff.color) + ')');
+  ok(geo.optOn && geo.optOff && geo.optOn.boxShadow !== geo.optOff.boxShadow, 'active segment has distinct highlight shadow');
   ok(!!geo.swTitle && geo.swTitle.length > 0, 'switcher has tooltip (' + geo.swTitle + ')');
   const beforeHits = await page.evaluate(() => {
     const bg = document.getElementById('amvVersion').getBoundingClientRect();
@@ -207,11 +242,58 @@ async function run() {
   });
   ok(beforeHits.length === 0, 'no interactive control intersects the version badge (' + beforeHits.join(',') + ')');
 
-  console.log('\n[3. Live switch to English (no reload)]');
-  await page.evaluate(() => { window.__amvMarker = 'alive'; });
-  await page.click('#langSwitch');
+  console.log('\n[2b. Toggle overlap checks across narrow and wide viewports]');
+  for (const vp of [{ width: 900, height: 800 }, { width: 1000, height: 800 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
+    const vctx = await openPage(browser, vp);
+    const r = await vctx.page.evaluate(() => {
+      const rect = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+      const sw = document.getElementById('langSwitch');
+      const vis = (el) => { if (!el) return false; const c = getComputedStyle(el); return c.display !== 'none' && c.visibility !== 'hidden' && parseFloat(c.opacity) !== 0; };
+      const targets = {
+        version: document.getElementById('amvVersion'),
+        plFoot: document.getElementById('plFoot'),
+        info: document.getElementById('info'),
+        vus: document.getElementById('vus'),
+        ota: document.getElementById('amvOtaPill'),
+      };
+      const out = { sw: rect(sw), targets: {} };
+      for (const [k, el] of Object.entries(targets)) {
+        out.targets[k] = vis(el) ? rect(el) : null;
+      }
+      return out;
+    });
+    const overlaps = (a, b) => !!b && a.x < b.r - 0.5 && a.r > b.x + 0.5 && a.y < b.b - 0.5 && a.b > b.y + 0.5;
+    const label = vp.width + 'x' + vp.height;
+    ok(r.sw.h >= 23.5 && r.sw.h <= 26.5, label + ': toggle stays 24-26px tall');
+    ok(!overlaps(r.sw, r.targets.version), label + ': toggle does not overlap version badge');
+    ok(!overlaps(r.sw, r.targets.plFoot), label + ': toggle does not overlap #plFoot');
+    ok(!overlaps(r.sw, r.targets.info), label + ': toggle does not overlap player card');
+    ok(!overlaps(r.sw, r.targets.vus), label + ': toggle does not overlap VU meters');
+    ok(!overlaps(r.sw, r.targets.ota), label + ': toggle does not overlap OTA pill');
+    const gapV = r.targets.version ? (r.targets.version.x - r.sw.r) : 0;
+    const vus = r.targets.vus;
+    const hSep = vus ? Math.max(vus.x - r.sw.r, r.sw.x - vus.r) : 0;
+    const vSep = vus ? Math.max(vus.y - r.sw.b, r.sw.y - vus.b) : 0;
+    const gapVus = vus ? Math.max(hSep, vSep) : 0;
+    ok(gapV >= 5 && gapV <= 10, label + ': toggle keeps gap to version badge (' + gapV.toFixed(1) + 'px)');
+    ok(gapVus >= 5, label + ': toggle keeps clear gap to VU meters (' + gapVus.toFixed(1) + 'px)');
+    if (vp.width === 900) await vctx.page.screenshot({ path: OUT + '/ui-narrow.png' });
+    await vctx.context.close();
+  }
+  ok(true, 'screenshots saved to ' + OUT);
+
+  console.log('\n[3. Live switch to English (no reload, clicking EN segment)]');
+  await page.evaluate(() => {
+    window.__amvMarker = 'alive';
+    window.__amvDocClicks = 0;
+    document.addEventListener('click', () => { window.__amvDocClicks++; });
+  });
+  await page.click('#langSwitch [data-lang-opt="en"]');
   await sleep(350);
   ok(await page.evaluate(() => window.__amvMarker === 'alive'), 'no page reload on language switch');
+  ok(await page.evaluate(() => window.__amvDocClicks === 0), 'clicking toggle does not trigger other handlers');
+  ok(await page.evaluate(() => document.getElementById('langSwitch').getAttribute('data-lang') === 'en'), 'switcher data-lang updates to en');
+  ok(await page.evaluate(() => document.querySelector('#langSwitch [data-lang-opt="en"]').classList.contains('on') && !document.querySelector('#langSwitch [data-lang-opt="vi"]').classList.contains('on')), 'active pill moves to EN segment');
   ok(await page.evaluate(() => document.documentElement.lang === 'en'), 'html lang updated to en');
   ok(await page.evaluate(() => window.__amvLang.get() === 'en'), '__amvLang.get() === en');
   ok(await page.evaluate(() => localStorage.getItem('amv.lang.v1') === 'en'), 'language persisted to amv.lang.v1');
@@ -356,7 +438,7 @@ async function run() {
   ok(/1 track\b/.test(iaItemUi.sub) && iaItemUi.foot.includes('1 track') && iaItemUi.foot.includes('streaming via foobar2000'), 'IA item subtitle + footer English (' + iaItemUi.sub + ' | ' + iaItemUi.foot + ')');
   ok(iaItemUi.photos === 'Photo (1)' && iaItemUi.photosTitle === 'View 1 album photo', 'IA photos button English (' + iaItemUi.photos + ')');
   // Language toggle while the IA item is open must re-render its labels live too.
-  await page.click('#langSwitch');
+  await page.click('#langSwitch [data-lang-opt="vi"]');
   await sleep(400);
   const iaItemVi = await page.evaluate(() => ({
     lang: document.documentElement.lang,
@@ -366,7 +448,7 @@ async function run() {
     photos: document.getElementById('iaImgsLbl').textContent.trim(),
   }));
   ok(iaItemVi.lang === 'vi' && iaItemVi.playAll === 'Phát cả album' && iaItemVi.addAll === '+ Thêm vào playlist...' && iaItemVi.foot.includes('phát trực tiếp') && iaItemVi.photos === 'Ảnh (1)', 'open IA item re-renders live when switching back to vi');
-  await page.click('#langSwitch');
+  await page.click('#langSwitch [data-lang-opt="en"]');
   await sleep(350);
   ok(await page.evaluate(() => document.documentElement.lang === 'en' && window.__amvLang.get() === 'en'), 'switched back to English for screenshots');
   await page.click('#iaBack');
@@ -412,11 +494,12 @@ async function run() {
   ok((await attr('#btnPlay', 'title')) === 'Play / pause', 'tooltip still English after reload');
   ok((await page.$eval('#langSwitch .langOpt.on', (e) => e.textContent.trim())) === 'EN', 'switcher shows EN active after reload');
 
-  console.log('\n[6. Switch back to Vietnamese (live)]');
+  console.log('\n[6. Switch back to Vietnamese (clicking VI segment, live)]');
   await page.evaluate(() => { window.__amvMarker2 = 'alive'; });
-  await page.click('#langSwitch');
+  await page.click('#langSwitch [data-lang-opt="vi"]');
   await sleep(350);
   ok(await page.evaluate(() => window.__amvMarker2 === 'alive'), 'no reload switching back to vi');
+  ok(await page.evaluate(() => document.querySelector('#langSwitch [data-lang-opt="vi"]').classList.contains('on') && document.querySelector('#langSwitch').getAttribute('data-lang') === 'vi'), 'active pill back on VI segment');
   ok(await page.evaluate(() => document.documentElement.lang === 'vi' && window.__amvLang.get() === 'vi' && localStorage.getItem('amv.lang.v1') === 'vi'), 'vi persisted + html lang + API');
   ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'Tất cả', 'picker label back to Tất cả');
   ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'Tất cả|Yêu thích', 'menu entries back to Vietnamese');

@@ -1222,27 +1222,52 @@
 
   /* Version badge (bottom-right, non-interactive) */
   #amvVersion {
-    position: fixed; right: 10px; bottom: 3px; z-index: 35;
+    position: fixed; right: 10px; bottom: 8px; z-index: 35;
     font-size: 10px; line-height: 1; font-weight: 500; letter-spacing: .02em;
     color: rgba(255,255,255,.35); text-shadow: 0 1px 2px rgba(0,0,0,.55);
     pointer-events: none; -webkit-user-select: none; user-select: none;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
-  /* VI / EN language switcher, tucked just left of the version badge */
+  /* VI | EN language toggle pill, tucked just left of the version badge */
   #langSwitch {
-    position: fixed; right: 88px; bottom: 2px; z-index: 36;
-    display: inline-flex; align-items: center; gap: 3px;
-    margin: 0; padding: 1px 4px; border: 0; border-radius: 5px;
-    background: transparent; cursor: pointer; pointer-events: auto;
-    font-family: inherit; font-size: 10px; line-height: 1; font-weight: 600;
-    letter-spacing: .04em; color: rgba(255,255,255,.35);
-    text-shadow: 0 1px 2px rgba(0,0,0,.55);
+    position: fixed; right: 90px; bottom: 3px; z-index: 36;
+    display: inline-flex; align-items: center; gap: 2px;
+    height: 24px; box-sizing: border-box; margin: 0; padding: 2px;
+    border: 1px solid rgba(255,255,255,.26); border-radius: 999px;
+    background: linear-gradient(155deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.06) 48%, rgba(255,255,255,.10) 100%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    box-shadow:
+      0 6px 18px rgba(0,0,0,.28),
+      0 1px 4px rgba(0,0,0,.20),
+      inset 0 1px 0 rgba(255,255,255,.34),
+      inset 0 -1px 0 rgba(255,255,255,.06);
+    cursor: pointer; pointer-events: auto;
+    font-family: inherit; line-height: 1; color: rgba(255,255,255,.56);
     -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+    transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
   }
-  #langSwitch:hover, #langSwitch:focus-visible { color: rgba(255,255,255,.72); background: rgba(255,255,255,.08); outline: none; }
-  #langSwitch .langOpt { opacity: .6; transition: opacity .15s ease, color .15s ease; }
-  #langSwitch .langOpt.on { opacity: 1; color: rgba(255,255,255,.82); }
-  #langSwitch .langSep { opacity: .55; }
+  #langSwitch:hover {
+    border-color: rgba(255,255,255,.36);
+    background: linear-gradient(155deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.09) 48%, rgba(255,255,255,.13) 100%);
+  }
+  #langSwitch:focus-visible { outline: 2px solid rgba(255,255,255,.60); outline-offset: 2px; }
+  #langSwitch .langOpt {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 32px; height: 18px; padding: 0 8px; box-sizing: border-box;
+    border-radius: 999px; background: transparent; color: rgba(255,255,255,.56);
+    font-size: 11px; font-weight: 700; letter-spacing: .04em;
+    transition: color .18s ease, background .18s ease, box-shadow .18s ease;
+  }
+  #langSwitch .langOpt.on {
+    color: #fff;
+    background: linear-gradient(160deg, rgba(var(--accent-rgb),.96) 0%, rgba(var(--accent-rgb),.66) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.52),
+      inset 0 -1px 0 rgba(0,0,0,.12),
+      0 2px 6px rgba(0,0,0,.22),
+      0 0 10px rgba(var(--accent-rgb),.28);
+  }
 
   /* OTA update pill (floating over a reserved top strip, never over controls/art) */
   #app.ota-open { padding-top: calc(14px + var(--ota-pad, 46px)); }
@@ -2066,8 +2091,8 @@
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
 </div>
-<button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language">
-  <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langSep" aria-hidden="true">/</span><span class="langOpt" data-lang-opt="en">EN</span>
+<button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
+  <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
 </button>
 <div id="amvVersion" aria-hidden="true"></div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
@@ -2829,7 +2854,7 @@
     if (!sw) return;
     let w = 0;
     try { w = bg ? (bg.getBoundingClientRect().width || 0) : 0; } catch (e) { w = 0; }
-    if (w > 0) sw.style.right = Math.round(10 + w + 7) + 'px';
+    if (w > 0) sw.style.right = Math.round(10 + w + 8) + 'px';
   }
 
   function applyStatic() {
@@ -2854,6 +2879,7 @@
       sw.setAttribute('title', t('lang.switchTitle'));
       sw.setAttribute('aria-label', t('lang.aria'));
       sw.setAttribute('aria-pressed', lang === 'en' ? 'true' : 'false');
+      sw.setAttribute('data-lang', lang);
       for (const opt of sw.querySelectorAll('[data-lang-opt]')) {
         opt.classList.toggle('on', opt.getAttribute('data-lang-opt') === lang);
       }
@@ -3570,7 +3596,8 @@
     setBadgeFonts();
     infoCardH = infoEl.offsetHeight || Math.round(140 * s);
 
-    const bottomPad = 2;
+    // Leave a bottom-right strip clear for the fixed language toggle pill on narrower stages.
+    const bottomPad = W < 860 ? 24 : 2;
     const vuTop = H - vuH - bottomPad;
     const infoTop = vuTop - 12 - infoCardH;
     const cdTop = 6;
