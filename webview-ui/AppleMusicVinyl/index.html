@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.6'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.7'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -2012,6 +2012,37 @@
     return r && typeof r.result === 'string' ? r.result : '';
   }
 
+  // Safely decode percent-encoded fallback names (e.g. foobar2000 returning "Nang%20len%20..."
+  // for an HTTP stream without tags): at most two passes, complete %HH runs only, never '+' -> space.
+  function decodeDisplayText(v) {
+    let s = String(v == null ? '' : v);
+    if (!s || s.indexOf('%') < 0) return s;
+    const decodeRun = (run) => {
+      try { return decodeURIComponent(run); } catch (e) {}
+      let out = '', i = 0;
+      while (i < run.length) {
+        let done = false;
+        for (let n = 1; n <= 4 && i + n * 3 <= run.length; n++) {
+          try {
+            out += decodeURIComponent(run.slice(i, i + n * 3));
+            i += n * 3;
+            done = true;
+            break;
+          } catch (e2) {}
+        }
+        if (!done) { out += run.slice(i, i + 3); i += 3; }
+      }
+      return out;
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      if (!/%[0-9A-Fa-f]{2}/.test(s)) break;
+      const next = s.replace(/(?:%[0-9A-Fa-f]{2})+/g, decodeRun);
+      if (next === s) break;
+      s = next;
+    }
+    return s;
+  }
+
   // ---------- state ----------
   let state = 'stopped';          // playing | paused | stopped
   let track = null;               // current track json
@@ -2445,8 +2476,8 @@
       tf('[%title%]'), tf('[%artist%]'), tf('[%album artist%]'),
     ]);
     if (key !== lyricsKey) return;
-    let lyTitle = tTitle || (track && track.title) || '';
-    let lyArtist = tArtist || tAlbumArtist || (track && track.artist) || '';
+    let lyTitle = decodeDisplayText(tTitle || (track && track.title) || '');
+    let lyArtist = decodeDisplayText(tArtist || tAlbumArtist || (track && track.artist) || '');
     const lyD = isRemotePath(p) ? iaDisplayFor(p, lyTitle, lyArtist, '') : null;
     if (lyD) { lyTitle = lyD.title || lyTitle; lyArtist = lyArtist || lyD.artist; }
     const online = await fetchOnlineLyrics(
@@ -2697,8 +2728,15 @@
     ]);
     if (seq !== infoSeq || state === 'stopped') return;
     let [title, artist, albumArtist, folder, album, date, codec, bitrate, sr, bits] = vals;
+    title = decodeDisplayText(title);
+    artist = decodeDisplayText(artist);
+    albumArtist = decodeDisplayText(albumArtist);
+    folder = decodeDisplayText(folder);
+    album = decodeDisplayText(album);
+    date = decodeDisplayText(date);
     const curPath = track ? (track.path || track.handle || '') : '';
-    const iaD = isRemotePath(curPath) ? iaDisplayFor(curPath, title || (track && track.title) || '', artist || albumArtist, album) : null;
+    const trackTitle = decodeDisplayText((track && track.title) || '');
+    const iaD = isRemotePath(curPath) ? iaDisplayFor(curPath, title || trackTitle, artist || albumArtist, album) : null;
     if (iaD) {
       title = iaD.title;
       if (!artist && !albumArtist) artist = iaD.artist;
@@ -2706,7 +2744,7 @@
       if (!date) date = iaD.year;
       folder = '';
     }
-    titleEl.textContent = title || (track && track.title) || '';
+    titleEl.textContent = title || trackTitle || '';
     const who = artist || albumArtist || folder;
     const alb = album ? album + (date ? ' (' + date + ')' : '') : '';
     subEl.textContent = who + (who && alb ? '  —  ' : '') + alb;
@@ -3407,9 +3445,10 @@
     return parts.length >= 2 ? parts[parts.length - 2] : '';
   }
   function fileTitle(p) {
-    const s = String(p || '');
+    let s = String(p || '');
+    if (/^https?:\/\//i.test(s)) s = s.split(/[?#]/)[0];
     const base = s.split(/[\\/]/).pop() || '';
-    return base.replace(/\.[a-z0-9]{2,5}$/i, '');
+    return decodeDisplayText(base.replace(/\.[a-z0-9]{2,5}$/i, ''));
   }
   function fmtLen(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return '';
@@ -3529,21 +3568,30 @@
 
   function makePlaylistRow(t, fallbackIndex, plInfo) {
     const path = t.path || t.absolutePath || '';
-    const folder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : parentFolder(t.absolutePath || path);
-    let title = t.title || fileTitle(t.absolutePath || path);
+    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : parentFolder(t.absolutePath || path);
+    const folder = decodeDisplayText(rawFolder);
+    let title = decodeDisplayText(t.title || fileTitle(t.absolutePath || path));
+    let artist = decodeDisplayText(t.artist || t.albumArtist || '');
+    let album = decodeDisplayText(t.album || '');
     const am = isRemotePath(path) ? archiveMetaFor(path) : null;
-    if (am && iaLooksRaw(t.title, path)) title = am.title || title;
-    const artist = t.artist || t.albumArtist || (am ? (am.artist || '') : folder) || '';
+    const tag = isRemotePath(path) && typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(path) : null;
+    if (iaLooksRaw(title, path)) {
+      if (tag && tag.title) title = decodeDisplayText(tag.title);
+      else if (am && am.title) title = decodeDisplayText(am.title);
+    }
+    if (!artist) artist = decodeDisplayText((tag && tag.artist) || (am && am.artist) || folder || '');
+    if (!album) album = decodeDisplayText((tag && tag.album) || (am && am.album) || '');
     const row = {
       guid: plInfo.guid, playlistName: plInfo.name,
       index: typeof t.index === 'number' ? t.index : fallbackIndex,
       path, absolutePath: t.absolutePath || '', subsong: t.subsong || 0,
-      title, artist, album: t.album || '',
+      title, artist, album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
       duration: typeof t.duration === 'number' ? t.duration : 0,
+      _folder: folder,
     };
     row.src = classifyTrackSource({ path, absolutePath: row.absolutePath, playlistName: row.playlistName });
-    row.search = foldText(title + ' ' + artist + ' ' + row.album + ' ' + folder);
+    row.search = foldText(title + ' ' + artist + ' ' + album + ' ' + folder);
     return row;
   }
 
@@ -4512,6 +4560,15 @@
   const IA_STORE_KEY = 'amv.archiveMetaByUrl';
   let archiveMetaByUrl = {};
   try { archiveMetaByUrl = JSON.parse(localStorage.getItem(IA_STORE_KEY) || '{}') || {}; } catch (e) { archiveMetaByUrl = {}; }
+  try {
+    for (const k of Object.keys(archiveMetaByUrl)) {
+      const e = archiveMetaByUrl[k];
+      if (!e || typeof e !== 'object') continue;
+      if (typeof e.title === 'string') e.title = decodeDisplayText(e.title);
+      if (typeof e.artist === 'string') e.artist = decodeDisplayText(e.artist);
+      if (typeof e.album === 'string') e.album = decodeDisplayText(e.album);
+    }
+  } catch (e) {}
   function iaDecode(s) {
     s = String(s || '');
     try { return decodeURIComponent(s); } catch (e) {
@@ -4558,7 +4615,8 @@
       for (const k of Object.keys(v)) {
         const e = v[k];
         if (e && typeof e === 'object' && typeof e.title === 'string' && e.title.trim()) {
-          iaTagCache[k] = { title: e.title.trim(), artist: String(e.artist || '').trim(), album: String(e.album || '').trim(), at: Number(e.at) || 0 };
+          const title = decodeDisplayText(e.title.trim());
+          if (title) iaTagCache[k] = { title, artist: decodeDisplayText(String(e.artist || '').trim()), album: decodeDisplayText(String(e.album || '').trim()), at: Number(e.at) || 0 };
         }
       }
     }
@@ -4575,15 +4633,19 @@
   }
   if (Object.keys(iaTagCache).length > IA_TAG_MAX) saveIaTagCache();
   function iaIsGenericTitle(title, name) {
-    const t = String(title || '').replace(/\s+/g, ' ').trim();
-    if (!t) return true;
-    if (/^https?:\/\//i.test(t)) return true;
+    const raw = String(title || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return true;
+    if (/^https?:\/\//i.test(raw)) return true;
+    const t = decodeDisplayText(raw).replace(/\s+/g, ' ').trim();
     let base = '';
-    try { base = iaDecode(String(name || '').split(/[?#]/)[0].split('/').pop() || ''); } catch (e) { base = ''; }
+    try { base = decodeDisplayText(String(name || '').split(/[?#]/)[0].split('/').pop() || ''); } catch (e) { base = ''; }
     const stem = iaStripExt(base);
     const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    const nt = norm(t);
-    if (base && (nt === norm(base) || nt === norm(stem) || nt === norm(iaCleanTrackTitle(base)))) return true;
+    const nr = norm(raw), nt = norm(t);
+    if (base) {
+      const b = norm(base), st = norm(stem), cl = norm(iaCleanTrackTitle(base));
+      if (nr === b || nr === st || nr === cl || nt === b || nt === st || nt === cl) return true;
+    }
     if (/^track[\s._-]*\d+$/i.test(t)) return true;
     if (/^\d{1,3}$/.test(t)) return true;
     if (/^\d{1,3}\s*[-–—]\s*(?:track[\s._-]*\d+)?$/i.test(t)) return true;
@@ -4615,9 +4677,9 @@
   }
   function iaTagStore(key, tag) {
     key = iaKey(key);
-    const title = String(tag && tag.title || '').trim();
+    const title = decodeDisplayText(String(tag && tag.title || '').trim());
     if (!key || !title) return null;
-    const rec = { title, artist: String(tag.artist || '').trim(), album: String(tag.album || '').trim(), at: Date.now() };
+    const rec = { title, artist: decodeDisplayText(String(tag.artist || '').trim()), album: decodeDisplayText(String(tag.album || '').trim()), at: Date.now() };
     const prev = iaTagCache[key];
     if (prev && prev.title === rec.title && prev.artist === rec.artist && prev.album === rec.album) return prev;
     iaTagCache[key] = rec;
@@ -4630,17 +4692,17 @@
       if (!t || t.iaTitleExplicit) continue;
       const tag = iaTagLookupForTrack(t, id);
       if (!tag) continue;
-      if (tag.title) t.title = tag.title;
-      if (!t.artist && tag.artist) t.artist = tag.artist;
-      if (!t.album && tag.album) t.album = tag.album;
+      if (tag.title) t.title = decodeDisplayText(tag.title);
+      if (!t.artist && tag.artist) t.artist = decodeDisplayText(tag.artist);
+      if (!t.album && tag.album) t.album = decodeDisplayText(tag.album);
     }
   }
   function iaApplyResolvedTag(origUrl, tag) {
     try {
       const key = iaKey(origUrl);
-      const title = String(tag && tag.title || '').trim();
+      const title = decodeDisplayText(String(tag && tag.title || '').trim());
       if (!key || !title) return;
-      const artist = String(tag.artist || '').trim(), album = String(tag.album || '').trim();
+      const artist = decodeDisplayText(String(tag.artist || '').trim()), album = decodeDisplayText(String(tag.album || '').trim());
       const hitKeys = new Set([key]);
       const it = ia.item;
       if (it && Array.isArray(it.tracks)) {
@@ -4662,8 +4724,8 @@
             const i = parseInt(el.dataset.i, 10);
             if (!changed.includes(i)) continue;
             const t = it.tracks[i];
-            const tt = el.querySelector('.tt'); if (tt) tt.textContent = t.title;
-            el.title = t.name + (t.artist ? ' — ' + t.artist : '');
+            const tt = el.querySelector('.tt'); if (tt) tt.textContent = decodeDisplayText(t.title);
+            el.title = decodeDisplayText(t.name) + (t.artist ? ' — ' + decodeDisplayText(t.artist) : '');
           }
           try { updateIaFavMarks(); } catch (e) {}
         }
@@ -4692,6 +4754,25 @@
         if (!am.album && album) { am.album = album; metaChanged = true; }
       }
       if (metaChanged) saveArchiveMeta();
+      try {
+        if (typeof pl !== 'undefined' && pl && Array.isArray(pl.rows)) {
+          let plChanged = false;
+          for (const r of pl.rows) {
+            if (!r) continue;
+            const rawP = String(r.absolutePath || r.path || '');
+            const rk = rawP ? iaKey(getOriginalUrl(rawP)) : '';
+            if (!rk || !hitKeys.has(rk)) continue;
+            if ((!r.title || iaLooksRaw(r.title, rawP)) && r.title !== title) { r.title = title; plChanged = true; }
+            if (!r.artist && artist) { r.artist = artist; plChanged = true; }
+            if (!r.album && album) { r.album = album; plChanged = true; }
+            if (plChanged) r.search = foldText(r.title + ' ' + r.artist + ' ' + r.album + ' ' + (r._folder || ''));
+          }
+          if (plChanged) {
+            if (typeof favMode !== 'undefined' && favMode) renderFavList();
+            else applyFilter();
+          }
+        }
+      } catch (e) {}
     } catch (e) {}
   }
   function iaCapturePlaybackTag(t) {
@@ -4703,9 +4784,9 @@
       if (!/^https?:\/\/(?:[a-z0-9-]+\.)*archive\.org\//i.test(orig)) return;
       const key = iaKey(orig);
       if (!key) return;
-      const title = String(t.title || '').trim();
+      const title = decodeDisplayText(String(t.title || '').trim());
       if (!title || iaIsGenericTitle(title, orig)) return;
-      const tag = { title, artist: String(t.artist || '').trim(), album: String(t.album || '').trim() };
+      const tag = { title, artist: decodeDisplayText(String(t.artist || '').trim()), album: decodeDisplayText(String(t.album || '').trim()) };
       iaTagStore(key, tag);
       iaApplyResolvedTag(key, tag);
     } catch (e) {}
@@ -4923,9 +5004,9 @@ if __name__ == '__main__':
       iaReadAudioTags(cachePath).then((tag) => {
         try {
           if (!tag || !tag.title) return;
-          const title = String(tag.title).trim();
+          const title = decodeDisplayText(String(tag.title).trim());
           if (!title || iaIsGenericTitle(title, key)) return;
-          const rec = { title, artist: String(tag.artist || '').trim(), album: String(tag.album || '').trim() };
+          const rec = { title, artist: decodeDisplayText(String(tag.artist || '').trim()), album: decodeDisplayText(String(tag.album || '').trim()) };
           iaTagStore(key, rec);
           iaApplyResolvedTag(key, rec);
         } catch (e) {}
@@ -4998,9 +5079,9 @@ if __name__ == '__main__':
   }
   function iaStripExt(name) { return String(name || '').replace(/\.[a-z0-9]{2,5}$/i, ''); }
   function iaCleanTrackTitle(name) {
-    let t = iaStripExt(String(name || '').split('/').pop() || '');
+    let t = iaStripExt(decodeDisplayText(String(name || '').split('/').pop() || ''));
     t = t.replace(/^\s*\d{1,3}\s*[.\-_)]+\s*/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
-    return t || iaStripExt(name);
+    return t || iaStripExt(decodeDisplayText(name));
   }
   function iaTrackSortKey(f) {
     const tr = parseInt(String(f.track || '').split('/')[0], 10);
@@ -5138,16 +5219,16 @@ if __name__ == '__main__':
     });
     return out.map((g, i) => {
       const f = g.file;
-      const rawTitle = iaStr(f.title).trim();
-      const rawArtist = iaStr(f.creator || f.artist).trim();
+      const rawTitle = decodeDisplayText(iaStr(f.title).trim());
+      const rawArtist = decodeDisplayText(iaStr(f.creator || f.artist).trim());
       return {
         index: i,
         name: f.name,
         names: g.names,
-        title: rawTitle || iaCleanTrackTitle(f.name),
+        title: rawTitle || decodeDisplayText(iaCleanTrackTitle(f.name)),
         iaTitleExplicit: !!rawTitle,
         artist: rawArtist,
-        album: iaStr(f.album).trim(),
+        album: decodeDisplayText(iaStr(f.album).trim()),
         duration: parseFloat(f.length) || 0,
         size: parseInt(f.size, 10) || 0,
         fmt: iaFmtLabel(f),
@@ -5561,9 +5642,10 @@ if __name__ == '__main__':
       const cov = document.createElement('div'); cov.className = 'cov';
       iaCoverInto(cov, iaThumbUrl(d.identifier));
       const meta = document.createElement('div'); meta.className = 'meta';
-      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = iaStr(d.title) || d.identifier;
+      const titleText = decodeDisplayText(iaStr(d.title)) || d.identifier;
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = titleText;
       const ar = document.createElement('div'); ar.className = 'ar';
-      const creator = iaStr(d.creator), year = iaStr(d.year);
+      const creator = decodeDisplayText(iaStr(d.creator)), year = iaStr(d.year);
       ar.textContent = [creator, year].filter(Boolean).join(' · ') || d.identifier;
       meta.appendChild(tt); meta.appendChild(ar);
       const dl = document.createElement('div'); dl.className = 'dl';
@@ -5630,8 +5712,8 @@ if __name__ == '__main__':
     const guess = !iaStr(md.creator).trim() ? iaGuessFromCovers(files) : null;
     const item = {
       id: realId,
-      title: iaStr(md.title).trim() || realId,
-      creator: iaStr(md.creator).trim() || (guess && guess.artist) || '',
+      title: decodeDisplayText(iaStr(md.title).trim() || realId),
+      creator: decodeDisplayText(iaStr(md.creator).trim() || (guess && guess.artist) || ''),
       year: iaStr(md.year || md.date).trim().slice(0, 4),
       coverUrl: iaPickCover(realId, files),
       guessAlbum: guess ? guess.album : '',
@@ -5664,9 +5746,10 @@ if __name__ == '__main__':
     if (!it) return;
     iaApplyTagCacheToTracks(it.tracks, it.id);
     $('iaItemId').textContent = it.id;
-    $('iaItemTitle').textContent = it.title;
-    $('iaItemTitle').title = it.title;
-    $('iaItemCreator').textContent = it.creator;
+    const itemTitle = decodeDisplayText(it.title);
+    $('iaItemTitle').textContent = itemTitle;
+    $('iaItemTitle').title = itemTitle;
+    $('iaItemCreator').textContent = decodeDisplayText(it.creator);
     iaCoverInto($('iaItemCover'), it.coverUrl, iaThumbUrl(it.id));
     let total = 0; for (const t of it.tracks) total += t.duration || 0;
     const ll = it.tracks.filter((t) => t.lossless).length;
@@ -5691,7 +5774,7 @@ if __name__ == '__main__':
       const idx = document.createElement('div'); idx.className = 'idx';
       idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
       idx.querySelector('.num').textContent = String(i + 1);
-      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = t.title;
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = decodeDisplayText(t.title);
       const fm = document.createElement('span'); fm.className = 'iaFmt' + (t.lossless ? ' ll' : '');
       const fmFill = document.createElement('i'); fmFill.className = 'bufFill'; fm.appendChild(fmFill);
       const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = t.fmt; fm.appendChild(fmLbl);
@@ -5701,7 +5784,7 @@ if __name__ == '__main__':
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);
       el._dlBtn = makeDlBtn(); el._favBtn = makeFavBtn();
       el.appendChild(el._dlBtn); el.appendChild(el._favBtn);
-      el.title = t.name + (t.artist ? ' — ' + t.artist : '');
+      el.title = decodeDisplayText(t.name) + (t.artist ? ' — ' + decodeDisplayText(t.artist) : '');
       el.addEventListener('dblclick', (ev) => { ev.preventDefault(); playIaTracks([t], true); });
       idx.querySelector('.playMini').addEventListener('click', (ev) => { ev.stopPropagation(); playIaTracks([t], true); });
       idx.querySelector('.playMini').addEventListener('dblclick', (ev) => ev.stopPropagation());
@@ -5812,9 +5895,9 @@ if __name__ == '__main__':
   function rememberIaTracks(it, tracks) {
     for (const t of tracks) {
       const meta = {
-        title: t.title,
-        artist: t.artist || it.creator || '',
-        album: t.album || it.guessAlbum || it.title || '',
+        title: decodeDisplayText(t.title),
+        artist: decodeDisplayText(t.artist || it.creator || ''),
+        album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''),
         year: it.year || '',
         coverUrl: it.coverUrl || iaThumbUrl(it.id),
         identifier: it.id,
@@ -7873,6 +7956,7 @@ if __name__ == '__main__':
     } else {
       title = dcAlbumTitle(lx.title, dirs);
     }
+    title = decodeDisplayText(title);
     const used = new Set();
     const tracks = audio.map((n) => {
       let nm = dcSafeName(n.name, 'track');
@@ -7886,9 +7970,10 @@ if __name__ == '__main__':
       const gd = isGd ? (n.gdrive || { mode: 'file', id: n.id || res.gdriveId || '', resourceKey: n.resourceKey || '' }) : null;
       let trackTitle = iaCleanTrackTitle(n.name).replace(/\u00ad/g, '');
       if (isGd && multiDir) {
-        const seg = dcParent(n.path || '').split('/').filter(Boolean).pop() || '';
+        const seg = decodeDisplayText(dcParent(n.path || '').split('/').filter(Boolean).pop() || '');
         if (seg) trackTitle = seg + ' · ' + trackTitle;
       }
+      trackTitle = decodeDisplayText(trackTitle);
       return {
         kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
         name: n.name, path: n.path || n.name,
@@ -7925,7 +8010,7 @@ if __name__ == '__main__':
     }
     return {
       xh, code: res.norm || dc.code, link: res.link, host: res.host || (isGd ? 'drive.google.com' : 'transfer.it'),
-      note: res.note || '', transferTitle: lx.title || '', title, tracks, cover, total: lx.total || 0,
+      note: res.note || '', transferTitle: decodeDisplayText(lx.title || ''), title, tracks, cover, total: lx.total || 0,
       source: isGd ? 'gdrive' : 'transfer',
       gdriveId: res.gdriveId || lx.gdriveId || '',
       gdriveType: res.gdriveType || lx.gdriveType || '',
@@ -8352,10 +8437,11 @@ if __name__ == '__main__':
     showDcView('item');
     dcLinkCard.innerHTML = '';
     if (dc.res) dcLinkCard.appendChild(dcMakeLinkCard(dc.res));
-    dcTitle.textContent = album.title;
-    dcTitle.title = album.title;
+    dcTitle.textContent = decodeDisplayText(album.title);
+    dcTitle.title = decodeDisplayText(album.title);
     const subParts = [album.tracks.length + ' bài', album.total ? fmtSize(album.total) : ''];
-    if (album.transferTitle && album.transferTitle !== album.title) subParts.push(album.transferTitle);
+    const transferTitle = decodeDisplayText(album.transferTitle || '');
+    if (transferTitle && transferTitle !== decodeDisplayText(album.title)) subParts.push(transferTitle);
     dcSub.textContent = subParts.filter(Boolean).join(' · ');
     const notes = [album.host, album.note && album.note !== album.host ? album.note : ''].filter(Boolean).join(' · ');
     dcNote.textContent = notes;
@@ -8369,7 +8455,7 @@ if __name__ == '__main__':
       const idx = document.createElement('div'); idx.className = 'idx';
       idx.innerHTML = '<span class="num"></span><span class="playMini"><svg viewBox="0 0 12 12"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg></span>';
       idx.querySelector('.num').textContent = String(i + 1);
-      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = t.title;
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = decodeDisplayText(t.title);
       const fm = document.createElement('span'); fm.className = 'iaFmt';
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
       const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = t.fmt; fm.appendChild(lbl);
@@ -8377,7 +8463,7 @@ if __name__ == '__main__':
       const ln = document.createElement('div'); ln.className = 'ln';
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);
       t.el = el; t.fmEl = fm; t.lnEl = ln;
-      el.title = t.path;
+      el.title = decodeDisplayText(t.path);
       el.addEventListener('click', (ev) => {
         ev.preventDefault();
         if (ev.target.closest('.playMini')) return;
@@ -9082,7 +9168,7 @@ if __name__ == '__main__':
   }
 
   function iaLooksRaw(s, p) {
-    s = String(s || '').trim();
+    s = decodeDisplayText(String(s || '').trim());
     if (!s) return true;
     if (/^https?:\/\//i.test(s)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) {
@@ -9091,20 +9177,28 @@ if __name__ == '__main__':
     }
     const k = iaKey(p);
     if (k) {
-      const base = iaStripExt(k.split('/').pop() || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const base = iaStripExt(decodeDisplayText(k.split(/[?#]/)[0].split('/').pop() || '')).replace(/\s+/g, ' ').trim().toLowerCase();
       if (base && s.replace(/\s+/g, ' ').toLowerCase() === base) return true;
     }
     return false;
   }
   function iaDisplayFor(p, title, artist, album) {
     const am = archiveMetaFor(p);
-    if (!am) return null;
+    const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
+    if (!am && !tag) return null;
+    const t = decodeDisplayText(title);
+    const rawArtist = decodeDisplayText(artist);
+    let outTitle = t;
+    if (iaLooksRaw(t, p)) {
+      if (tag && tag.title) outTitle = decodeDisplayText(tag.title);
+      else if (am && am.title) outTitle = decodeDisplayText(am.title);
+    }
     return {
-      title: iaLooksRaw(title, p) ? (am.title || title) : title,
-      artist: (artist && !/^https?:\/\//i.test(artist)) ? artist : (am.artist || ''),
-      album: album || am.album || '',
-      year: am.year || '',
-      meta: am,
+      title: outTitle,
+      artist: (rawArtist && !/^https?:\/\//i.test(rawArtist)) ? rawArtist : decodeDisplayText((tag && tag.artist) || (am && am.artist) || ''),
+      album: decodeDisplayText(album || (tag && tag.album) || (am && am.album) || ''),
+      year: am ? decodeDisplayText(am.year || '') : '',
+      meta: am || null,
     };
   }
 
@@ -9119,7 +9213,16 @@ if __name__ == '__main__':
   const ROW_PLAY_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>';
 
   let favorites = [];
-  try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); if (Array.isArray(v)) favorites = v.filter((f) => f && f.key); } catch (e) { favorites = []; }
+  try {
+    const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+    if (Array.isArray(v)) {
+      favorites = v.filter((f) => f && f.key).map((f) => Object.assign({}, f, {
+        title: decodeDisplayText(f.title || ''),
+        artist: decodeDisplayText(f.artist || ''),
+        album: decodeDisplayText(f.album || ''),
+      }));
+    }
+  } catch (e) { favorites = []; }
   let favKeys = new Set(favorites.map((f) => f.key));
   let favMode = false;
   try { favMode = localStorage.getItem('amv.favMode') === '1'; } catch (e) {}
@@ -9248,7 +9351,7 @@ if __name__ == '__main__':
       key: favKeyOf(r.path, r.absolutePath, r.subsong),
       path: remote ? getOriginalUrl(isRemotePath(r.path) ? r.path : r.absolutePath) : (r.absolutePath || r.path),
       subsong: r.subsong || 0,
-      title: r.title || '', artist: r.artist || '', album: r.album || (am ? am.album : '') || '',
+      title: decodeDisplayText(r.title || ''), artist: decodeDisplayText(r.artist || ''), album: decodeDisplayText(r.album || (am ? am.album : '') || ''),
       duration: r.duration || 0,
       format: remote ? ((am && am.format) || '') : (r.bitrate > 0 ? r.bitrate + ' kbps' : ''),
       source: remote ? 'archive' : 'local',
@@ -9261,7 +9364,7 @@ if __name__ == '__main__':
     return {
       key: 'u:' + iaKey(t.url),
       path: t.url, subsong: 0,
-      title: t.title || '', artist: t.artist || it.creator || '', album: t.album || it.guessAlbum || it.title || '',
+      title: decodeDisplayText(t.title || ''), artist: decodeDisplayText(t.artist || it.creator || ''), album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''),
       duration: t.duration || 0, format: t.fmt || '', size: t.size || 0,
       source: 'archive', coverUrl: it.coverUrl || iaThumbUrl(it.id), archiveIdentifier: it.id,
       fileName: t.name || '', addedAt: Date.now(),
@@ -9274,14 +9377,19 @@ if __name__ == '__main__':
     const am = remote ? archiveMetaFor(p) : null;
     const vals = await Promise.all([tf('[%title%]'), tf('[%artist%]'), tf('[%album artist%]'), tf('[%album%]'), tf('[%codec%]')]);
     let [title, artist, albumArtist, album, codec] = vals;
+    title = decodeDisplayText(title);
+    artist = decodeDisplayText(artist);
+    albumArtist = decodeDisplayText(albumArtist);
+    album = decodeDisplayText(album);
+    const rawTrackTitle = decodeDisplayText((track && track.title) || '');
     if (remote) {
-      const d = iaDisplayFor(p, title || track.title || '', artist || albumArtist, album);
+      const d = iaDisplayFor(p, title || rawTrackTitle, artist || albumArtist, album);
       if (d) { title = d.title; if (!artist && !albumArtist) artist = d.artist; album = d.album; }
-      if (!title || /^https?:\/\//i.test(title)) title = iaDecode(getOriginalUrl(p).split('/').pop() || p);
+      if (!title || /^https?:\/\//i.test(title)) title = fileTitle(getOriginalUrl(p) || p);
     }
     return {
       key: currentKey(), path: remote ? getOriginalUrl(p) : (track.absolutePath || p), subsong: track.subsong || 0,
-      title: title || track.title || '', artist: artist || albumArtist || '', album: album || '',
+      title: decodeDisplayText(title || rawTrackTitle || ''), artist: decodeDisplayText(artist || albumArtist || ''), album: decodeDisplayText(album || ''),
       duration: typeof track.duration === 'number' ? track.duration : (time.dur || 0),
       format: (codec || '').toUpperCase(),
       source: remote ? 'archive' : 'local',
@@ -9299,7 +9407,7 @@ if __name__ == '__main__':
     favKeys = new Set(favorites.map((f) => f.key));
     saveFavorites();
     refreshFavUI();
-    showToast(added ? ('♥ Đã thêm vào Yêu thích: ' + (entry.title || '')) : ('Đã bỏ khỏi Yêu thích: ' + (entry.title || '')), { ms: 2200 });
+    showToast(added ? ('♥ Đã thêm vào Yêu thích: ' + decodeDisplayText(entry.title || '')) : ('Đã bỏ khỏi Yêu thích: ' + decodeDisplayText(entry.title || '')), { ms: 2200 });
     scheduleFavPlaylistSync();
     return added;
   }
@@ -9391,7 +9499,16 @@ if __name__ == '__main__':
   }
   function favMatches(f, terms) {
     if (!terms.length) return true;
-    const s = f._search || (f._search = foldText([f.title, f.artist, f.album].join(' ')));
+    const rawKey = [f.title || '', f.artist || '', f.album || '', f.path || ''].join('\u0001');
+    if (f._searchKey !== rawKey) {
+      f._searchKey = rawKey;
+      f._search = foldText([
+        decodeDisplayText(f.title || fileTitle(f.path || '')),
+        decodeDisplayText(f.artist || ''),
+        decodeDisplayText(f.album || ''),
+      ].join(' '));
+    }
+    const s = f._search;
     return terms.every((t) => s.indexOf(t) >= 0);
   }
   function favThumb(thumbEl, f) {
@@ -9436,11 +9553,14 @@ if __name__ == '__main__':
       const th = document.createElement('div'); th.className = 'thumb';
       favThumb(th, f);
       const meta = document.createElement('div'); meta.className = 'meta';
-      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = f.title || iaDecode(String(f.path || '').split('/').pop());
+      const ft = decodeDisplayText(f.title || fileTitle(f.path || ''));
+      const fa = decodeDisplayText(f.artist || '');
+      const falb = decodeDisplayText(f.album || '');
+      const tt = document.createElement('div'); tt.className = 'tt'; tt.textContent = ft || decodeDisplayText(String(f.path || '').split('/').pop());
       const ar = document.createElement('div'); ar.className = 'ar';
       const badge = document.createElement('span'); badge.className = 'srcBadge' + (f.source === 'archive' ? ' arc' : '');
       badge.textContent = f.source === 'archive' ? 'Archive' : 'Local';
-      const arTxt = document.createElement('span'); arTxt.className = 'arTxt'; arTxt.textContent = f.artist || f.album || '';
+      const arTxt = document.createElement('span'); arTxt.className = 'arTxt'; arTxt.textContent = fa || falb;
       ar.appendChild(badge); ar.appendChild(arTxt);
       meta.appendChild(tt); meta.appendChild(ar);
       const fm = document.createElement('div'); fm.className = 'fm';
@@ -9455,7 +9575,7 @@ if __name__ == '__main__':
       el.appendChild(hb);
       const db = makeDelBtn(); db.title = 'Bỏ khỏi Yêu thích'; db._onDel = () => removeFavorite(f);
       el.appendChild(db);
-      el.title = (f.title || '') + (f.artist ? ' — ' + f.artist : '');
+      el.title = ft + (fa ? ' — ' + fa : '');
       el.addEventListener('dblclick', (ev) => { ev.preventDefault(); playFavorite(f); });
       el.addEventListener('click', () => playFavorite(f));
       el.addEventListener('contextmenu', (ev) => {
@@ -9551,7 +9671,7 @@ if __name__ == '__main__':
   function dlInfoForFav(f) {
     let fileName = f.fileName || '';
     if (!fileName) { try { fileName = iaDecode(String(f.path || '').split('?')[0].split('/').pop()); } catch (e) { fileName = ''; } }
-    return { url: f.path, album: f.album || f.archiveIdentifier || 'Archive.org', fileName, size: f.size || 0, title: f.title || fileName };
+    return { url: f.path, album: decodeDisplayText(f.album || f.archiveIdentifier || 'Archive.org'), fileName, size: f.size || 0, title: decodeDisplayText(f.title || fileName) };
   }
 
   let favPlayBusy = false;
@@ -9561,7 +9681,7 @@ if __name__ == '__main__':
     if (remote) {
       const k = iaKey(f.path);
       if (!archiveMetaFor(f.path)) {
-        archiveMetaByUrl[k] = { title: f.title, artist: f.artist, album: f.album, year: '', coverUrl: f.coverUrl || (f.archiveIdentifier ? iaThumbUrl(f.archiveIdentifier) : ''), identifier: f.archiveIdentifier || '', format: f.format || '', at: Date.now() };
+        archiveMetaByUrl[k] = { title: decodeDisplayText(f.title || ''), artist: decodeDisplayText(f.artist || ''), album: decodeDisplayText(f.album || ''), year: '', coverUrl: f.coverUrl || (f.archiveIdentifier ? iaThumbUrl(f.archiveIdentifier) : ''), identifier: f.archiveIdentifier || '', format: f.format || '', at: Date.now() };
         saveArchiveMeta();
       }
     }
@@ -9616,7 +9736,7 @@ if __name__ == '__main__':
     favKeys = new Set(favorites.map((x) => x.key));
     saveFavorites();
     refreshFavUI();
-    showToast('Đã xóa khỏi Yêu thích' + (f.title ? ': ' + f.title : ''), { ms: 2200 });
+    showToast('Đã xóa khỏi Yêu thích' + (f.title ? ': ' + decodeDisplayText(f.title) : ''), { ms: 2200 });
     scheduleFavPlaylistSync();
   }
   function clearFavorites() {
@@ -9734,7 +9854,7 @@ if __name__ == '__main__':
       if (!t || !el._favBtn) continue;
       el._favBtn._entry = favEntryFromIaTrack(ia.item, t);
       paintFavBtn(el._favBtn, 'u:' + iaKey(t.url));
-      if (el._dlBtn) paintDlBtn(el._dlBtn, { url: t.url, album: t.album || ia.item.guessAlbum || ia.item.title || ia.item.id, fileName: String(t.name || '').split('/').pop(), size: t.size || 0, title: t.title });
+      if (el._dlBtn) paintDlBtn(el._dlBtn, { url: t.url, album: decodeDisplayText(t.album || ia.item.guessAlbum || ia.item.title || ia.item.id), fileName: String(t.name || '').split('/').pop(), size: t.size || 0, title: decodeDisplayText(t.title) });
     }
   }
 
@@ -10886,7 +11006,7 @@ if __name__ == '__main__':
     const am = archiveMetaFor(url) || {};
     const h = hint || {};
     return {
-      title: h.title || am.title || '', artist: h.artist || am.artist || '', album: h.album || am.album || '',
+      title: decodeDisplayText(h.title || am.title || ''), artist: decodeDisplayText(h.artist || am.artist || ''), album: decodeDisplayText(h.album || am.album || ''),
       coverUrl: h.coverUrl || am.coverUrl || '', identifier: h.identifier || am.identifier || archiveIdFromUrl(url) || '',
       duration: h.duration || 0, size: h.size || 0, format: h.format || am.format || '',
     };
@@ -10913,7 +11033,7 @@ if __name__ == '__main__':
       if (idx >= 0) {
         return { guid: loc.playlistGuid, index: idx, rows: rows.map((t, i) => {
           const p = String(t.absolutePath || t.path || '');
-          return { index: i, path: p, url: getOriginalUrl(p), title: t.title || '', artist: t.artist || '', album: t.album || '', duration: t.duration || 0 };
+          return { index: i, path: p, url: getOriginalUrl(p), title: decodeDisplayText(t.title || ''), artist: decodeDisplayText(t.artist || ''), album: decodeDisplayText(t.album || ''), duration: t.duration || 0 };
         }) };
       }
     }
@@ -12247,14 +12367,21 @@ except Exception:
   }
 
   function aqSetQueue(items, index, name) {
-    activeArchiveQueue = { items: items.map((x) => Object.assign({}, x)), index, name: name || 'Archive.org' };
+    activeArchiveQueue = {
+      items: (items || []).map((x) => Object.assign({}, x, {
+        title: decodeDisplayText(x && x.title || ''),
+        artist: decodeDisplayText(x && x.artist || ''),
+        album: decodeDisplayText(x && x.album || ''),
+      })),
+      index, name: name || 'Archive.org',
+    };
   }
   function aqItemFromIa(t, it) {
-    return { url: t.url, title: t.title, explicitTitle: !!t.iaTitleExplicit, artist: t.artist || it.creator || '', album: t.album || it.guessAlbum || it.title || '', duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
+    return { url: t.url, title: decodeDisplayText(t.title), explicitTitle: !!t.iaTitleExplicit, artist: decodeDisplayText(t.artist || it.creator || ''), album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''), duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
   }
   function aqItemFromFav(f) {
     const remote = f.source === 'archive' || isRemotePath(f.path);
-    return { url: remote ? f.path : '', local: remote ? '' : favPlayablePath(f), title: f.title, artist: f.artist, album: f.album, duration: f.duration || 0, size: f.size || 0, identifier: f.archiveIdentifier || '', coverUrl: f.coverUrl || '' };
+    return { url: remote ? f.path : '', local: remote ? '' : favPlayablePath(f), title: decodeDisplayText(f.title || ''), artist: decodeDisplayText(f.artist || ''), album: decodeDisplayText(f.album || ''), duration: f.duration || 0, size: f.size || 0, identifier: f.archiveIdentifier || '', coverUrl: f.coverUrl || '' };
   }
 
   // Play queue item index through the local cache. Returns true if handled.
@@ -12708,7 +12835,7 @@ except Exception:
     const lt = {
       key: favKeyOf(track.path, track.absolutePath || track.handle, track.subsong),
       originalUrl: remote ? orig : '', path: remote ? orig : raw, subsong: track.subsong || 0,
-      title: titleEl.textContent || track.title || '', artist: '', album: '',
+      title: decodeDisplayText(titleEl.textContent || (track && track.title) || ''), artist: '', album: '',
       coverUrl: am ? (am.coverUrl || '') : '', identifier: am ? (am.identifier || '') : (remote ? archiveIdFromUrl(orig) : ''),
       subText: subEl.textContent || '',
       position: Math.max(0, Math.round((pos || 0) * 10) / 10), duration: time.dur || track.duration || 0,
@@ -12768,9 +12895,9 @@ except Exception:
   function lsRenderRestoredCard() {
     const lt = restoredLastTrack;
     if (!lt || !lsRestoredShowing()) return;
-    titleEl.textContent = lt.title || '';
+    titleEl.textContent = decodeDisplayText(lt.title || '');
     titleEl.style.color = '#f5f5f7';
-    subEl.textContent = lt.subText || '';
+    subEl.textContent = decodeDisplayText(lt.subText || '');
     stateEl.textContent = '';
     badgesEl.innerHTML = '';
     for (const b of (lt.badges || [])) badge(b.t, b.hot);
@@ -12871,7 +12998,15 @@ except Exception:
       if (!s || typeof s !== 'object') return;
       if (s.sideWidth > 0) { sideW = s.sideWidth; try { localStorage.setItem('amv.sideW', String(sideW)); } catch (e) {} layout(); }
       if (s.archiveQueue && Array.isArray(s.archiveQueue.tracks) && s.archiveQueue.tracks.length) {
-        activeArchiveQueue = { items: s.archiveQueue.tracks.map((x) => Object.assign({}, x)), index: Math.max(0, Math.min(s.archiveQueue.tracks.length - 1, s.archiveQueue.index | 0)), name: s.archiveQueue.sourceLabel || '' };
+        activeArchiveQueue = {
+          items: s.archiveQueue.tracks.map((x) => Object.assign({}, x, {
+            title: decodeDisplayText(x && x.title || ''),
+            artist: decodeDisplayText(x && x.artist || ''),
+            album: decodeDisplayText(x && x.album || ''),
+          })),
+          index: Math.max(0, Math.min(s.archiveQueue.tracks.length - 1, s.archiveQueue.index | 0)),
+          name: s.archiveQueue.sourceLabel || '',
+        };
       }
       if (s.favMode) setFavMode(true, false);
       else setFavMode(false, false);
@@ -12908,8 +13043,11 @@ except Exception:
       const st = await call('playback.getState');
       const live = st && (st.state === 'playing' || st.state === 'paused');
       if (!live && s.lastTrack && (s.lastTrack.path || s.lastTrack.originalUrl)) {
-        restoredLastTrack = s.lastTrack;
-        lsLastTrackCache = s.lastTrack;
+        restoredLastTrack = Object.assign({}, s.lastTrack, {
+          title: decodeDisplayText(s.lastTrack.title || ''),
+          subText: decodeDisplayText(s.lastTrack.subText || ''),
+        });
+        lsLastTrackCache = restoredLastTrack;
         await syncAll();
         lsRenderRestoredCard();
       } else if (s.lastTrack) {
@@ -13095,10 +13233,11 @@ except Exception:
     return s;
   }
   function histTitleFor(e) {
-    if (e.kind === 'ia-search') return e.query || 'Tìm kiếm';
-    if (e.title) return e.title;
-    if (e.kind === 'ia-album') return e.identifier || e.url || 'Album';
-    return e.input || e.url || 'Downcode';
+    if (!e) return '';
+    if (e.kind === 'ia-search') return decodeDisplayText(e.query || 'Tìm kiếm');
+    if (e.title) return decodeDisplayText(e.title);
+    if (e.kind === 'ia-album') return decodeDisplayText(e.identifier || e.url || 'Album');
+    return decodeDisplayText(e.input || e.url || 'Downcode');
   }
   function histSubFor(e) {
     const parts = [];
@@ -13107,8 +13246,8 @@ except Exception:
       return parts.join(' · ') || 'Từ khóa tìm kiếm';
     }
     if (e.kind === 'ia-album') {
-      if (e.query) parts.push('Từ khóa: "' + e.query + '"');
-      else if (e.identifier) parts.push(e.identifier);
+      if (e.query) parts.push('Từ khóa: "' + decodeDisplayText(e.query) + '"');
+      else if (e.identifier) parts.push(decodeDisplayText(e.identifier));
       if (e.trackCount > 0) parts.push(e.trackCount + ' bài');
       return parts.join(' · ');
     }
@@ -13117,11 +13256,11 @@ except Exception:
     const inp = String(e.input || '').trim();
     const isUrl = inp && dcLooksLikeUrlInput(inp);
     if (inp && !isUrl) {
-      parts.push('Mã: ' + inp);
-      if (e.url) parts.push(histShortUrl(e.url));
+      parts.push('Mã: ' + decodeDisplayText(inp));
+      if (e.url) parts.push(histShortUrl(decodeDisplayText(e.url)));
     } else {
       const u = e.url || inp;
-      if (u) parts.push(histShortUrl(u));
+      if (u) parts.push(histShortUrl(decodeDisplayText(u)));
     }
     return parts.join(' · ');
   }
@@ -13131,7 +13270,16 @@ except Exception:
     if (scope === 'ia' && filter === 'album' && e.kind !== 'ia-album') return false;
     if (scope === 'ia' && filter === 'search' && e.kind !== 'ia-search') return false;
     if (!qToks.length) return true;
-    const hay = histNorm([e.title, e.input, e.url, e.identifier, e.query, e.artist, e.source].join(' '));
+    const hay = histNorm([
+      e.title, decodeDisplayText(e.title),
+      e.input, decodeDisplayText(e.input),
+      e.url, decodeDisplayText(e.url),
+      e.identifier, decodeDisplayText(e.identifier),
+      e.query, decodeDisplayText(e.query),
+      e.artist, decodeDisplayText(e.artist),
+      histTitleFor(e), histSubFor(e),
+      e.source,
+    ].join(' '));
     return qToks.every((t) => hay.indexOf(t) >= 0);
   }
   function histEntriesDc() { return hist.filter((e) => e && e.kind === 'dc'); }
