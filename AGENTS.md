@@ -24,6 +24,7 @@ src/
 │   vinyl-disc/vinyl-disc.css
 │   player-controls/player-controls.css, player-controls-layout.css, player-controls.view.js
 │   mini-cd/mini-cd.css, mini-cd.view.js
+│   marquee/marquee.css, marquee.view.js
 └── features/
     app/preamble.view.js
     playlist/playlist.css, playlist.view.js, custom-playlists.view.js
@@ -48,7 +49,7 @@ Pattern: **feature-sliced modules**, **logic vs view** filenames, **`src/core/ev
 2. `node scripts/build-skin.mjs`
 3. `node scripts/build-skin.mjs --check`
 4. `node scripts/test-build-skin.mjs` (no `*.golden.*`, every `.js`/`.css` referenced, cmp, script syntax)
-5. Feature tests: `test-ota.mjs`, `test-audio-fade.mjs`, `test-now-playing-repeat.mjs`, `test_stream_proxy_ui.mjs`, `test-windows-python-downcode.mjs`, `test-playlist-after-archive.mjs`, `test_stream_proxy_e2e.py`
+5. Feature tests: `test-ota.mjs`, `test-audio-fade.mjs`, `test-now-playing-repeat.mjs`, `test_stream_proxy_ui.mjs`, `test-windows-python-downcode.mjs`, `test-playlist-after-archive.mjs`, `test_stream_proxy_e2e.py`, `test-marquee.mjs`, `test-ui-smoke.mjs` (chạy `npm install` trước; cần Chrome)
 
 ## OTA
 

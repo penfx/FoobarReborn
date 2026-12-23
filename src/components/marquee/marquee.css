@@ -1,0 +1,10 @@
+  /* ---- marquee titles ---- */
+  .mqRun { text-overflow: clip !important; }
+  .mqRun > .mqText { display: inline-block; will-change: transform; }
+  @media (prefers-reduced-motion: reduce) {
+    #libBarTitle, #title { white-space: normal !important; overflow-wrap: anywhere; }
+    .plRow .tt, .favRow .tt, .iaTrk .tt, .npQRow .npQTt {
+      white-space: normal !important; display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-height: 1.25;
+    }
+  }

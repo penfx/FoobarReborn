@@ -20,7 +20,8 @@
     "src/components/mini-cd/mini-cd.css",
     "src/features/archive/archive-gallery.css",
     "src/features/library-shell/library-shell.css",
-    "src/features/now-playing/now-playing.css"
+    "src/features/now-playing/now-playing.css",
+    "src/components/marquee/marquee.css"
   ],
   "mainScript": [
     "src/core/devtools-guard.js",
@@ -50,7 +51,8 @@
     "src/features/history/history.view.js",
     "src/features/now-playing/now-playing.logic.js",
     "src/features/now-playing/now-playing.view.js",
-    "src/features/library-shell/library-shell.view.js"
+    "src/features/library-shell/library-shell.view.js",
+    "src/components/marquee/marquee.view.js"
   ],
   "otaScript": [
     "src/features/ota/ota.view.js"

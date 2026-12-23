@@ -681,6 +681,50 @@ async function run() {
       await ctxQ.close();
     }
 
+    // SECTION 6: marquee titles
+    const LONG = 'Lien Khuc Xuan Nay Con Khong Ve va Ngay Xuan Vui Cuoi Remastered Live 1962 '.repeat(3).trim();
+    const barState = () => page.evaluate(() => {
+      const el = document.getElementById('libBarTitle');
+      const span = el.firstElementChild;
+      return { run: el.classList.contains('mqRun'), anims: span ? span.getAnimations().length : 0, title: el.title, ws: getComputedStyle(el).whiteSpace };
+    });
+    await page.click('[data-lib-nav="lib-all"]');
+    await page.evaluate((t) => { document.getElementById('title').textContent = t; }, LONG);
+    await sleep(800);
+    let mq = await barState();
+    ok(mq.run && mq.anims === 1, 'marquee: long bar title scrolls', JSON.stringify(mq));
+    ok(mq.title === LONG, 'marquee: long bar title has full tooltip', mq.title);
+
+    const mutations = await page.evaluate(() => new Promise((resolve) => {
+      let n = 0;
+      const mo = new MutationObserver((list) => { n += list.length; });
+      mo.observe(document.getElementById('libBarTitle'), { subtree: true, childList: true, attributes: true, characterData: true });
+      setTimeout(() => { mo.disconnect(); resolve(n); }, 1200);
+    }));
+    ok(mutations === 0, 'marquee: settles without mutation loop', String(mutations));
+
+    await page.evaluate(() => { document.getElementById('title').textContent = 'Short'; });
+    await sleep(800);
+    mq = await barState();
+    ok(!mq.run && mq.anims === 0 && !mq.title, 'marquee: short title stays still', JSON.stringify(mq));
+
+    const ROW = '#plList .plRow:not(.playing)';
+    await page.mouse.move(0, 0);
+    await page.evaluate(({ sel, text }) => { document.querySelector(sel + ' .tt').textContent = text; }, { sel: ROW, text: LONG });
+    await sleep(300);
+    const rowRun = () => page.evaluate((sel) => document.querySelector(sel + ' .tt').classList.contains('mqRun'), ROW);
+    ok(!(await rowRun()), 'marquee: idle row does not scroll');
+    await page.hover(ROW);
+    await sleep(300);
+    ok(await rowRun(), 'marquee: hovered row scrolls');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate((t) => { document.getElementById('title').textContent = t; }, LONG);
+    await sleep(800);
+    mq = await barState();
+    ok(!mq.run && mq.anims === 0 && mq.ws === 'normal', 'marquee: reduced motion wraps instead of scrolling', JSON.stringify(mq));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
     await ctx.close();
   } finally {
     await browser.close();
