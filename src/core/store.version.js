@@ -1,1 +1,1 @@
-  const AMV_VERSION = '2026.12.23.31'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+ICBjb25zdCBBTVZfVkVSU0lPTiA9ICcyMDI2LjEyLjIzLjMzJzsgLy8gQU1WX1ZFUlNJT04gKHN5bmNlZCBieSBzY3JpcHRzL3VwZGF0ZS1vdGEtbWFuaWZlc3Quc2gpCg==
