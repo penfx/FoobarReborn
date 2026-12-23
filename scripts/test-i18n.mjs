@@ -205,7 +205,7 @@ async function run() {
     };
   });
   ok(/^v\d/.test(geo.badge.text), 'version badge text intact (' + geo.badge.text + ')');
-  ok(geo.badge.position === 'fixed' && geo.badge.pointerEvents === 'none', 'version badge fixed + pointer-events none');
+  ok(geo.badge.position === 'fixed' && geo.badge.pointerEvents !== 'none', 'version badge fixed + clickable (tap to check for updates)');
   ok(geo.vw - geo.badge.right <= 14 && geo.vh - geo.badge.bottom <= 8, 'version badge stays bottom-right');
   ok(geo.badge.fontSize >= 8 && geo.badge.fontSize <= 11, 'version badge font size intact');
   ok(geo.switcher.position === 'fixed' && geo.switcher.pointerEvents === 'auto' && geo.switcher.cursor === 'pointer', 'switcher fixed, clickable');

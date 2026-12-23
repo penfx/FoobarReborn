@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.18'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.19'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -1220,14 +1220,15 @@
   }
   #amvToast .tAct:hover { background: rgba(255,255,255,.26); }
 
-  /* Version badge (bottom-right, non-interactive) */
+  /* Version badge (bottom-right; tap to check for updates) */
   #amvVersion {
     position: fixed; right: 10px; bottom: 8px; z-index: 35;
     font-size: 10px; line-height: 1; font-weight: 500; letter-spacing: .02em;
     color: rgba(255,255,255,.35); text-shadow: 0 1px 2px rgba(0,0,0,.55);
-    pointer-events: none; -webkit-user-select: none; user-select: none;
+    cursor: pointer; -webkit-user-select: none; user-select: none;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
+  #amvVersion:hover { color: rgba(255,255,255,.52); }
   /* VI | EN language toggle pill, tucked just left of the version badge */
   #langSwitch {
     position: fixed; right: 90px; bottom: 3px; z-index: 36;
@@ -16189,7 +16190,9 @@ except Exception:
   try {
     var MANIFEST_URL_DEFAULT = 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/version.json';
     var REPO_PREFIX = 'https://raw.githubusercontent.com/penfx/FoobarReborn/';
-    var THROTTLE_MS = 6 * 60 * 60 * 1000;
+    var THROTTLE_RAPID_MS = 3 * 60 * 1000;
+    var PERIODIC_CHECK_MS = 45 * 60 * 1000;
+    var lastAutoCheckAt = 0;
     var MIN_BYTES = 10 * 1024;
     var PENDING_NAME = '.amv-ota-pending';
     var running = null;
@@ -16245,6 +16248,42 @@ except Exception:
     function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
     function otaEnabled() { return lsGet('amv.otaEnabled') !== '0'; }
+
+    function compareVersion(a, b) {
+      var pa = String(a == null ? '' : a).trim().split(/[.\-_]/).map(function (x) {
+        var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
+      });
+      var pb = String(b == null ? '' : b).trim().split(/[.\-_]/).map(function (x) {
+        var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
+      });
+      var len = Math.max(pa.length, pb.length);
+      for (var vi = 0; vi < len; vi++) {
+        var x = pa[vi], y = pb[vi];
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        if (x === y) continue;
+        if (typeof x === 'number' && typeof y === 'number') return x < y ? -1 : 1;
+        var sx = String(x), sy = String(y);
+        return sx < sy ? -1 : (sx > sy ? 1 : 0);
+      }
+      return 0;
+    }
+    function cacheBustUrl(url) {
+      var u = String(url || '');
+      if (!u) return u;
+      var sep = u.indexOf('?') >= 0 ? '&' : '?';
+      return u + sep + 't=' + Date.now();
+    }
+    function markCheckSucceeded() {
+      var t = Date.now();
+      lastAutoCheckAt = t;
+      lsSet('amv.otaLastCheck', String(t));
+    }
+    function otaUserToast(msg, err) {
+      try {
+        if (typeof showToast === 'function') showToast(msg, { ms: 2800, err: !!err });
+      } catch (e) {}
+    }
 
     async function callResult(method, params) {
       try {
@@ -16398,7 +16437,7 @@ except Exception:
       return u.indexOf(REPO_PREFIX) === 0;
     }
     async function readManifest() {
-      var r = await httpGet(manifestUrl(), false);
+      var r = await httpGet(cacheBustUrl(manifestUrl()), false);
       if (!r || typeof r.body !== 'string' || !r.body) return null;
       var m;
       try { m = JSON.parse(r.body); } catch (e) { return null; }
@@ -16434,24 +16473,40 @@ except Exception:
       if (isWindows()) {
         return [
           '%profile%\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\foo_ui_panels\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html',
+          '%profile%\\foo_ui_panels\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html',
           '%profile%\\foo_ui_panels-skins\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html'
         ];
       }
       return [
         '~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/foo_ui_panels/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html',
+        '~/Library/foobar2000-v2/foo_ui_panels/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html',
         '~/Library/foobar2000-v2/foo_ui_panels-skins/AppleMusicCD/webview-ui/AppleMusicVinyl/index.html'
       ];
+    }
+    function normalizePathKey(p) {
+      return String(p || '').replace(/\\/g, '/').toLowerCase();
     }
     async function resolveTargets() {
       var ov = window.__AMV_OTA_TARGET_PATH;
       if (typeof ov === 'string' && ov) return [ov];
-      var derived = deriveFileTarget();
-      if (derived) return [derived];
+      var seen = {};
       var found = [];
+      function addPath(p) {
+        if (!p) return;
+        var k = normalizePathKey(p);
+        if (seen[k]) return;
+        seen[k] = 1;
+        found.push(p);
+      }
+      addPath(deriveFileTarget());
       var cands = fallbackCandidates();
       for (var i = 0; i < cands.length; i++) {
         var er = await callResult('file.exists', { path: cands[i] });
-        if (er.ok && er.data && er.data.exists && er.data.isFile !== false) found.push(cands[i]);
+        if (er.ok && er.data && er.data.exists && er.data.isFile !== false) addPath(cands[i]);
       }
       return found;
     }
@@ -16675,8 +16730,7 @@ except Exception:
         return snapshot();
       }
       var now = Date.now();
-      var last = parseInt(lsGet('amv.otaLastCheck') || '0', 10) || 0;
-      if (!manual && last > 0 && (now - last) < THROTTLE_MS && (now - last) >= 0) {
+      if (!manual && lastAutoCheckAt > 0 && (now - lastAutoCheckAt) < THROTTLE_RAPID_MS && (now - lastAutoCheckAt) >= 0) {
         st.state = 'throttled';
         st.running = false;
         return snapshot();
@@ -16696,7 +16750,6 @@ except Exception:
           st.stagedSha = '';
           st.stagedVersion = '';
           st.stagedTargets = [];
-          lsSet('amv.otaLastCheck', String(now));
 
           var targets = await resolveTargets();
           st.targets = targets.map(function (p) { return { path: p, action: 'pending', sha256: '', error: '' }; });
@@ -16715,6 +16768,9 @@ except Exception:
             return snapshot();
           }
           st.version = manifest.version;
+          if (manifest.version && compareVersion(manifest.version, currentVersion()) > 0) {
+            logQuiet('remote newer', manifest.version, 'local', currentVersion());
+          }
 
           var pending = [];
           for (var i = 0; i < st.targets.length; i++) {
@@ -16737,11 +16793,12 @@ except Exception:
           }
           if (!pending.length) {
             st.state = 'up-to-date';
+            markCheckSucceeded();
             return snapshot();
           }
 
           st.state = 'downloading';
-          var dl = await httpGet(manifest.url, true);
+          var dl = await httpGet(cacheBustUrl(manifest.url), true);
           if (!dl || typeof dl.body !== 'string' || !dl.body) {
             st.state = 'error';
             st.error = 'download';
@@ -16807,12 +16864,14 @@ except Exception:
             st.stagedTargets = newStagedTargets.slice();
             st.updated = false;
             st.state = 'staged';
+            markCheckSucceeded();
             showBanner(manifest.version);
           } else if (failedAny) {
             st.state = 'error';
             st.error = 'stage';
           } else {
             st.state = 'up-to-date';
+            markCheckSucceeded();
           }
           return snapshot();
         } catch (e) {
@@ -16850,6 +16909,29 @@ except Exception:
       setTimeout(function () {
         try { runCheck(false).catch(function () {}); } catch (e) {}
       }, delay);
+      try {
+        setInterval(function () {
+          try { runCheck(false).catch(function () {}); } catch (e2) {}
+        }, PERIODIC_CHECK_MS);
+      } catch (e3) {}
+      try {
+        setTimeout(function wireManualVersionCheck() {
+          var el = document.getElementById('amvVersion');
+          if (!el) return;
+          el.setAttribute('title', 'Kiểm tra cập nhật');
+          el.setAttribute('aria-hidden', 'false');
+          el.addEventListener('click', function () {
+            otaUserToast('Đang kiểm tra cập nhật...');
+            runCheck(true).then(function (snap) {
+              if (snap.state === 'staged') otaUserToast('Đã tải bản mới — bấm Tải lại trên banner');
+              else if (snap.state === 'up-to-date') otaUserToast('Đang ở bản mới nhất');
+              else if (snap.state === 'checking' || snap.state === 'downloading' || snap.running) return;
+              else if (snap.state === 'error' || snap.error) otaUserToast('Không kiểm tra được cập nhật', true);
+              else otaUserToast('Đang ở bản mới nhất');
+            }).catch(function () { otaUserToast('Không kiểm tra được cập nhật', true); });
+          });
+        }, 0);
+      } catch (e4) {}
     } catch (e) {}
   } catch (e) {}
 })();
