@@ -2430,6 +2430,7 @@
       'dc.playAll': 'Phát tất cả',
       'dc.downloadAll': '↓ Tải về',
       'dc.histSearch': 'Tìm trong lịch sử (tên album, mã, link)...',
+      'dc.pythonMissing': 'Chưa tìm thấy Python 3 trên Windows. Cài Python 3 từ python.org (tránh stub Microsoft Store trong WindowsApps), bật “Add python.exe to PATH”, rồi thử lại.',
       'dc.codeInvalid': 'Mã code hoặc link không hợp lệ',
       'dc.processing': 'Đang xử lý link…',
       'dc.decoding': 'Đang giải mã…',
@@ -2804,6 +2805,7 @@
       'dc.playAll': 'Play all',
       'dc.downloadAll': '↓ Download',
       'dc.histSearch': 'Search history (album name, code, link)...',
+      'dc.pythonMissing': 'Python 3 was not found on Windows. Install from python.org (avoid the Microsoft Store WindowsApps stub), enable “Add python.exe to PATH”, then retry.',
       'dc.codeInvalid': 'Invalid code or link',
       'dc.processing': 'Processing link…',
       'dc.decoding': 'Decoding…',
@@ -4462,8 +4464,9 @@
       if (!s) continue;
       const p = normSrcPath(s);
       if (/^\/(?:private\/)?tmp\/amv-downcode-cache(?:\/|$)/i.test(p) ||
+          /(?:^|[\\/])amv-downcode-cache(?:[\\/]|$)/i.test(p) ||
           /^~\/Music\/Downcode(?:\/|$)/i.test(p) ||
-          /(?:^|\/)Music\/Downcode(?:\/|$)/i.test(p)) return 'downcode';
+          /(?:^|[\\/])Music[\\/]Downcode(?:[\\/]|$)/i.test(p)) return 'downcode';
       if (/^\/(?:private\/)?tmp\/amv-ia-cache(?:\/|$)/i.test(p) ||
           /^\/(?:private\/)?tmp\/amv-buffer-cache(?:\/|$)/i.test(p) ||
           /^~\/Music\/Archive\.org(?:\/|$)/i.test(p) ||
@@ -8226,9 +8229,148 @@ if __name__ == '__main__':
     openAddToPlaylist(items, iaAddAll);
   });
 
+
+  // ======================= AMV platform helpers (Python 3 / paths) =======================
+  function amvIsWindowsPlatform() {
+    try {
+      if (typeof amvIsWindows === 'function') return amvIsWindows();
+      const pf = String(navigator.platform || '') + ' ' + String(navigator.userAgent || '');
+      if (/Win/i.test(pf)) return true;
+      const cls = (document.documentElement && document.documentElement.className) || '';
+      return /(^|\s)platform-windows(\s|$)/.test(cls);
+    } catch (e) { return false; }
+  }
+  function amvPathSep() { return amvIsWindowsPlatform() ? '\\' : '/'; }
+  function amvJoinPath(base, ...parts) {
+    let p = String(base || '');
+    const sep = amvPathSep();
+    for (const part of parts) {
+      const s = String(part || '').replace(/[/\\]+/g, sep);
+      p = p ? (p.replace(/[/\\]+$/, '') + sep + s.replace(/^[/\\]+/, '')) : s;
+    }
+    return p;
+  }
+  function amvDcCacheRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-cache' : '/tmp/amv-downcode-cache'; }
+  function amvDcStatusRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-status' : '/tmp/amv-downcode-status'; }
+  function amvDcScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-downcode.py'); }
+  function amvFnvHash32(s) {
+    let h = 0x811c9dc5;
+    const t = String(s || '');
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }
+  let _amvPy3 = null;
+  let _amvPy3Promise = null;
+  async function amvReadSpawnOut(sr) {
+    const d = sr && (sr.data || sr);
+    if (!d) return '';
+    const chunks = [d.stdout, d.output, d.message, d.text, d.body];
+    for (const c of chunks) if (typeof c === 'string' && c.trim()) return c.trim();
+    return '';
+  }
+  async function amvProbePython(exe, prefix) {
+    const probe = amvJoinPath(amvDcStatusRoot(), 'amv-py-probe.py');
+    const body = 'import sys\nif sys.version_info[0]!=3: raise SystemExit(8)\nif "WindowsApps" in (sys.executable or "").replace("/","\\\\\\\\"): raise SystemExit(9)\nprint(sys.executable)\n';
+    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    await call('file.write', { path: probe, content: body });
+    const args = (prefix || []).concat(['-S', probe]);
+    const sr = await callResult('shell.spawn', { executable: exe, args, waitForExitMs: 10000 });
+    if (!sr.ok) return null;
+    const out = await amvReadSpawnOut(sr.data);
+    const line = out.split(/[\r\n]+/).find((l) => l && /\.py/i.test(l) || /python/i.test(l)) || out.split(/[\r\n]+/)[0];
+    if (!line || /WindowsApps/i.test(line)) return null;
+    return { exe, args: prefix || [] };
+  }
+  async function amvListPythonInRoot(rootPath) {
+    const found = [];
+    try {
+      const ls = await call('file.list', { path: rootPath });
+      const items = (ls && (ls.items || ls.files || ls.entries)) || [];
+      for (const it of items) {
+        const name = String(it.name || it || '');
+        if (!/^Python3/i.test(name)) continue;
+        found.push(amvJoinPath(rootPath, name, 'python.exe'));
+      }
+    } catch (e) {}
+    return found;
+  }
+  async function amvResolvePython3() {
+    if (_amvPy3) return _amvPy3;
+    if (!amvIsWindowsPlatform()) { _amvPy3 = { exe: '/usr/bin/python3', args: [] }; return _amvPy3; }
+    if (_amvPy3Promise) return _amvPy3Promise;
+    _amvPy3Promise = (async () => {
+      const tries = [['py', ['-3']], ['python', []], ['python3', []]];
+      const roots = ['%LOCALAPPDATA%\\Programs\\Python', '%ProgramFiles%\\Python311', '%ProgramFiles%\\Python312', '%ProgramFiles%\\Python313', 'C:\\Python311', 'C:\\Python312', 'C:\\Python313'];
+      for (const r of roots) tries.push(...(await amvListPythonInRoot(r)).map((p) => [p, []]));
+      for (const [exe, pre] of tries) {
+        const hit = await amvProbePython(exe, pre);
+        if (hit) { _amvPy3 = hit; return hit; }
+      }
+      _amvPy3 = null;
+      return null;
+    })();
+    return _amvPy3Promise;
+  }
+  function amvPythonMissingText() {
+    return T('dc.pythonMissing');
+  }
+  async function dcEnsurePythonScript() {
+    const scriptPath = amvDcScriptPath();
+    const hash = amvFnvHash32(DC_SCRIPT);
+    const prev = localStorage.getItem(DC_SCRIPT_HASH_KEY);
+    if (prev === hash) {
+      const fi = await call('file.getInfo', { path: scriptPath });
+      if (fi && fi.exists && fi.size > 50000) return scriptPath;
+    }
+    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    await call('file.write', { path: scriptPath, content: DC_SCRIPT });
+    localStorage.setItem(DC_SCRIPT_HASH_KEY, hash);
+    return scriptPath;
+  }
+  async function dcBuildPyArgs(cmd, rest, outPath) {
+    const py = await amvResolvePython3();
+    if (!py) throw Object.assign(new Error('NO_PYTHON'), { code: 'NO_PYTHON' });
+    const script = await dcEnsurePythonScript();
+    const args = (py.args || []).concat(['-S', script, cmd]).concat(rest || []);
+    if (outPath !== undefined) args.push(outPath);
+    return { py, args };
+  }
+  async function dcSpawnPython(scriptArgs, waitForExitMs) {
+    const py = await amvResolvePython3();
+    if (!py) return { ok: false, code: 'NO_PYTHON', error: amvPythonMissingText() };
+    return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: waitForExitMs });
+  }
+  async function dcTouchAbort(abortPath) {
+    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
+  }
+  async function dcSaveCopyPy(albumDir, pairs) {
+    const savePy = amvJoinPath(amvDcStatusRoot(), 'amv-dc-save.py');
+    const body = [
+      'import os, sys, shutil',
+      'album = sys.argv[1]',
+      "base = os.path.join(os.path.expanduser('~'), 'Music', 'Downcode', album)",
+      'os.makedirs(base, exist_ok=True)',
+      'args = sys.argv[2:]',
+      'for i in range(0, len(args)-1, 2):',
+      '    src, name = args[i], args[i+1]',
+      '    dst = os.path.join(base, name)',
+      "    tmp = dst + '.part'",
+      '    shutil.copy2(src, tmp)',
+      '    os.replace(tmp, dst)',
+      '',
+    ].join('\n');
+    await call('file.write', { path: savePy, content: body });
+    const py = await amvResolvePython3();
+    if (!py) throw Object.assign(new Error('NO_PYTHON'), { code: 'NO_PYTHON' });
+    const args = (py.args || []).concat(['-S', savePy, albumDir]).concat(pairs);
+    return call('shell.spawn', { executable: py.exe, args, waitForExitMs: 120000 });
+  }
+
   // ======================= Downcode =======================
-  const DC_CACHE = '/tmp/amv-downcode-cache';
-  const DC_STATUS_DIR = '/tmp/amv-downcode-status';
+  const DC_SCRIPT_HASH_KEY = 'amv.dcScriptHash.v1';
+  const DC_CACHE = amvDcCacheRoot();
+  const DC_STATUS_DIR = amvDcStatusRoot();
   const DC_PLAY_PL_NAME = 'Downcode — Đang phát';
   const DC_ADD_PL_NAME = 'Danh sách Downcode';
   const DC_RECENT_KEY = 'amv.dcRecent';
@@ -8236,8 +8378,345 @@ if __name__ == '__main__':
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
   const DC_MAX_PARALLEL = 3;
-  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil
+  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
+
+s_box = (
+    0x63, 0x7C, 0x77, 0x7B, 0xF2, 0x6B, 0x6F, 0xC5, 0x30, 0x01, 0x67, 0x2B, 0xFE, 0xD7, 0xAB, 0x76,
+    0xCA, 0x82, 0xC9, 0x7D, 0xFA, 0x59, 0x47, 0xF0, 0xAD, 0xD4, 0xA2, 0xAF, 0x9C, 0xA4, 0x72, 0xC0,
+    0xB7, 0xFD, 0x93, 0x26, 0x36, 0x3F, 0xF7, 0xCC, 0x34, 0xA5, 0xE5, 0xF1, 0x71, 0xD8, 0x31, 0x15,
+    0x04, 0xC7, 0x23, 0xC3, 0x18, 0x96, 0x05, 0x9A, 0x07, 0x12, 0x80, 0xE2, 0xEB, 0x27, 0xB2, 0x75,
+    0x09, 0x83, 0x2C, 0x1A, 0x1B, 0x6E, 0x5A, 0xA0, 0x52, 0x3B, 0xD6, 0xB3, 0x29, 0xE3, 0x2F, 0x84,
+    0x53, 0xD1, 0x00, 0xED, 0x20, 0xFC, 0xB1, 0x5B, 0x6A, 0xCB, 0xBE, 0x39, 0x4A, 0x4C, 0x58, 0xCF,
+    0xD0, 0xEF, 0xAA, 0xFB, 0x43, 0x4D, 0x33, 0x85, 0x45, 0xF9, 0x02, 0x7F, 0x50, 0x3C, 0x9F, 0xA8,
+    0x51, 0xA3, 0x40, 0x8F, 0x92, 0x9D, 0x38, 0xF5, 0xBC, 0xB6, 0xDA, 0x21, 0x10, 0xFF, 0xF3, 0xD2,
+    0xCD, 0x0C, 0x13, 0xEC, 0x5F, 0x97, 0x44, 0x17, 0xC4, 0xA7, 0x7E, 0x3D, 0x64, 0x5D, 0x19, 0x73,
+    0x60, 0x81, 0x4F, 0xDC, 0x22, 0x2A, 0x90, 0x88, 0x46, 0xEE, 0xB8, 0x14, 0xDE, 0x5E, 0x0B, 0xDB,
+    0xE0, 0x32, 0x3A, 0x0A, 0x49, 0x06, 0x24, 0x5C, 0xC2, 0xD3, 0xAC, 0x62, 0x91, 0x95, 0xE4, 0x79,
+    0xE7, 0xC8, 0x37, 0x6D, 0x8D, 0xD5, 0x4E, 0xA9, 0x6C, 0x56, 0xF4, 0xEA, 0x65, 0x7A, 0xAE, 0x08,
+    0xBA, 0x78, 0x25, 0x2E, 0x1C, 0xA6, 0xB4, 0xC6, 0xE8, 0xDD, 0x74, 0x1F, 0x4B, 0xBD, 0x8B, 0x8A,
+    0x70, 0x3E, 0xB5, 0x66, 0x48, 0x03, 0xF6, 0x0E, 0x61, 0x35, 0x57, 0xB9, 0x86, 0xC1, 0x1D, 0x9E,
+    0xE1, 0xF8, 0x98, 0x11, 0x69, 0xD9, 0x8E, 0x94, 0x9B, 0x1E, 0x87, 0xE9, 0xCE, 0x55, 0x28, 0xDF,
+    0x8C, 0xA1, 0x89, 0x0D, 0xBF, 0xE6, 0x42, 0x68, 0x41, 0x99, 0x2D, 0x0F, 0xB0, 0x54, 0xBB, 0x16,
+)
+
+inv_s_box = (
+    0x52, 0x09, 0x6A, 0xD5, 0x30, 0x36, 0xA5, 0x38, 0xBF, 0x40, 0xA3, 0x9E, 0x81, 0xF3, 0xD7, 0xFB,
+    0x7C, 0xE3, 0x39, 0x82, 0x9B, 0x2F, 0xFF, 0x87, 0x34, 0x8E, 0x43, 0x44, 0xC4, 0xDE, 0xE9, 0xCB,
+    0x54, 0x7B, 0x94, 0x32, 0xA6, 0xC2, 0x23, 0x3D, 0xEE, 0x4C, 0x95, 0x0B, 0x42, 0xFA, 0xC3, 0x4E,
+    0x08, 0x2E, 0xA1, 0x66, 0x28, 0xD9, 0x24, 0xB2, 0x76, 0x5B, 0xA2, 0x49, 0x6D, 0x8B, 0xD1, 0x25,
+    0x72, 0xF8, 0xF6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xD4, 0xA4, 0x5C, 0xCC, 0x5D, 0x65, 0xB6, 0x92,
+    0x6C, 0x70, 0x48, 0x50, 0xFD, 0xED, 0xB9, 0xDA, 0x5E, 0x15, 0x46, 0x57, 0xA7, 0x8D, 0x9D, 0x84,
+    0x90, 0xD8, 0xAB, 0x00, 0x8C, 0xBC, 0xD3, 0x0A, 0xF7, 0xE4, 0x58, 0x05, 0xB8, 0xB3, 0x45, 0x06,
+    0xD0, 0x2C, 0x1E, 0x8F, 0xCA, 0x3F, 0x0F, 0x02, 0xC1, 0xAF, 0xBD, 0x03, 0x01, 0x13, 0x8A, 0x6B,
+    0x3A, 0x91, 0x11, 0x41, 0x4F, 0x67, 0xDC, 0xEA, 0x97, 0xF2, 0xCF, 0xCE, 0xF0, 0xB4, 0xE6, 0x73,
+    0x96, 0xAC, 0x74, 0x22, 0xE7, 0xAD, 0x35, 0x85, 0xE2, 0xF9, 0x37, 0xE8, 0x1C, 0x75, 0xDF, 0x6E,
+    0x47, 0xF1, 0x1A, 0x71, 0x1D, 0x29, 0xC5, 0x89, 0x6F, 0xB7, 0x62, 0x0E, 0xAA, 0x18, 0xBE, 0x1B,
+    0xFC, 0x56, 0x3E, 0x4B, 0xC6, 0xD2, 0x79, 0x20, 0x9A, 0xDB, 0xC0, 0xFE, 0x78, 0xCD, 0x5A, 0xF4,
+    0x1F, 0xDD, 0xA8, 0x33, 0x88, 0x07, 0xC7, 0x31, 0xB1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xEC, 0x5F,
+    0x60, 0x51, 0x7F, 0xA9, 0x19, 0xB5, 0x4A, 0x0D, 0x2D, 0xE5, 0x7A, 0x9F, 0x93, 0xC9, 0x9C, 0xEF,
+    0xA0, 0xE0, 0x3B, 0x4D, 0xAE, 0x2A, 0xF5, 0xB0, 0xC8, 0xEB, 0xBB, 0x3C, 0x83, 0x53, 0x99, 0x61,
+    0x17, 0x2B, 0x04, 0x7E, 0xBA, 0x77, 0xD6, 0x26, 0xE1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0C, 0x7D,
+)
+
+
+def sub_bytes(s):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] = s_box[s[i][j]]
+
+
+def inv_sub_bytes(s):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] = inv_s_box[s[i][j]]
+
+
+def shift_rows(s):
+    s[0][1], s[1][1], s[2][1], s[3][1] = s[1][1], s[2][1], s[3][1], s[0][1]
+    s[0][2], s[1][2], s[2][2], s[3][2] = s[2][2], s[3][2], s[0][2], s[1][2]
+    s[0][3], s[1][3], s[2][3], s[3][3] = s[3][3], s[0][3], s[1][3], s[2][3]
+
+
+def inv_shift_rows(s):
+    s[0][1], s[1][1], s[2][1], s[3][1] = s[3][1], s[0][1], s[1][1], s[2][1]
+    s[0][2], s[1][2], s[2][2], s[3][2] = s[2][2], s[3][2], s[0][2], s[1][2]
+    s[0][3], s[1][3], s[2][3], s[3][3] = s[1][3], s[2][3], s[3][3], s[0][3]
+
+def add_round_key(s, k):
+    for i in range(4):
+        for j in range(4):
+            s[i][j] ^= k[i][j]
+
+
+# learned from https://web.archive.org/web/20100626212235/http://cs.ucsb.edu/~koc/cs178/projects/JT/aes.c
+xtime = lambda a: (((a << 1) ^ 0x1B) & 0xFF) if (a & 0x80) else (a << 1)
+
+
+def mix_single_column(a):
+    # see Sec 4.1.2 in The Design of Rijndael
+    t = a[0] ^ a[1] ^ a[2] ^ a[3]
+    u = a[0]
+    a[0] ^= t ^ xtime(a[0] ^ a[1])
+    a[1] ^= t ^ xtime(a[1] ^ a[2])
+    a[2] ^= t ^ xtime(a[2] ^ a[3])
+    a[3] ^= t ^ xtime(a[3] ^ u)
+
+
+def mix_columns(s):
+    for i in range(4):
+        mix_single_column(s[i])
+
+
+def inv_mix_columns(s):
+    # see Sec 4.1.3 in The Design of Rijndael
+    for i in range(4):
+        u = xtime(xtime(s[i][0] ^ s[i][2]))
+        v = xtime(xtime(s[i][1] ^ s[i][3]))
+        s[i][0] ^= u
+        s[i][1] ^= v
+        s[i][2] ^= u
+        s[i][3] ^= v
+
+    mix_columns(s)
+
+
+r_con = (
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40,
+    0x80, 0x1B, 0x36, 0x6C, 0xD8, 0xAB, 0x4D, 0x9A,
+    0x2F, 0x5E, 0xBC, 0x63, 0xC6, 0x97, 0x35, 0x6A,
+    0xD4, 0xB3, 0x7D, 0xFA, 0xEF, 0xC5, 0x91, 0x39,
+)
+
+
+def bytes2matrix(text):
+    """ Converts a 16-byte array into a 4x4 matrix.  """
+    return [list(text[i:i+4]) for i in range(0, len(text), 4)]
+
+def matrix2bytes(matrix):
+    """ Converts a 4x4 matrix into a 16-byte array.  """
+    return bytes(sum(matrix, []))
+
+def xor_bytes(a, b):
+    """ Returns a new byte array with the elements xor'ed. """
+    return bytes(i^j for i, j in zip(a, b))
+
+def inc_bytes(a):
+    """ Returns a new byte array with the value increment by 1 """
+    out = list(a)
+    for i in reversed(range(len(out))):
+        if out[i] == 0xFF:
+            out[i] = 0
+        else:
+            out[i] += 1
+            break
+    return bytes(out)
+
+def pad(plaintext):
+    """
+    Pads the given plaintext with PKCS#7 padding to a multiple of 16 bytes.
+    Note that if the plaintext size is a multiple of 16,
+    a whole block will be added.
+    """
+    padding_len = 16 - (len(plaintext) % 16)
+    padding = bytes([padding_len] * padding_len)
+    return plaintext + padding
+
+def unpad(plaintext):
+    """
+    Removes a PKCS#7 padding, returning the unpadded text and ensuring the
+    padding was correct.
+    """
+    padding_len = plaintext[-1]
+    assert padding_len > 0
+    message, padding = plaintext[:-padding_len], plaintext[-padding_len:]
+    assert all(p == padding_len for p in padding)
+    return message
+
+def split_blocks(message, block_size=16, require_padding=True):
+        assert len(message) % block_size == 0 or not require_padding
+        return [message[i:i+16] for i in range(0, len(message), block_size)]
+
+
+class AES:
+    """
+    Class for AES-128 encryption with CBC mode and PKCS#7.
+
+    This is a raw implementation of AES, without key stretching or IV
+    management. Unless you need that, please use 'encrypt' and 'decrypt'.
+    """
+    rounds_by_key_size = {16: 10, 24: 12, 32: 14}
+    def __init__(self, master_key):
+        """
+        Initializes the object with a given key.
+        """
+        assert len(master_key) in AES.rounds_by_key_size
+        self.n_rounds = AES.rounds_by_key_size[len(master_key)]
+        self._key_matrices = self._expand_key(master_key)
+
+    def _expand_key(self, master_key):
+        """
+        Expands and returns a list of key matrices for the given master_key.
+        """
+        # Initialize round keys with raw key material.
+        key_columns = bytes2matrix(master_key)
+        iteration_size = len(master_key) // 4
+
+        i = 1
+        while len(key_columns) < (self.n_rounds + 1) * 4:
+            # Copy previous word.
+            word = list(key_columns[-1])
+
+            # Perform schedule_core once every "row".
+            if len(key_columns) % iteration_size == 0:
+                # Circular shift.
+                word.append(word.pop(0))
+                # Map to S-BOX.
+                word = [s_box[b] for b in word]
+                # XOR with first byte of R-CON, since the others bytes of R-CON are 0.
+                word[0] ^= r_con[i]
+                i += 1
+            elif len(master_key) == 32 and len(key_columns) % iteration_size == 4:
+                # Run word through S-box in the fourth iteration when using a
+                # 256-bit key.
+                word = [s_box[b] for b in word]
+
+            # XOR with equivalent word from previous iteration.
+            word = xor_bytes(word, key_columns[-iteration_size])
+            key_columns.append(word)
+
+        # Group key words in 4x4 byte matrices.
+        return [key_columns[4*i : 4*(i+1)] for i in range(len(key_columns) // 4)]
+
+    def encrypt_block(self, plaintext):
+        """
+        Encrypts a single block of 16 byte long plaintext.
+        """
+        assert len(plaintext) == 16
+
+        plain_state = bytes2matrix(plaintext)
+
+        add_round_key(plain_state, self._key_matrices[0])
+
+        for i in range(1, self.n_rounds):
+            sub_bytes(plain_state)
+            shift_rows(plain_state)
+            mix_columns(plain_state)
+            add_round_key(plain_state, self._key_matrices[i])
+
+        sub_bytes(plain_state)
+        shift_rows(plain_state)
+        add_round_key(plain_state, self._key_matrices[-1])
+
+        return matrix2bytes(plain_state)
+
+    def decrypt_block(self, ciphertext):
+        """
+        Decrypts a single block of 16 byte long ciphertext.
+        """
+        assert len(ciphertext) == 16
+
+        cipher_state = bytes2matrix(ciphertext)
+
+        add_round_key(cipher_state, self._key_matrices[-1])
+        inv_shift_rows(cipher_state)
+        inv_sub_bytes(cipher_state)
+
+        for i in range(self.n_rounds - 1, 0, -1):
+            add_round_key(cipher_state, self._key_matrices[i])
+            inv_mix_columns(cipher_state)
+            inv_shift_rows(cipher_state)
+            inv_sub_bytes(cipher_state)
+
+        add_round_key(cipher_state, self._key_matrices[0])
+
+        return matrix2bytes(cipher_state)
+
+def aes128_cbc_decrypt_nopad(ciphertext: bytes, key16: bytes, iv16: bytes | None = None) -> bytes:
+    iv16 = iv16 if iv16 is not None else b"\x00" * 16
+    aes = AES(key16)
+    out = bytearray()
+    prev = iv16
+    for off in range(0, len(ciphertext), 16):
+        blk = ciphertext[off : off + 16]
+        if len(blk) < 16:
+            blk = blk + b"\x00" * (16 - len(blk))
+        pt_blk = bytes(a ^ b for a, b in zip(aes.decrypt_block(blk), prev))
+        out.extend(pt_blk)
+        prev = blk
+    return bytes(out)
+
+
+def _inc_ctr(counter: bytearray) -> None:
+    for i in range(15, -1, -1):
+        counter[i] = (counter[i] + 1) & 0xFF
+        if counter[i]:
+            break
+
+
+def aes128_ctr_decrypt(ciphertext: bytes, key16: bytes, iv16: bytes) -> bytes:
+    aes = AES(key16)
+    ctr = bytearray(iv16)
+    out = bytearray()
+    pos = 0
+    stream = b""
+    while pos < len(ciphertext):
+        if not stream:
+            stream = aes.encrypt_block(bytes(ctr))
+            _inc_ctr(ctr)
+        n = min(len(stream), len(ciphertext) - pos)
+        for i in range(n):
+            out.append(ciphertext[pos + i] ^ stream[i])
+        stream = stream[n:]
+        pos += n
+    return bytes(out)
+
+
+
+def _openssl_bin():
+    import shutil
+    if os.name == 'nt':
+        for c in (os.environ.get('OPENSSL_BIN', '').strip(), shutil.which('openssl')):
+            if c and os.path.isfile(c):
+                return c
+        for p in (r'C:\Program Files\Git\usr\bin\openssl.exe', r'C:\Program Files\OpenSSL-Win64\bin\openssl.exe'):
+            if os.path.isfile(p):
+                return p
+        return ''
+    return '/usr/bin/openssl' if os.path.isfile('/usr/bin/openssl') else (shutil.which('openssl') or '')
+
+def _aes_cbc_nopad(ct, key16):
+    try:
+        ob = _openssl_bin()
+        if ob:
+            p = subprocess.run([ob, 'enc', '-d', '-aes-128-cbc', '-nopad', '-K', key16.hex(), '-iv', '00'*16], input=ct, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if p.returncode == 0:
+                return p.stdout
+    except Exception:
+        pass
+    return aes128_cbc_decrypt_nopad(ct, key16)
+
+class _MegaCtrDecryptor(object):
+    def __init__(self, key16, iv16):
+        self._aes = AES(key16)
+        self._ctr = bytearray(iv16)
+        self._stream = b''
+    def feed(self, data):
+        out = bytearray()
+        pos = 0
+        while pos < len(data):
+            if not self._stream:
+                self._stream = self._aes.encrypt_block(bytes(self._ctr))
+                for i in range(15, -1, -1):
+                    self._ctr[i] = (self._ctr[i] + 1) & 0xFF
+                    if self._ctr[i]:
+                        break
+            n = min(len(self._stream), len(data) - pos)
+            for i in range(n):
+                out.append(data[pos + i] ^ self._stream[i])
+            self._stream = self._stream[n:]
+            pos += n
+        return bytes(out)
 
 def _b64u(s):
     s = str(s or '').replace('-', '+').replace('_', '/')
@@ -8327,7 +8806,7 @@ def _cs(xh, seq, body, with_x=True):
 GD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'}
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
-GD_CACHE = '/tmp/amv-downcode-cache'
+GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
 
 def _gd_norm_rk(v):
     s = str(v or '').strip()
@@ -8911,11 +9390,20 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
     }
 
 def _gd_find_tool(ext):
-    dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
+    import shutil as _sh
     if ext == 'rar':
-        names = ['unar', 'unrar', '7zz', '7z', '7za']
+        names = ['unar', 'unrar', '7zz', '7z', '7za', '7z.exe', '7za.exe', '7zz.exe', 'WinRAR.exe']
     else:
-        names = ['7zz', '7z', '7za', 'unar']
+        names = ['7zz', '7z', '7za', 'unar', '7z.exe', '7za.exe', '7zz.exe']
+    dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
+    if os.name == 'nt':
+        pf = os.environ.get('ProgramFiles', 'C:\\Program Files')
+        pf86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
+        dirs += [os.path.join(pf, '7-Zip'), os.path.join(pf86, '7-Zip'), os.path.join(pf, 'NanaZip'), os.path.join(pf, 'WinRAR')]
+    for nm in names:
+        w = _sh.which(nm)
+        if w and os.path.isfile(w):
+            return w
     for d in dirs:
         for nm in names:
             p = os.path.join(d, nm)
@@ -9289,6 +9777,33 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
         _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
         return {'ok': False, 'code': 'network', 'error': msg}
 
+def _gd_extract_zip(archive_path, extract_dir, abort_path):
+    os.makedirs(extract_dir, exist_ok=True)
+    try:
+        with zipfile.ZipFile(archive_path, 'r') as zf:
+            for info in zf.infolist():
+                if _gd_check_abort(abort_path):
+                    return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                name = str(info.filename or '').replace('\\', '/')
+                if not name or name.endswith('/'):
+                    continue
+                parts = [x for x in name.split('/') if x and x not in ('.', '..')]
+                if not parts:
+                    continue
+                dest = os.path.join(extract_dir, *parts)
+                os.makedirs(os.path.dirname(dest) or extract_dir, exist_ok=True)
+                with zf.open(info, 'r') as src, open(dest, 'wb') as out:
+                    while True:
+                        if _gd_check_abort(abort_path):
+                            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                        buf = src.read(262144)
+                        if not buf:
+                            break
+                        out.write(buf)
+        return {'ok': True}
+    except Exception:
+        return _gd_err('extract', 'Giải nén file zip thất bại')
+
 def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
     os.makedirs(extract_dir, exist_ok=True)
     try:
@@ -9445,6 +9960,8 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         os.makedirs(extract_dir, exist_ok=True)
         if ext in ('tar', 'tar.gz'):
             r = _gd_extract_tar(archive_path, extract_dir, abort_path, status_path)
+        elif ext == 'zip':
+            r = _gd_extract_zip(archive_path, extract_dir, abort_path)
         elif ext in ('rar', '7z'):
             r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
         else:
@@ -9622,13 +10139,11 @@ def cmd_resolve(code):
 
 def _decrypt_attr(a, key16):
     ct = _b64u(a)
-    p = subprocess.run(
-        ['/usr/bin/openssl', 'enc', '-d', '-aes-128-cbc', '-nopad',
-         '-K', key16.hex(), '-iv', '00' * 16],
-        input=ct, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if p.returncode != 0:
+    try:
+        pt = _aes_cbc_nopad(ct, key16)
+    except Exception:
         return ''
-    pt = p.stdout.rstrip(b'\x00')
+    pt = pt.rstrip(b'\x00')
     if not pt.startswith(b'MEGA'):
         return ''
     try:
@@ -9773,9 +10288,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                 if cl and cl.isdigit() and int(cl) > 0:
                     expected = int(cl)
                 out_f = open(part, 'wb')
-                proc = subprocess.Popen(
-                    ['/usr/bin/openssl', 'enc', '-d', '-aes-128-ctr', '-K', key16.hex(), '-iv', iv],
-                    stdin=subprocess.PIPE, stdout=out_f, stderr=subprocess.DEVNULL)
+                dec = _MegaCtrDecryptor(key16, bytes.fromhex(iv))
                 while True:
                     if abort_path and os.path.exists(abort_path):
                         cancelled = True
@@ -9784,7 +10297,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     if not chunk:
                         break
                     try:
-                        proc.stdin.write(chunk)
+                        out_f.write(dec.feed(chunk))
                     except Exception:
                         break
                     got += len(chunk)
@@ -9792,14 +10305,8 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     if now - last_report >= 0.35:
                         last_report = now
                         _status(status_path, {'state': 'running', 'got': got, 'total': expected})
-            if proc:
-                try:
-                    proc.stdin.close()
-                except Exception:
-                    pass
-                rc = proc.wait()
-            else:
-                rc = 1
+                rc = 0
+                proc = None
             if out_f:
                 try:
                     out_f.close()
@@ -10170,7 +10677,7 @@ if __name__ == '__main__':
         title: trackTitle, size: n.size || 0,
         ext: dcExt(n.name), fmt: iaFmtLabel({ name: n.name }),
         gdrive: gd, source: isGd ? 'gdrive' : 'transfer',
-        localPath: isLocal ? String(n.localPath) : (DC_CACHE + '/' + xh + '/' + nm),
+        localPath: isLocal ? String(n.localPath) : amvJoinPath(DC_CACHE, xh, nm),
         state: isLocal ? 'ready' : 'idle', progress: isLocal ? 1 : 0, err: '', el: null, fmEl: null, lnEl: null,
       };
     });
@@ -10194,7 +10701,7 @@ if __name__ == '__main__':
         kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '',
         name: cn.name, path: cn.path || cn.name, size: cn.size || 0,
         gdrive: isGd ? (cn.gdrive || { mode: 'file', id: cn.id || res.gdriveId || '', resourceKey: cn.resourceKey || '' }) : null,
-        localPath: cLocal ? String(cn.localPath) : (DC_CACHE + '/' + xh + '/' + dcSafeName(cn.name, 'cover.jpg')),
+        localPath: cLocal ? String(cn.localPath) : amvJoinPath(DC_CACHE, xh, dcSafeName(cn.name, 'cover.jpg')),
         state: cLocal ? 'ready' : 'idle', progress: cLocal ? 1 : 0, err: '',
       };
     }
@@ -10234,8 +10741,14 @@ if __name__ == '__main__':
     const out = DC_STATUS_DIR + '/r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json';
     try {
       try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
-      const args = ['-S', '-c', DC_SCRIPT, cmd].concat(rest || [], [out]);
-      const sr = await callResult('shell.spawn', { executable: '/usr/bin/python3', args, waitForExitMs: 30000 });
+      let sr;
+      try {
+        const built = await dcBuildPyArgs(cmd, rest, out);
+        sr = await dcSpawnPython(built.args.slice((built.py.args || []).length), 30000);
+      } catch (e) {
+        if (e && e.code === 'NO_PYTHON') return { ok: false, code: 'python', error: amvPythonMissingText() };
+        throw e;
+      }
       let spawnNote = '';
       if (!sr.ok) spawnNote = 'spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
       else spawnNote = dcSpawnDiag(sr.data);
@@ -10471,7 +10984,7 @@ if __name__ == '__main__':
     dc.prepare = null;
     job.cancelled = true;
     try {
-      call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'mkdir -p "$1" && : > "$2"', 'amvdcabort', DC_STATUS_DIR, job.abortPath], waitForExitMs: 1500 }).catch(() => {});
+      dcTouchAbort(job.abortPath).catch(() => {});
     } catch (e) {}
   }
   async function dcPrepGdriveArchive(seq, res, lx) {
@@ -10484,9 +10997,10 @@ if __name__ == '__main__':
     showDcView('msg');
     dcShowMsg(T('dc.downloadingZip'), { spin: true, card: res });
     dcSetFoot(T('dc.downloadingZip'));
-    const args = ['-S', '-c', DC_SCRIPT, 'gdprepare', lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
     let spawnDiag = '';
-    callResult('shell.spawn', { executable: '/usr/bin/python3', args }).then((sr) => {
+    dcBuildPyArgs('gdprepare', [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath]).then((built) => {
+      return dcSpawnPython(built.args.slice((built.py.args || []).length));
+    }).then((sr) => {
       if (!sr.ok) spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
       else {
         const note = dcSpawnDiag(sr.data);
@@ -10498,7 +11012,7 @@ if __name__ == '__main__':
     while (true) {
       if (job.cancelled || seq !== dc.seq) {
         try {
-          await call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'mkdir -p "$1" && : > "$2"', 'amvdcabort', DC_STATUS_DIR, abortPath], waitForExitMs: 1500 });
+          await dcTouchAbort(abortPath);
         } catch (e) {}
         if (dc.prepare === job) dc.prepare = null;
         return null;
@@ -10748,21 +11262,21 @@ if __name__ == '__main__':
           dcAfterItemReady(album, item);
           return item.localPath;
         }
-        let args;
+        let jobArgs = null;
         if (item.gdrive) {
           if (item.gdrive.mode === 'zip') {
-            args = ['-S', '-c', DC_SCRIPT, 'gdget', 'zip', album.gdriveId, album.resourceKey || '-', String(album.archiveSize || 0), String(item.gdrive.offset || 0), String(item.gdrive.compSize || 0), String(item.size || 0), String(item.gdrive.method || 0), String(item.gdrive.crc || 0), item.localPath, statusPath];
+            jobArgs = ['gdget', 'zip', album.gdriveId, album.resourceKey || '-', String(album.archiveSize || 0), String(item.gdrive.offset || 0), String(item.gdrive.compSize || 0), String(item.size || 0), String(item.gdrive.method || 0), String(item.gdrive.crc || 0), item.localPath, statusPath];
           } else {
             const fid = item.gdrive.id || album.gdriveId;
             const rk = (item.gdrive.resourceKey !== undefined && item.gdrive.resourceKey !== null) ? item.gdrive.resourceKey : (album.resourceKey || '');
-            args = ['-S', '-c', DC_SCRIPT, 'gdget', 'file', fid, rk || '-', item.localPath, statusPath, String(item.size || 0)];
+            jobArgs = ['gdget', 'file', fid, rk || '-', item.localPath, statusPath, String(item.size || 0)];
           }
         } else {
-          args = ['-S', '-c', DC_SCRIPT, 'get', album.xh, item.h, item.key, item.localPath, statusPath, String(item.size || '')];
+          jobArgs = ['get', album.xh, item.h, item.key, item.localPath, statusPath, String(item.size || '')];
         }
         try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
         let spawnDiag = '';
-        callResult('shell.spawn', { executable: '/usr/bin/python3', args }).then((sr) => {
+        dcBuildPyArgs(jobArgs[0], jobArgs.slice(1)).then((built) => dcSpawnPython(built.args.slice((built.py.args || []).length))).then((sr) => {
           if (!sr.ok) {
             spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
           } else {
@@ -10871,7 +11385,7 @@ if __name__ == '__main__':
       if (job.outPath && keepPath && bufNormPath(job.outPath) === keepPath) continue;
       job.cancelled = true;
       if (job.item && job.item.state === 'downloading') job.item.state = 'idle';
-      call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'mkdir -p "$1" && : > "$2"', 'amvdcabort', DC_STATUS_DIR, job.abortPath], waitForExitMs: 1500 }).catch(() => {});
+      dcTouchAbort(job.abortPath).catch(() => {});
     }
     if (album === dc.album) {
       for (const t of album.tracks) dcUpdateTrackRow(t);
@@ -11137,16 +11651,20 @@ if __name__ == '__main__':
         dcSetFoot(T('dc.saveNoFiles'), true);
         return;
       }
-      const script = [
-        'album="$1"; shift',
-        'base="$HOME/Music/Downcode"; dir="$base/$album"',
-        'mkdir -p "$dir" || exit 1',
-        'while [ "$#" -ge 2 ]; do',
-        '  src="$1"; name="$2"; shift 2',
-        '  cp -f "$src" "$dir/$name.part" && mv -f "$dir/$name.part" "$dir/$name" || exit 2',
-        'done',
-      ].join('\n');
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 60000 });
+      if (amvIsWindowsPlatform()) {
+        await dcSaveCopyPy(albumDir, pairs);
+      } else {
+        const script = [
+          'album="$1"; shift',
+          'base="$HOME/Music/Downcode"; dir="$base/$album"',
+          'mkdir -p "$dir" || exit 1',
+          'while [ "$#" -ge 2 ]; do',
+          '  src="$1"; name="$2"; shift 2',
+          '  cp -f "$src" "$dir/$name.part" && mv -f "$dir/$name.part" "$dir/$name" || exit 2',
+          'done',
+        ].join('\n');
+        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 60000 });
+      }
       const first = pairs[1];
       const full = '~/Music/Downcode/' + albumDir + '/' + first;
       const info = await call('file.getInfo', { path: full });
@@ -12718,6 +13236,11 @@ if __name__ == '__main__':
       return /(^|\s)platform-windows(\s|$)/.test(cls);
     } catch (e) { return false; }
   }
+  async function pyExecutableAsync() {
+    const py = await amvResolvePython3();
+    if (!py) return 'python';
+    return py.exe;
+  }
   function pyExecutable() {
     if (amvIsWindows()) return 'python';
     return '/usr/bin/python3';
@@ -12739,11 +13262,11 @@ if __name__ == '__main__':
     if (typeof STREAM_PROXY_B64 !== 'string' || !STREAM_PROXY_B64) return false;
     try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
     try {
-      await call('shell.spawn', {
-        executable: '/bin/sh',
-        args: ['-c', STR_PY_SCRIPT, 'amvstrw', STREAM_PROXY_B64, STR_PROXY_SCRIPT],
-        waitForExitMs: 12000,
-      });
+      const b64 = STREAM_PROXY_B64;
+      const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      let text = '';
+      for (let i = 0; i < bin.length; i++) text += String.fromCharCode(bin[i]);
+      await call('file.write', { path: STR_PROXY_SCRIPT, content: text });
     } catch (e) { return false; }
     const fi = await call('file.getInfo', { path: STR_PROXY_SCRIPT });
     return !!(fi && fi.exists && fi.size > 1000);
@@ -12791,13 +13314,15 @@ if __name__ == '__main__':
     strProxy.spawnBusy = true;
     try {
       if (!(await strWriteProxyScript())) { strProxy.ready = false; strProxy.failedAt = Date.now(); return false; }
-      const py = pyExecutable();
-      const port = String(STR_PROXY_PORT);
+      const py = await pyExecutableAsync();
+      const port = Number(STR_PROXY_PORT);
+      const spawnArgs = amvIsWindows() ? ['-S', STR_PROXY_SCRIPT, '--port', String(port), '--token', token, '--idle', '1800'] : ['-S', STR_PROXY_SCRIPT, '--port', String(port), '--token', token, '--idle', '1800'];
       await call('shell.spawn', {
-        executable: '/bin/sh',
-        args: ['-c', STR_SPAWN_SCRIPT, 'amvstrspawn', token, STR_PROXY_INFO, STR_PROXY_SCRIPT, port, py],
+        executable: py,
+        args: spawnArgs,
         waitForExitMs: 1500,
       });
+      try { await call('file.write', { path: STR_PROXY_INFO, content: JSON.stringify({ port, token, pid: 0 }) }); } catch (e) {}
       for (let i = 0; i < 60; i++) {
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
