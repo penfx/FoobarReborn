@@ -11432,6 +11432,15 @@ if __name__ == '__main__':
     return 'dc:' + String(album && (album.xh || album.gdriveId || album.title) || '');
   }
   async function dcResolveTrackPath(album, t, reqId, overridePath) {
+    if (!amvStreamBufferOn()) {
+      // Direct Downcode download only: ready cache file, otherwise this track's own Downcode cache path
+      // (never a proxy URL, never the Drive/album link).
+      if (overridePath && !isStrPath(overridePath) && !isBufPath(overridePath)) return bufNormPath(overridePath);
+      if (t.localPath && await dcFileReady(t.localPath)) return bufNormPath(t.localPath);
+      // keep the row (album order / index) with the track's own Downcode cache path
+      if (t.localPath) return bufNormPath(t.localPath);
+      return '';
+    }
     if (overridePath) return overridePath;
     if (t.state === 'ready' && t.localPath && await dcFileReady(t.localPath)) return bufNormPath(t.localPath);
     if (typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
@@ -13160,6 +13169,38 @@ if __name__ == '__main__':
 
 
   // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 5 through the whole album) =======================
+  // NB-64 hotfix: stream proxy (127.0.0.1) + progressive /tmp/amv-buffer-cache buffer are DISABLED.
+  // Archive.org plays its direct https://archive.org/download/... URL; Downcode/G-Drive plays the
+  // fully downloaded file in the Downcode cache. Set to true to re-enable the buffer/proxy.
+  const AMV_STREAM_BUFFER_ENABLED = false;
+  function amvStreamBufferOn() { return AMV_STREAM_BUFFER_ENABLED !== false; }
+  // Map a proxy stream URL / buffer-cache path back to something playable without the buffer.
+  function amvDirectFallbackPath(pth) {
+    const s = String(pth || '');
+    if (!s) return '';
+    try {
+      if (typeof isStrPath === 'function' && isStrPath(s)) {
+        let cp = '';
+        try { cp = (typeof favStreamCachePath === 'function' && favStreamCachePath(s)) || ''; } catch (e) { cp = ''; }
+        if (!cp && typeof strMap !== 'undefined' && strMap && strMap.byCache) {
+          const sk = typeof strStreamKey === 'function' ? strStreamKey(s) : '';
+          cp = String(strMap.byCache[s] || (sk && strMap.byCache['id:' + sk]) || '');
+        }
+        if (cp && !isBufPath(cp) && !isStrPath(cp)) return bufNormPath(cp);   // Downcode cache file
+        let orig = '';
+        try { orig = strOrigFromPath(s) || ''; } catch (e) { orig = ''; }
+        if (!orig && cp && isBufPath(cp)) { try { orig = bufMap.byCache[bufBase(cp)] || ''; } catch (e) { orig = ''; } }
+        if (orig && /^https?:\/\//i.test(orig) && !isStrPath(orig)) return orig;
+        return '';
+      }
+      if (isBufPath(s)) {
+        const orig = bufMap.byCache[bufBase(s)] || '';
+        if (orig && /^https?:\/\//i.test(orig) && !isStrPath(orig)) return orig;
+        return '';
+      }
+    } catch (e) { return ''; }
+    return s;
+  }
   const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
   const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
@@ -13259,6 +13300,7 @@ if __name__ == '__main__':
     return base;
   }
   async function strWriteProxyScript() {
+    if (!amvStreamBufferOn()) return false;
     if (typeof STREAM_PROXY_B64 !== 'string' || !STREAM_PROXY_B64) return false;
     try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
     try {
@@ -13293,6 +13335,7 @@ if __name__ == '__main__':
     } catch (e) {}
   }
   async function strEnsureProxy() {
+    if (!amvStreamBufferOn()) return false;
     if (strProxy.ready === true) {
       if (await strHealth(strProxy.port, strProxy.token)) return true;
       strProxy.ready = null;   // proxy died or was replaced: start again
@@ -13405,6 +13448,7 @@ if __name__ == '__main__':
     }, 400);
   }
   async function strOpenStream(desc, origUrl, meta, reqId) {
+    if (!amvStreamBufferOn()) return null;
     const ext = bufExtOf(origUrl);
     const id = bufHash(origUrl + '|' + (desc.cachePath || '')).slice(0, 16);
     const reg = Object.assign({}, desc, {
@@ -13710,6 +13754,7 @@ if __name__ == '__main__':
     return !!(r && r.exists && r.isFile && r.size > 0);
   }
   async function bufIsReady(url) {
+    if (!amvStreamBufferOn()) return false;
     if (!isRemotePath(url) || isBufPath(url)) return false;
     const cp = bufCachePathFor(url);
     const ok = await bufFileOk(cp);
@@ -14133,6 +14178,7 @@ if __name__ == '__main__':
   }
 
   function bufBrowseAlbum(it) {
+    if (!amvStreamBufferOn()) return;
     const tracks = it && Array.isArray(it.tracks) ? it.tracks : [];
     const aid = String((it && (it.id || it.key || it.identifier)) || '');
     const aidKey = bufNormAlbumKey(aid);
@@ -14207,6 +14253,7 @@ if __name__ == '__main__':
   }
 
   function bufPump() {
+    if (!amvStreamBufferOn()) { bufQueued.length = 0; return; }
     if (bufForegroundActive()) { bufPaintIndicators(); return; }
     if (bufPriorityKey) {
       const k = bufPriorityKey;
@@ -14236,6 +14283,7 @@ if __name__ == '__main__':
     bufPaintIndicators();
   }
   async function bufStart(job) {
+    if (!amvStreamBufferOn()) return;
     if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
     const key = job.key;
     const cp = bufCachePathFor(job.url);
@@ -14421,6 +14469,7 @@ if __name__ == '__main__':
   }
   let bufWinTimer = 0;
   function scheduleBufWindow(delay) {
+    if (!amvStreamBufferOn()) return;
     if (bufWinTimer) clearTimeout(bufWinTimer);
     bufWinTimer = setTimeout(() => { bufWinTimer = 0; bufUpdateWindow().catch(() => {}); }, delay || 400);
   }
@@ -14743,6 +14792,7 @@ if __name__ == '__main__':
   }
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');
+    if (!amvStreamBufferOn()) { if (b) b.remove(); return; }
     const curRaw = track && state !== 'stopped' ? String(track.absolutePath || track.path || '') : '';
     const u = getOriginalUrl(curRaw);
     if (!curRaw || !isRemotePath(u)) { if (b) b.remove(); return; }
@@ -15566,6 +15616,7 @@ except Exception:
 
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
+    if (!amvStreamBufferOn()) return Promise.resolve(null);
     const k = iaKey(url);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
@@ -15697,6 +15748,11 @@ except Exception:
     return 'aq:' + String(first.identifier || q.name || '') + ':' + q.items.length;
   }
   async function aqResolveItemPath(item, reqId, overridePath) {
+    if (!amvStreamBufferOn()) {
+      if (item && item.local) return bufNormPath(item.local);
+      const d = amvDirectFallbackPath(overridePath || (item && item.url) || '');
+      return d;
+    }
     if (overridePath) return overridePath;
     if (item.local) return bufNormPath(item.local);
     const url = item.url;
@@ -15773,7 +15829,27 @@ except Exception:
         const paths = await aqBuildNowPlayingPaths(q, reqId, overrides);
         return nowPlayingActivate(aqAlbumSig(q), paths, index);
       }
-      const url = item.url;
+      let url = item.url;
+      if (!amvStreamBufferOn()) {
+        url = amvDirectFallbackPath(url);
+        miniHide();
+        aqHideLoading();
+        aqMarkRow(item.url, false);
+        if (!url) { showToast(T('buf.playFail'), { ms: 3000 }); return true; }
+        if (!archiveMetaFor(url) && /^https?:\/\//i.test(url)) {
+          archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
+          saveArchiveMeta();
+        }
+        if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
+        const dov = {};
+        dov[index] = url;
+        const dpaths = await aqBuildNowPlayingPaths(q, reqId, dov);
+        if (reqId !== playRequestId) return true;
+        if (!dpaths[index]) dpaths[index] = url;
+        const dok = await nowPlayingActivate(aqAlbumSig(q), dpaths, index);
+        if (!dok) showToast(T('buf.playFail'), { ms: 3000 });
+        return true;
+      }
       if (!archiveMetaFor(url)) {
         archiveMetaByUrl[iaKey(url)] = { title: item.title || '', artist: item.artist || '', album: item.album || '', year: '', coverUrl: item.coverUrl || (item.identifier ? iaThumbUrl(item.identifier) : ''), identifier: item.identifier || '', format: '', at: Date.now() };
         saveArchiveMeta();
