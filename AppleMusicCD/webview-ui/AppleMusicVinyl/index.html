@@ -4491,7 +4491,7 @@
   const PL_ADD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.3v7.4M8.3 12h7.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   const PL_EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4.1L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.6 18.6zM14 6.8l3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const PL_TRASH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l.8 11.2A1.8 1.8 0 0 0 9.1 20h5.8a1.8 1.8 0 0 0 1.8-1.8L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode'];
+  const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode', 'Now Playing'];
   let plMenuCreating = false, plMenuRenamingGuid = '';
 
   function plNameNorm(s) { return foldText(String(s == null ? '' : s).trim()); }
@@ -4613,7 +4613,7 @@
   function pickerEligiblePlaylists(lists) {
     return (lists || []).filter((x) => x && x.guid && x.name &&
       x.name !== FAV_PL_NAME && x.name !== 'Yêu thích' &&
-      x.name !== 'Archive.org' && x.name !== 'Downcode — Đang phát' &&
+      x.name !== 'Archive.org' && x.name !== 'Downcode — Đang phát' && x.name !== 'Now Playing' &&
       !x.isLocked && !x.isAutoplaylist);
   }
   function addItemFromPath(path, title, duration) {
@@ -7943,6 +7943,58 @@ if __name__ == '__main__':
     return call(sequential ? 'playlist.addPathsSequential' : 'playlist.addPaths', { playlistGuid: guid, paths: list.map((x) => x.path) });
   }
 
+  // ---- dedicated "Now Playing" foobar playlist (full album queue for Repeat Playlist) ----
+  const NOW_PLAYING_PL_NAME = 'Now Playing';
+  const nowPlayingLoaded = { sig: '', pathsKey: '' };
+  function nowPlayingPathsKey(paths) {
+    return (paths || []).map((p) => bufNormPath(p)).join('\0');
+  }
+  async function ensureNowPlayingPlaylist() {
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    const found = lists.find((x) => x && x.name === NOW_PLAYING_PL_NAME && !x.isAutoplaylist && !x.isLocked)
+      || lists.find((x) => x && plNameNorm(x.name) === plNameNorm(NOW_PLAYING_PL_NAME) && !x.isAutoplaylist && !x.isLocked);
+    if (found) return found.guid;
+    const c = await call('playlist.create', { name: NOW_PLAYING_PL_NAME });
+    return c && c.guid ? c.guid : '';
+  }
+  async function nowPlayingActivate(albumSig, paths, playIndex) {
+    const list = (paths || []).filter(Boolean);
+    if (!list.length) return false;
+    const guid = await ensureNowPlayingPlaylist();
+    if (!guid) return false;
+    const pk = nowPlayingPathsKey(list);
+    const same = nowPlayingLoaded.sig === albumSig && nowPlayingLoaded.pathsKey === pk;
+    if (!same) {
+      await call('playlist.clear', { playlistGuid: guid });
+      const hasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
+      let grew = false;
+      if (hasRemote) {
+        const r = await addTracksSmart(guid, list.map((p) => ({ path: p, duration: 0, title: '' })), true);
+        const before = (await readPlaylistPaths(guid)).length;
+        if (!(r && r.addedCount)) await call('playlist.addPaths', { playlistGuid: guid, paths: list });
+        const after = (await readPlaylistPaths(guid)).length;
+        grew = !!(r && r.addedCount) || after > before || after >= list.length;
+      } else {
+        const r = await call('playlist.addPaths', { playlistGuid: guid, paths: list.map((p) => bufNormPath(p)) });
+        const after = (await readPlaylistPaths(guid)).length;
+        grew = !!(r && r.addedCount) || after >= list.length;
+      }
+      if (!grew) {
+        const after = await readPlaylistPaths(guid);
+        if (!after.length) return false;
+      }
+      const finalRows = await readPlaylistPaths(guid);
+      nowPlayingLoaded.sig = albumSig;
+      nowPlayingLoaded.pathsKey = nowPlayingPathsKey(finalRows.length ? finalRows : list);
+    }
+    const rows = await readPlaylistPaths(guid);
+    const idx = Math.max(0, Math.min(playIndex, Math.max(0, rows.length - 1)));
+    await call('playlist.setActive', { playlistGuid: guid });
+    await call('playlist.playTrack', { playlistGuid: guid, index: idx });
+    return true;
+  }
+
   async function addIaAlbumToPlaylist(it, tracks) {
     if (!it || !tracks || !tracks.length || ia.addBusy) return false;
     ia.addBusy = true;
@@ -10724,15 +10776,40 @@ if __name__ == '__main__':
     const c = await call('playlist.create', { name });
     return c && c.guid ? c.guid : '';
   }
-  async function dcPlayLocalFile(cp) {
-    const guid = await ensureDcPlaylist(DC_PLAY_PL_NAME);
-    if (!guid) return false;
-    await call('playlist.clear', { playlistGuid: guid });
-    const r = await call('playlist.addPaths', { playlistGuid: guid, paths: [bufNormPath(cp)] });
-    if (!r || !r.addedCount) return false;
-    await call('playlist.setActive', { playlistGuid: guid });
-    await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-    return true;
+  function dcAlbumSig(album) {
+    return 'dc:' + String(album && (album.xh || album.gdriveId || album.title) || '');
+  }
+  async function dcResolveTrackPath(album, t, reqId, overridePath) {
+    if (overridePath) return overridePath;
+    if (t.state === 'ready' && t.localPath && await dcFileReady(t.localPath)) return bufNormPath(t.localPath);
+    if (typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
+      try {
+        const hit = await strOpenStream(await strBuildDescDc(album, t), t.key || album.link || '', { title: t.title, artist: t.artist, album: album.title, size: t.size }, reqId);
+        if (hit && hit.mode === 'cache') return bufNormPath(hit.path);
+        if (hit && hit.mode === 'stream') return hit.url;
+      } catch (e) {}
+    }
+    if (t.localPath) return bufNormPath(t.localPath);
+    if (t.key && /^https?:\/\//i.test(String(t.key))) return String(t.key);
+    return '';
+  }
+  async function dcBuildNowPlayingPaths(album, reqId, overrides) {
+    const ov = overrides || {};
+    const paths = [];
+    for (let i = 0; i < (album.tracks || []).length; i++) {
+      paths.push(await dcResolveTrackPath(album, album.tracks[i], reqId, ov[i]));
+    }
+    return paths;
+  }
+  async function dcPlayLocalFile(cp, album, playIndex) {
+    const idx = typeof playIndex === 'number' ? playIndex : 0;
+    if (album && album.tracks && album.tracks.length) {
+      const overrides = {};
+      overrides[idx] = bufNormPath(cp);
+      const paths = await dcBuildNowPlayingPaths(album, dc.playReq, overrides);
+      if (paths.filter(Boolean).length) return nowPlayingActivate(dcAlbumSig(album), paths, idx);
+    }
+    return nowPlayingActivate('dc:single:' + bufNormPath(cp), [bufNormPath(cp)], 0);
   }
   function dcQueueActive() {
     const q = dc.queue;
@@ -10766,16 +10843,15 @@ if __name__ == '__main__':
     }
     if (req !== dc.playReq) return false;
     if (dcStream && dcStream.mode === 'stream') {
-      const guid = await ensureDcPlaylist(DC_PLAY_PL_NAME);
-      if (!guid) return false;
-      await call('playlist.clear', { playlistGuid: guid });
-      const ar = await call('playlist.addPaths', { playlistGuid: guid, paths: [dcStream.url] });
-      if (!ar || !ar.addedCount) {
+      const overrides = {};
+      overrides[index] = dcStream.url;
+      const paths = await dcBuildNowPlayingPaths(album, req, overrides);
+      if (!paths[index]) paths[index] = dcStream.url;
+      const okStream = await nowPlayingActivate(dcAlbumSig(album), paths, index);
+      if (!okStream) {
         if (album === dc.album) dcSetFoot(T('dc.streamFail'), true);
         return false;
       }
-      await call('playlist.setActive', { playlistGuid: guid });
-      await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
       if (album === dc.album) { dcSetFoot(T('dc.playingNow', { title: t.title })); dcPump(); }
       dcUpdatePlayingMarks();
       return true;
@@ -10792,7 +10868,7 @@ if __name__ == '__main__':
       return false;
     }
     if (dc.queue && dc.queue.album === album) dc.queue.index = index;
-    const ok = await dcPlayLocalFile(cp);
+    const ok = await dcPlayLocalFile(cp, album, index);
     if (req !== dc.playReq) return false;
     if (!ok) {
       if (album === dc.album) dcSetFoot(T('dc.fileFail'), true);
@@ -12504,15 +12580,17 @@ if __name__ == '__main__':
       cachePath: cp,
     };
   }
-  async function aqPlayStreamUrl(streamUrl) {
-    const guid = await ensureArchivePlaylist();
-    if (!guid) return false;
-    await call('playlist.clear', { playlistGuid: guid });
-    const r = await call('playlist.addPaths', { playlistGuid: guid, paths: [streamUrl] });
-    if (!r || !r.addedCount) return false;
-    await call('playlist.setActive', { playlistGuid: guid });
-    await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-    return true;
+  async function aqPlayStreamUrl(streamUrl, playIndex) {
+    const q = activeArchiveQueue;
+    const idx = typeof playIndex === 'number' ? playIndex : (q ? q.index : 0);
+    if (q && q.items && q.items.length) {
+      const overrides = {};
+      overrides[idx] = streamUrl;
+      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides);
+      if (!paths[idx]) paths[idx] = streamUrl;
+      return nowPlayingActivate(aqAlbumSig(q), paths, idx);
+    }
+    return nowPlayingActivate('aq:stream:' + streamUrl, [streamUrl], 0);
   }
   function bufCachePathFor(u) {
     const k = iaKey(u);
@@ -14711,17 +14789,47 @@ except Exception:
     return { url: start.url, target: target.url, cached: false, size: iaNum(start.size), upgrade: iaKey(start.url) !== iaKey(target.url) };
   }
 
-  // Put exactly one local file into the Archive.org playlist and play it.
-  async function aqPlayLocalFile(cp, item) {
-    const guid = await ensureArchivePlaylist();
-    if (!guid) return false;
+  function aqAlbumSig(q) {
+    if (!q || !q.items || !q.items.length) return 'aq:empty';
+    const first = q.items[0] || {};
+    return 'aq:' + String(first.identifier || q.name || '') + ':' + q.items.length;
+  }
+  async function aqResolveItemPath(item, reqId, overridePath) {
+    if (overridePath) return overridePath;
+    if (item.local) return bufNormPath(item.local);
+    const url = item.url;
+    if (!url) return '';
+    if (await bufIsReady(url)) return bufNormPath(bufCachePathFor(url));
+    if (typeof strOpenStream === 'function') {
+      try {
+        const plan = await aqPlanStart(url);
+        const hit = await strOpenStream(await strBuildDescHttp(plan.url, plan.size), url, { title: item.title, artist: item.artist, album: item.album, coverUrl: item.coverUrl, identifier: item.identifier, duration: item.duration, size: plan.size }, reqId);
+        if (hit && hit.mode === 'cache') return bufNormPath(hit.path);
+        if (hit && hit.mode === 'stream') return hit.url;
+      } catch (e) {}
+    }
+    return url;
+  }
+  async function aqBuildNowPlayingPaths(q, reqId, overrides) {
+    const ov = overrides || {};
+    const paths = [];
+    for (let i = 0; i < (q.items || []).length; i++) {
+      paths.push(await aqResolveItemPath(q.items[i], reqId, ov[i]));
+    }
+    return paths;
+  }
+  // Play from the local cache through the Now Playing playlist (full album queue when available).
+  async function aqPlayLocalFile(cp, item, playIndex) {
+    const q = activeArchiveQueue;
     const path = bufNormPath(cp);
-    await call('playlist.clear', { playlistGuid: guid });
-    const r = await call('playlist.addPaths', { playlistGuid: guid, paths: [path] });
-    if (!r || !r.addedCount) return false;
-    await call('playlist.setActive', { playlistGuid: guid });
-    await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-    return true;
+    const idx = typeof playIndex === 'number' ? playIndex : (q ? q.index : 0);
+    if (q && q.items && q.items.length) {
+      const overrides = {};
+      overrides[idx] = path;
+      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides);
+      if (paths.filter(Boolean).length) return nowPlayingActivate(aqAlbumSig(q), paths, idx);
+    }
+    return nowPlayingActivate('aq:single:' + path, [path], 0);
   }
 
   function aqSetQueue(items, index, name) {
@@ -14758,12 +14866,10 @@ except Exception:
         // local library file inside a mixed favourites queue
         if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
         miniHide();
-        const guid = await ensureArchivePlaylist();
-        if (!guid) return false;
-        await call('playlist.clear', { playlistGuid: guid });
-        await call('playlist.addPaths', { playlistGuid: guid, paths: [item.local] });
-        await call('playlist.playTrack', { playlistGuid: guid, index: 0 });
-        return true;
+        const overrides = {};
+        overrides[index] = bufNormPath(item.local);
+        const paths = await aqBuildNowPlayingPaths(q, reqId, overrides);
+        return nowPlayingActivate(aqAlbumSig(q), paths, index);
       }
       const url = item.url;
       if (!archiveMetaFor(url)) {
@@ -14814,7 +14920,7 @@ except Exception:
             swapCtl.expectPath = bufNormPath(streamHit.url);
             swapCtl.awaitSince = performance.now();
           }
-          const okStream = await aqPlayStreamUrl(streamHit.url);
+          const okStream = await aqPlayStreamUrl(streamHit.url, index);
           aqMarkRow(url, false);
           if (reqId !== playRequestId) return true;
           if (okStream) {
@@ -14866,7 +14972,7 @@ except Exception:
         swapCtl.expectPath = bufNormPath(cp);
         swapCtl.awaitSince = performance.now();
       }
-      const ok = await aqPlayLocalFile(cp, item);
+      const ok = await aqPlayLocalFile(cp, item, index);
       if (reqId !== playRequestId) return true;
       if (!ok) { showToast(T('buf.playFail'), { ms: 3000 }); return true; }
       // started on a lighter variant -> upgrade to target first, then prefetch neighbours
@@ -14886,14 +14992,16 @@ except Exception:
   async function aqFallbackRemote(item, reqId) {
     if (reqId !== playRequestId) return true;
     aqHideLoading();
-    const guid = await ensureArchivePlaylist();
-    if (!guid) return false;
     showToast(T('buf.fallbackRemote'), { ms: 4000 });
-    await call('playlist.addPaths', { playlistGuid: guid, paths: [item.url] });
-    const rows = await readPlaylistPaths(guid);
-    const idx = rows.findIndex((p) => iaKey(p) === iaKey(item.url));
-    if (idx >= 0) await call('playlist.playTrack', { playlistGuid: guid, index: idx });
-    return true;
+    const q = activeArchiveQueue;
+    if (q && q.items && q.items.length) {
+      const overrides = {};
+      overrides[q.index] = item.url;
+      const paths = await aqBuildNowPlayingPaths(q, reqId, overrides);
+      if (!paths[q.index]) paths[q.index] = item.url;
+      return nowPlayingActivate(aqAlbumSig(q), paths, q.index);
+    }
+    return nowPlayingActivate('aq:fallback:' + iaKey(item.url), [item.url], 0);
   }
 
   function aqQueueActiveForCurrent() {
@@ -15214,6 +15322,16 @@ except Exception:
   window.__amvMini = { state: () => mini.state, owner: () => mini.owner, el: miniCdEl, swap: () => ({ active: swapCtl.active, phase: swapCtl.phase, armHold: swapCtl.armHold, spinHold: swapCtl.spinHold, expect: swapCtl.expectPath }), arm: () => armAngle, album: () => albumTrackPos(), mounted: () => mountedAlbumKey };
 
   window.__amvQueue = { queue: () => activeArchiveQueue, play: aqPlayIndex, reqId: () => playRequestId };
+  window.__amvNowPlaying = {
+    name: NOW_PLAYING_PL_NAME,
+    loaded: () => nowPlayingLoaded,
+    ensure: ensureNowPlayingPlaylist,
+    activate: nowPlayingActivate,
+    dcPaths: dcBuildNowPlayingPaths,
+    dcSig: dcAlbumSig,
+    aqPaths: aqBuildNowPlayingPaths,
+    aqSig: aqAlbumSig,
+  };
 
 
   // ======================= Session state persistence & restore =======================

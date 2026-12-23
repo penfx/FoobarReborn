@@ -49,7 +49,7 @@ const sStart = aq.indexOf("streamHit.mode === 'stream') {");
 const sEnd = aq.indexOf('if (!(await aqSpawnAvailable()))', sStart);
 if (sStart < 0 || sEnd < 0) fail('aqPlayIndex stream branch not found');
 const sb = aq.slice(sStart, sEnd);
-const playAt = sb.indexOf('await aqPlayStreamUrl(streamHit.url)');
+const playAt = sb.indexOf('await aqPlayStreamUrl(streamHit.url');
 if (playAt < 0) fail('aqPlayStreamUrl call missing in stream branch');
 const before = sb.slice(0, playAt);
 for (const need of [
@@ -64,7 +64,7 @@ for (const need of [
   if (!before.includes(need)) fail('stream branch missing CD-swap step before playback: ' + need);
 }
 // the local-file path must keep the same sequence (regression guard)
-const localAt = aq.indexOf('const ok = await aqPlayLocalFile(cp, item);');
+const localAt = aq.indexOf('const ok = await aqPlayLocalFile(cp, item');
 if (localAt < 0) fail('aqPlayLocalFile call missing');
 const localBefore = aq.slice(sEnd, localAt);
 for (const need of [
