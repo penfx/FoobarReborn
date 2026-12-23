@@ -31,6 +31,7 @@ irm https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1 | iex
 - Giao diện Liquid Glass 2 cột, kéo để đổi độ rộng; nền đổi màu theo ảnh bìa album.
 - Đĩa than xoay có cần kim chuyển động; hai đồng hồ VU phản ứng theo âm lượng.
 - Thanh tua và thời gian đã phát / còn lại.
+- Fade âm thanh mượt khi đổi bài (mặc định bật, nút cạnh hẹn giờ tắt nhạc).
 - Lời bài hát đồng bộ, tự tìm trên **LRCLIB**, lưu `.lrc`.
 - **Archive.org**: tìm nhạc, dán link, phát trực tuyến, chọn chất lượng Lossless / Cao / Nhẹ.
 - Phát mượt từ bộ đệm trên máy (progressive stream qua proxy Python cục bộ — nghe được sau ~1–2 giây, không cần tải full trước), tự đệm trước tối đa 5 bài song song, tự chuyển sang lossless khi tải xong.

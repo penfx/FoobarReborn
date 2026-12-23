@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.10'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.11'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -1296,6 +1296,8 @@
   #favEmpty .bigHeart svg { width: 38px; height: 38px; }
 
   /* ==== Sleep timer (Hẹn giờ) ==== */
+  #fadeBtn.on { color: #7ee8a8; background: rgba(126,232,168,.14); box-shadow: inset 0 0 0 1px rgba(126,232,168,.25); }
+  #fadeBtn svg { width: 15px; height: 15px; }
   #sleepBtn { display: inline-flex; }
   #sleepBtn.on {
     width: auto; padding: 0 9px 0 7px; border-radius: 999px; gap: 5px; color: #fff;
@@ -1963,6 +1965,7 @@
         <div id="sub"></div>
       </div>
       <div id="cardActs">
+        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
         <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về"></button>
         <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -3154,6 +3157,9 @@
     time.pos = 0; time.at = performance.now();
     resetAutoRef();
     syncAll();
+    if (!(typeof upgHolding === 'function' && upgHolding())) {
+      setTimeout(() => { if (typeof amvFadeOnTrackChanged === 'function') amvFadeOnTrackChanged().catch(() => {}); }, 0);
+    }
   });
   on('playback:stateChanged', () => { if (typeof upgHolding === 'function' && upgHolding()) return; syncAll(); });
   on('playback:paused', () => { if (typeof upgHolding === 'function' && upgHolding()) return; syncAll(); });
@@ -3410,6 +3416,7 @@
     try {
       swapReleaseCheck(now);
       const tInfo = updateSeekUI(now);
+      if (typeof amvFadeTickEot === 'function') amvFadeTickEot(tInfo.pos, tInfo.dur);
       if (artMode !== 'cover') {
         spinStep(dt);
         tonearmStep(dt, tInfo.progress);
@@ -4645,6 +4652,8 @@
       return;
     }
     if (typeof bufPlayPlaylistRow === 'function') { await bufPlayPlaylistRow(guid, idx); return; }
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
+    if (state === 'playing') amvFadePendingIn = true;
     await call('playlist.playTrack', { playlistGuid: guid, index: idx });
   }
 
@@ -4993,16 +5002,16 @@
   btnPrev.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.max(0, activeArchiveQueue.index - 1)); return; }
-    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(-1))) call('playback.previous'); return; }
-    if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(-1))) call('playback.previous'); return; }
-    if (typeof bufStep === 'function') bufStep(-1); else call('playback.previous');
+    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(-1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.previous'); } return; }
+    if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(-1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.previous'); } return; }
+    if (typeof bufStep === 'function') bufStep(-1); else { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.previous'); }
   });
   btnNext.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
-    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) call('playback.next'); return; }
-    if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(1))) call('playback.next'); return; }
-    if (typeof bufStep === 'function') bufStep(1); else call('playback.next');
+    if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
+    if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
+    if (typeof bufStep === 'function') bufStep(1); else { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); }
   });
   btnShuffle.addEventListener('click', async () => {
     const sh = /^shuffle|^random/.test(order.name);
@@ -5042,7 +5051,9 @@
     else if (!volUI.muted) volUI.pct = Math.max(0, Math.min(100, Math.pow(10, volUI.db / 20) * 100));
     renderVolume();
   }
-  on('playback:volumeChanged', (v) => { if (!(typeof upgVolHold !== 'undefined' && upgVolHold)) applyVolumeUI(v); });
+  on('playback:volumeChanged', (v) => {
+    if (!(typeof upgVolHold !== 'undefined' && upgVolHold) && !(typeof amvFadeVolHold === 'function' && amvFadeVolHold())) applyVolumeUI(v);
+  });
   async function syncVolumeUI() { applyVolumeUI(await call('playback.getVolume')); }
 
   function volRatio(ev) {
@@ -5051,6 +5062,7 @@
     return Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
   }
   function sendVolume(pct) {
+    if (typeof amvFadeNoteUserVolume === 'function') amvFadeNoteUserVolume(pct);
     if (typeof upgNoteUserVolume === 'function') upgNoteUserVolume(pct);
     volUI.lastSent = performance.now();
     call('playback.setVolume', { volume: Math.round(pct * 10) / 10 });
@@ -5091,10 +5103,202 @@
     renderVolume();
   }, { passive: false });
   btnMute.addEventListener('click', async () => {
+    if (typeof amvFadeNoteUserVolume === 'function') amvFadeNoteUserVolume(volUI.pct);
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     await call('playback.toggleMute');
     syncVolumeUI();
   });
+
+  // ---- track-change audio fade (localStorage: amv.audioFade.v1) ----
+  const AMV_FADE_LS = 'amv.audioFade.v1';
+  const AMV_FADE_OUT_MS = 350;
+  const AMV_FADE_IN_MS = 450;
+  let amvFadeEnabled = true;
+  let amvFadeBaseline = null;
+  let amvFadeGen = 0;
+  let amvFadePhase = '';
+  let amvFadeHolding = false;
+  let amvFadePendingIn = false;
+  let amvFadeEotKey = '';
+  let amvFadeEotDone = false;
+  let amvFadeSafety = 0;
+  let amvFadeUserCancel = false;
+  try { amvFadeEnabled = localStorage.getItem(AMV_FADE_LS) !== '0'; } catch (e) {}
+  function amvFadeEaseOut(t) { const x = Math.max(0, Math.min(1, t)); return 1 - (1 - x) * (1 - x); }
+  function amvFadeEaseInOut(t) { const x = Math.max(0, Math.min(1, t)); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+  function amvFadeRound(v) { return Math.round(Math.max(0, Math.min(100, v)) * 10) / 10; }
+  function amvFadeSleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  function amvFadeExternalSkip() {
+    if (typeof sleepFiring !== 'undefined' && sleepFiring) return true;
+    if (typeof upgSwapping !== 'undefined' && upgSwapping) return true;
+    if (typeof upgVolHold !== 'undefined' && upgVolHold) return true;
+    if (typeof upgHolding === 'function' && upgHolding()) return true;
+    return false;
+  }
+  function amvFadeSkip() { return !amvFadeEnabled || amvFadeExternalSkip(); }
+  function amvFadeClearSafety() { if (amvFadeSafety) { clearTimeout(amvFadeSafety); amvFadeSafety = 0; } }
+  function amvFadeArmSafety(ms) {
+    amvFadeClearSafety();
+    amvFadeSafety = setTimeout(() => { amvFadeRestoreNow().catch(() => {}); amvFadeCancel({ restore: false }); }, ms + 600);
+  }
+  function amvFadeCaptureBaseline(v) {
+    if (amvFadeBaseline !== null && amvFadePhase) return amvFadeBaseline;
+    if (!v || v.muted || v.isMuted) return null;
+    if (typeof v.volume !== 'number' || !Number.isFinite(v.volume)) return null;
+    amvFadeBaseline = v.volume;
+    return amvFadeBaseline;
+  }
+  async function amvFadeRestoreNow() {
+    if (amvFadeBaseline === null) return;
+    const b = amvFadeBaseline;
+    try { await call('playback.setVolume', { volume: amvFadeRound(b) }); } catch (e) {}
+    amvFadeBaseline = null;
+  }
+  async function amvFadeCancel(opts) {
+    const restore = !opts || opts.restore !== false;
+    const needRestore = restore && amvFadeBaseline !== null && amvFadePhase;
+    amvFadeGen += 1;
+    amvFadePhase = '';
+    amvFadePendingIn = false;
+    amvFadeEotDone = false;
+    amvFadeHolding = false;
+    amvFadeUserCancel = false;
+    amvFadeClearSafety();
+    if (needRestore) await amvFadeRestoreNow();
+  }
+  async function amvTrackFadeOut(ms, opts) {
+    if (amvFadeSkip()) return false;
+    const st = await call('playback.getState');
+    if (!st || st.state !== 'playing') return false;
+    const v = await call('playback.getVolume');
+    if (!v || v.muted || v.isMuted || !(v.volume > 0)) return false;
+    const from = amvFadeCaptureBaseline(v);
+    if (from === null) return false;
+    const myGen = ++amvFadeGen;
+    amvFadePhase = opts && opts.eot ? 'eot-out' : 'out';
+    amvFadeHolding = true;
+    amvFadeArmSafety(ms);
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      if (myGen !== amvFadeGen || amvFadeUserCancel) break;
+      const t = (performance.now() - t0) / ms;
+      try { await call('playback.setVolume', { volume: amvFadeRound(from * (1 - amvFadeEaseOut(t))) }); } catch (e) {}
+      await amvFadeSleep(16);
+    }
+    if (myGen === amvFadeGen && !amvFadeUserCancel) { try { await call('playback.setVolume', { volume: 0 }); } catch (e) {} }
+    if (myGen !== amvFadeGen || amvFadeUserCancel) { amvFadeHolding = false; return false; }
+    return true;
+  }
+  async function amvTrackFadeIn(ms) {
+    if (amvFadeSkip() || amvFadeBaseline === null) { amvFadeHolding = false; return; }
+    const myGen = amvFadeGen;
+    const to = amvFadeBaseline;
+    amvFadePhase = 'in';
+    amvFadeHolding = true;
+    amvFadeArmSafety(ms);
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+      if (myGen !== amvFadeGen || amvFadeUserCancel) break;
+      const t = (performance.now() - t0) / ms;
+      try { await call('playback.setVolume', { volume: amvFadeRound(to * amvFadeEaseInOut(t)) }); } catch (e) {}
+      await amvFadeSleep(16);
+    }
+    if (myGen === amvFadeGen && !amvFadeUserCancel) { try { await call('playback.setVolume', { volume: amvFadeRound(to) }); } catch (e) {} }
+    amvFadePhase = '';
+    amvFadeHolding = false;
+    amvFadeBaseline = null;
+    amvFadeClearSafety();
+    try { syncVolumeUI(); } catch (e) {}
+  }
+  async function amvFadeBeforeManualChange() {
+    await amvFadeCancel({ restore: true });
+    if (amvFadeSkip()) return;
+    const st = await call('playback.getState');
+    if (st && st.state === 'playing') {
+      amvFadePendingIn = true;
+      await amvTrackFadeOut(AMV_FADE_OUT_MS);
+    }
+  }
+  async function amvFadeOnTrackChanged() {
+    if (amvFadeSkip()) { amvFadePendingIn = false; amvFadeEotDone = false; return; }
+    const need = amvFadePendingIn;
+    amvFadePendingIn = false;
+    if (!need) return;
+    if (amvFadeExternalSkip()) return;
+    const st = await call('playback.getState');
+    if (!st || st.state !== 'playing') return;
+    const v = await call('playback.getVolume');
+    if (v && (v.muted || v.isMuted)) { amvFadeBaseline = null; amvFadeEotDone = false; return; }
+    await amvTrackFadeIn(AMV_FADE_IN_MS);
+    amvFadeEotDone = false;
+  }
+  function amvFadeTickEot(pos, dur) {
+    if (amvFadeSkip() || amvFadePhase === 'out') return;
+    if (!(dur > 5)) return;
+    const key = track ? String(track.absolutePath || track.path || track.handle || '') : '';
+    if (amvFadeEotKey !== key) { amvFadeEotKey = key; amvFadeEotDone = false; }
+    const rem = dur - pos;
+    if (rem > 0.7) {
+      if (amvFadePhase === 'eot-out' && amvFadeEotDone) {
+        amvFadeGen += 1;
+        amvFadePhase = '';
+        amvFadeHolding = false;
+        amvFadeClearSafety();
+        amvFadeRestoreNow();
+        amvFadeEotDone = false;
+      }
+      return;
+    }
+    if (rem <= 0.55 && !amvFadeEotDone && amvFadePhase !== 'eot-out' && amvFadePhase !== 'in') {
+      amvFadeEotDone = true;
+      amvFadePendingIn = true;
+      amvTrackFadeOut(AMV_FADE_OUT_MS, { eot: true });
+    }
+  }
+  function amvFadeNoteUserVolume(pct) {
+    if (!amvFadeHolding && !amvFadePhase) return;
+    amvFadeUserCancel = true;
+    if (typeof pct === 'number' && Number.isFinite(pct)) amvFadeBaseline = pct;
+    amvFadeGen += 1;
+    amvFadePhase = '';
+    amvFadeHolding = false;
+    amvFadeClearSafety();
+    amvFadePendingIn = false;
+    amvFadeEotDone = false;
+  }
+  function amvFadeSetEnabled(on) {
+    amvFadeEnabled = !!on;
+    try { localStorage.setItem(AMV_FADE_LS, amvFadeEnabled ? '1' : '0'); } catch (e) {}
+    if (!amvFadeEnabled) amvFadeCancel({ restore: true });
+    const fb = $('fadeBtn');
+    if (fb) {
+      fb.classList.toggle('on', amvFadeEnabled);
+      fb.title = amvFadeEnabled ? 'Fade khi đổi bài: bật (bấm để tắt)' : 'Fade khi đổi bài: tắt (bấm để bật)';
+    }
+  }
+  function amvFadeVolHold() { return amvFadeHolding; }
+  window.amvFadeBeforeManualChange = amvFadeBeforeManualChange;
+  window.amvFadeBeforeCdSwap = amvFadeBeforeManualChange;
+  window.amvFadeOnTrackChanged = amvFadeOnTrackChanged;
+  window.amvFadeTickEot = amvFadeTickEot;
+  window.amvFadeNoteUserVolume = amvFadeNoteUserVolume;
+  window.__amvFade = {
+    isEnabled: () => amvFadeEnabled,
+    setEnabled: amvFadeSetEnabled,
+    state: () => ({ enabled: amvFadeEnabled, phase: amvFadePhase, volHold: amvFadeHolding, baseline: amvFadeBaseline, pendingFadeIn: amvFadePendingIn, eotDone: amvFadeEotDone }),
+    fadeOut: () => amvTrackFadeOut(AMV_FADE_OUT_MS),
+    fadeIn: () => amvTrackFadeIn(AMV_FADE_IN_MS),
+    restore: () => amvFadeRestoreNow(),
+    cancel: (opts) => amvFadeCancel(opts),
+  };
+  const amvFadeBtn = $('fadeBtn');
+  if (amvFadeBtn) {
+    amvFadeBtn.addEventListener('click', () => {
+      amvFadeSetEnabled(!amvFadeEnabled);
+      showToast(amvFadeEnabled ? 'Đã bật fade khi đổi bài' : 'Đã tắt fade khi đổi bài', { ms: 2200 });
+    });
+  }
+  amvFadeSetEnabled(amvFadeEnabled);
 
 
   // ======================= Archive.org online music =======================
@@ -9307,6 +9511,7 @@ if __name__ == '__main__':
     return bufNormPath(cur) === bufNormPath(it.localPath);
   }
   async function dcPlayAlbumIndex(album, index, opts) {
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (!album || !album.tracks || !album.tracks[index]) return false;
     if (!opts || !opts.fromQueue) {
       if (album === dc.album) dc.autoCache = true;
@@ -12142,6 +12347,7 @@ if __name__ == '__main__':
 
   // ---- play a specific playlist row, preferring the cached copy ----
   async function bufPlayPlaylistRow(guid, index) {
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (typeof upgPrepareRow === 'function') { try { await upgPrepareRow(guid, index); } catch (e) {} }
     const rows = await readPlaylistPaths(guid);
     const p = rows[index];
@@ -12171,6 +12377,7 @@ if __name__ == '__main__':
       if (!isRemotePath(u)) throw new Error('native');
       await bufPlayPlaylistRow(guid, j);
     } catch (e) {
+      if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
       await call(dir > 0 ? 'playback.next' : 'playback.previous');
     }
   }
@@ -13271,6 +13478,7 @@ except Exception:
   async function aqPlayIndex(index, opts) {
     const q = activeArchiveQueue;
     if (!q || index < 0 || index >= q.items.length) return false;
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     const item = q.items[index];
     const targetAlbumKey = albumKeyForItem(item);
