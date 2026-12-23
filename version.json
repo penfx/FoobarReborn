@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.22",
-  "sha256": "3776925257bf0d762de6a5438b807157323c030ff5f603574a2f156f0717ce76",
+  "version": "2026.12.23.23",
+  "sha256": "3cfe97e1aca361cf2dfc354dc8a4dc83e3f8b6df13f42bb36fca088cc4aa5e0e",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "OTA auto-update"
+  "notes": "Sync playlist dropdown with source filter pills"
 }
