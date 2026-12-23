@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.23.5'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = '2026.12.23.6'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -709,7 +709,7 @@
     .ctlGroup, .volGroup, #badges { justify-self: center; }
   }
 
-  /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive | Lịch sử ---- */
+  /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */
   #sideTabs {
     display: flex; gap: 2px; padding: 3px; border-radius: 12px;
     background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.12);
@@ -725,7 +725,6 @@
   #sideTabs .seg[data-tab="lib"] { flex-grow: .84; }
   #sideTabs .seg[data-tab="ia"] { flex-grow: 1.24; }
   #sideTabs .seg[data-tab="dc"] { flex-grow: 2.2; }
-  #sideTabs .seg[data-tab="hist"] { flex-grow: .87; }
   #sideTabs .segLbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sideTabs .seg:hover { color: #fff; background: rgba(255,255,255,.07); }
   #sideTabs .seg.on {
@@ -744,9 +743,7 @@
   #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #srcFilter, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
   #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #srcFilter, #side.dcMode #plCols,
-  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow,
-  #side.histMode #plPicker, #side.histMode #searchWrap, #side.histMode #srcFilter, #side.histMode #plCols,
-  #side.histMode #plListWrap, #side.histMode #plFoot, #side.histMode #jumpNow { display: none !important; }
+  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
 
   /* ---- Archive.org panel ---- */
   #iaPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
@@ -942,30 +939,54 @@
   .dcTrk .iaFmt.buf-ready { color: #d1fae5; border-color: rgba(52,211,153,.8); background: rgba(52,211,153,.18); box-shadow: 0 0 7px rgba(52,211,153,.4); }
   .dcTrk.aqLoading .ln { color: #cffafe; }
 
-  /* ---- Lịch sử (search & album history) ---- */
-  #histPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
-  #side.histMode #histPanel { display: flex; }
-  #side.histMode #iaPanel, #side.histMode #dcPanel, #side.histMode #favPanel { display: none !important; }
-  #histSearchWrap { position: relative; padding: 8px 12px 6px; }
-  #histSearchWrap .mag { position: absolute; left: 22px; top: 16px; width: 16px; height: 16px; color: rgba(255,255,255,.55); pointer-events: none; }
-  #histSearch {
+  /* ---- Panel sub-tabs (Archive.org / Downcode: main | Lịch sử) ---- */
+  .panelSubTabs {
+    display: flex; gap: 2px; flex: none; margin: 8px 12px 4px; padding: 3px; border-radius: 10px;
+    background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.12);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.25);
+  }
+  .panelSubTabs .subSeg {
+    flex: 1 1 0; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: 8px; cursor: pointer;
+    color: rgba(255,255,255,.66); background: transparent; font: inherit; font-size: 11px; font-weight: 650;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+  }
+  .panelSubTabs .subSeg:hover { color: #fff; background: rgba(255,255,255,.07); }
+  .panelSubTabs .subSeg.on {
+    color: #fff;
+    background: linear-gradient(160deg, rgba(255,255,255,.26), rgba(255,255,255,.10));
+    box-shadow: 0 2px 8px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.38), inset 0 0 0 1px rgba(255,255,255,.10);
+  }
+  .panelSubTabs .subBadge {
+    flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; font-size: 9.5px; font-weight: 750;
+    line-height: 16px; font-variant-numeric: tabular-nums; color: #fff;
+    background: rgba(var(--accent-rgb), .45); border: 1px solid rgba(var(--accent-rgb), .55);
+  }
+  .panelSubTabs .subBadge:empty { display: none; }
+  .panelSubView { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .panelSubView.show { display: flex; }
+
+  /* ---- Lịch sử (scoped sub-views) ---- */
+  .histSearchWrap { position: relative; padding: 4px 12px 6px; }
+  .histSearchWrap .mag { position: absolute; left: 22px; top: 12px; width: 16px; height: 16px; color: rgba(255,255,255,.55); pointer-events: none; }
+  .histSearchInput {
     width: 100%; height: 32px; box-sizing: border-box; padding: 0 30px 0 32px; border-radius: 10px;
     background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
     color: #fff; font: inherit; font-size: 12.5px; outline: none; -webkit-user-select: text; user-select: text; cursor: text;
     transition: background .16s ease, border-color .16s ease;
   }
-  #histSearch::placeholder { color: rgba(255,255,255,.45); }
-  #histSearch:focus { background: rgba(255,255,255,.14); border-color: rgba(var(--accent-rgb), .65); }
-  #histSearchClear {
-    position: absolute; right: 18px; top: 14px; width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer;
+  .histSearchInput::placeholder { color: rgba(255,255,255,.45); }
+  .histSearchInput:focus { background: rgba(255,255,255,.14); border-color: rgba(var(--accent-rgb), .65); }
+  .histSearchClear {
+    position: absolute; right: 18px; top: 10px; width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer;
     background: rgba(255,255,255,.18); color: #fff; font-size: 12px; line-height: 20px; padding: 0; display: none;
   }
-  #histSearchClear.show { display: block; }
-  #histPills {
+  .histSearchClear.show { display: block; }
+  .histPills {
     display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; max-width: 100%;
     overflow-x: auto; overflow-y: hidden; padding: 0 12px 8px; scrollbar-width: none;
   }
-  #histPills::-webkit-scrollbar { display: none; }
+  .histPills::-webkit-scrollbar { display: none; }
   .histPill {
     flex: 0 0 auto; height: 24px; padding: 0 10px; border-radius: 999px; cursor: pointer; white-space: nowrap;
     color: rgba(255,255,255,.78); font: inherit; font-size: 11px; font-weight: 650;
@@ -978,17 +999,17 @@
     border-color: rgba(var(--accent-rgb), .65); color: #fff; background: rgba(var(--accent-rgb), .24);
     box-shadow: 0 2px 8px rgba(var(--accent-rgb), .20), inset 0 1px 0 rgba(255,255,255,.28);
   }
-  #histList {
+  .histList {
     flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 5px 6px 8px;
     border-top: 1px solid rgba(255,255,255,.08);
     scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent;
   }
-  #histList::-webkit-scrollbar { width: 6px; }
-  #histList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
-  #histEmpty {
+  .histList::-webkit-scrollbar { width: 6px; }
+  .histList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
+  .histEmpty {
     display: none; padding: 34px 18px; text-align: center; color: rgba(255,255,255,.55); font-size: 12.5px; line-height: 1.5;
   }
-  #histEmpty.show { display: block; }
+  .histEmpty.show { display: block; }
   .histRow {
     display: flex; align-items: center; gap: 9px; min-height: 58px; padding: 6px 4px 6px 8px;
     border-radius: 12px; border: 1px solid transparent; cursor: pointer; box-sizing: border-box;
@@ -1020,11 +1041,12 @@
   }
   .histRow:hover .histDel, .histDel:focus-visible { opacity: 1; color: rgba(255,255,255,.75); }
   .histDel:hover { background: rgba(255,69,58,.22); color: #ff8a95; }
-  #histFoot {
+  .histFoot {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px;
     border-top: 1px solid rgba(255,255,255,.10); font-size: 11px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums;
+    flex: none;
   }
-  #histCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .histCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* ==== Favorites + Download (added) ==== */
   #side.favMode #plCols, #side.favMode #plListWrap, #side.favMode #plFoot, #side.favMode #jumpNow { display: none !important; }
   #favPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
@@ -1552,7 +1574,6 @@
         <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl">Playlist</span></button>
         <button class="seg" type="button" data-tab="ia"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span class="segLbl">Archive.org</span></button>
         <button class="seg" type="button" data-tab="dc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 2.5 8 6 12M10 4l3.5 4L10 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="segLbl">Downcode &amp; G-Drive</span></button>
-        <button class="seg" type="button" data-tab="hist"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.4V8l2.4 1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="segLbl">Lịch sử</span></button>
       </div>
       <div id="plPicker">
         <button id="plPickBtn" type="button" title="Chọn playlist">
@@ -1586,6 +1607,11 @@
       <span>Đang phát</span>
     </button>
     <div id="iaPanel">
+      <div class="panelSubTabs" id="iaSubTabs" role="tablist" aria-label="Archive.org">
+        <button class="subSeg on" type="button" data-ia-sub="main" role="tab" aria-selected="true">Tìm kiếm</button>
+        <button class="subSeg" type="button" data-ia-sub="hist" role="tab" aria-selected="false">Lịch sử<span class="subBadge" id="iaHistBadge"></span></button>
+      </div>
+      <div id="iaSubMain" class="panelSubView show">
       <div id="iaSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <input id="iaSearch" type="text" placeholder="Tìm trên Archive.org hoặc dán link archive.org..." spellcheck="false" autocomplete="off">
@@ -1619,8 +1645,28 @@
         </div>
       </div>
       <div id="iaFoot"><span id="iaFootMsg">Nguồn: archive.org</span><span id="iaFootR"></span></div>
+      </div>
+      <div id="iaSubHist" class="panelSubView" role="tabpanel">
+        <div class="histSearchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="iaHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử Archive.org..." spellcheck="false" autocomplete="off">
+          <button id="iaHistSearchClear" class="histSearchClear" type="button" title="Xoá">&#10005;</button>
+        </div>
+        <div id="iaHistPills" class="histPills" role="group" aria-label="Lọc lịch sử Archive.org">
+          <button class="histPill on" type="button" data-ia-hist-filter="all" aria-pressed="true">Tất cả</button>
+          <button class="histPill" type="button" data-ia-hist-filter="album" aria-pressed="false">Album</button>
+          <button class="histPill" type="button" data-ia-hist-filter="search" aria-pressed="false">Từ khóa</button>
+        </div>
+        <div id="iaHistList" class="histList"><div id="iaHistEmpty" class="histEmpty"></div></div>
+        <div class="histFoot"><span id="iaHistCount" class="histCount">0 mục</span><button id="iaHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Archive.org">Xóa lịch sử</button></div>
+      </div>
     </div>
     <div id="dcPanel">
+      <div class="panelSubTabs" id="dcSubTabs" role="tablist" aria-label="Downcode &amp; G-Drive">
+        <button class="subSeg on" type="button" data-dc-sub="main" role="tab" aria-selected="true">Tải mã &amp; Link</button>
+        <button class="subSeg" type="button" data-dc-sub="hist" role="tab" aria-selected="false">Lịch sử<span class="subBadge" id="dcHistBadge"></span></button>
+      </div>
+      <div id="dcSubMain" class="panelSubView show">
       <div id="dcSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4 2.5 8l3 4M10.5 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive..." spellcheck="false" autocomplete="off">
@@ -1655,20 +1701,16 @@
         </div>
       </div>
       <div id="dcFoot"><span id="dcFootMsg">Downcode</span><span id="dcFootR"></span></div>
-    </div>
-    <div id="histPanel">
-      <div id="histSearchWrap">
-        <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="histSearch" type="text" placeholder="Tìm trong lịch sử (tên album, mã, từ khóa)..." spellcheck="false" autocomplete="off">
-        <button id="histSearchClear" type="button" title="Xoá">&#10005;</button>
       </div>
-      <div id="histPills" role="group" aria-label="Lọc lịch sử">
-        <button class="histPill on" type="button" data-hist-filter="all" aria-pressed="true">Tất cả</button>
-        <button class="histPill" type="button" data-hist-filter="album" aria-pressed="false">Album</button>
-        <button class="histPill" type="button" data-hist-filter="search" aria-pressed="false">Tìm kiếm</button>
+      <div id="dcSubHist" class="panelSubView" role="tabpanel">
+        <div class="histSearchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="dcHistSearch" class="histSearchInput" type="text" placeholder="Tìm trong lịch sử (tên album, mã, link)..." spellcheck="false" autocomplete="off">
+          <button id="dcHistSearchClear" class="histSearchClear" type="button" title="Xoá">&#10005;</button>
+        </div>
+        <div id="dcHistList" class="histList"><div id="dcHistEmpty" class="histEmpty"></div></div>
+        <div class="histFoot"><span id="dcHistCount" class="histCount">0 mục</span><button id="dcHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Downcode &amp; G-Drive">Xóa lịch sử</button></div>
       </div>
-      <div id="histList"><div id="histEmpty"></div></div>
-      <div id="histFoot"><span id="histCount">0 mục</span><button id="histClearAll" class="clearAllBtn" type="button" title="Xóa toàn bộ lịch sử">Xóa lịch sử</button></div>
     </div>
     <div id="favPanel">
       <div id="favTools">
@@ -3901,7 +3943,7 @@
     if (favMode) return false;
     if (pl.allMode) return false;
     if (pl.source !== 'all') return false;
-    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode') || sideEl.classList.contains('histMode'))) return false;
+    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode'))) return false;
     if (!pl.guid || pl.rows.length < 2 || pl.reorderBusy) return false;
     if (String(pl.query || '').trim() || pl.view.length !== pl.rows.length) return false;
     if (pl.locked) return false;
@@ -5195,13 +5237,19 @@ if __name__ == '__main__':
   }
 
   function setSideTab(tab, persist) {
-    ia.tab = tab === 'ia' ? 'ia' : tab === 'dc' ? 'dc' : tab === 'hist' ? 'hist' : 'lib';
+    const raw = String(tab || 'lib');
+    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
+    ia.tab = t;
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
-    sideEl.classList.toggle('histMode', ia.tab === 'hist');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
-    if (persist !== false) { try { localStorage.setItem('amv.sideTab', ia.tab); } catch (e) {} }
+    if (persist !== false) {
+      try {
+        if (raw === 'hist' || raw === 'history') localStorage.setItem('amv.sideTab', 'lib');
+        else localStorage.setItem('amv.sideTab', ia.tab);
+      } catch (e) {}
+    }
     if (ia.tab === 'lib') {
       if (typeof bufBrowseCancel === 'function') bufBrowseCancel();
       if (typeof bufAlbumViewLeave === 'function') bufAlbumViewLeave();
@@ -5209,11 +5257,12 @@ if __name__ == '__main__':
     }
     else if (ia.tab === 'dc') {
       if (typeof dcOnShow === 'function') dcOnShow();
+      if (typeof dcSubOnPanelShow === 'function') dcSubOnPanelShow();
     }
-    else if (ia.tab === 'hist') {
-      if (typeof histOnShow === 'function') histOnShow();
+    else if (ia.tab === 'ia') {
+      if (typeof iaSubOnPanelShow === 'function') iaSubOnPanelShow();
     }
-    else if (!ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
+    if (ia.tab === 'ia' && !ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
     else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);
   }
   sideTabsEl.addEventListener('click', (ev) => {
@@ -12682,7 +12731,7 @@ except Exception:
     const last = lsRestoredShowing() ? restoredLastTrack : lsCaptureTrack();
     return {
       v: 1,
-      activeTab: ia.tab === 'dc' ? 'dc' : (ia.tab === 'ia' ? 'ia' : (ia.tab === 'hist' ? 'hist' : 'lib')),
+      activeTab: ia.tab === 'dc' ? 'dc' : (ia.tab === 'ia' ? 'ia' : 'lib'),
       dcCode: typeof dc !== 'undefined' ? (dc.album ? dc.album.code : (dc.savedCode || '')) : '',
       favMode: !!favMode,
       playlistGuid: pl.guid || '', playlistName: pl.name || '',
@@ -12836,7 +12885,7 @@ except Exception:
           applyFilter();
         }
       }
-      const restoredTab = s.activeTab === 'dc' ? 'dc' : (s.activeTab === 'ia' ? 'ia' : (s.activeTab === 'hist' ? 'hist' : 'lib'));
+      const restoredTab = s.activeTab === 'dc' ? 'dc' : (s.activeTab === 'ia' ? 'ia' : 'lib');
       setSideTab(restoredTab, false);
       if (s.iaQuery) { iaSearch.value = s.iaQuery; iaClear.classList.add('show'); }
       if (s.iaAlbumId) {
@@ -12852,7 +12901,6 @@ except Exception:
         if (s.dcCode && typeof dcRestore === 'function') { try { await dcRestore(s.dcCode); } catch (e) {} }
         setSideTab('dc', false);
       }
-      else if (s.activeTab === 'hist') setSideTab('hist', false);
       const savedPlScrollTop = typeof s.plScrollTop === 'number' ? s.plScrollTop : (typeof s.libScrollTop === 'number' ? s.libScrollTop : 0);
       setTimeout(() => { if (s.activeTab === 'lib') plList.scrollTop = savedPlScrollTop || 0; }, 400);
       if (s.lyricsOpen) setLyricsOpen(true);
@@ -12878,16 +12926,25 @@ except Exception:
   const HIST_KEY = 'amv.searchHistory.v1';
   const HIST_MIGRATED_KEY = 'amv.searchHistoryMigrated';
   const HIST_MAX = 200;
-  const HIST_EMPTY_TEXT = 'Chưa có lịch sử tìm kiếm hoặc album nào.';
   const HIST_NO_MATCH_TEXT = 'Không có mục nào khớp với bộ lọc.';
-  const histPanel = $('histPanel');
-  const histSearch = $('histSearch'), histSearchClear = $('histSearchClear');
-  const histPills = $('histPills'), histList = $('histList'), histEmpty = $('histEmpty');
-  const histCount = $('histCount'), histClearBtn = $('histClearAll');
+  const HIST_DC_EMPTY_TEXT = 'Chưa có lịch sử Downcode hoặc link nào.';
+  const HIST_IA_EMPTY_TEXT = 'Chưa có lịch sử Archive.org nào.';
+  const iaSubTabs = $('iaSubTabs'), iaSubMain = $('iaSubMain'), iaSubHist = $('iaSubHist');
+  const dcSubTabs = $('dcSubTabs'), dcSubMain = $('dcSubMain'), dcSubHist = $('dcSubHist');
+  const dcHistSearch = $('dcHistSearch'), dcHistSearchClear = $('dcHistSearchClear');
+  const dcHistList = $('dcHistList'), dcHistEmpty = $('dcHistEmpty'), dcHistCount = $('dcHistCount');
+  const dcHistClearBtn = $('dcHistClearAll'), dcHistBadge = $('dcHistBadge');
+  const iaHistSearch = $('iaHistSearch'), iaHistSearchClear = $('iaHistSearchClear');
+  const iaHistPills = $('iaHistPills'), iaHistList = $('iaHistList'), iaHistEmpty = $('iaHistEmpty');
+  const iaHistCount = $('iaHistCount'), iaHistClearBtn = $('iaHistClearAll'), iaHistBadge = $('iaHistBadge');
   let hist = [];
-  let histFilter = 'all';
-  let histQuery = '';
-  let histClearCtl = null;
+  let dcHistQuery = '';
+  let iaHistQuery = '';
+  let iaHistFilter = 'all';
+  let iaSubView = 'main';
+  let dcSubView = 'main';
+  let dcHistClearCtl = null;
+  let iaHistClearCtl = null;
 
   function histClean(v) {
     return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
@@ -12978,7 +13035,7 @@ except Exception:
     hist.unshift(merged);
     if (hist.length > HIST_MAX) hist.length = HIST_MAX;
     histSave();
-    histRender();
+    histRenderAll();
   }
   function histRecordDc(input, info) {
     const norm = String(input || '').trim();
@@ -13046,16 +13103,13 @@ except Exception:
   function histSubFor(e) {
     const parts = [];
     if (e.kind === 'ia-search') {
-      parts.push('Từ khóa: "' + (e.query || '') + '"');
-      parts.push((e.resultCount || 0) + ' kết quả');
-      return parts.join(' · ');
+      if (e.resultCount > 0) parts.push(e.resultCount + ' kết quả');
+      return parts.join(' · ') || 'Từ khóa tìm kiếm';
     }
     if (e.kind === 'ia-album') {
-      parts.push(e.source || 'Archive.org');
-      if (e.artist) parts.push(e.artist);
-      if (e.trackCount > 0) parts.push(e.trackCount + ' bài');
       if (e.query) parts.push('Từ khóa: "' + e.query + '"');
-      else if (e.identifier) parts.push(histShortUrl(e.url || ('https://archive.org/details/' + e.identifier)));
+      else if (e.identifier) parts.push(e.identifier);
+      if (e.trackCount > 0) parts.push(e.trackCount + ' bài');
       return parts.join(' · ');
     }
     if (e.source) parts.push(e.source);
@@ -13071,32 +13125,75 @@ except Exception:
     }
     return parts.join(' · ');
   }
-  function histMatches(e, qToks) {
-    if (histFilter === 'album' && !(e.kind === 'dc' || e.kind === 'ia-album')) return false;
-    if (histFilter === 'search' && e.kind !== 'ia-search') return false;
+  function histMatchesScoped(e, scope, qToks, filter) {
+    if (scope === 'dc' && e.kind !== 'dc') return false;
+    if (scope === 'ia' && e.kind !== 'ia-album' && e.kind !== 'ia-search') return false;
+    if (scope === 'ia' && filter === 'album' && e.kind !== 'ia-album') return false;
+    if (scope === 'ia' && filter === 'search' && e.kind !== 'ia-search') return false;
     if (!qToks.length) return true;
     const hay = histNorm([e.title, e.input, e.url, e.identifier, e.query, e.artist, e.source].join(' '));
     return qToks.every((t) => hay.indexOf(t) >= 0);
   }
+  function histEntriesDc() { return hist.filter((e) => e && e.kind === 'dc'); }
+  function histEntriesIa() { return hist.filter((e) => e && (e.kind === 'ia-album' || e.kind === 'ia-search')); }
   function histDeleteKey(key) {
     const i = hist.findIndex((x) => x && x.key === key);
     if (i < 0) return;
     hist.splice(i, 1);
     histSave();
-    histRender();
+    histRenderAll();
   }
-  function histClearAll() {
-    if (!hist.length) return;
-    hist = [];
+  function histClearScope(scope) {
+    const keep = hist.filter((e) => {
+      if (!e) return false;
+      if (scope === 'dc') return e.kind !== 'dc';
+      if (scope === 'ia') return e.kind !== 'ia-album' && e.kind !== 'ia-search';
+      return true;
+    });
+    if (keep.length === hist.length) return;
+    hist = keep;
     histSave();
-    histRender();
+    histRenderAll();
+  }
+  function setIaSubTab(view) {
+    iaSubView = view === 'hist' ? 'hist' : 'main';
+    if (iaSubMain) iaSubMain.classList.toggle('show', iaSubView === 'main');
+    if (iaSubHist) iaSubHist.classList.toggle('show', iaSubView === 'hist');
+    if (iaSubTabs) {
+      for (const b of iaSubTabs.querySelectorAll('.subSeg')) {
+        const on = b.dataset.iaSub === iaSubView;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    }
+    if (iaSubView === 'hist') histRenderIa();
+  }
+  function setDcSubTab(view) {
+    dcSubView = view === 'hist' ? 'hist' : 'main';
+    if (dcSubMain) dcSubMain.classList.toggle('show', dcSubView === 'main');
+    if (dcSubHist) dcSubHist.classList.toggle('show', dcSubView === 'hist');
+    if (dcSubTabs) {
+      for (const b of dcSubTabs.querySelectorAll('.subSeg')) {
+        const on = b.dataset.dcSub === dcSubView;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    }
+    if (dcSubView === 'hist') histRenderDc();
+  }
+  function iaSubOnPanelShow() {
+    if (iaSubView === 'hist') histRenderIa();
+  }
+  function dcSubOnPanelShow() {
+    if (dcSubView === 'hist') histRenderDc();
   }
   function histOpenEntry(e) {
     if (!e) return;
     if (e.kind === 'dc') {
       const val = e.input || e.url;
       if (!val) return;
-      setSideTab('dc');
+      if (ia.tab !== 'dc') setSideTab('dc');
+      setDcSubTab('main');
       dcCode.value = val;
       dcClear.classList.toggle('show', true);
       dcSubmitCode();
@@ -13104,13 +13201,15 @@ except Exception:
     }
     if (e.kind === 'ia-album') {
       if (!e.identifier) return;
-      setSideTab('ia');
+      if (ia.tab !== 'ia') setSideTab('ia');
+      setIaSubTab('main');
       openIaItem(e.identifier, '', { query: e.query || '' });
       return;
     }
     if (e.kind === 'ia-search') {
       if (!e.query) return;
-      setSideTab('ia');
+      if (ia.tab !== 'ia') setSideTab('ia');
+      setIaSubTab('main');
       iaSearch.value = e.query;
       iaClear.classList.add('show');
       submitIaSearch();
@@ -13155,21 +13254,69 @@ except Exception:
     });
     return row;
   }
-  function histRender() {
-    if (!histList) return;
-    for (const r of histList.querySelectorAll('.histRow')) r.remove();
-    const q = histNorm(histQuery);
+  function histRenderPanel(scope) {
+    const isDc = scope === 'dc';
+    const listEl = isDc ? dcHistList : iaHistList;
+    const emptyEl = isDc ? dcHistEmpty : iaHistEmpty;
+    const countEl = isDc ? dcHistCount : iaHistCount;
+    const clearCtl = isDc ? dcHistClearCtl : iaHistClearCtl;
+  const badgeEl = isDc ? dcHistBadge : iaHistBadge;
+    if (!listEl) return;
+    for (const r of listEl.querySelectorAll('.histRow')) r.remove();
+    const qRaw = isDc ? dcHistQuery : iaHistQuery;
+    const q = histNorm(qRaw);
     const qToks = q ? q.split(' ').filter(Boolean) : [];
-    const shown = hist.filter((e) => histMatches(e, qToks));
-    if (histEmpty) {
-      histEmpty.textContent = hist.length ? HIST_NO_MATCH_TEXT : HIST_EMPTY_TEXT;
-      histEmpty.classList.toggle('show', shown.length === 0);
+    const pool = isDc ? histEntriesDc() : histEntriesIa();
+    const filter = isDc ? 'all' : iaHistFilter;
+    const shown = pool.filter((e) => histMatchesScoped(e, scope, qToks, filter));
+    if (emptyEl) {
+      emptyEl.textContent = pool.length ? HIST_NO_MATCH_TEXT : (isDc ? HIST_DC_EMPTY_TEXT : HIST_IA_EMPTY_TEXT);
+      emptyEl.classList.toggle('show', shown.length === 0);
     }
-    for (const e of shown) histList.appendChild(histMakeRow(e));
-    if (histCount) histCount.textContent = shown.length + ' mục';
-    if (histClearCtl) histClearCtl.setEnabled(hist.length > 0);
+    for (const e of shown) listEl.appendChild(histMakeRow(e));
+    if (countEl) countEl.textContent = shown.length + ' mục';
+    if (clearCtl) clearCtl.setEnabled(pool.length > 0);
+    if (badgeEl) badgeEl.textContent = pool.length > 0 ? String(pool.length) : '';
   }
-  function histOnShow() { histRender(); }
+  function histRenderDc() { histRenderPanel('dc'); }
+  function histRenderIa() { histRenderPanel('ia'); }
+  function histRenderAll() {
+    histRenderDc();
+    histRenderIa();
+  }
+  function histWireSearch(searchEl, clearEl, scope) {
+    if (!searchEl || !clearEl) return;
+    const onInput = () => {
+      const v = searchEl.value || '';
+      if (scope === 'dc') dcHistQuery = v;
+      else iaHistQuery = v;
+      clearEl.classList.toggle('show', !!v.trim());
+      if (scope === 'dc') histRenderDc();
+      else histRenderIa();
+    };
+    searchEl.addEventListener('input', onInput);
+    searchEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        searchEl.value = '';
+        if (scope === 'dc') dcHistQuery = '';
+        else iaHistQuery = '';
+        clearEl.classList.remove('show');
+        if (scope === 'dc') histRenderDc();
+        else histRenderIa();
+        searchEl.blur();
+      }
+      ev.stopPropagation();
+    });
+    clearEl.addEventListener('click', () => {
+      searchEl.value = '';
+      if (scope === 'dc') dcHistQuery = '';
+      else iaHistQuery = '';
+      clearEl.classList.remove('show');
+      searchEl.focus();
+      if (scope === 'dc') histRenderDc();
+      else histRenderIa();
+    });
+  }
   function histMigrateLegacy() {
     let done = false;
     try { done = localStorage.getItem(HIST_MIGRATED_KEY) === '1'; } catch (e) {}
@@ -13227,42 +13374,37 @@ except Exception:
       });
     }
   } catch (e) { hist = []; }
-  if (histSearch) {
-    histSearch.addEventListener('input', () => {
-      histQuery = histSearch.value || '';
-      histSearchClear.classList.toggle('show', !!histQuery.trim());
-      histRender();
-    });
-    histSearch.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') {
-        histSearch.value = ''; histQuery = '';
-        histSearchClear.classList.remove('show');
-        histRender(); histSearch.blur();
-      }
-      ev.stopPropagation();
-    });
-    histSearchClear.addEventListener('click', () => {
-      histSearch.value = ''; histQuery = '';
-      histSearchClear.classList.remove('show');
-      histSearch.focus(); histRender();
+  if (iaSubTabs) {
+    iaSubTabs.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.subSeg');
+      if (b && b.dataset.iaSub) setIaSubTab(b.dataset.iaSub);
     });
   }
-  if (histPills) {
-    histPills.addEventListener('click', (ev) => {
+  if (dcSubTabs) {
+    dcSubTabs.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.subSeg');
+      if (b && b.dataset.dcSub) setDcSubTab(b.dataset.dcSub);
+    });
+  }
+  histWireSearch(dcHistSearch, dcHistSearchClear, 'dc');
+  histWireSearch(iaHistSearch, iaHistSearchClear, 'ia');
+  if (iaHistPills) {
+    iaHistPills.addEventListener('click', (ev) => {
       const b = ev.target.closest('.histPill');
       if (!b) return;
-      histFilter = b.dataset.histFilter || 'all';
-      for (const x of histPills.querySelectorAll('.histPill')) {
-        const on = x.dataset.histFilter === histFilter;
+      iaHistFilter = b.dataset.iaHistFilter || 'all';
+      for (const x of iaHistPills.querySelectorAll('.histPill')) {
+        const on = x.dataset.iaHistFilter === iaHistFilter;
         x.classList.toggle('on', on);
         x.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
-      histRender();
+      histRenderIa();
     });
   }
-  histClearCtl = makeClearControl(histClearBtn, () => histClearAll(), 'Xóa lịch sử');
+  dcHistClearCtl = makeClearControl(dcHistClearBtn, () => histClearScope('dc'), 'Xóa lịch sử');
+  iaHistClearCtl = makeClearControl(iaHistClearBtn, () => histClearScope('ia'), 'Xóa lịch sử');
   histMigrateLegacy();
-  histRender();
+  histRenderAll();
 
   window.__amvState = { snapshot: lsSnapshot, save: lsSaveNow, restored: () => restoredLastTrack };
 
@@ -13274,7 +13416,13 @@ except Exception:
   for (const host of [document.getElementById('iaQRowTop'), document.querySelector('#iaItemView .iaItemTop')]) if (host) host.appendChild(iaMakeQualitySel());
   paintIaQualitySel();
   let savedTab = 'lib';
-  try { savedTab = localStorage.getItem('amv.sideTab') || 'lib'; } catch (e) {}
+  try {
+    savedTab = localStorage.getItem('amv.sideTab') || 'lib';
+    if (savedTab === 'hist' || savedTab === 'history') {
+      savedTab = 'lib';
+      localStorage.setItem('amv.sideTab', 'lib');
+    }
+  } catch (e) {}
   // Media Library mode was removed; clear any stale saved flag so old sessions open cleanly on Playlist.
   try { localStorage.removeItem('amv.libMode'); } catch (e) {}
   setSideTab(savedTab, false);
