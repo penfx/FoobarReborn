@@ -42,6 +42,29 @@ if (!html.includes('def _aes_cbc_nopad')) fail('embedded AES fallback missing');
 if (!html.includes('class _MegaCtrDecryptor')) fail('embedded CTR decryptor missing');
 if (!html.includes('def _gd_extract_zip')) fail('zip extract missing');
 
+function extractDowncodePython(src) {
+  const mark = 'const DC_SCRIPT = String.raw`';
+  const i = src.indexOf(mark);
+  if (i < 0) fail('DC_SCRIPT missing');
+  const start = i + mark.length;
+  const endMark = "        print(json.dumps({'ok': False, 'code': 'api', 'error': 'Lỗi xử lý'}))`;";
+  const j = src.indexOf(endMark, start);
+  if (j < 0) fail('DC_SCRIPT end marker missing');
+  return src.slice(start, j + endMark.length - 2);
+}
+
+const dcPy = extractDowncodePython(html);
+if (/\b\w+\s*\|\s*None\b/.test(dcPy)) fail('embedded Downcode script has PEP 604 | None');
+if (/\)\s*->\s*[^:\n]+\|/.test(dcPy)) fail('embedded Downcode script has PEP 604 return union');
+if (/(?:^|\n)\s*def\s+\w+\([^)]*\|/.test(dcPy)) fail('embedded Downcode script has PEP 604 param union');
+if (/\bmatch\s+\w+:/.test(dcPy) || /\bcase\s+/.test(dcPy)) fail('embedded Downcode script uses match/case');
+
+const dcPyPath = path.join(root, 'scripts', '.tmp-dc-downcode-extract.py');
+fs.writeFileSync(dcPyPath, dcPy);
+const pyc = spawnSync('python3', ['-m', 'py_compile', dcPyPath], { encoding: 'utf8' });
+fs.unlinkSync(dcPyPath);
+if (pyc.status !== 0) fail('embedded Downcode script py_compile failed: ' + (pyc.stderr || pyc.stdout));
+
 // node --check each inline script block
 const scripts = [];
 const re = /<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi;

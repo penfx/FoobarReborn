@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """MEGA-compatible AES decrypt (OpenSSL ``enc`` CBC-nopad + CTR) using vendored pure-Python AES."""
-from __future__ import annotations
-
 import os
 import secrets
 import subprocess
 import sys
+from typing import Optional, Tuple
 
 from amv_aes_pure import AES
 
 
-def aes128_cbc_decrypt_nopad(ciphertext: bytes, key16: bytes, iv16: bytes | None = None) -> bytes:
+def aes128_cbc_decrypt_nopad(ciphertext: bytes, key16: bytes, iv16: Optional[bytes] = None) -> bytes:
     iv16 = iv16 if iv16 is not None else b"\x00" * 16
     aes = AES(key16)
     out = bytearray()
@@ -50,7 +49,7 @@ def aes128_ctr_decrypt(ciphertext: bytes, key16: bytes, iv16: bytes) -> bytes:
     return bytes(out)
 
 
-def mega_key16_iv(key32: bytes) -> tuple[bytes, bytes]:
+def mega_key16_iv(key32: bytes) -> Tuple[bytes, bytes]:
     key16 = bytes(a ^ b for a, b in zip(key32[:16], key32[16:32]))
     iv = key32[16:24] + b"\x00" * 8
     return key16, iv

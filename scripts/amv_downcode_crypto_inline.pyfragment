@@ -249,7 +249,7 @@ class AES:
 
         return matrix2bytes(cipher_state)
 
-def aes128_cbc_decrypt_nopad(ciphertext: bytes, key16: bytes, iv16: bytes | None = None) -> bytes:
+def aes128_cbc_decrypt_nopad(ciphertext, key16, iv16=None):
     iv16 = iv16 if iv16 is not None else b"\x00" * 16
     aes = AES(key16)
     out = bytearray()
