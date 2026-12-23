@@ -23,6 +23,9 @@ function Invoke-FoobarRebornInstall {
         [bool]$Force
     )
 
+    $progressPrefPrev = $ProgressPreference
+    $ProgressPreference = 'SilentlyContinue'
+
     $ErrorActionPreference = 'Stop'
 
     $Repo = 'penfx/FoobarReborn'
@@ -115,7 +118,24 @@ function Invoke-FoobarRebornInstall {
             $extractDir = Join-Parts @($tempRoot, 'src')
             Write-Info ('Đang tải ' + $zipUrl + ' ...')
             try {
-                Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing
+                $downloaded = $false
+                if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+                    & curl.exe -fsSL --retry 2 --connect-timeout 20 -o $zipPath $zipUrl
+                    if ($LASTEXITCODE -eq 0) { $downloaded = $true }
+                }
+                if (-not $downloaded) {
+                    try {
+                        $wc = [System.Net.WebClient]::new()
+                        try {
+                            $wc.DownloadFile($zipUrl, $zipPath)
+                        } finally {
+                            $wc.Dispose()
+                        }
+                        $downloaded = $true
+                    } catch {
+                        Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zipPath
+                    }
+                }
             } catch {
                 throw ('Tải thất bại: ' + $zipUrl + ' — ' + $_.Exception.Message)
             }
@@ -562,6 +582,7 @@ function Invoke-FoobarRebornInstall {
         Write-Fail $_.Exception.Message
         return 1
     } finally {
+        $ProgressPreference = $progressPrefPrev
         if ($tempRoot -and (Test-Path -LiteralPath $tempRoot)) {
             try { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue } catch { }
         }
