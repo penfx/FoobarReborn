@@ -1,6 +1,6 @@
 # Thiết kế lại UI/UX skin AppleMusicVinyl
 
-Ngày: 2026-12-24. Trạng thái: đã duyệt.
+Ngày: 2026-12-24. Trạng thái: đã duyệt; mục 6 viết lại theo mockup đã duyệt, chờ xem lại.
 
 ## 1. Mục tiêu
 
@@ -78,12 +78,61 @@ Component dùng chung `src/components/marquee/`.
 
 ## 6. Màn Đang phát
 
+Vấn đề cần sửa: hàng đợi có hai tên và hai nút đóng mở, nút Hàng đợi sáng khi đang đóng, nút trên thẻ chỉ có hình, điều khiển nằm rải rác, khung lời che đĩa và bị hàng công cụ đè.
+
+### Bố cục
+
+```
+[← Thư viện] [☰ Hàng đợi 3]           [ Đĩa | Bìa | Lời ]
+┌─ Hàng đợi ───────────┐                    ĐĨA
+│ Từ: playlist · n bài │        VU                        VU
+│ các bài              │          ┌──────── Thẻ ────────┐
+│                      │          │ tên bài, nghệ sĩ    │
+│                      │          │ thanh tua           │
+│                      │          │ điều khiển          │
+│                      │          │ âm lượng            │
+│                      │          │ nút phụ có chữ      │
+│ [Xoá hàng đợi]       │          │ định dạng, thiết bị │
+└──────────────────────┘          └─────────────────────┘
+```
+
+- Hàng đợi ở **bên trái**, rộng `clamp(320px, 30vw, 420px)`. Hai nút `← Thư viện` và `Hàng đợi` nằm trên khung đó.
+- Vùng bên phải canh giữa theo **một trục chung**: ba tab, đĩa/bìa/lời, VU, thẻ và mọi nội dung trong thẻ (tên bài, điều khiển, âm lượng, nút phụ, dòng thông tin). Đóng hàng đợi thì trục này là giữa cửa sổ.
 - Nền dùng cùng lớp màu theo bìa album như Thư viện, vẫn che kín Thư viện.
-- Một hàng công cụ: về Thư viện và Hàng đợi (trái), Đĩa quay / Bìa vuông (giữa), Lời (phải). Vùng đĩa bắt đầu dưới hàng này.
-- Đĩa co theo chiều cao. Dưới khoảng 680px thì ẩn VU.
-- Thẻ thông tin: tên bài, nghệ sĩ, định dạng, thanh tua, điều khiển, rồi một hàng gồm ♡, thêm, tải, hẹn giờ, fade, âm lượng, thiết bị phát.
-- Hàng đợi đóng mở được. Dưới 960px thì nổi đè lên thay vì đẩy đĩa.
-- Giữ nguyên đĩa than, cần kim, lời bài hát, đĩa mini.
+
+### Ba tab
+
+- `Đĩa · Bìa · Lời` thay cho công tắc Đĩa quay / Bìa vuông và nút Lời. Mỗi lúc chỉ hiện một nội dung.
+- Đĩa hay Bìa được nhớ như hiện tại (`amv.artMode`). Lời giữ nguyên khi chuyển bài, mở lại app thì về Đĩa hoặc Bìa.
+- Khung lời chỉ chiếm vùng giữa, không đè hàng trên hay thẻ.
+- Dùng được bằng phím mũi tên.
+
+### Thẻ điều khiển
+
+- Rộng tối đa 760px. Thứ tự: tên bài (chữ chạy), nghệ sĩ và album, thanh tua, trộn/trước/phát/sau/lặp, âm lượng, hàng nút phụ, dòng thông tin.
+- Nút phụ có chữ: Yêu thích, Vào playlist, Tải về (chỉ khi tải được), Hẹn giờ tắt (kèm thời gian còn lại), Chuyển bài mượt: Bật/Tắt. Hẹp thì xuống dòng.
+- Dòng thông tin: định dạng và các nhãn trạng thái hiện có, menu thiết bị phát.
+- Giữ hành vi hiện có của thẻ, ví dụ bấm dòng phụ để mở link Archive.org.
+
+### Hàng đợi
+
+- Một tên "Hàng đợi" và một nút đóng mở; bỏ nút `☰` trong khung. Nút sáng khi **đang mở**.
+- Đầu khung: "Từ: {nguồn} · {n} bài · {tổng thời gian}".
+- "Xoá hàng đợi" chỉ xoá hàng đợi, không xoá playlist; tooltip ghi rõ.
+- Trống: "Chưa có bài nào, hãy chọn bài trong Thư viện".
+- Nhớ trạng thái mở/đóng (`amv.npQueueOpen`), mặc định mở.
+
+### Cửa sổ nhỏ và bàn phím
+
+- Dưới 960px: hàng đợi luôn đóng khi vào màn, mở thì trượt đè từ bên trái, bấm ra ngoài là đóng.
+- Hai VU đối xứng hai bên đĩa, mép ngoài thẳng mép thẻ. Ẩn ở tab Lời, khi cao dưới khoảng 680px hoặc không đủ chỗ hai bên đĩa.
+- Đĩa co theo chiều cao.
+- `Esc` đóng lần lượt: menu hoặc popup, hàng đợi đang đè, rồi về Thư viện.
+
+### Khi làm
+
+- Giữ nguyên logic hàng đợi, đĩa than, cần kim, lời bài hát, đĩa mini.
+- Vị trí đĩa, thẻ và VU đang do `layout()` trong `src/features/app/preamble.view.js` tính, nên phải sửa hàm này.
 
 ## 7. Năm mục thư viện
 
@@ -128,11 +177,11 @@ Nhật ký nghe:
 
 Mỗi đợt có plan và nhóm commit riêng.
 
-1. Sửa smoke test, biến chung, component chữ chạy.
-2. Sidebar và hàng tiêu đề (ẩn 5 mục).
-3. Thanh phát.
-4. Danh sách bài, Archive.org, Downcode.
-5. Màn Đang phát.
+1. Sửa smoke test, biến chung, component chữ chạy. (Đã làm.)
+2. Màn Đang phát.
+3. Sidebar và hàng tiêu đề (ẩn 5 mục).
+4. Thanh phát.
+5. Danh sách bài, Archive.org, Downcode.
 6. Năm mục thư viện.
 
 ## Ngoài phạm vi
