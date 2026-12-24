@@ -78,6 +78,30 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- playback queue writes go to foobar2000 ----
+{
+  const p = await open();
+  const r = await p.evaluate(async () => {
+    const q = window.__amvUserQueue;
+    if (!q) return {};
+    const t = (i) => [{ path: '/m/t' + i + '.flac' }];
+    const names = () => window.__m.queue.map((x) => x.title).join(',');
+    await q.addLast(t(3)); await q.addLast(t(4)); await q.addNext(t(5));
+    const added = names();
+    await q.move(0, 2); const moved = names();
+    await q.remove(1); const removed = names();
+    const remote = q.canQueue('https://example.com/a.flac');
+    await q.clear();
+    return { added, moved, removed, remote, cleared: names(), count: q.count() };
+  });
+  ok(r.added === 'Track 5,Track 3,Track 4', 'queue: add last and add next', r.added);
+  ok(r.moved === 'Track 3,Track 4,Track 5', 'queue: move', r.moved);
+  ok(r.removed === 'Track 3,Track 5', 'queue: remove', r.removed);
+  ok(r.remote === false, 'queue: remote URL cannot be queued');
+  ok(r.cleared === '' && r.count === 0, 'queue: clear', r.cleared);
+  await close(p);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();

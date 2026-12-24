@@ -28,6 +28,7 @@ src/
 └── features/
     app/preamble.view.js
     playlist/playlist.css, playlist.view.js, custom-playlists.view.js
+    queue/user-queue.logic.js
     archive/archive.css, archive-gallery.css, archive.logic.js, archive-nav.view.js, archive-queue.logic.js
     downcode/downcode.css, downcode.logic.js
     buffer-cache/*.logic.js
