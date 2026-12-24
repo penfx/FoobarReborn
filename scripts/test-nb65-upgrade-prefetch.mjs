@@ -3,7 +3,7 @@
 // Headless Chromium with a mocked foobar2000 bridge; file ops + validator run on the real macOS fs/python3
 // inside an isolated temp dir (/tmp/nb65/mockfs). Download spawns are recorded, not executed.
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from '/Users/utninh/yoga/node_modules/playwright-core/index.mjs';
@@ -87,8 +87,15 @@ check(pr[0] === null && pr[1] === false && !host.proxy, 'strOpenStream -> null, 
 // corrupted guard with real files copied from the old cache
 const C = '/tmp/amv-buffer-cache/';
 const D = disk(C);
+const MP3_FIXTURE = existsSync(C + '021f175b0bbf3021.mp3')
+  ? C + '021f175b0bbf3021.mp3'
+  : C + (readdirSync(C).find((n) => /\.mp3$/i.test(n)) || '');
+const mp3Fixture = () => {
+  if (!existsSync(MP3_FIXTURE)) throw new Error('missing cached mp3 fixture in ' + C);
+  return MP3_FIXTURE;
+};
 execFileSync('cp', ['/tmp/amv-buffer-cache/00bd63cb505afdcb.flac', D + 'good.flac']);
-execFileSync('cp', ['/tmp/amv-buffer-cache/021f175b0bbf3021.mp3', D + 'good.mp3']);
+execFileSync('cp', [mp3Fixture(), D + 'good.mp3']);
 execFileSync('cp', ['/tmp/amv-buffer-cache/bf9f7609160581f2.flac', D + 'chunk.flac']);
 execFileSync('cp', ['/tmp/amv-buffer-cache/10. Xuân Yêu Thương - Tuấn Anh.wav', D + 'html.wav']);
 execFileSync('cp', ['/tmp/amv-buffer-cache/3cff5480-769ab009.flac', D + 'mp3asflac.flac']);
@@ -136,7 +143,7 @@ check(upg && upg.targetUrl === flac('01-a') && upg.state === 'waiting', 'upgrade
 
 // cached MP3 -> play local mp3 + upgrade
 const mp3cp = await page.evaluate((u) => window.__amvNb65.cachePathFor(u), mp3('02-b'));
-execFileSync('cp', ['/tmp/amv-buffer-cache/021f175b0bbf3021.mp3', disk(mp3cp)]);
+execFileSync('cp', [mp3Fixture(), disk(mp3cp)]);
 host.downloads.length = 0; host.played.length = 0;
 await page.evaluate(async (items) => { window.__amvNb65.setQueue(items, 1, 'NB65'); await window.__amvQueue.play(1); }, items);
 await sleep(1500);

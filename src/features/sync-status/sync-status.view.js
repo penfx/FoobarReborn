@@ -34,7 +34,10 @@
         pill.dataset.bufLabel = base;
       }
     }
-    if (state === 'cached') pill.title = T('buf.bufferedTitle');
+    if (state === 'cached') {
+      const title = T('buf.bufferedTitle');
+      if (pill.title !== title) pill.title = title;
+    }
     else if (state === 'downloading' || state === 'queued') {
       let pct = st.pct;
       if (pct === undefined || pct === null) {
@@ -44,21 +47,25 @@
       const txt = pct === null ? '…' : pct + '%';
       const label = pct === null ? '…' : txt;
       if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
+      const pctVal = (pct === null ? 0 : pct) + '%';
+      if (pill.style.getPropertyValue('--buf-pct') !== pctVal) pill.style.setProperty('--buf-pct', pctVal);
       pill.classList.toggle('buf-indet', pct === null);
-      pill.title = pct === null
+      const title = pct === null
         ? T('buf.loadingEllipsis')
         : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + txt);
+      if (pill.title !== title) pill.title = title;
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
       return;
     }
     else if (pill.dataset.bufTitle !== undefined) {
-      if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle;
-      else pill.removeAttribute('title');
+      if (pill.dataset.bufTitle) {
+        if (pill.title !== pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle;
+      }
+      else if (pill.hasAttribute('title')) pill.removeAttribute('title');
     }
     if (lbl && lbl.textContent !== base) lbl.textContent = base;
-    pill.style.removeProperty('--buf-pct');
-    pill.classList.remove('buf-indet');
+    if (pill.style.getPropertyValue('--buf-pct')) pill.style.removeProperty('--buf-pct');
+    if (pill.classList.contains('buf-indet')) pill.classList.remove('buf-indet');
   }
 
   function syncStatusMarkAqLoading(url, on) {

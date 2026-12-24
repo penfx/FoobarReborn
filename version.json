@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.23.37",
-  "sha256": "479ae7f67cf469c974cb4e7c105fa86c3cf331651fbfb3b728520de6bc9aa720",
+  "version": "2026.12.24.2",
+  "sha256": "c02d30831ed7ac6d3491d41d06dd5dae4b522b8b4e5d12faa3c3d64eb2951198",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Fix Now Playing queue art/layout/transitions, sidebar highlight, duplicate header, volume slider, Downcode format badges (#NB-76)"
+  "notes": "Fix continuous cover-art flicker when switching tracks (#NB-78)"
 }
