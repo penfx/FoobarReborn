@@ -755,10 +755,54 @@
   @container sidePane (max-width: 295px) {
     #sideTabs .seg { padding: 0 1px; font-size: 10px; }
   }
-  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plCols,
+  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plSearchRow, #side.iaMode #plAddLocalWrap, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
-  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plCols,
+  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plSearchRow, #side.dcMode #plAddLocalWrap, #side.dcMode #plCols,
   #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
+
+  /* ---- NB-100: "+ Thêm file / thư mục" local import button + 2-item popover ---- */
+  #plSearchRow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #plSearchRow #searchWrap { flex: 1 1 auto; min-width: 0; }
+  #plAddLocalWrap { position: relative; flex: none; }
+  #plAddLocalBtn {
+    height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px 0 9px;
+    border-radius: 10px; cursor: pointer; white-space: nowrap; color: #fff;
+    font: inherit; font-size: 12px; font-weight: 650;
+    background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.07));
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.26), 0 2px 8px rgba(0,0,0,.18);
+    transition: background .16s ease, border-color .16s ease, transform .12s ease;
+  }
+  #plAddLocalBtn:hover { background: linear-gradient(160deg, rgba(255,255,255,.24), rgba(255,255,255,.11)); border-color: rgba(255,255,255,.30); }
+  #plAddLocalBtn:active { transform: translateY(1px); }
+  #plAddLocalBtn[aria-expanded="true"] {
+    border-color: rgba(var(--accent-rgb), .65);
+    background: linear-gradient(160deg, rgba(var(--accent-rgb), .34), rgba(var(--accent-rgb), .16));
+  }
+  .plAddIco { width: 15px; height: 15px; flex: none; opacity: .92; }
+  .plAddLbl { line-height: 1; }
+  #plAddLocalMenu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 45;
+    min-width: 198px; padding: 5px; border-radius: 13px; display: none; flex-direction: column; gap: 2px;
+    background: linear-gradient(155deg, rgba(46,42,50,.94), rgba(20,18,24,.96));
+    -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
+    border: 1px solid rgba(255,255,255,.20);
+    box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  #plAddLocalMenu.open { display: flex; }
+  .plAddMenuItem {
+    display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border: 0; border-radius: 9px;
+    background: transparent; color: rgba(255,255,255,.9); font: inherit; font-size: 12.5px; font-weight: 600;
+    text-align: left; cursor: pointer; white-space: nowrap;
+  }
+  .plAddMenuItem:hover, .plAddMenuItem:focus-visible { background: rgba(255,255,255,.13); color: #fff; outline: none; }
+  .plAddMenuIco { width: 17px; height: 17px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: rgba(255,255,255,.68); }
+  .plAddMenuIco svg { width: 16px; height: 16px; display: block; }
+  .plAddMenuItem:hover .plAddMenuIco { color: #fff; }
+  @container sidePane (max-width: 360px) {
+    #plAddLocalBtn .plAddLbl { display: none; }
+    #plAddLocalBtn { width: 32px; padding: 0; justify-content: center; }
+  }
 
   /* ---- Archive.org panel ---- */
 
@@ -3170,10 +3214,28 @@
         </button>
         <div id="plMenu"></div>
       </div>
-      <div id="searchWrap">
-        <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
-        <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
+      <div id="plSearchRow">
+        <div id="searchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
+          <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
+        </div>
+        <div id="plAddLocalWrap">
+          <button id="plAddLocalBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="plAddLocalMenu" title="Thêm file hoặc thư mục nhạc" data-i18n-title="localImport.buttonTitle">
+            <svg class="plAddIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3l1.6 1.8h6.4A1.5 1.5 0 0 1 17 7.3v7.2A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 9v4M8 11h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="plAddLbl" data-i18n="localImport.button">+ Thêm file / thư mục</span>
+          </button>
+          <div id="plAddLocalMenu" class="glass" role="menu" aria-hidden="true" aria-label="Thêm file / thư mục" data-i18n-aria-label="localImport.menuAria">
+            <button type="button" class="plAddMenuItem" data-local-import="files" role="menuitem">
+              <span class="plAddMenuIco" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5.5 3.5h6l3.5 3.5v9a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1v-11.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M11.5 3.5V7H15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 10v4M8 12h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              <span class="plAddMenuTxt" data-i18n="localImport.addFiles">Thêm file nhạc…</span>
+            </button>
+            <button type="button" class="plAddMenuItem" data-local-import="folder" role="menuitem">
+              <span class="plAddMenuIco" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3l1.6 1.8h6.4A1.5 1.5 0 0 1 17 7.3v7.2A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="plAddMenuTxt" data-i18n="localImport.addFolder">Thêm thư mục nhạc…</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
     <div id="plDlSummary" class="plDlSummary" role="status" aria-live="polite" aria-hidden="true"></div>
@@ -3699,6 +3761,22 @@
       'playlist.clearAllTitle': 'Xóa hết bài trong playlist',
       'playlist.playing': 'Đang phát',
       'playlist.jumpTitle': 'Cuộn tới bài đang phát',
+      'localImport.button': '+ Thêm file / thư mục',
+      'localImport.buttonTitle': 'Thêm file hoặc thư mục nhạc từ máy',
+      'localImport.menuAria': 'Thêm file hoặc thư mục',
+      'localImport.addFiles': 'Thêm file nhạc…',
+      'localImport.addFolder': 'Thêm thư mục nhạc…',
+      'localImport.filesPrompt': 'Chọn file nhạc',
+      'localImport.folderPrompt': 'Chọn thư mục nhạc',
+      'localImport.added': 'Đã thêm {n} bài vào {name}',
+      'localImport.added.one': 'Đã thêm {n} bài vào {name}',
+      'localImport.noAudio': 'Không tìm thấy file nhạc trong thư mục đã chọn',
+      'localImport.noFiles': 'Không tìm thấy file nhạc nào được chọn',
+      'localImport.error': 'Không thể mở cửa sổ chọn file: {err}',
+      'localImport.addFail': 'Không thể thêm file vào playlist',
+      'localImport.addError': 'Lỗi khi thêm file vào playlist: {err}',
+      'localImport.noPlaylist': 'Không tìm thấy playlist để thêm vào',
+      'localImport.already': 'Các bài này đã có trong {name}',
       'playlist.count': '{n} bài',
       'playlist.count.one': '{n} bài',
       'playlist.foot': '{shown} / {total} bài',
@@ -4189,6 +4267,22 @@
       'playlist.clearAllTitle': 'Delete all tracks in the playlist',
       'playlist.playing': 'Now playing',
       'playlist.jumpTitle': 'Scroll to the playing track',
+      'localImport.button': '+ Add files / folder',
+      'localImport.buttonTitle': 'Add audio files or a folder from your computer',
+      'localImport.menuAria': 'Add files or folder',
+      'localImport.addFiles': 'Add audio files…',
+      'localImport.addFolder': 'Add music folder…',
+      'localImport.filesPrompt': 'Choose audio files',
+      'localImport.folderPrompt': 'Choose music folder',
+      'localImport.added': 'Added {n} tracks to {name}',
+      'localImport.added.one': 'Added {n} track to {name}',
+      'localImport.noAudio': 'No audio files found in the selected folder',
+      'localImport.noFiles': 'No audio files selected',
+      'localImport.error': 'Could not open the file picker: {err}',
+      'localImport.addFail': 'Could not add files to the playlist',
+      'localImport.addError': 'Error adding files to the playlist: {err}',
+      'localImport.noPlaylist': 'No playlist found to add to',
+      'localImport.already': 'These tracks are already in {name}',
       'playlist.count': '{n} tracks',
       'playlist.count.one': '{n} track',
       'playlist.foot': '{shown} / {total} tracks',
@@ -8568,6 +8662,412 @@
     deletePlaylistByGuid,
   };
 
+  // ======================= NB-100: local file/folder import picker =======================
+  const AMV_LOCAL_WALK_PY = "#!/usr/bin/env python3\n\"\"\"NB-100: local audio picker/folder walker helper for the \"+ Add files / folder\" button.\n\nUsage:\n  amv_local_walk.py walk <folder> [out.json]\n  amv_local_walk.py pick-files <out.json> [prompt]\n  amv_local_walk.py pick-folder <out.json> [prompt]\n\nThe dialog commands use macOS osascript and write the result as UTF-8 JSON\n({ \"ok\": true, \"paths\": [...] } / { \"ok\": true, \"cancelled\": true, \"paths\": [] })\nso the WebView never relies on shell.spawn stdout.\n\"\"\"\nimport json\nimport os\nimport re\nimport subprocess\nimport sys\n\nAUDIO_EXTS = {\n    '.flac', '.wav', '.wave', '.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus',\n    '.aif', '.aiff', '.aifc', '.alac', '.wma', '.ape', '.wv', '.shn',\n    '.dsf', '.dff', '.dsd', '.iso',\n}\n\n\nclass Cancelled(Exception):\n    pass\n\n\ndef natural_key(text):\n    parts = re.split(r'(\\d+)', str(text).casefold())\n    return tuple((1, int(p)) if p.isdigit() else (0, p) for p in parts)\n\n\ndef collect_audio_files(root):\n    root = os.path.abspath(os.path.expanduser(str(root)))\n    found = []\n    for dirpath, dirnames, filenames in os.walk(root):\n        dirnames[:] = sorted(\n            [d for d in dirnames if not d.startswith('.')],\n            key=natural_key,\n        )\n        for name in filenames:\n            if name.startswith('.') or name.startswith('._'):\n                continue\n            ext = os.path.splitext(name)[1].lower()\n            if ext not in AUDIO_EXTS:\n                continue\n            full = os.path.join(dirpath, name)\n            rel = os.path.relpath(full, root).replace(os.sep, '/')\n            found.append((rel, full))\n    found.sort(key=lambda pair: natural_key(pair[0]))\n    return [full for _, full in found]\n\n\ndef write_json(path, obj):\n    path = str(path)\n    parent = os.path.dirname(os.path.abspath(path))\n    if parent:\n        os.makedirs(parent, exist_ok=True)\n    tmp = path + '.tmp'\n    with open(tmp, 'w', encoding='utf-8') as fp:\n        json.dump(obj, fp, ensure_ascii=False)\n    os.replace(tmp, path)\n\n\ndef _as_quote(text):\n    s = str(text or '').replace('\\r', ' ').replace('\\n', ' ')\n    s = s.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n    return '\"' + s + '\"'\n\n\ndef _osascript(script):\n    proc = subprocess.run(\n        ['/usr/bin/osascript', '-e', script],\n        stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE,\n        encoding='utf-8',\n        errors='replace',\n    )\n    if proc.returncode != 0:\n        err = (proc.stderr or proc.stdout or '').strip()\n        if proc.returncode == 128 or '-128' in err or 'User cancel' in err or 'User Cancel' in err:\n            raise Cancelled()\n        raise RuntimeError(err or ('osascript exited ' + str(proc.returncode)))\n    return proc.stdout or ''\n\n\ndef choose_files(prompt):\n    script = '\\n'.join([\n        'set fs to choose file with prompt ' + _as_quote(prompt) + ' with multiple selections allowed',\n        'set outText to \"\"',\n        'if class of fs is list then',\n        '  repeat with f in fs',\n        '    set outText to outText & (POSIX path of f) & linefeed',\n        '  end repeat',\n        'else',\n        '  set outText to (POSIX path of fs) & linefeed',\n        'end if',\n        'return outText',\n    ])\n    out = _osascript(script)\n    paths = []\n    seen = set()\n    for line in out.splitlines():\n        p = line.strip()\n        if not p or p in seen:\n            continue\n        seen.add(p)\n        paths.append(p)\n    return paths\n\n\ndef choose_folder(prompt):\n    script = 'set d to choose folder with prompt ' + _as_quote(prompt) + '\\nreturn POSIX path of d'\n    out = _osascript(script)\n    folder = out.strip()\n    if not folder:\n        raise RuntimeError('No folder selected')\n    return folder\n\n\ndef run_pick(mode, out_path, prompt):\n    try:\n        if mode == 'files':\n            paths = choose_files(prompt)\n            write_json(out_path, {'ok': True, 'paths': paths})\n        else:\n            folder = choose_folder(prompt)\n            paths = collect_audio_files(folder)\n            write_json(out_path, {'ok': True, 'paths': paths})\n    except Cancelled:\n        write_json(out_path, {'ok': True, 'cancelled': True, 'paths': []})\n    except Exception as exc:\n        write_json(out_path, {'ok': False, 'error': str(exc)})\n        return 1\n    return 0\n\n\ndef main(argv):\n    if len(argv) < 2:\n        sys.stderr.write('usage: amv_local_walk.py walk <folder> | pick-files <out.json> <prompt> | pick-folder <out.json> <prompt>\\n')\n        return 2\n    cmd = argv[1]\n    if cmd == 'walk':\n        if len(argv) < 3:\n            sys.stderr.write('walk requires a folder\\n')\n            return 2\n        try:\n            paths = collect_audio_files(argv[2])\n        except Exception as exc:\n            sys.stdout.write(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))\n            return 2\n        if len(argv) >= 4:\n            write_json(argv[3], {'ok': True, 'paths': paths})\n        else:\n            sys.stdout.write(json.dumps({'ok': True, 'paths': paths}, ensure_ascii=False))\n        return 0\n    if cmd in ('pick-files', 'pick-folder'):\n        if len(argv) < 3:\n            sys.stderr.write(cmd + ' requires an output path\\n')\n            return 2\n        out_path = argv[2]\n        prompt = argv[3] if len(argv) >= 4 else ('Choose music folder' if cmd == 'pick-folder' else 'Choose audio files')\n        return run_pick('folder' if cmd == 'pick-folder' else 'files', out_path, prompt)\n    sys.stderr.write('unknown command: ' + cmd + '\\n')\n    return 2\n\n\nif __name__ == '__main__':\n    sys.exit(main(sys.argv))\n";
+  const AMV_LOCAL_WIN_PS1 = String.raw`param(
+  [string]$Mode = 'files',
+  [string]$OutPath = '',
+  [string]$Prompt = ''
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$audioExt = @('.flac','.wav','.wave','.mp3','.m4a','.aac','.ogg','.oga','.opus','.aif','.aiff','.aifc','.alac','.wma','.ape','.wv','.shn','.dsf','.dff','.dsd','.iso')
+function Write-Result($obj) {
+  $pathsJson = '[' + ((@($obj.paths) | Where-Object { $_ -ne $null } | ForEach-Object { ConvertTo-Json -InputObject ([string]$_) -Compress }) -join ',') + ']'
+  if ($obj.ContainsKey('error')) {
+    $json = '{"ok":false,"error":' + (ConvertTo-Json -InputObject ([string]$obj.error) -Compress) + '}'
+  } elseif ($obj.cancelled) {
+    $json = '{"ok":true,"cancelled":true,"paths":[]}'
+  } else {
+    $json = '{"ok":true,"paths":' + $pathsJson + '}'
+  }
+  $dir = Split-Path -Parent $OutPath
+  if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  [System.IO.File]::WriteAllText($OutPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+function Get-NaturalKey([string]$text) {
+  $s = $text.ToLowerInvariant()
+  return [regex]::Replace($s, '\d+', { param($m) $m.Value.PadLeft(16, '0') })
+}
+function Test-SkipDir([System.IO.DirectoryInfo]$d) {
+  if ($d.Name.StartsWith('.')) { return $true }
+  if (($d.Attributes -band [System.IO.FileAttributes]::Hidden) -ne 0) { return $true }
+  if (($d.Attributes -band [System.IO.FileAttributes]::System) -ne 0) { return $true }
+  return $false
+}
+function Collect-Audio([string]$root) {
+  $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd([char[]]@('\','/'))
+  $out = New-Object System.Collections.ArrayList
+  $stack = New-Object System.Collections.Stack
+  $stack.Push($rootFull)
+  while ($stack.Count -gt 0) {
+    $dir = [string]$stack.Pop()
+    try { $di = New-Object System.IO.DirectoryInfo($dir) } catch { continue }
+    foreach ($sub in $di.GetDirectories()) {
+      if (Test-SkipDir $sub) { continue }
+      $stack.Push($sub.FullName)
+    }
+    foreach ($f in $di.GetFiles()) {
+      if ($f.Name.StartsWith('.') -or $f.Name.StartsWith('._')) { continue }
+      if (($f.Attributes -band [System.IO.FileAttributes]::Hidden) -ne 0) { continue }
+      if ($audioExt -notcontains $f.Extension.ToLowerInvariant()) { continue }
+      $rel = $f.FullName.Substring($rootFull.Length).TrimStart([char[]]@('\','/'))
+      [void]$out.Add([pscustomobject]@{ key = (Get-NaturalKey $rel); full = $f.FullName })
+    }
+  }
+  return @($out | Sort-Object key | ForEach-Object { $_.full })
+}
+try {
+  if ($Mode -eq 'folder') {
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = $Prompt
+    $dlg.ShowNewFolderButton = $true
+    $res = $dlg.ShowDialog()
+    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { Write-Result @{ ok = $true; cancelled = $true; paths = @() }; exit 0 }
+    $files = @(Collect-Audio $dlg.SelectedPath)
+    Write-Result @{ ok = $true; paths = $files }
+  } else {
+    $dlg = New-Object System.Windows.Forms.OpenFileDialog
+    $dlg.Title = $Prompt
+    $dlg.Multiselect = $true
+    $dlg.CheckFileExists = $true
+    $dlg.Filter = 'Audio files|*.flac;*.wav;*.wave;*.mp3;*.m4a;*.aac;*.ogg;*.oga;*.opus;*.aif;*.aiff;*.aifc;*.alac;*.wma;*.ape;*.wv;*.shn;*.dsf;*.dff;*.dsd;*.iso|All files|*.*'
+    $res = $dlg.ShowDialog()
+    if ($res -ne [System.Windows.Forms.DialogResult]::OK) { Write-Result @{ ok = $true; cancelled = $true; paths = @() }; exit 0 }
+    $files = @($dlg.FileNames)
+    Write-Result @{ ok = $true; paths = $files }
+  }
+} catch {
+  $err = $_.Exception.Message
+  try { Write-Result @{ ok = $false; error = $err } } catch {}
+  exit 1
+}`;
+  const plLocalBtn = document.getElementById('plAddLocalBtn');
+  const plLocalMenu = document.getElementById('plAddLocalMenu');
+  const plLocalWrap = document.getElementById('plAddLocalWrap');
+  let plLocalOpen = false;
+  let plLocalBusy = false;
+
+  function plLocalIsWin() {
+    try { if (typeof amvIsWindowsPlatform === 'function') return !!amvIsWindowsPlatform(); } catch (e) {}
+    try {
+      const pf = String(navigator.platform || '') + ' ' + String(navigator.userAgent || '');
+      if (/Win/i.test(pf)) return true;
+      const cls = (document.documentElement && document.documentElement.className) || '';
+      return /(^|\s)platform-windows(\s|$)/.test(cls);
+    } catch (e) { return false; }
+  }
+  function plLocalJoin(base, name) {
+    try {
+      if (typeof amvJoinPath === 'function') return amvJoinPath(base, name);
+    } catch (e) {}
+    const sep = plLocalIsWin() ? '\\' : '/';
+    return String(base || '').replace(/[/\\]+$/, '') + sep + String(name || '');
+  }
+  async function plLocalStatusRoot() {
+    try {
+      if (typeof amvWinResolveTempStatusRoot === 'function') {
+        const r = await amvWinResolveTempStatusRoot();
+        if (r) return r;
+      }
+    } catch (e) {}
+    try { if (typeof amvDcStatusRoot === 'function') return amvDcStatusRoot(); } catch (e) {}
+    return plLocalIsWin() ? '%TEMP%\\amv-downcode-status' : '/tmp/amv-downcode-status';
+  }
+  function plLocalFold(s) {
+    let t = String(s == null ? '' : s).trim().toLowerCase();
+    try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    return t.replace(/đ/g, 'd');
+  }
+  const PL_LOCAL_INTERNAL_NAMES = [
+    'archive.org', 'danh sach archive.org', 'downcode — dang phat', 'downcode - dang phat',
+    'danh sach downcode', 'now playing', 'yeu thich', 'favorites', 'tat ca',
+  ];
+  function plLocalIsInternalName(name) {
+    const n = plLocalFold(name);
+    if (!n) return true;
+    return PL_LOCAL_INTERNAL_NAMES.indexOf(n) >= 0;
+  }
+  function plLocalNormKey(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^file:\/\//i.test(s)) {
+      try { s = decodeURIComponent(s.replace(/^file:\/\//i, '')); } catch (e) { s = s.replace(/^file:\/\//i, ''); }
+    }
+    try { if (typeof bufNormPath === 'function') s = bufNormPath(s); } catch (e) {}
+    s = s.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (plLocalIsWin()) s = s.toLowerCase();
+    return s.replace(/^\/private\/tmp\//, '/tmp/');
+  }
+  function plLocalNormalizePaths(raw) {
+    const out = [];
+    const seen = new Set();
+    const arr = Array.isArray(raw) ? raw : (typeof raw === 'string' ? [raw] : []);
+    for (const item of arr) {
+      if (typeof item !== 'string') continue;
+      let p = item.replace(/\r?\n$/, '').trim();
+      if (!p) continue;
+      if (/^file:\/\//i.test(p)) {
+        try { p = decodeURIComponent(p.replace(/^file:\/\//i, '')); } catch (e) { p = p.replace(/^file:\/\//i, ''); }
+      }
+      if (p.indexOf('\0') >= 0) continue;
+      const key = plLocalNormKey(p);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+    return out;
+  }
+  async function plLocalTargetPlaylist() {
+    try {
+      if (typeof favMode === 'undefined' || !favMode) {
+        if (typeof pl !== 'undefined' && pl && !pl.allMode && pl.guid && !plLocalIsInternalName(pl.name)) {
+          return { guid: String(pl.guid), name: String(pl.name || 'Playlist') };
+        }
+      }
+    } catch (e) {}
+    let lists = [];
+    let allOk = false;
+    try {
+      const all = await call('playlist.getAll');
+      if (all && Array.isArray(all.playlists)) { lists = all.playlists; allOk = true; }
+    } catch (e) {}
+    if (!allOk) {
+      try { if (typeof pl !== 'undefined' && pl && Array.isArray(pl.lists)) lists = pl.lists; } catch (e) {}
+    }
+    const usable = lists.filter((x) => x && x.guid);
+    const def = usable.find((x) => String(x.name || '').trim().toLowerCase() === 'default playlist');
+    if (def) return { guid: String(def.guid), name: String(def.name || 'Default Playlist') };
+    const first = usable.find((x) => !plLocalIsInternalName(x.name) && !x.isLocked && !x.isAutoplaylist);
+    if (first) return { guid: String(first.guid), name: String(first.name || 'Playlist') };
+    try {
+      const res = await callResult('playlist.create', { name: 'Default Playlist' });
+      if (res && res.ok) {
+        let guid = typeof plExtractGuid === 'function' ? plExtractGuid(res.data) : ((res.data && res.data.guid) || '');
+        if (!guid && typeof plFindCreatedGuid === 'function') guid = await plFindCreatedGuid('Default Playlist', '');
+        if (guid) return { guid: String(guid), name: 'Default Playlist' };
+      }
+    } catch (e) {}
+    return null;
+  }
+  async function plLocalExistingKeys(guid) {
+    const set = new Set();
+    let start = 0;
+    for (let guard = 0; guard < 200; guard++) {
+      const r = await call('playlist.getTracks', {
+        playlistGuid: guid, start, count: 500,
+        fields: ['path', 'absolutePath', 'subsong'],
+      });
+      if (!r || !Array.isArray(r.tracks) || !r.tracks.length) break;
+      for (const t of r.tracks) {
+        if (!t) continue;
+        if (t.path) { const k = plLocalNormKey(t.path); if (k) set.add(k); }
+        if (t.absolutePath) { const k = plLocalNormKey(t.absolutePath); if (k) set.add(k); }
+      }
+      start += r.tracks.length;
+      if (r.tracks.length < 500 || (typeof r.total === 'number' && start >= r.total)) break;
+    }
+    return set;
+  }
+  async function plLocalImportPaths(rawPaths) {
+    const paths = plLocalNormalizePaths(rawPaths);
+    if (!paths.length) return;
+    const target = await plLocalTargetPlaylist();
+    if (!target || !target.guid) {
+      showToast(T('localImport.noPlaylist'), { err: true, ms: 3200 });
+      return;
+    }
+    const seen = await plLocalExistingKeys(target.guid);
+    const fresh = [];
+    for (const p of paths) {
+      const key = plLocalNormKey(p);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      fresh.push(p);
+    }
+    if (!fresh.length) {
+      showToast(T('localImport.already', { name: target.name }), { ms: 2600 });
+      return;
+    }
+    let added = 0;
+    let errored = false;
+    const CHUNK = 500;
+    for (let i = 0; i < fresh.length; i += CHUNK) {
+      const chunk = fresh.slice(i, i + CHUNK);
+      const res = await callResult('playlist.addPaths', { playlistGuid: target.guid, paths: chunk });
+      if (!res || !res.ok) {
+        showToast(T('localImport.addError', { err: String((res && res.error) || '') }), { err: true, ms: 3600 });
+        errored = true;
+        break;
+      }
+      const d = res.data;
+      added += d && typeof d.addedCount === 'number' ? d.addedCount : chunk.length;
+    }
+    if (!errored) {
+      if (added > 0) showToast(T('localImport.added', { n: added, name: target.name }), { ms: 2600 });
+      else showToast(T('localImport.already', { name: target.name }), { ms: 2600 });
+    }
+    try { if (typeof refreshPlaylistList === 'function') await refreshPlaylistList(); } catch (e) {}
+    try { if (window.__amvShell && typeof window.__amvShell.refreshPlaylists === 'function') window.__amvShell.refreshPlaylists(); } catch (e) {}
+    try {
+      const inFav = (typeof favMode !== 'undefined' && favMode);
+      if (!inFav && typeof loadPlaylistRows === 'function') await loadPlaylistRows();
+    } catch (e) {}
+    try {
+      if (window.__amvLibraryBrowse) {
+        if (typeof window.__amvLibraryBrowse.markDirty === 'function') window.__amvLibraryBrowse.markDirty();
+        if (typeof window.__amvLibraryBrowse.refresh === 'function') window.__amvLibraryBrowse.refresh();
+      }
+    } catch (e) {}
+  }
+  async function plLocalReadResult(outPath) {
+    let text = '';
+    try { if (typeof amvReadFileText === 'function') text = await amvReadFileText(outPath); } catch (e) { text = ''; }
+    if (!text) return null;
+    try {
+      const obj = JSON.parse(text);
+      if (obj && typeof obj === 'object') return obj;
+    } catch (e) {}
+    return null;
+  }
+  async function plLocalPollResult(outPath, sr, timeoutMs) {
+    const first = await plLocalReadResult(outPath);
+    if (first) return first;
+    if (!sr || !sr.ok) return null;
+    const d = sr.data;
+    const rawExit = d && d.exitCode;
+    const exitCode = typeof rawExit === 'number' ? rawExit : parseInt(String(rawExit), 10);
+    if (Number.isFinite(exitCode) && exitCode !== 0) return null;
+    const deadline = Date.now() + (typeof timeoutMs === 'number' ? timeoutMs : 125000);
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 150));
+      const r = await plLocalReadResult(outPath);
+      if (r) return r;
+    }
+    return null;
+  }
+  async function plLocalRunDialog(mode) {
+    if (plLocalBusy) return;
+    plLocalBusy = true;
+    if (plLocalBtn) { plLocalBtn.classList.add('busy'); plLocalBtn.disabled = true; }
+    try {
+      const win = plLocalIsWin();
+      const root = await plLocalStatusRoot();
+      const outPath = plLocalJoin(root, 'amv-local-pick.json');
+      const prompt = T(mode === 'folder' ? 'localImport.folderPrompt' : 'localImport.filesPrompt');
+      try { await call('file.mkdir', { path: root }); } catch (e) {}
+      try { await call('file.delete', { path: outPath }); } catch (e) {}
+      try { await call('file.write', { path: outPath, content: '' }); } catch (e) {}
+      let spawnParams;
+      if (win) {
+        const scriptPath = plLocalJoin(root, 'amv-local-pick.ps1');
+        await call('file.write', { path: scriptPath, content: AMV_LOCAL_WIN_PS1 });
+        spawnParams = {
+          executable: 'powershell.exe',
+          args: ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath, '-Mode', mode, '-OutPath', outPath, '-Prompt', prompt],
+          waitForExitMs: 120000,
+        };
+      } else {
+        const scriptPath = plLocalJoin(root, 'amv-local-walk.py');
+        await call('file.write', { path: scriptPath, content: AMV_LOCAL_WALK_PY });
+        spawnParams = {
+          executable: '/usr/bin/python3',
+          args: [scriptPath, mode === 'folder' ? 'pick-folder' : 'pick-files', outPath, prompt],
+          waitForExitMs: 120000,
+        };
+      }
+      const sr = await callResult('shell.spawn', spawnParams);
+      const result = await plLocalPollResult(outPath, sr, 125000);
+      if (!result) {
+        const err = String((sr && sr.error) || '');
+        showToast(T('localImport.error', { err: err }), { err: true, ms: 4200 });
+        return;
+      }
+      if (result.cancelled) return;
+      if (result.ok === false || result.error) {
+        showToast(T('localImport.error', { err: String(result.error || (sr && sr.error) || '') }), { err: true, ms: 4200 });
+        return;
+      }
+      const paths = plLocalNormalizePaths(result.paths);
+      if (!paths.length) {
+        showToast(T(mode === 'folder' ? 'localImport.noAudio' : 'localImport.noFiles'), { ms: 3200 });
+        return;
+      }
+      await plLocalImportPaths(paths);
+    } catch (e) {
+      console.error(e);
+      showToast(T('localImport.addFail'), { err: true, ms: 3600 });
+    } finally {
+      plLocalBusy = false;
+      if (plLocalBtn) { plLocalBtn.classList.remove('busy'); plLocalBtn.disabled = false; }
+    }
+  }
+  function plLocalCloseMenu(focusBtn) {
+    if (!plLocalOpen) return;
+    plLocalOpen = false;
+    if (plLocalMenu) {
+      plLocalMenu.classList.remove('open');
+      plLocalMenu.setAttribute('aria-hidden', 'true');
+    }
+    if (plLocalBtn) {
+      plLocalBtn.setAttribute('aria-expanded', 'false');
+      if (focusBtn) { try { plLocalBtn.focus(); } catch (e) {} }
+    }
+  }
+  function plLocalOpenMenu() {
+    if (plLocalOpen || !plLocalMenu) return;
+    plLocalOpen = true;
+    plLocalMenu.classList.add('open');
+    plLocalMenu.setAttribute('aria-hidden', 'false');
+    if (plLocalBtn) plLocalBtn.setAttribute('aria-expanded', 'true');
+  }
+  if (plLocalBtn && plLocalMenu && plLocalWrap) {
+    plLocalBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (plLocalBusy) return;
+      if (plLocalOpen) plLocalCloseMenu();
+      else plLocalOpenMenu();
+    });
+    plLocalMenu.addEventListener('click', (ev) => { ev.stopPropagation(); });
+    for (const item of plLocalMenu.querySelectorAll('[data-local-import]')) {
+      item.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (plLocalBusy) return;
+        const mode = item.getAttribute('data-local-import') === 'folder' ? 'folder' : 'files';
+        plLocalCloseMenu();
+        plLocalRunDialog(mode).catch((e) => {
+          console.error(e);
+          showToast(T('localImport.addFail'), { err: true, ms: 3600 });
+        });
+      });
+    }
+    document.addEventListener('pointerdown', (ev) => {
+      if (!plLocalOpen) return;
+      if (plLocalWrap.contains(ev.target) || plLocalBtn.contains(ev.target)) return;
+      plLocalCloseMenu();
+    }, true);
+    document.addEventListener('click', (ev) => {
+      if (!plLocalOpen) return;
+      if (plLocalWrap.contains(ev.target)) return;
+      plLocalCloseMenu();
+    }, true);
+    document.addEventListener('keydown', (ev) => {
+      if (!plLocalOpen) return;
+      if (ev.key === 'Escape' || ev.key === 'Esc') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        plLocalCloseMenu(true);
+      }
+    }, true);
+  }
+  window.__amvLocalImport = {
+    importPaths: plLocalImportPaths,
+    runDialog: plLocalRunDialog,
+    normalizePaths: plLocalNormalizePaths,
+    resolveTarget: plLocalTargetPlaylist,
+  };
   // ======================= Player card controls + volume =======================
   const btnShuffle = $('btnShuffle'), btnPrev = $('btnPrev'), btnPlay = $('btnPlay'), btnNext = $('btnNext'), btnRepeat = $('btnRepeat');
   const icoPlay = $('icoPlay'), icoPause = $('icoPause');
