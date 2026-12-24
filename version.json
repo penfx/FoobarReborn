@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.9",
-  "sha256": "dfb36f02b08accb0de3c4a0f5c7761007f6fb77c1e1c1dc468a1a4ad2f8fd171",
+  "version": "2026.12.24.10",
+  "sha256": "195eca3ae0df6468cd4d0965dbbef7ada29aa03a77caba40acacd4b832eff9eb",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Tải album online vào playlist: 10 bài song song, hiện trạng thái tải trong playlist, Create tạo playlist và tải luôn"
+  "notes": "Thư viện: Albums & Artists thật từ nhạc đã tải và playlist, tự cập nhật khi kéo nhạc vào hoặc tải xong"
 }
