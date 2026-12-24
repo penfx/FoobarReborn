@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.17",
-  "sha256": "8437bdcf0b915f5b599d0aa420fe0c6be44a6935fc5b54f0108c79c30d5342b6",
+  "version": "2026.12.24.18",
+  "sha256": "668d7d3fc5de5b8ada64d4298d3fb1fdc15797beca3ee26beab7f903019f27d1",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode: dọn UI sau khi giải nén ZIP có mật khẩu — ẩn thông báo mật khẩu, bỏ khoảng trống và thanh link lặp"
+  "notes": "Thư viện Albums/Artists: gom album theo tên album (bài feat không bị tách lẻ), chi tiết album/nghệ sĩ lên đầu có đổ bóng kính, bấm playlist ở sidebar đóng màn hình Albums/Artists"
 }
