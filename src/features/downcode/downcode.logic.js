@@ -1496,8 +1496,11 @@ def _gd_zip_open_entry(zf, info, pwd_bytes):
     except TypeError:
         return zf.open(info, 'r')
 
-def _gd_zip_extract_entries(zf, entries, extract_dir, abort_path, pwd_bytes):
-    for info, parts in entries:
+def _gd_zip_extract_entries(zf, entries, extract_dir, abort_path, pwd_bytes, status_path=None):
+    total_m = len(entries)
+    if status_path:
+        _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': max(1, total_m)})
+    for idx, (info, parts) in enumerate(entries):
         if _gd_check_abort(abort_path):
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
         dest = _gd_zip_dest(extract_dir, parts)
@@ -1513,6 +1516,8 @@ def _gd_zip_extract_entries(zf, entries, extract_dir, abort_path, pwd_bytes):
                 if not buf:
                     break
                 out.write(buf)
+        if status_path and (idx == 0 or idx == total_m - 1 or idx % 4 == 0):
+            _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': idx + 1, 'total': max(1, total_m)})
     return {'ok': True}
 
 def _gd_zip_prune_extracted(extract_dir):
@@ -1540,7 +1545,7 @@ def _gd_zip_prune_extracted(extract_dir):
             except Exception:
                 pass
 
-def _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries, fname):
+def _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries, fname, status_path=None):
     if not password:
         return {'ok': False, 'needPassword': True, 'encrypted': True, 'fileName': fname}
     try:
@@ -1551,7 +1556,7 @@ def _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries
         try:
             with _pyzipper.AESZipFile(archive_path, 'r') as azf:
                 try:
-                    r = _gd_zip_extract_entries(azf, entries, extract_dir, abort_path, password.encode('utf-8'))
+                    r = _gd_zip_extract_entries(azf, entries, extract_dir, abort_path, password.encode('utf-8'), status_path)
                 except Exception as e:
                     if _gd_zip_bad_password(e):
                         shutil.rmtree(extract_dir, ignore_errors=True)
@@ -1606,7 +1611,7 @@ def _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries
         pass
     return {'ok': True}
 
-def _gd_extract_zip(archive_path, extract_dir, abort_path, password=None):
+def _gd_extract_zip(archive_path, extract_dir, abort_path, password=None, status_path=None):
     os.makedirs(extract_dir, exist_ok=True)
     fname = os.path.basename(archive_path or '')
     try:
@@ -1629,10 +1634,10 @@ def _gd_extract_zip(archive_path, extract_dir, abort_path, password=None):
             if encrypted and not password:
                 return {'ok': False, 'needPassword': True, 'encrypted': True, 'fileName': fname}
             if aes:
-                return _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries, fname)
+                return _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries, fname, status_path)
             pwd_bytes = password.encode('utf-8') if password else None
             try:
-                r = _gd_zip_extract_entries(zf, entries, extract_dir, abort_path, pwd_bytes)
+                r = _gd_zip_extract_entries(zf, entries, extract_dir, abort_path, pwd_bytes, status_path)
                 if not r.get('ok'):
                     return r
                 return {'ok': True}
@@ -1667,7 +1672,11 @@ def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
     except Exception:
         return _gd_err('extract', 'Không mở được file nén')
     try:
-        for m in tf:
+        members = [m for m in tf.getmembers() if m.isfile()]
+        total_m = len(members)
+        if status_path:
+            _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': max(1, total_m)})
+        for idx, m in enumerate(members):
             if _gd_check_abort(abort_path):
                 return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
             name = str(m.name or '').replace('\\', '/')
@@ -1675,11 +1684,6 @@ def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
             if not parts:
                 continue
             dest = os.path.join(extract_dir, *parts)
-            if m.isdir():
-                os.makedirs(dest, exist_ok=True)
-                continue
-            if not m.isfile():
-                continue
             os.makedirs(os.path.dirname(dest) or extract_dir, exist_ok=True)
             src = tf.extractfile(m)
             if not src:
@@ -1692,6 +1696,8 @@ def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
                     if not buf:
                         break
                     w.write(buf)
+            if status_path and (idx == 0 or idx == total_m - 1 or idx % 4 == 0):
+                _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': idx + 1, 'total': max(1, total_m)})
         return {'ok': True}
     except Exception:
         return _gd_err('extract', 'Giải nén file thất bại')
@@ -1745,18 +1751,16 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         expected = int(archive_size or 0)
     except Exception:
         expected = 0
-    _status(status_path, {'state': 'running', 'phase': 'download', 'got': 0, 'total': expected})
+    _status_job(status_path, {'state': 'running', 'phase': 'download', 'stage': 'connecting', 'got': 0, 'total': expected})
     part = archive_path + '.part'
-    reader = None
-    out_f = None
     try:
         if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid) or not archive_path or not extract_dir:
             raise ValueError('invalid')
         if os.path.isfile(marker):
-            _status(status_path, {'state': 'done', 'size': 0})
+            _status_job(status_path, {'state': 'done', 'size': 0})
             return {'ok': True, 'cached': True}
         if _gd_check_abort(abort_path):
-            _status(status_path, {'state': 'cancelled'})
+            _status_job(status_path, {'state': 'cancelled'})
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
         os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
         need_dl = True
@@ -1765,50 +1769,27 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
             if expected <= 0 or sz0 == expected:
                 need_dl = False
         if need_dl:
+            dl = _gd_download_to_part(fid, rk, part, expected, status_path, abort_path)
+            if not dl.get('ok'):
+                _status_job(status_path, {'state': 'error', 'code': dl.get('code', 'network'), 'error': dl.get('error', 'Tải file thất bại')})
+                try:
+                    if os.path.exists(part):
+                        os.remove(part)
+                except Exception:
+                    pass
+                return dl
+            if dl.get('size') and int(dl.get('size') or 0) > 0 and expected <= 0:
+                expected = int(dl.get('size') or 0)
             try:
-                if os.path.exists(part):
-                    os.remove(part)
+                os.replace(part, archive_path)
             except Exception:
-                pass
-            reader, err = _gd_open(fid, rk, timeout=45)
-            if err:
-                _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+                err = _gd_err('io', 'Không lưu được file nén')
+                _status_job(status_path, {'state': 'error', 'code': 'io', 'error': err['error']})
                 return err
-            cl = reader.headers.get('Content-Length')
-            if cl and str(cl).isdigit() and int(cl) > 0:
-                expected = int(cl)
-            out_f = open(part, 'wb')
-            got = 0
-            last_report = 0.0
-            while True:
-                if _gd_check_abort(abort_path):
-                    raise InterruptedError('cancelled')
-                chunk = reader.read(262144)
-                if not chunk:
-                    break
-                out_f.write(chunk)
-                got += len(chunk)
-                now = time.time()
-                if now - last_report >= 0.35:
-                    last_report = now
-                    _status(status_path, {'state': 'running', 'phase': 'download', 'got': got, 'total': expected or got})
-            out_f.close()
-            out_f = None
-            reader.close()
-            reader = None
-            if got <= 0:
-                raise RuntimeError('empty')
-            if expected > 0 and got != expected:
-                err = _gd_err('size', 'File nén tải về không đủ dung lượng')
-                _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
-                try: os.remove(part)
-                except Exception: pass
-                return err
-            os.replace(part, archive_path)
         if _gd_check_abort(abort_path):
-            _status(status_path, {'state': 'cancelled'})
+            _status_job(status_path, {'state': 'cancelled'})
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
-        _status(status_path, {'state': 'running', 'phase': 'extract', 'got': 0, 'total': 1})
+        _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'inspecting', 'got': 0, 'total': 1})
         if os.path.isdir(extract_dir):
             try:
                 shutil.rmtree(extract_dir)
@@ -1818,55 +1799,49 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         if ext in ('tar', 'tar.gz'):
             r = _gd_extract_tar(archive_path, extract_dir, abort_path, status_path)
         elif ext == 'zip':
-            r = _gd_extract_zip(archive_path, extract_dir, abort_path, password)
+            r = _gd_extract_zip(archive_path, extract_dir, abort_path, password, status_path)
         elif ext in ('rar', '7z'):
+            if status_path:
+                _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': 1})
             r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
         else:
             r = _gd_err('unsupported', 'Định dạng file nén chưa được hỗ trợ')
         if not r.get('ok'):
             if r.get('code') == 'cancelled':
-                _status(status_path, {'state': 'cancelled'})
+                _status_job(status_path, {'state': 'cancelled'})
             elif r.get('needPassword'):
                 st = {'state': 'needs_password', 'ok': False, 'needPassword': True, 'encrypted': True,
                       'fileName': r.get('fileName') or os.path.basename(archive_path or '')}
                 if r.get('badPassword'):
                     st['badPassword'] = True
-                _status(status_path, st)
+                _status_job(status_path, st)
             else:
-                _status(status_path, {'state': 'error', 'code': r.get('code', 'extract'), 'error': r.get('error', 'Giải nén file thất bại')})
+                _status_job(status_path, {'state': 'error', 'code': r.get('code', 'extract'), 'error': r.get('error', 'Giải nén file thất bại')})
             return r
         with open(marker, 'w', encoding='utf-8') as w:
             w.write(str(ext or ''))
-        _status(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
+        _status_job(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
         return {'ok': True}
     except InterruptedError:
-        if reader is not None:
-            try: reader.close()
-            except Exception: pass
-        if out_f is not None:
-            try: out_f.close()
-            except Exception: pass
         try:
-            if os.path.exists(part): os.remove(part)
-        except Exception: pass
-        _status(status_path, {'state': 'cancelled'})
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        _status_job(status_path, {'state': 'cancelled'})
         return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
     except Exception as e:
-        if reader is not None:
-            try: reader.close()
-            except Exception: pass
-        if out_f is not None:
-            try: out_f.close()
-            except Exception: pass
         try:
-            if os.path.exists(part): os.remove(part)
-        except Exception: pass
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
         msg = 'Tải file nén thất bại'
         if str(e) == 'empty':
             msg = 'File nén tải về rỗng'
         elif str(e) == 'invalid':
             msg = 'Yêu cầu tải không hợp lệ'
-        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        _status_job(status_path, {'state': 'error', 'code': 'network', 'error': msg})
         return {'ok': False, 'code': 'network', 'error': msg}
 
 def _dc_url_candidate(s):
@@ -2092,6 +2067,196 @@ def _status(path, obj):
         os.replace(tmp, path)
     except Exception:
         pass
+
+def _status_job(path, obj):
+    if not path or not obj:
+        _status(path, obj)
+        return
+    data = dict(obj)
+    phase = str(data.get('phase') or '')
+    stage = str(data.get('stage') or '')
+    if not stage:
+        if phase == 'extract':
+            stage = 'extracting'
+        elif phase == 'download':
+            stage = 'downloading'
+        elif data.get('state') == 'error':
+            stage = 'error'
+        elif data.get('state') == 'done':
+            stage = 'done'
+        elif data.get('state') == 'cancelled':
+            stage = 'cancelled'
+        elif data.get('state') == 'running':
+            stage = 'connecting'
+        else:
+            stage = phase or 'connecting'
+        data['stage'] = stage
+    if 'loaded' not in data and 'got' in data:
+        data['loaded'] = data['got']
+    if 'got' not in data and 'loaded' in data:
+        data['got'] = data['loaded']
+    try:
+        got_i = int(data.get('got') or 0)
+        total_i = int(data.get('total') or 0)
+    except Exception:
+        got_i, total_i = 0, 0
+    if total_i > 0 and 'pct' not in data and stage in ('downloading', 'extracting', 'inspecting'):
+        data['pct'] = min(99, int(round(got_i * 100.0 / total_i)))
+    if data.get('state') == 'done':
+        data['done'] = True
+        data['pct'] = 100
+    if data.get('state') == 'error':
+        data['done'] = False
+    _status(path, data)
+
+_GD_READ_TIMEOUT = 40
+_GD_RESUME_MAX = 3
+
+def _gd_set_read_timeout(reader, seconds):
+    try:
+        resp = getattr(reader, '_resp', None)
+        fp = None
+        if resp is not None:
+            fp = getattr(resp, 'fp', None)
+            if fp is None:
+                raw = getattr(resp, 'raw', None)
+                if raw is not None:
+                    fp = getattr(raw, '_fp', None) or getattr(raw, 'fp', None)
+        if fp is not None and hasattr(fp, 'settimeout'):
+            fp.settimeout(seconds)
+    except Exception:
+        pass
+
+def _gd_read_chunk(reader, size, timeout=_GD_READ_TIMEOUT):
+    _gd_set_read_timeout(reader, timeout)
+    try:
+        return reader.read(size), None
+    except Exception as e:
+        return None, str(e) or 'read'
+
+def _gd_download_to_part(fid, rk, part_path, expected, status_path, abort_path):
+    got = 0
+    try:
+        if os.path.isfile(part_path):
+            got = os.path.getsize(part_path)
+            if got < 0:
+                got = 0
+    except Exception:
+        got = 0
+    total = int(expected or 0)
+    reader = None
+    out_f = None
+    resume_attempts = 0
+    last_report = 0.0
+    speed_ema = 0.0
+    t_prev = time.time()
+    try:
+        out_f = open(part_path, 'ab' if got > 0 else 'wb')
+    except Exception:
+        return _gd_err('io', 'Không ghi được file tải về')
+    try:
+        while True:
+            if _gd_check_abort(abort_path):
+                raise InterruptedError('cancelled')
+            if reader is None:
+                rh = ('bytes=%d-' % got) if got > 0 else None
+                reader, err = _gd_open(fid, rk, range_header=rh, timeout=45)
+                if err:
+                    resume_attempts += 1
+                    if got > 0 and resume_attempts <= _GD_RESUME_MAX:
+                        time.sleep(0.6)
+                        continue
+                    return err
+                resume_attempts = 0
+                if got == 0:
+                    cl = reader.headers.get('Content-Length')
+                    if cl and str(cl).isdigit():
+                        cl_i = int(cl)
+                        if cl_i > 0 and total <= 0:
+                            total = cl_i
+                    cr = str(reader.headers.get('Content-Range') or '')
+                    if cr:
+                        m = re.search(r'/(\d+)\s*$', cr)
+                        if m:
+                            total = int(m.group(1))
+            chunk, rd_err = _gd_read_chunk(reader, 262144)
+            now = time.time()
+            if rd_err is not None:
+                try:
+                    reader.close()
+                except Exception:
+                    pass
+                reader = None
+                resume_attempts += 1
+                if resume_attempts > _GD_RESUME_MAX:
+                    return _gd_err('network', 'Kết nối tải file bị gián đoạn, thử lại sau')
+                time.sleep(0.5)
+                continue
+            if not chunk:
+                if total > 0 and got < total:
+                    try:
+                        reader.close()
+                    except Exception:
+                        pass
+                    reader = None
+                    resume_attempts += 1
+                    if resume_attempts > _GD_RESUME_MAX:
+                        return _gd_err('size', 'File nén tải về không đủ dung lượng')
+                    time.sleep(0.4)
+                    continue
+                break
+            out_f.write(chunk)
+            got += len(chunk)
+            dt = max(0.001, now - t_prev)
+            inst = float(len(chunk)) / dt
+            speed_ema = inst if speed_ema <= 0 else (speed_ema * 0.72 + inst * 0.28)
+            t_prev = now
+            if now - last_report >= 0.35:
+                last_report = now
+                _status_job(status_path, {
+                    'state': 'running', 'phase': 'download', 'stage': 'downloading',
+                    'got': got, 'loaded': got, 'total': total or got, 'speed': int(speed_ema),
+                })
+        try:
+            out_f.close()
+        except Exception:
+            pass
+        out_f = None
+        if reader is not None:
+            try:
+                reader.close()
+            except Exception:
+                pass
+            reader = None
+        if got <= 0:
+            return _gd_err('empty', 'File nén tải về rỗng')
+        if total > 0 and got != total:
+            return _gd_err('size', 'File nén tải về không đủ dung lượng')
+        return {'ok': True, 'size': got}
+    except InterruptedError:
+        if reader is not None:
+            try:
+                reader.close()
+            except Exception:
+                pass
+        if out_f is not None:
+            try:
+                out_f.close()
+            except Exception:
+                pass
+        raise
+    except Exception:
+        if reader is not None:
+            try:
+                reader.close()
+            except Exception:
+                pass
+        if out_f is not None:
+            try:
+                out_f.close()
+            except Exception:
+                pass
+        return _gd_err('network', 'Tải file nén thất bại')
 
 def _audio_magic_ok(path):
     try:
@@ -2407,11 +2572,26 @@ def main():
         print(json.dumps(out))
         return
     if cmd == 'gdprepare':
-        out = cmd_gdprepare(
-            args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else '',
-            args[3] if len(args) > 3 else '', args[4] if len(args) > 4 else '',
-            args[5] if len(args) > 5 else '', args[6] if len(args) > 6 else '0',
-            args[7] if len(args) > 7 else '', args[8] if len(args) > 8 else '')
+        st_path = args[7] if len(args) > 7 else ''
+        try:
+            out = cmd_gdprepare(
+                args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else '',
+                args[3] if len(args) > 3 else '', args[4] if len(args) > 4 else '',
+                args[5] if len(args) > 5 else '', args[6] if len(args) > 6 else '0',
+                st_path, args[8] if len(args) > 8 else '')
+        except Exception as e:
+            out = {'ok': False, 'code': 'api', 'error': 'Lỗi xử lý tải file nén'}
+            _status_job(st_path, {'state': 'error', 'code': 'api', 'error': str(e) or 'Lỗi xử lý tải file nén'})
+        if st_path and isinstance(out, dict) and not out.get('ok') and not out.get('needPassword') and out.get('code') not in ('cancelled',):
+            try:
+                cur = {}
+                if os.path.isfile(st_path):
+                    with open(st_path, 'r', encoding='utf-8') as rf:
+                        cur = json.loads(rf.read() or '{}')
+                if cur.get('state') not in ('error', 'cancelled', 'done', 'needs_password'):
+                    _status_job(st_path, {'state': 'error', 'code': out.get('code', 'error'), 'error': out.get('error', 'Lỗi tải file nén')})
+            except Exception:
+                pass
         print(json.dumps(out))
         return
     print(json.dumps({'ok': False, 'code': 'usage', 'error': 'Lệnh không hợp lệ'}))
@@ -2585,6 +2765,177 @@ if __name__ == '__main__':
     }
     const t = document.createElement('span'); t.textContent = text || ''; box.appendChild(t);
     dcMsg.appendChild(box);
+    dcArchiveCardHide();
+  }
+  const DC_ARCH_STALL_MS = (typeof window.__AMV_DC_ARCH_STALL_MS === 'number' && window.__AMV_DC_ARCH_STALL_MS > 500)
+    ? window.__AMV_DC_ARCH_STALL_MS : 35000;
+  function dcFmtSpeedBps(bps) {
+    const v = Number(bps) || 0;
+    if (v <= 0) return '';
+    if (v >= 1048576) return (v / 1048576).toFixed(v >= 10485760 ? 0 : 1) + ' MB/s';
+    if (v >= 1024) return Math.round(v / 1024) + ' KB/s';
+    return Math.round(v) + ' B/s';
+  }
+  function dcFmtEtaSec(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return '';
+    if (s < 60) return s + 's';
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m + ':' + String(r).padStart(2, '0');
+  }
+  function dcArchiveBaseName(res, lx) {
+    const p = (lx && lx.archivePath) ? String(lx.archivePath).split('/').pop() : '';
+    if (p) return p.replace(/\.part$/i, '');
+    const t = (lx && lx.title) || (res && res.note) || '';
+    if (t) return String(t).trim();
+    return T('dc.archDefaultName');
+  }
+  function dcArchiveBadge(res) {
+    const h = String((res && res.host) || '').toLowerCase();
+    if (h.includes('drive') || (res && res.kind === 'gdrive')) return T('dc.archBadgeGdrive');
+    if (h.includes('archive')) return T('dc.archBadgeArchive');
+    return T('dc.archBadgeArchive');
+  }
+  function dcArchiveCardHide() {
+    const card = $('dcArchiveCard');
+    if (card && card.parentNode) card.parentNode.removeChild(card);
+    dc.archiveCard = null;
+  }
+  function dcArchiveCardEnsure(res, lx) {
+    showDcView('msg');
+    let linkEl = dcMsg.querySelector('.dcLinkCard');
+    if (!linkEl && res) {
+      dcMsg.innerHTML = '';
+      dcMsg.appendChild(dcMakeLinkCard(res));
+    } else if (!linkEl) {
+      dcMsg.innerHTML = '';
+    }
+    let card = $('dcArchiveCard');
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'dcArchiveCard';
+      card.className = 'dcArchCard';
+      card.innerHTML =
+        '<div class="dcArchIcon" aria-hidden="true">📦</div>'
+        + '<div class="dcArchBody">'
+        + '<div class="dcArchTop"><span class="dcArchBadge"></span><span class="dcArchName"></span></div>'
+        + '<div class="dcArchStage"></div>'
+        + '<div class="dcArchBarTrack"><span class="dcArchBarFill"></span><span class="dcArchBarShim" aria-hidden="true"></span></div>'
+        + '<div class="dcArchPctRow"><span class="dcArchPct"></span></div>'
+        + '<div class="dcArchMeta"></div>'
+        + '<div class="dcArchWarn"></div>'
+        + '<div class="dcArchActs"><button type="button" class="dcArchBtn dcArchCancel"></button><button type="button" class="dcArchBtn dcArchRetry"></button></div>'
+        + '</div>';
+      dcMsg.appendChild(card);
+      const cancelBtn = card.querySelector('.dcArchCancel');
+      const retryBtn = card.querySelector('.dcArchRetry');
+      if (cancelBtn) {
+        cancelBtn.textContent = T('dc.archCancel');
+        cancelBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          dcArchiveCancelActive();
+        });
+      }
+      if (retryBtn) {
+        retryBtn.textContent = T('dc.archRetry');
+        retryBtn.style.display = 'none';
+        retryBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          dcArchiveRetryActive();
+        });
+      }
+    }
+    const badge = card.querySelector('.dcArchBadge');
+    const name = card.querySelector('.dcArchName');
+    if (badge) badge.textContent = dcArchiveBadge(res);
+    if (name) name.textContent = dcArchiveBaseName(res, lx);
+    dc.archiveCard = card;
+    return card;
+  }
+  function dcArchiveStageLabel(data, opts) {
+    opts = opts || {};
+    const stage = String((data && (data.stage || data.phase)) || 'downloading');
+    if (opts.stalled) return T('dc.archStageStalled');
+    if (opts.error) return T('dc.archStageError');
+    if (opts.cancelled) return T('dc.archStageCancelled');
+    if (stage === 'extracting' || stage === 'extract' || (data && data.phase === 'extract')) return T('dc.archStageExtracting');
+    if (stage === 'inspecting') return T('dc.archStageInspecting');
+    if (stage === 'connecting') return T('dc.archStageConnecting');
+    return T('dc.archStageDownloading');
+  }
+  function dcArchiveCardUpdate(data, res, lx, opts) {
+    opts = opts || {};
+    const card = dcArchiveCardEnsure(res, lx);
+    const stageEl = card.querySelector('.dcArchStage');
+    const fill = card.querySelector('.dcArchBarFill');
+    const shim = card.querySelector('.dcArchBarShim');
+    const pctEl = card.querySelector('.dcArchPct');
+    const meta = card.querySelector('.dcArchMeta');
+    const warn = card.querySelector('.dcArchWarn');
+    const cancelBtn = card.querySelector('.dcArchCancel');
+    const retryBtn = card.querySelector('.dcArchRetry');
+    const loaded = Number((data && (data.loaded != null ? data.loaded : data.got)) || 0);
+    const total = Number((data && data.total) || (lx && lx.archiveSize) || 0);
+    let pct = Number((data && data.pct) || 0);
+    if (!pct && total > 0) pct = Math.min(99, Math.round((loaded / total) * 100));
+    const stage = String((data && (data.stage || data.phase)) || 'downloading');
+    const indeterminate = opts.stalled || opts.error || opts.cancelled
+      || stage === 'connecting' || stage === 'inspecting'
+      || ((stage === 'extracting' || stage === 'extract') && total <= 1);
+    if (stageEl) stageEl.textContent = dcArchiveStageLabel(data, opts);
+    if (fill) fill.style.width = indeterminate ? '38%' : Math.max(0, Math.min(100, pct)) + '%';
+    if (shim) shim.classList.toggle('on', !!indeterminate);
+    if (pctEl) pctEl.textContent = indeterminate && !opts.error && !opts.stalled ? '…' : (pct > 0 ? pct + '%' : '…');
+    const parts = [];
+    if (loaded > 0 || total > 0) {
+      const loadedTxt = loaded > 0 ? fmtSize(loaded) : '0 KB';
+      const totalTxt = total > 0 ? fmtSize(total) : '…';
+      parts.push(loadedTxt + ' / ' + totalTxt);
+    }
+    const speed = Number((data && data.speed) || 0);
+    const spdTxt = dcFmtSpeedBps(speed);
+    if (spdTxt) parts.push(spdTxt);
+    if (speed > 0 && total > loaded) {
+      const eta = dcFmtEtaSec((total - loaded) / speed);
+      if (eta) parts.push(T('dc.archEta', { eta: eta }));
+    }
+    if (meta) meta.textContent = parts.join(' · ');
+    if (warn) {
+      let w = '';
+      if (opts.stalled) w = T('dc.archStalledMsg');
+      else if (opts.error) w = String(opts.errorText || opts.error || (data && data.error) || T('dc.unzipFail'));
+      warn.textContent = w;
+      warn.classList.toggle('show', !!w);
+    }
+    const active = !(opts.done || opts.cancelled);
+    if (cancelBtn) cancelBtn.style.display = active && !opts.error ? '' : 'none';
+    if (retryBtn) retryBtn.style.display = (opts.stalled || opts.error) ? '' : 'none';
+    card.classList.toggle('stalled', !!opts.stalled);
+    card.classList.toggle('error', !!opts.error);
+    card.classList.toggle('done', !!opts.done);
+  }
+  function dcArchiveCancelActive() {
+    const job = dc.prepare;
+    if (job) {
+      job.cancelled = true;
+      try { dcTouchAbort(job.abortPath).catch(() => {}); } catch (e) {}
+      dc.prepare = null;
+    }
+    const ctx = dc.archivePrepCtx || {};
+    dcArchiveCardUpdate({ stage: 'cancelled' }, ctx.res, ctx.lx, { cancelled: true });
+    dcSetFoot(T('dc.archStageCancelled'));
+    dcSetHint(T('dc.archStageCancelled'));
+  }
+  async function dcArchiveRetryActive() {
+    const ctx = dc.archivePrepCtx;
+    if (!ctx || ctx.seq !== dc.seq) return;
+    dcCancelGdrivePrepare();
+    await new Promise((r) => setTimeout(r, 280));
+    if (ctx.seq !== dc.seq) return;
+    const lx = await dcPrepGdriveArchive(ctx.seq, ctx.res, ctx.lx, ctx.password || undefined);
+    if (ctx.seq !== dc.seq) return;
+    if (typeof ctx.afterPrep === 'function') await ctx.afterPrep(lx);
   }
   function dcShowTextResult(res) {
     showDcView('msg');
@@ -2937,6 +3288,17 @@ if __name__ == '__main__':
       dcFootR.textContent = res.host || 'drive.google.com';
       let lx = await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
       if (seq !== dc.seq) return;
+      dc.archivePrepCtx = {
+        seq, res, lx: (lx && lx.pending) ? lx : null,
+        afterPrep: async (lx2) => {
+          if (seq !== dc.seq) return;
+          if (lx2 && lx2.needPassword) {
+            dcShowZipPrompt({ seq, res, lx: (dc.archivePrepCtx && dc.archivePrepCtx.lx) || lx, norm, fromRestore, isLink, badPassword: !!lx2.badPassword, fileName: lx2.fileName || '' });
+            return;
+          }
+          await dcApplyGdriveListing(seq, res, lx2, norm, { fromRestore, isLink });
+        },
+      };
       if (lx && lx.ok && lx.pending) {
         const prep = await dcHandleGdrivePending(seq, res, lx, { norm, fromRestore, isLink });
         if (seq !== dc.seq) return;
@@ -3094,14 +3456,16 @@ if __name__ == '__main__':
     };
     const job = { statusPath, abortPath, passPath, cancelled: false };
     dc.prepare = job;
+    dc.archivePrepCtx = Object.assign(dc.archivePrepCtx || {}, { seq, res, lx });
     try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
     if (passPath) {
       try { await callResult('file.write', { path: passPath, content: password }); } catch (e) {}
     }
     try { await call('file.mkdir', { path: lx.extractDir }); } catch (e) {}
     showDcView('msg');
-    dcShowMsg(T('dc.downloadingZip'), { spin: true, card: res });
-    dcSetFoot(T('dc.downloadingZip'));
+    dcArchiveCardEnsure(res, lx);
+    dcArchiveCardUpdate({ stage: 'connecting', got: 0, total: lx.archiveSize || 0 }, res, lx);
+    dcSetFoot(T('dc.archStageDownloading'));
     let spawnDiag = '';
     const prepArgs = [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
     if (passPath) prepArgs.push(passPath);
@@ -3116,6 +3480,10 @@ if __name__ == '__main__':
     }).catch((e) => { spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e); });
     const started = Date.now();
     let seen = false;
+    let lastLoaded = -1;
+    let lastLoadedAt = Date.now();
+    let stalled = false;
+    let lastData = null;
     while (true) {
       if (job.cancelled || seq !== dc.seq) {
         try {
@@ -3124,12 +3492,15 @@ if __name__ == '__main__':
         if (dc.prepare === job) dc.prepare = null;
         await dcCleanupStatus(statusPath, abortPath);
         await dropPass();
+        dcArchiveCardUpdate(lastData || { stage: 'cancelled' }, res, lx, { cancelled: true });
         return null;
       }
       if (!seen && spawnDiag) {
         if (dc.prepare === job) dc.prepare = null;
         await dcCleanupStatus(statusPath, abortPath);
         await dropPass();
+        dcArchiveCardUpdate({ stage: 'error', error: spawnDiag }, res, lx, { error: true, errorText: spawnDiag });
+        dcSetFoot(spawnDiag, true);
         return { ok: false, code: 'spawn', error: spawnDiag };
       }
       const rr = await call('file.read', { path: statusPath });
@@ -3139,31 +3510,39 @@ if __name__ == '__main__':
         let data = null;
         try { data = JSON.parse(txt); } catch (e) {}
         if (data) {
-          if (data.state === 'running') {
-            const phase = data.phase || 'download';
-            if (phase === 'extract') {
-              dcSetFoot(T('dc.extractingZip'));
-              dcShowMsg(T('dc.extractingZip'), { spin: true, card: res });
-            } else {
-              const total = Number(data.total || lx.archiveSize || 0);
-              const pct = total > 0 ? Math.min(99, Math.round((Number(data.got || 0) / total) * 100)) : 0;
-              const msg = T('dc.downloadingZipPct', { pct: (pct > 0 ? ' ' + pct + '%' : '…') });
-              dcSetFoot(msg);
-              dcShowMsg(msg, { spin: true, card: res });
+          lastData = data;
+          const stage = String(data.stage || data.phase || 'downloading');
+          const loaded = Number(data.loaded != null ? data.loaded : data.got || 0);
+          if (stage === 'downloading' || stage === 'download' || (!data.phase && data.state === 'running')) {
+            if (loaded !== lastLoaded) {
+              lastLoaded = loaded;
+              lastLoadedAt = Date.now();
+              if (stalled) stalled = false;
+            } else if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
+              stalled = true;
             }
-          } else if (data.state === 'needs_password' || (data.needPassword && data.state !== 'running')) {
+          } else {
+            stalled = false;
+            lastLoadedAt = Date.now();
+          }
+          if (data.state === 'needs_password' || (data.needPassword && data.state !== 'running')) {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
             await dropPass();
             if (seq !== dc.seq) return null;
+            dcArchiveCardHide();
             return { ok: false, needPassword: true, badPassword: !!data.badPassword, fileName: data.fileName || '' };
+          } else if (data.state === 'running') {
+            dcArchiveCardUpdate(data, res, lx, { stalled: stalled });
+            const footStage = dcArchiveStageLabel(data, { stalled: stalled });
+            dcSetFoot(footStage);
+            dcSetHint(footStage);
           } else if (data.state === 'done') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
             await dropPass();
             if (seq !== dc.seq) return null;
-            showDcView('msg');
-            dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+            dcArchiveCardUpdate(Object.assign({}, data, { pct: 100 }), res, lx, { done: true });
             dcSetFoot(T('dc.readingList'));
             return await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
           } else if (data.state === 'error') {
@@ -3172,28 +3551,65 @@ if __name__ == '__main__':
             await dropPass();
             let errMsg = data.error || T('dc.unzipFail');
             if (data.code === 'zip_aes') errMsg = T('dc.zipAesNeed7z');
-            return { ok: false, code: data.code || 'error', error: errMsg + (spawnDiag ? '; ' + spawnDiag : '') };
+            errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
+            dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg });
+            dcSetFoot(errMsg, true);
+            return { ok: false, code: data.code || 'error', error: errMsg };
           } else if (data.state === 'cancelled') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
             await dropPass();
+            dcArchiveCardUpdate(data, res, lx, { cancelled: true });
             return null;
           }
+        }
+      } else if (seen && lastData && String(lastData.stage || lastData.phase) === 'downloading') {
+        const loaded = Number(lastData.loaded != null ? lastData.loaded : lastData.got || 0);
+        if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
+          stalled = true;
+          dcArchiveCardUpdate(lastData, res, lx, { stalled: true });
+          dcSetFoot(T('dc.archStageStalled'), true);
         }
       }
       if (!seen && Date.now() - started > 15000) {
         if (dc.prepare === job) dc.prepare = null;
         await dcCleanupStatus(statusPath, abortPath);
         await dropPass();
-        return { ok: false, code: 'status', error: spawnDiag || T('dc.statusMissing') };
+        const errMsg = spawnDiag || T('dc.statusMissing');
+        dcArchiveCardUpdate({ stage: 'error', error: errMsg }, res, lx, { error: true, errorText: errMsg });
+        return { ok: false, code: 'status', error: errMsg };
       }
       await new Promise((r) => setTimeout(r, 450));
     }
   }
+  async function dcHandleGdrivePendingResult(seq, res, lx, ctx, r) {
+    ctx = ctx || {};
+    if (seq !== dc.seq || !r) return null;
+    if (r.needPassword) {
+      if (!(ctx && ctx.password)) {
+        dcShowZipPrompt({
+          seq, res, lx, norm: ctx.norm || dc.code, fromRestore: !!ctx.fromRestore, isLink: !!ctx.isLink,
+          badPassword: !!r.badPassword, fileName: r.fileName || '',
+        });
+      }
+      return { needPassword: true };
+    }
+    return { lx: r };
+  }
   async function dcHandleGdrivePending(seq, res, lx, ctx) {
     ctx = ctx || {};
+    dc.archivePrepCtx = Object.assign({}, dc.archivePrepCtx || {}, {
+      seq, res, lx, password: ctx.password || '',
+      afterPrep: async (lx2) => {
+        if (seq !== dc.seq) return;
+        const prep2 = await dcHandleGdrivePendingResult(seq, res, lx, ctx, lx2);
+        if (!prep2 || prep2.needPassword) return;
+        await dcApplyGdriveListing(seq, res, prep2.lx, ctx.norm || dc.code, { fromRestore: !!ctx.fromRestore, isLink: !!ctx.isLink, autoArchive: ctx.autoArchive });
+      },
+    });
     const r = await dcPrepGdriveArchive(seq, res, lx, ctx.password);
     if (seq !== dc.seq || !r) return null;
+    if (r.ok === false && !r.needPassword) return null;
     if (r.needPassword) {
       if (!(ctx && ctx.password)) {
         dcShowZipPrompt({
@@ -3211,12 +3627,21 @@ if __name__ == '__main__':
     const isLink = !!opts.isLink;
     const fromRestore = !!opts.fromRestore;
     if (!lx || !lx.ok) {
+      if (lx && lx.code === 'cancelled') {
+        dcArchiveCardUpdate({ stage: 'cancelled' }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { cancelled: true });
+        return;
+      }
       const msg = dcErrorText(lx, T('dc.readListFail'));
+      if ($('dcArchiveCard')) {
+        dcArchiveCardUpdate({ stage: 'error', error: msg }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { error: true, errorText: msg });
+      } else {
+        dcShowMsg(msg, { card: res });
+      }
       dcSetFoot(msg, true);
       dcSetHint(msg);
-      dcShowMsg(msg, { card: res });
       return;
     }
+    dcArchiveCardHide();
     const album = dcBuildAlbum(res, lx);
     if (!album.tracks.length && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
       await dcOpenGdriveZip(album.archives[0], { norm, isLink, fromRestore, res });
@@ -3281,8 +3706,9 @@ if __name__ == '__main__':
     dcFootR.textContent = zipRes.host;
     let lx = await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
     if (seq !== dc.seq) return;
+    dc.archivePrepCtx = { seq, res: zipRes, lx: (lx && lx.pending) ? lx : null };
     if (lx && lx.ok && lx.pending) {
-      const prep = await dcHandleGdrivePending(seq, zipRes, lx, { norm, fromRestore, isLink: true });
+      const prep = await dcHandleGdrivePending(seq, zipRes, lx, { norm, fromRestore, isLink: true, autoArchive: false });
       if (seq !== dc.seq) return;
       if (!prep || prep.needPassword) return;
       lx = prep.lx;
@@ -3302,6 +3728,20 @@ if __name__ == '__main__':
     dcZipSetBusy(true);
     const seq = info.seq;
     let r = null;
+    dc.archivePrepCtx = Object.assign({}, dc.archivePrepCtx || {}, {
+      seq, res: info.res, lx: info.lx, password: pwd,
+      afterPrep: async (lx2) => {
+        if (seq !== dc.seq) return;
+        if (!lx2) return;
+        if (lx2.needPassword) {
+          dcShowZipPrompt(Object.assign({}, info, { badPassword: !!lx2.badPassword }));
+          return;
+        }
+        if (!lx2.ok) return;
+        dcZipClearPrompt();
+        await dcApplyGdriveListing(seq, info.res, lx2, info.norm || dc.code, { fromRestore: info.fromRestore, isLink: info.isLink, autoArchive: false });
+      },
+    });
     try {
       r = await dcPrepGdriveArchive(info.seq, info.res, info.lx, pwd);
     } catch (e) {
