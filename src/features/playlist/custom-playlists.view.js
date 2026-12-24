@@ -32,91 +32,6 @@
   }
   function resetPlMenuFormState() { plMenuCreating = false; plMenuRenamingGuid = ''; }
 
-  // ---- pinned playlists: persisted GUID order, rendered as filter pills next to Yêu thích ----
-  const PL_PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.7 3.6h6.6l-.9 5.1 3.1 3.1v1.5H6.5v-1.5l3.1-3.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13.3V20.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  const PINNED_PLAYLISTS_KEY = 'amv.pinnedPlaylists.v1';
-  let pinnedPlaylists = [];
-  try {
-    const raw = JSON.parse(localStorage.getItem(PINNED_PLAYLISTS_KEY) || '[]');
-    if (Array.isArray(raw)) {
-      const seen = new Set();
-      for (const v of raw) {
-        if (typeof v !== 'string') continue;
-        const g = v.trim();
-        if (!g || seen.has(g)) continue;
-        seen.add(g);
-        pinnedPlaylists.push(g);
-      }
-    }
-  } catch (e) { pinnedPlaylists = []; }
-  function savePinnedPlaylists() {
-    try { localStorage.setItem(PINNED_PLAYLISTS_KEY, JSON.stringify(pinnedPlaylists)); } catch (e) {}
-  }
-  function isPlaylistPinned(guid) { return !!guid && pinnedPlaylists.indexOf(guid) >= 0; }
-  function prunePinnedPlaylists(lists) {
-    const valid = new Set();
-    for (const x of (lists || [])) {
-      if (x && x.guid && x.name !== FAV_PL_NAME) valid.add(x.guid);
-    }
-    const next = pinnedPlaylists.filter((g) => valid.has(g));
-    if (next.length !== pinnedPlaylists.length) {
-      pinnedPlaylists = next;
-      savePinnedPlaylists();
-    }
-  }
-  function pinnedPlaylistsInOrder() {
-    const out = [];
-    for (const g of pinnedPlaylists) {
-      const x = (pl.lists || []).find((p) => p && p.guid === g && p.name !== FAV_PL_NAME);
-      if (x) out.push(x);
-    }
-    return out;
-  }
-  function renderPinnedPills() {
-    if (!srcFilterEl) return;
-    for (const el of srcFilterEl.querySelectorAll('.srcPill.pinnedPill')) el.remove();
-    const anchor = srcFilterEl.querySelector('.srcPill[data-src="local"]');
-    for (const x of pinnedPlaylistsInOrder()) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'srcPill pinnedPill';
-      b.dataset.pinnedGuid = x.guid;
-      b.title = T('pin.pinnedTitle', { name: x.name || 'Playlist' });
-      const ic = document.createElement('span'); ic.className = 'srcPinIco'; ic.innerHTML = PL_PIN_SVG;
-      const nm = document.createElement('span'); nm.className = 'srcPinName';
-      nm.textContent = x.name || ('Playlist ' + ((typeof x.index === 'number' ? x.index : 0) + 1));
-      const ct = document.createElement('span'); ct.className = 'srcCnt';
-      ct.textContent = String(typeof x.trackCount === 'number' ? x.trackCount : 0);
-      b.appendChild(ic); b.appendChild(nm); b.appendChild(ct);
-      if (anchor && anchor.parentNode === srcFilterEl) srcFilterEl.insertBefore(b, anchor);
-      else srcFilterEl.appendChild(b);
-    }
-    updateSourcePills();
-  }
-  function updatePinButtonsUI() {
-    for (const b of plMenu.querySelectorAll('.plPinBtn')) {
-      const on = isPlaylistPinned(b.dataset.pinGuid);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.title = on ? T('pin.unpin') : T('pin.pin');
-      if (b.parentNode) b.parentNode.classList.toggle('hasPin', on);
-    }
-  }
-  function togglePinnedPlaylist(guid) {
-    if (!guid) return;
-    const i = pinnedPlaylists.indexOf(guid);
-    const nowPinned = i < 0;
-    if (nowPinned) pinnedPlaylists.push(guid);
-    else pinnedPlaylists.splice(i, 1);
-    savePinnedPlaylists();
-    if (!favMode && !pl.allMode && pl.guid === guid) {
-      if (nowPinned && pl.source === 'all') pl.pinnedPill = true;
-      else if (!nowPinned) pl.pinnedPill = false;
-    }
-    renderPinnedPills();
-    updatePinButtonsUI();
-  }
-
   // ---- reusable "Thêm vào playlist" picker ----
   const addPlPickerEl = $('addPlPicker');
   let addPlState = null, addPlOpenSeq = 0;
@@ -786,51 +701,30 @@
       if (pending) x.trackCount = (typeof x.trackCount === 'number' ? x.trackCount : 0) + pending;
     }
     pl.lists = lists;
-    const activeGuidBefore = pl.guid;
-    const activeWasPinned = listsOk && !!activeGuidBefore && isPlaylistPinned(activeGuidBefore);
-    if (listsOk) prunePinnedPlaylists(lists);
     let cur = lists.find((x) => x && x.guid === pl.guid);
-    let fellBackAll = false;
-    if (!cur && activeWasPinned && !pl.allMode && !favMode) {
-      fellBackAll = true;
-      pl.allMode = true;
-      pl.guid = ''; pl.index = -1; pl.name = ''; pl.trackCount = 0;
-      pl.selected = null; pl.locked = false; pl.pinnedPill = false;
-      if (pl.source !== 'all') {
-        pl.source = 'all';
-        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-      }
-    } else if (!cur) {
+    if (!cur) {
       cur = lists.find((x) => x && x.isActive) || lists[0] || null;
       if (cur && cur.guid !== pl.guid) {
         pl.guid = cur.guid; pl.index = cur.index;
       }
     }
-    if (!fellBackAll) {
-      if (cur) {
-        pl.index = cur.index;
-        pl.name = cur.name || 'Playlist';
-        pl.trackCount = typeof cur.trackCount === 'number' ? cur.trackCount : 0;
-      } else {
-        pl.guid = ''; pl.name = 'Playlist'; pl.trackCount = 0;
-      }
-      pl.locked = !!(cur && (cur.isLocked || cur.isAutoplaylist));
+    if (cur) {
+      pl.index = cur.index;
+      pl.name = cur.name || 'Playlist';
+      pl.trackCount = typeof cur.trackCount === 'number' ? cur.trackCount : 0;
+      pl.locked = !!(cur.isLocked || cur.isAutoplaylist);
+    } else {
+      pl.guid = ''; pl.name = 'Playlist'; pl.trackCount = 0;
+      pl.locked = false;
     }
     updatePickerLabel();
     renderPlaylistMenu();
-    renderPinnedPills();
     plUpdateDownloadSummary();
-    if (fellBackAll) {
-      await loadPlaylistRows();
-      await syncPlayingLocation(false);
-    }
   }
 
   async function selectAllMode() {
     pl.allMode = true;
-    pl.pinnedPill = false;
     pl.source = 'all';
-    try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
     resetPlMenuFormState();
     if (favMode) setFavMode(false);
     pl.selected = null;
@@ -845,13 +739,8 @@
 
   async function selectPlaylist(x) {
     if (!x || !x.guid) return;
-    const pinned = isPlaylistPinned(x.guid);
-    if (pl.source !== 'all') {
-      pl.source = 'all';
-      try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-    }
+    pl.source = 'all';
     pl.allMode = false;
-    pl.pinnedPill = pinned;
     resetPlMenuFormState();
     pl.guid = x.guid; pl.index = x.index; pl.selected = null;
     pl.name = x.name || 'Playlist';
@@ -859,18 +748,11 @@
     if (favMode) setFavMode(false);
     if (plClearCtl) plClearCtl.reset();
     updatePickerLabel();
-    updateSourcePills();
     await call('playlist.setActive', { playlistGuid: x.guid });
     plList.scrollTop = 0;
     await refreshPlaylistList();
     await loadPlaylistRows();
     await syncPlayingLocation(false);
-  }
-  async function openPinnedPlaylist(guid) {
-    const x = (pl.lists || []).find((p) => p && p.guid === guid && p.name !== FAV_PL_NAME);
-    if (!x) { renderPinnedPills(); return; }
-    if (pl.source !== 'all') setSourceFilter('all');
-    await selectPlaylist(x);
   }
 
   async function submitPlMenuCreate() {
@@ -950,7 +832,10 @@
         ev.stopPropagation();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
-        if (pl.allMode && !favMode) return;
+        if (pl.allMode && !favMode) {
+          if (pl.source !== 'all') setSourceFilter('all');
+          return;
+        }
         await selectAllMode();
       });
       plMenu.appendChild(ae);
@@ -1001,23 +886,8 @@
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = x.name || ('Playlist ' + (x.index + 1));
       const ct = document.createElement('span'); ct.className = 'ct'; ct.textContent = T('playlist.count', { n: (x.trackCount || 0) });
       it.appendChild(nm); it.appendChild(ct);
-      const pinned = isPlaylistPinned(x.guid);
       const acts = document.createElement('span');
-      acts.className = 'plRowActs' + (pinned ? ' hasPin' : '');
-      if (x.guid) {
-        const pin = document.createElement('button');
-        pin.type = 'button'; pin.className = 'plActBtn plPinBtn' + (pinned ? ' on' : '');
-        pin.dataset.pinGuid = x.guid;
-        pin.title = pinned ? T('pin.unpin') : T('pin.pin');
-        pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
-        pin.innerHTML = PL_PIN_SVG;
-        pin.addEventListener('click', (ev) => {
-          ev.preventDefault(); ev.stopPropagation();
-          togglePinnedPlaylist(x.guid);
-        });
-        pin.addEventListener('dblclick', (ev) => ev.stopPropagation());
-        acts.appendChild(pin);
-      }
+      acts.className = 'plRowActs';
       if (canManagePlaylist(x)) {
         const ren = document.createElement('button');
         ren.type = 'button'; ren.className = 'plActBtn plRenameBtn'; ren.title = T('plmenu.renameTitle'); ren.innerHTML = PL_EDIT_SVG;
@@ -1054,7 +924,10 @@
         ev.stopPropagation();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
-        if (active) return;
+        if (active) {
+          if (pl.source !== 'all') setSourceFilter('all');
+          return;
+        }
         await selectPlaylist(x);
       });
       plMenu.appendChild(it);
@@ -1142,7 +1015,7 @@
       _folder: folder,
     };
     row.src = classifyTrackSource({ path, absolutePath: row.absolutePath, playlistName: row.playlistName });
-    row.search = foldText(title + ' ' + artist + ' ' + album + ' ' + folder);
+    row.search = foldText([title, artist, album, folder, searchFileName(path), fileTitle(path)].join(' '));
     return row;
   }
 
@@ -1235,7 +1108,6 @@
     plFootL.textContent = filtered ? T('playlist.foot', { shown: pl.view.length, total: pl.rows.length }) : T('playlist.count', { n: pl.rows.length });
     plFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (plClearCtl) plClearCtl.setEnabled(!pl.allMode && pl.rows.length);
-    updateSourcePills();
     updatePickerLabel();
   }
 
@@ -1955,7 +1827,7 @@
   });
   searchInput.addEventListener('keydown', (ev) => {
     if (favMode) {
-      if (ev.key === 'Escape') { searchInput.value = ''; searchClear.classList.remove('show'); renderFavList(); searchInput.blur(); }
+      if (ev.key === 'Escape') { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); renderFavList(); searchInput.blur(); }
       if (ev.key === 'Enter') {
         const terms = foldText(searchInput.value || '').trim().split(/\s+/).filter(Boolean);
         const f = favorites.find((x) => favPassesSourceFilter(x) && favMatches(x, terms));
@@ -1965,14 +1837,14 @@
       ev.stopPropagation();
       return;
     }
-    if (ev.key === 'Escape') { searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); applyFilter(); searchInput.blur(); }
+    if (ev.key === 'Escape') { searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); applyFilter(); searchInput.blur(); }
     if (ev.key === 'Enter' && pl.view.length) { playRow(pl.rows[pl.view[0]]); searchInput.blur(); }
     ev.stopPropagation();
   });
   function favClearSearchBtn() { searchClear.classList.toggle('show', !!(searchInput.value || '')); }
   searchClear.addEventListener('click', () => {
-    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); renderFavList(); return; }
-    searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); applyFilter(); });
+    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); renderFavList(); return; }
+    searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); applyFilter(); });
 
   let plReloadTimer = 0;
   function schedulePlaylistReload(e, listsToo) {
@@ -2006,7 +1878,6 @@
       const nx = pl.lists.find((x) => x && x.guid === e.newGuid);
       if (nx && typeof setFavMode === 'function') {
         setFavMode(nx.name === FAV_PL_NAME);
-        if (nx.name !== FAV_PL_NAME) pl.pinnedPill = isPlaylistPinned(nx.guid) && pl.source === 'all';
       }
       schedulePlaylistReload(null, true);
     } else schedulePlaylistReload(null, true);

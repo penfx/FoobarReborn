@@ -502,22 +502,17 @@
   const favPlayAll = $('favPlayAll'), favFootL = $('favFootL'), favFootR = $('favFootR'), favToolsL = $('favToolsL');
   const favClearBtn = $('favClearAll');
   function setFavMode(on, persist) {
-    const wasFav = favMode;
     favMode = !!on;
     if (favMode) {
       pl.allMode = false;
-      pl.pinnedPill = false;
-      if (!wasFav || pl.source === 'fav') {
-        pl.source = 'all';
-        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-      }
+      pl.source = 'all';
     }
     if (plClearCtl) plClearCtl.reset();
     if (favClearCtl) favClearCtl.reset();
     sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     if (persist !== false) { try { localStorage.setItem('amv.favMode', favMode ? '1' : '0'); } catch (e) {} }
     searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
-    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); }
+    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); }
     else { pl.query = searchInput.value || ''; }
     updatePickerLabel();
     renderPlaylistMenu();
@@ -567,10 +562,13 @@
     const rawKey = [f.title || '', f.artist || '', f.album || '', f.path || ''].join('\u0001');
     if (f._searchKey !== rawKey) {
       f._searchKey = rawKey;
+      const p = String(f.path || '');
       f._search = foldText([
-        decodeDisplayText(f.title || fileTitle(f.path || '')),
+        decodeDisplayText(f.title || fileTitle(p)),
         decodeDisplayText(f.artist || ''),
         decodeDisplayText(f.album || ''),
+        searchFileName(p),
+        fileTitle(p),
       ].join(' '));
     }
     const s = f._search;
@@ -689,7 +687,6 @@
     favFootL.textContent = filtered ? T('playlist.foot', { shown: view.length, total: favorites.length }) : T('playlist.count', { n: favorites.length });
     favFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
-    updateSourcePills();
     updatePickerLabel();
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }

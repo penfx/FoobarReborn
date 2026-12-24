@@ -1,7 +1,6 @@
   // ======================= Playlist panel (Liquid Glass) =======================
   const plPicker = $('plPicker'), plPickBtn = $('plPickBtn'), plPickName = $('plPickName'), plPickCount = $('plPickCount');
   const plMenu = $('plMenu'), searchInput = $('searchInput'), searchClear = $('searchClear');
-  const srcFilterEl = $('srcFilter');
   const plListWrap = $('plListWrap'), plList = $('plList'), plSpacer = $('plSpacer'), plEmpty = $('plEmpty');
   const plFloatRow = $('plFloatRow'); plFloatRow._thumbKey = ''; plFloatRow._row = null; plFloatRow._vi = -1;
   const plFootL = $('plFootL'), plFootR = $('plFootR'), jumpNow = $('jumpNow');
@@ -10,15 +9,12 @@
   const ROW_H = 54;
   const SRC_FILTER_KEY = 'amv.srcFilter';
   const SRC_FILTERS = ['all', 'fav', 'local', 'archive', 'downcode'];
-  let initialSource = 'all';
-  try {
-    const sv = localStorage.getItem(SRC_FILTER_KEY);
-    if (SRC_FILTERS.indexOf(sv) >= 0) initialSource = sv;
-  } catch (e) {}
+  // Filter pills were removed; never restore a stale saved source filter on startup.
+  try { localStorage.removeItem(SRC_FILTER_KEY); } catch (e) {}
 
   const pl = {
     guid: '', index: -1, name: '', lists: [], trackCount: 0,
-    allMode: true, allCount: 0, source: initialSource, pinnedPill: false,
+    allMode: true, allCount: 0, source: 'all',
     rows: [], view: [], query: '',
     playingGuid: '', playingIndex: -1,
     selected: null, loadSeq: 0,
@@ -94,64 +90,21 @@
     if (pl.source === 'all' || pl.source === 'fav') return true;
     return favSourceKind(f) === pl.source;
   }
-  function updateSourcePills() {
-    if (!srcFilterEl) return;
-    const counts = { all: 0, fav: 0, local: 0, archive: 0, downcode: 0 };
-    if (favMode) {
-      counts.all = favorites.length;
-      counts.fav = favorites.length;
-      for (const f of favorites) {
-        const s = favSourceKind(f);
-        if (counts[s] !== undefined) counts[s]++;
-      }
-    } else {
-      counts.all = pl.rows.length;
-      for (const r of pl.rows) {
-        const s = rowSource(r);
-        if (counts[s] !== undefined) counts[s]++;
-        if (isFavKey(favKeyOf(r.path, r.absolutePath, r.subsong))) counts.fav++;
-      }
-    }
-    const activePinnedGuid = (!favMode && !pl.allMode && pl.source === 'all' && pl.pinnedPill && isPlaylistPinned(pl.guid)) ? pl.guid : '';
-    for (const b of srcFilterEl.querySelectorAll('.srcPill')) {
-      if (b.dataset.pinnedGuid) {
-        const on = !!activePinnedGuid && b.dataset.pinnedGuid === activePinnedGuid;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        continue;
-      }
-      const src = b.dataset.src;
-      let on;
-      if (favMode) {
-        if (src === 'fav') on = pl.source === 'all' || pl.source === 'fav';
-        else if (src === 'all') on = false;
-        else on = src === pl.source;
-      } else {
-        on = src === pl.source && !(activePinnedGuid && src === 'all');
-        if (src === 'fav') on = false;
-      }
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      const c = b.querySelector('.srcCnt');
-      if (c) c.textContent = String(counts[src] || 0);
-    }
-  }
-  function setSourceFilter(src, persist) {
+  // Internal source filter switch is kept for sidebar navigation (e.g. Local Files)
+  // even though the visible filter pill bar has been removed.
+  function setSourceFilter(src) {
     if (SRC_FILTERS.indexOf(src) < 0) src = 'all';
     pl.source = src;
-    pl.pinnedPill = false;
-    if (persist !== false) { try { localStorage.setItem(SRC_FILTER_KEY, src); } catch (e) {} }
     if (typeof closeRowCtxMenu === 'function') closeRowCtxMenu();
     if (favMode) renderFavList();
     else applyFilter();
   }
-  async function activateSourceFilterPill(src) {
+  async function activateSourceFilter(src) {
     if (SRC_FILTERS.indexOf(src) < 0) src = 'all';
     if (src === 'all') {
       if (favMode) setFavMode(false, false);
-      if (!pl.allMode || pl.pinnedPill) await selectAllMode();
+      if (!pl.allMode) await selectAllMode();
       else if (pl.source !== 'all') setSourceFilter('all');
-      else { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
       return;
     }
     if (src === 'fav') {
@@ -161,27 +114,10 @@
     }
     setSourceFilter(src);
   }
-  if (srcFilterEl) {
-    srcFilterEl.addEventListener('click', (ev) => {
-      const b = ev.target && ev.target.closest ? ev.target.closest('.srcPill') : null;
-      if (!b) return;
-      ev.preventDefault(); ev.stopPropagation();
-      if (b.dataset.pinnedGuid) {
-        const guid = b.dataset.pinnedGuid;
-        const active = !favMode && !pl.allMode && pl.guid === guid && pl.pinnedPill && pl.source === 'all';
-        if (!active) openPinnedPlaylist(guid).catch((e) => console.error(e));
-        return;
-      }
-      const src = b.dataset.src;
-      const needsAllScope = src === 'all' && (favMode || !pl.allMode || pl.pinnedPill);
-      const needsFavScope = src === 'fav' && !favMode;
-      if (src === pl.source && !needsAllScope && !needsFavScope) {
-        if (pl.pinnedPill) { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
-        return;
-      }
-      activateSourceFilterPill(src).catch((e) => console.error(e));
-    });
-  }
+  window.__amvPlaylist = Object.assign(window.__amvPlaylist || {}, {
+    activateSource: activateSourceFilter,
+    setSourceFilter: setSourceFilter,
+  });
 
   function foldText(s) {
     s = String(s || '').toLowerCase();
@@ -198,6 +134,17 @@
     if (/^https?:\/\//i.test(s)) s = s.split(/[?#]/)[0];
     const base = s.split(/[\\/]/).pop() || '';
     return decodeDisplayText(base.replace(/\.[a-z0-9]{2,5}$/i, ''));
+  }
+  function searchFileName(p) {
+    const s = String(p || '').split(/[?#]/)[0];
+    const base = s.split(/[\\/]/).pop() || '';
+    return decodeDisplayText(base);
+  }
+  function syncGlobalSearchMirror() {
+    try {
+      const g = document.getElementById('libGlobalSearch');
+      if (g && g.value !== (searchInput.value || '')) g.value = searchInput.value || '';
+    } catch (e) {}
   }
   function fmtLen(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return '';

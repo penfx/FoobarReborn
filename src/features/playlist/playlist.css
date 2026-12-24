@@ -28,9 +28,9 @@
   @container sidePane (max-width: 295px) {
     #sideTabs .seg { padding: 0 1px; font-size: 10px; }
   }
-  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #srcFilter, #side.iaMode #plCols,
+  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
-  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #srcFilter, #side.dcMode #plCols,
+  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plCols,
   #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
 
   /* ---- Archive.org panel ---- */

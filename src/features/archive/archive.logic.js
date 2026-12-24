@@ -780,6 +780,8 @@ if __name__ == '__main__':
     const raw = String(tab || 'lib');
     const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
     ia.tab = t;
+    // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
+    if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');

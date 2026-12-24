@@ -546,36 +546,6 @@
   }
   #searchClear.show { display: block; }
 
-  /* Source filter pills: Tất cả / Yêu thích / Máy / Archive.org / Downcode */
-  #srcFilter {
-    display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; max-width: 100%;
-    overflow-x: auto; overflow-y: hidden; padding: 1px 0 2px; margin: 0;
-    scrollbar-width: none; -webkit-overflow-scrolling: touch;
-  }
-  #srcFilter::-webkit-scrollbar { display: none; }
-  .srcPill {
-    flex: 0 0 auto; height: 25px; padding: 0 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
-    display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 10.5px; font-weight: 650;
-    color: rgba(255,255,255,.72); background: linear-gradient(155deg, rgba(255,255,255,.13), rgba(255,255,255,.05));
-    border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.22);
-    transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease;
-  }
-  .srcPill:hover { background: rgba(255,255,255,.17); color: #fff; }
-  .srcPill:active { transform: scale(.96); }
-  .srcPill.on {
-    color: #fff; font-weight: 750;
-    background: linear-gradient(160deg, rgba(var(--accent-rgb), .80), rgba(var(--accent-rgb), .48));
-    border-color: rgba(255,255,255,.36);
-    box-shadow: 0 2px 8px rgba(var(--accent-rgb), .30), inset 0 1px 0 rgba(255,255,255,.48);
-  }
-  .srcPill .srcCnt { font-size: 9.5px; font-weight: 650; opacity: .62; font-variant-numeric: tabular-nums; }
-  .srcPill.on .srcCnt { opacity: .88; }
-  .srcPill.pinnedPill { padding-left: 7px; }
-  .srcPill .srcPinIco { width: 10px; height: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; opacity: .72; }
-  .srcPill .srcPinIco svg { width: 10px; height: 10px; display: block; }
-  .srcPill.on .srcPinIco { opacity: 1; }
-  .srcPill .srcPinName { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
-
   #plCols {
     display: flex; align-items: center; gap: 10px; padding: 6px 14px 4px 12px;
     font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,255,255,.42);
@@ -785,9 +755,9 @@
   @container sidePane (max-width: 295px) {
     #sideTabs .seg { padding: 0 1px; font-size: 10px; }
   }
-  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #srcFilter, #side.iaMode #plCols,
+  #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
-  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #srcFilter, #side.dcMode #plCols,
+  #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plCols,
   #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
 
   /* ---- Archive.org panel ---- */
@@ -1805,13 +1775,7 @@
     width: auto; padding: 0 7px; white-space: nowrap;
     background: rgba(255,69,58,.32); color: #ffd9dd; border: 1px solid rgba(255,120,130,.55);
   }
-  .plActBtn.plPinBtn.on {
-    color: #fff; background: rgba(var(--accent-rgb), .42);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.28);
-  }
-  .plActBtn.plPinBtn.on svg path:first-child { fill: currentColor; }
   .plItem .plRowActs { opacity: .62; }
-  .plItem .plRowActs.hasPin { opacity: 1; }
   .plItem:hover .plRowActs, .plItem.active .plRowActs { opacity: 1; }
   .plItem.editing { cursor: default; background: rgba(255,255,255,.08); }
   .plRenameInput {
@@ -2997,13 +2961,6 @@
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
         <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
-      </div>
-      <div id="srcFilter" role="group" aria-label="Lọc theo nguồn nhạc" data-i18n-aria-label="filter.label">
-        <button class="srcPill on" type="button" data-src="all" aria-pressed="true" title="Tất cả nguồn nhạc" data-i18n-title="filter.allTitle"><span data-i18n="filter.all">Tất cả</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="fav" aria-pressed="false" title="Bài có trong Yêu thích" data-i18n-title="filter.favTitle"><span data-i18n="filter.fav">Yêu thích</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="local" aria-pressed="false" title="File nhạc trên máy" data-i18n-title="filter.localTitle"><span data-i18n="filter.local">Máy</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="archive" aria-pressed="false" title="Nhạc từ Archive.org" data-i18n-title="filter.archiveTitle"><span data-i18n="filter.archive">Archive.org</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="downcode" aria-pressed="false" title="Nhạc từ Downcode" data-i18n-title="filter.downcodeTitle"><span data-i18n="filter.downcode">Downcode</span><span class="srcCnt">0</span></button>
       </div>
     </div>
     <div id="plDlSummary" class="plDlSummary" role="status" aria-live="polite" aria-hidden="true"></div>
@@ -6096,7 +6053,6 @@
   // ======================= Playlist panel (Liquid Glass) =======================
   const plPicker = $('plPicker'), plPickBtn = $('plPickBtn'), plPickName = $('plPickName'), plPickCount = $('plPickCount');
   const plMenu = $('plMenu'), searchInput = $('searchInput'), searchClear = $('searchClear');
-  const srcFilterEl = $('srcFilter');
   const plListWrap = $('plListWrap'), plList = $('plList'), plSpacer = $('plSpacer'), plEmpty = $('plEmpty');
   const plFloatRow = $('plFloatRow'); plFloatRow._thumbKey = ''; plFloatRow._row = null; plFloatRow._vi = -1;
   const plFootL = $('plFootL'), plFootR = $('plFootR'), jumpNow = $('jumpNow');
@@ -6105,15 +6061,12 @@
   const ROW_H = 54;
   const SRC_FILTER_KEY = 'amv.srcFilter';
   const SRC_FILTERS = ['all', 'fav', 'local', 'archive', 'downcode'];
-  let initialSource = 'all';
-  try {
-    const sv = localStorage.getItem(SRC_FILTER_KEY);
-    if (SRC_FILTERS.indexOf(sv) >= 0) initialSource = sv;
-  } catch (e) {}
+  // Filter pills were removed; never restore a stale saved source filter on startup.
+  try { localStorage.removeItem(SRC_FILTER_KEY); } catch (e) {}
 
   const pl = {
     guid: '', index: -1, name: '', lists: [], trackCount: 0,
-    allMode: true, allCount: 0, source: initialSource, pinnedPill: false,
+    allMode: true, allCount: 0, source: 'all',
     rows: [], view: [], query: '',
     playingGuid: '', playingIndex: -1,
     selected: null, loadSeq: 0,
@@ -6189,64 +6142,21 @@
     if (pl.source === 'all' || pl.source === 'fav') return true;
     return favSourceKind(f) === pl.source;
   }
-  function updateSourcePills() {
-    if (!srcFilterEl) return;
-    const counts = { all: 0, fav: 0, local: 0, archive: 0, downcode: 0 };
-    if (favMode) {
-      counts.all = favorites.length;
-      counts.fav = favorites.length;
-      for (const f of favorites) {
-        const s = favSourceKind(f);
-        if (counts[s] !== undefined) counts[s]++;
-      }
-    } else {
-      counts.all = pl.rows.length;
-      for (const r of pl.rows) {
-        const s = rowSource(r);
-        if (counts[s] !== undefined) counts[s]++;
-        if (isFavKey(favKeyOf(r.path, r.absolutePath, r.subsong))) counts.fav++;
-      }
-    }
-    const activePinnedGuid = (!favMode && !pl.allMode && pl.source === 'all' && pl.pinnedPill && isPlaylistPinned(pl.guid)) ? pl.guid : '';
-    for (const b of srcFilterEl.querySelectorAll('.srcPill')) {
-      if (b.dataset.pinnedGuid) {
-        const on = !!activePinnedGuid && b.dataset.pinnedGuid === activePinnedGuid;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        continue;
-      }
-      const src = b.dataset.src;
-      let on;
-      if (favMode) {
-        if (src === 'fav') on = pl.source === 'all' || pl.source === 'fav';
-        else if (src === 'all') on = false;
-        else on = src === pl.source;
-      } else {
-        on = src === pl.source && !(activePinnedGuid && src === 'all');
-        if (src === 'fav') on = false;
-      }
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      const c = b.querySelector('.srcCnt');
-      if (c) c.textContent = String(counts[src] || 0);
-    }
-  }
-  function setSourceFilter(src, persist) {
+  // Internal source filter switch is kept for sidebar navigation (e.g. Local Files)
+  // even though the visible filter pill bar has been removed.
+  function setSourceFilter(src) {
     if (SRC_FILTERS.indexOf(src) < 0) src = 'all';
     pl.source = src;
-    pl.pinnedPill = false;
-    if (persist !== false) { try { localStorage.setItem(SRC_FILTER_KEY, src); } catch (e) {} }
     if (typeof closeRowCtxMenu === 'function') closeRowCtxMenu();
     if (favMode) renderFavList();
     else applyFilter();
   }
-  async function activateSourceFilterPill(src) {
+  async function activateSourceFilter(src) {
     if (SRC_FILTERS.indexOf(src) < 0) src = 'all';
     if (src === 'all') {
       if (favMode) setFavMode(false, false);
-      if (!pl.allMode || pl.pinnedPill) await selectAllMode();
+      if (!pl.allMode) await selectAllMode();
       else if (pl.source !== 'all') setSourceFilter('all');
-      else { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
       return;
     }
     if (src === 'fav') {
@@ -6256,27 +6166,10 @@
     }
     setSourceFilter(src);
   }
-  if (srcFilterEl) {
-    srcFilterEl.addEventListener('click', (ev) => {
-      const b = ev.target && ev.target.closest ? ev.target.closest('.srcPill') : null;
-      if (!b) return;
-      ev.preventDefault(); ev.stopPropagation();
-      if (b.dataset.pinnedGuid) {
-        const guid = b.dataset.pinnedGuid;
-        const active = !favMode && !pl.allMode && pl.guid === guid && pl.pinnedPill && pl.source === 'all';
-        if (!active) openPinnedPlaylist(guid).catch((e) => console.error(e));
-        return;
-      }
-      const src = b.dataset.src;
-      const needsAllScope = src === 'all' && (favMode || !pl.allMode || pl.pinnedPill);
-      const needsFavScope = src === 'fav' && !favMode;
-      if (src === pl.source && !needsAllScope && !needsFavScope) {
-        if (pl.pinnedPill) { pl.pinnedPill = false; updateSourcePills(); updatePickerLabel(); }
-        return;
-      }
-      activateSourceFilterPill(src).catch((e) => console.error(e));
-    });
-  }
+  window.__amvPlaylist = Object.assign(window.__amvPlaylist || {}, {
+    activateSource: activateSourceFilter,
+    setSourceFilter: setSourceFilter,
+  });
 
   function foldText(s) {
     s = String(s || '').toLowerCase();
@@ -6293,6 +6186,17 @@
     if (/^https?:\/\//i.test(s)) s = s.split(/[?#]/)[0];
     const base = s.split(/[\\/]/).pop() || '';
     return decodeDisplayText(base.replace(/\.[a-z0-9]{2,5}$/i, ''));
+  }
+  function searchFileName(p) {
+    const s = String(p || '').split(/[?#]/)[0];
+    const base = s.split(/[\\/]/).pop() || '';
+    return decodeDisplayText(base);
+  }
+  function syncGlobalSearchMirror() {
+    try {
+      const g = document.getElementById('libGlobalSearch');
+      if (g && g.value !== (searchInput.value || '')) g.value = searchInput.value || '';
+    } catch (e) {}
   }
   function fmtLen(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return '';
@@ -6332,91 +6236,6 @@
     return PL_INTERNAL_NAMES.indexOf(x.name) < 0;
   }
   function resetPlMenuFormState() { plMenuCreating = false; plMenuRenamingGuid = ''; }
-
-  // ---- pinned playlists: persisted GUID order, rendered as filter pills next to Yêu thích ----
-  const PL_PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.7 3.6h6.6l-.9 5.1 3.1 3.1v1.5H6.5v-1.5l3.1-3.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13.3V20.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  const PINNED_PLAYLISTS_KEY = 'amv.pinnedPlaylists.v1';
-  let pinnedPlaylists = [];
-  try {
-    const raw = JSON.parse(localStorage.getItem(PINNED_PLAYLISTS_KEY) || '[]');
-    if (Array.isArray(raw)) {
-      const seen = new Set();
-      for (const v of raw) {
-        if (typeof v !== 'string') continue;
-        const g = v.trim();
-        if (!g || seen.has(g)) continue;
-        seen.add(g);
-        pinnedPlaylists.push(g);
-      }
-    }
-  } catch (e) { pinnedPlaylists = []; }
-  function savePinnedPlaylists() {
-    try { localStorage.setItem(PINNED_PLAYLISTS_KEY, JSON.stringify(pinnedPlaylists)); } catch (e) {}
-  }
-  function isPlaylistPinned(guid) { return !!guid && pinnedPlaylists.indexOf(guid) >= 0; }
-  function prunePinnedPlaylists(lists) {
-    const valid = new Set();
-    for (const x of (lists || [])) {
-      if (x && x.guid && x.name !== FAV_PL_NAME) valid.add(x.guid);
-    }
-    const next = pinnedPlaylists.filter((g) => valid.has(g));
-    if (next.length !== pinnedPlaylists.length) {
-      pinnedPlaylists = next;
-      savePinnedPlaylists();
-    }
-  }
-  function pinnedPlaylistsInOrder() {
-    const out = [];
-    for (const g of pinnedPlaylists) {
-      const x = (pl.lists || []).find((p) => p && p.guid === g && p.name !== FAV_PL_NAME);
-      if (x) out.push(x);
-    }
-    return out;
-  }
-  function renderPinnedPills() {
-    if (!srcFilterEl) return;
-    for (const el of srcFilterEl.querySelectorAll('.srcPill.pinnedPill')) el.remove();
-    const anchor = srcFilterEl.querySelector('.srcPill[data-src="local"]');
-    for (const x of pinnedPlaylistsInOrder()) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'srcPill pinnedPill';
-      b.dataset.pinnedGuid = x.guid;
-      b.title = T('pin.pinnedTitle', { name: x.name || 'Playlist' });
-      const ic = document.createElement('span'); ic.className = 'srcPinIco'; ic.innerHTML = PL_PIN_SVG;
-      const nm = document.createElement('span'); nm.className = 'srcPinName';
-      nm.textContent = x.name || ('Playlist ' + ((typeof x.index === 'number' ? x.index : 0) + 1));
-      const ct = document.createElement('span'); ct.className = 'srcCnt';
-      ct.textContent = String(typeof x.trackCount === 'number' ? x.trackCount : 0);
-      b.appendChild(ic); b.appendChild(nm); b.appendChild(ct);
-      if (anchor && anchor.parentNode === srcFilterEl) srcFilterEl.insertBefore(b, anchor);
-      else srcFilterEl.appendChild(b);
-    }
-    updateSourcePills();
-  }
-  function updatePinButtonsUI() {
-    for (const b of plMenu.querySelectorAll('.plPinBtn')) {
-      const on = isPlaylistPinned(b.dataset.pinGuid);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.title = on ? T('pin.unpin') : T('pin.pin');
-      if (b.parentNode) b.parentNode.classList.toggle('hasPin', on);
-    }
-  }
-  function togglePinnedPlaylist(guid) {
-    if (!guid) return;
-    const i = pinnedPlaylists.indexOf(guid);
-    const nowPinned = i < 0;
-    if (nowPinned) pinnedPlaylists.push(guid);
-    else pinnedPlaylists.splice(i, 1);
-    savePinnedPlaylists();
-    if (!favMode && !pl.allMode && pl.guid === guid) {
-      if (nowPinned && pl.source === 'all') pl.pinnedPill = true;
-      else if (!nowPinned) pl.pinnedPill = false;
-    }
-    renderPinnedPills();
-    updatePinButtonsUI();
-  }
 
   // ---- reusable "Thêm vào playlist" picker ----
   const addPlPickerEl = $('addPlPicker');
@@ -7087,51 +6906,30 @@
       if (pending) x.trackCount = (typeof x.trackCount === 'number' ? x.trackCount : 0) + pending;
     }
     pl.lists = lists;
-    const activeGuidBefore = pl.guid;
-    const activeWasPinned = listsOk && !!activeGuidBefore && isPlaylistPinned(activeGuidBefore);
-    if (listsOk) prunePinnedPlaylists(lists);
     let cur = lists.find((x) => x && x.guid === pl.guid);
-    let fellBackAll = false;
-    if (!cur && activeWasPinned && !pl.allMode && !favMode) {
-      fellBackAll = true;
-      pl.allMode = true;
-      pl.guid = ''; pl.index = -1; pl.name = ''; pl.trackCount = 0;
-      pl.selected = null; pl.locked = false; pl.pinnedPill = false;
-      if (pl.source !== 'all') {
-        pl.source = 'all';
-        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-      }
-    } else if (!cur) {
+    if (!cur) {
       cur = lists.find((x) => x && x.isActive) || lists[0] || null;
       if (cur && cur.guid !== pl.guid) {
         pl.guid = cur.guid; pl.index = cur.index;
       }
     }
-    if (!fellBackAll) {
-      if (cur) {
-        pl.index = cur.index;
-        pl.name = cur.name || 'Playlist';
-        pl.trackCount = typeof cur.trackCount === 'number' ? cur.trackCount : 0;
-      } else {
-        pl.guid = ''; pl.name = 'Playlist'; pl.trackCount = 0;
-      }
-      pl.locked = !!(cur && (cur.isLocked || cur.isAutoplaylist));
+    if (cur) {
+      pl.index = cur.index;
+      pl.name = cur.name || 'Playlist';
+      pl.trackCount = typeof cur.trackCount === 'number' ? cur.trackCount : 0;
+      pl.locked = !!(cur.isLocked || cur.isAutoplaylist);
+    } else {
+      pl.guid = ''; pl.name = 'Playlist'; pl.trackCount = 0;
+      pl.locked = false;
     }
     updatePickerLabel();
     renderPlaylistMenu();
-    renderPinnedPills();
     plUpdateDownloadSummary();
-    if (fellBackAll) {
-      await loadPlaylistRows();
-      await syncPlayingLocation(false);
-    }
   }
 
   async function selectAllMode() {
     pl.allMode = true;
-    pl.pinnedPill = false;
     pl.source = 'all';
-    try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
     resetPlMenuFormState();
     if (favMode) setFavMode(false);
     pl.selected = null;
@@ -7146,13 +6944,8 @@
 
   async function selectPlaylist(x) {
     if (!x || !x.guid) return;
-    const pinned = isPlaylistPinned(x.guid);
-    if (pl.source !== 'all') {
-      pl.source = 'all';
-      try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-    }
+    pl.source = 'all';
     pl.allMode = false;
-    pl.pinnedPill = pinned;
     resetPlMenuFormState();
     pl.guid = x.guid; pl.index = x.index; pl.selected = null;
     pl.name = x.name || 'Playlist';
@@ -7160,18 +6953,11 @@
     if (favMode) setFavMode(false);
     if (plClearCtl) plClearCtl.reset();
     updatePickerLabel();
-    updateSourcePills();
     await call('playlist.setActive', { playlistGuid: x.guid });
     plList.scrollTop = 0;
     await refreshPlaylistList();
     await loadPlaylistRows();
     await syncPlayingLocation(false);
-  }
-  async function openPinnedPlaylist(guid) {
-    const x = (pl.lists || []).find((p) => p && p.guid === guid && p.name !== FAV_PL_NAME);
-    if (!x) { renderPinnedPills(); return; }
-    if (pl.source !== 'all') setSourceFilter('all');
-    await selectPlaylist(x);
   }
 
   async function submitPlMenuCreate() {
@@ -7251,7 +7037,10 @@
         ev.stopPropagation();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
-        if (pl.allMode && !favMode) return;
+        if (pl.allMode && !favMode) {
+          if (pl.source !== 'all') setSourceFilter('all');
+          return;
+        }
         await selectAllMode();
       });
       plMenu.appendChild(ae);
@@ -7302,23 +7091,8 @@
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = x.name || ('Playlist ' + (x.index + 1));
       const ct = document.createElement('span'); ct.className = 'ct'; ct.textContent = T('playlist.count', { n: (x.trackCount || 0) });
       it.appendChild(nm); it.appendChild(ct);
-      const pinned = isPlaylistPinned(x.guid);
       const acts = document.createElement('span');
-      acts.className = 'plRowActs' + (pinned ? ' hasPin' : '');
-      if (x.guid) {
-        const pin = document.createElement('button');
-        pin.type = 'button'; pin.className = 'plActBtn plPinBtn' + (pinned ? ' on' : '');
-        pin.dataset.pinGuid = x.guid;
-        pin.title = pinned ? T('pin.unpin') : T('pin.pin');
-        pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
-        pin.innerHTML = PL_PIN_SVG;
-        pin.addEventListener('click', (ev) => {
-          ev.preventDefault(); ev.stopPropagation();
-          togglePinnedPlaylist(x.guid);
-        });
-        pin.addEventListener('dblclick', (ev) => ev.stopPropagation());
-        acts.appendChild(pin);
-      }
+      acts.className = 'plRowActs';
       if (canManagePlaylist(x)) {
         const ren = document.createElement('button');
         ren.type = 'button'; ren.className = 'plActBtn plRenameBtn'; ren.title = T('plmenu.renameTitle'); ren.innerHTML = PL_EDIT_SVG;
@@ -7355,7 +7129,10 @@
         ev.stopPropagation();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
-        if (active) return;
+        if (active) {
+          if (pl.source !== 'all') setSourceFilter('all');
+          return;
+        }
         await selectPlaylist(x);
       });
       plMenu.appendChild(it);
@@ -7443,7 +7220,7 @@
       _folder: folder,
     };
     row.src = classifyTrackSource({ path, absolutePath: row.absolutePath, playlistName: row.playlistName });
-    row.search = foldText(title + ' ' + artist + ' ' + album + ' ' + folder);
+    row.search = foldText([title, artist, album, folder, searchFileName(path), fileTitle(path)].join(' '));
     return row;
   }
 
@@ -7536,7 +7313,6 @@
     plFootL.textContent = filtered ? T('playlist.foot', { shown: pl.view.length, total: pl.rows.length }) : T('playlist.count', { n: pl.rows.length });
     plFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (plClearCtl) plClearCtl.setEnabled(!pl.allMode && pl.rows.length);
-    updateSourcePills();
     updatePickerLabel();
   }
 
@@ -8256,7 +8032,7 @@
   });
   searchInput.addEventListener('keydown', (ev) => {
     if (favMode) {
-      if (ev.key === 'Escape') { searchInput.value = ''; searchClear.classList.remove('show'); renderFavList(); searchInput.blur(); }
+      if (ev.key === 'Escape') { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); renderFavList(); searchInput.blur(); }
       if (ev.key === 'Enter') {
         const terms = foldText(searchInput.value || '').trim().split(/\s+/).filter(Boolean);
         const f = favorites.find((x) => favPassesSourceFilter(x) && favMatches(x, terms));
@@ -8266,14 +8042,14 @@
       ev.stopPropagation();
       return;
     }
-    if (ev.key === 'Escape') { searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); applyFilter(); searchInput.blur(); }
+    if (ev.key === 'Escape') { searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); applyFilter(); searchInput.blur(); }
     if (ev.key === 'Enter' && pl.view.length) { playRow(pl.rows[pl.view[0]]); searchInput.blur(); }
     ev.stopPropagation();
   });
   function favClearSearchBtn() { searchClear.classList.toggle('show', !!(searchInput.value || '')); }
   searchClear.addEventListener('click', () => {
-    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); renderFavList(); return; }
-    searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); applyFilter(); });
+    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); renderFavList(); return; }
+    searchInput.value = ''; pl.query = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); applyFilter(); });
 
   let plReloadTimer = 0;
   function schedulePlaylistReload(e, listsToo) {
@@ -8307,7 +8083,6 @@
       const nx = pl.lists.find((x) => x && x.guid === e.newGuid);
       if (nx && typeof setFavMode === 'function') {
         setFavMode(nx.name === FAV_PL_NAME);
-        if (nx.name !== FAV_PL_NAME) pl.pinnedPill = isPlaylistPinned(nx.guid) && pl.source === 'all';
       }
       schedulePlaylistReload(null, true);
     } else schedulePlaylistReload(null, true);
@@ -9739,6 +9514,8 @@ if __name__ == '__main__':
     const raw = String(tab || 'lib');
     const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
     ia.tab = t;
+    // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
+    if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
@@ -16687,22 +16464,17 @@ if __name__ == '__main__':
   const favPlayAll = $('favPlayAll'), favFootL = $('favFootL'), favFootR = $('favFootR'), favToolsL = $('favToolsL');
   const favClearBtn = $('favClearAll');
   function setFavMode(on, persist) {
-    const wasFav = favMode;
     favMode = !!on;
     if (favMode) {
       pl.allMode = false;
-      pl.pinnedPill = false;
-      if (!wasFav || pl.source === 'fav') {
-        pl.source = 'all';
-        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-      }
+      pl.source = 'all';
     }
     if (plClearCtl) plClearCtl.reset();
     if (favClearCtl) favClearCtl.reset();
     sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     if (persist !== false) { try { localStorage.setItem('amv.favMode', favMode ? '1' : '0'); } catch (e) {} }
     searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
-    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); }
+    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); }
     else { pl.query = searchInput.value || ''; }
     updatePickerLabel();
     renderPlaylistMenu();
@@ -16752,10 +16524,13 @@ if __name__ == '__main__':
     const rawKey = [f.title || '', f.artist || '', f.album || '', f.path || ''].join('\u0001');
     if (f._searchKey !== rawKey) {
       f._searchKey = rawKey;
+      const p = String(f.path || '');
       f._search = foldText([
-        decodeDisplayText(f.title || fileTitle(f.path || '')),
+        decodeDisplayText(f.title || fileTitle(p)),
         decodeDisplayText(f.artist || ''),
         decodeDisplayText(f.album || ''),
+        searchFileName(p),
+        fileTitle(p),
       ].join(' '));
     }
     const s = f._search;
@@ -16874,7 +16649,6 @@ if __name__ == '__main__':
     favFootL.textContent = filtered ? T('playlist.foot', { shown: view.length, total: favorites.length }) : T('playlist.count', { n: favorites.length });
     favFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
-    updateSourcePills();
     updatePickerLabel();
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
@@ -22589,8 +22363,6 @@ except Exception:
   // Re-apply dynamic UI labels when the language changes (static labels are handled by i18n script).
   function refreshLangUI() {
     try {
-      if (typeof renderPinnedPills === 'function') renderPinnedPills();
-      if (typeof updatePinButtonsUI === 'function') updatePinButtonsUI();
       searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
       renderTransport();
       renderVolume();
@@ -22611,7 +22383,6 @@ except Exception:
       }
       if (favMode) renderFavList(); else applyFilter();
       updatePickerLabel();
-      updateSourcePills();
       if (plClearCtl) plClearCtl.reset();
       if (favClearCtl) favClearCtl.reset();
 
@@ -25059,8 +24830,11 @@ except Exception:
       if (side) {
         if (side.classList.contains('iaMode')) return 'online-ia';
         if (side.classList.contains('dcMode')) return 'online-dc';
-        if (side.classList.contains('favMode')) return 'smart-fav';
       }
+      try {
+        if (typeof pl !== 'undefined' && pl && pl.source === 'local') return 'lib-local';
+      } catch (e) {}
+      if (side && side.classList.contains('favMode')) return 'smart-fav';
       try {
         if (typeof favMode !== 'undefined' && favMode) return 'smart-fav';
       } catch (e) {}
@@ -25239,8 +25013,10 @@ except Exception:
           if (metaEl) metaEl.textContent = T(nav === 'smart-new' ? 'shell.recentlyAdded' : '');
         } else if (nav === 'lib-local') {
           clickTab('lib');
-          const pill = document.querySelector('#srcFilter .srcPill[data-src="local"]');
-          if (pill) pill.click();
+          if (window.__amvPlaylist && typeof window.__amvPlaylist.activateSource === 'function') {
+            await window.__amvPlaylist.activateSource('local');
+          }
+          setLibNavActive('lib-local');
           if (titleEl) titleEl.textContent = T('shell.localFiles');
           if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {

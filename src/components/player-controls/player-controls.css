@@ -360,36 +360,6 @@
   }
   #searchClear.show { display: block; }
 
-  /* Source filter pills: Tất cả / Yêu thích / Máy / Archive.org / Downcode */
-  #srcFilter {
-    display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; max-width: 100%;
-    overflow-x: auto; overflow-y: hidden; padding: 1px 0 2px; margin: 0;
-    scrollbar-width: none; -webkit-overflow-scrolling: touch;
-  }
-  #srcFilter::-webkit-scrollbar { display: none; }
-  .srcPill {
-    flex: 0 0 auto; height: 25px; padding: 0 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
-    display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 10.5px; font-weight: 650;
-    color: rgba(255,255,255,.72); background: linear-gradient(155deg, rgba(255,255,255,.13), rgba(255,255,255,.05));
-    border: 1px solid rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.22);
-    transition: background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease;
-  }
-  .srcPill:hover { background: rgba(255,255,255,.17); color: #fff; }
-  .srcPill:active { transform: scale(.96); }
-  .srcPill.on {
-    color: #fff; font-weight: 750;
-    background: linear-gradient(160deg, rgba(var(--accent-rgb), .80), rgba(var(--accent-rgb), .48));
-    border-color: rgba(255,255,255,.36);
-    box-shadow: 0 2px 8px rgba(var(--accent-rgb), .30), inset 0 1px 0 rgba(255,255,255,.48);
-  }
-  .srcPill .srcCnt { font-size: 9.5px; font-weight: 650; opacity: .62; font-variant-numeric: tabular-nums; }
-  .srcPill.on .srcCnt { opacity: .88; }
-  .srcPill.pinnedPill { padding-left: 7px; }
-  .srcPill .srcPinIco { width: 10px; height: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; opacity: .72; }
-  .srcPill .srcPinIco svg { width: 10px; height: 10px; display: block; }
-  .srcPill.on .srcPinIco { opacity: 1; }
-  .srcPill .srcPinName { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
-
   #plCols {
     display: flex; align-items: center; gap: 10px; padding: 6px 14px 4px 12px;
     font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,255,255,.42);

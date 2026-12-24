@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runNb82Checks } from './nb82-playlist-search.helper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
@@ -57,6 +58,7 @@ async function launchBrowser() {
   const exePaths = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
     '/usr/bin/google-chrome',
@@ -1189,6 +1191,9 @@ async function run() {
     ok(conErrS.length === 0, 'NB-80: zero console.errors (' + conErrS.join(' | ') + ')');
     await ctxS.close();
   }
+
+  // ---- NB-82: filter pill bar removed, scoped search, sidebar nav incl. Local Files ----
+  await runNb82Checks(browser, url, ok);
 
   await context.close();
   await browser.close();

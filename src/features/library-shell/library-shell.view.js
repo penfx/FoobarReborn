@@ -92,8 +92,11 @@
       if (side) {
         if (side.classList.contains('iaMode')) return 'online-ia';
         if (side.classList.contains('dcMode')) return 'online-dc';
-        if (side.classList.contains('favMode')) return 'smart-fav';
       }
+      try {
+        if (typeof pl !== 'undefined' && pl && pl.source === 'local') return 'lib-local';
+      } catch (e) {}
+      if (side && side.classList.contains('favMode')) return 'smart-fav';
       try {
         if (typeof favMode !== 'undefined' && favMode) return 'smart-fav';
       } catch (e) {}
@@ -272,8 +275,10 @@
           if (metaEl) metaEl.textContent = T(nav === 'smart-new' ? 'shell.recentlyAdded' : '');
         } else if (nav === 'lib-local') {
           clickTab('lib');
-          const pill = document.querySelector('#srcFilter .srcPill[data-src="local"]');
-          if (pill) pill.click();
+          if (window.__amvPlaylist && typeof window.__amvPlaylist.activateSource === 'function') {
+            await window.__amvPlaylist.activateSource('local');
+          }
+          setLibNavActive('lib-local');
           if (titleEl) titleEl.textContent = T('shell.localFiles');
           if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {

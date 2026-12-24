@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runNb82Checks } from './nb82-playlist-search.helper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
@@ -1247,6 +1248,9 @@ async function run() {
     ok(smokeDl.pillShown && smokeDl.pill.length > 0 && /(Chờ|Queued|…|%|Lỗi|Error|FLAC)/.test(smokeDl.pill), 'NB-81 smoke: staged row shows live download status pill', JSON.stringify(smokeDl));
     ok(smokeDl.summaryShown && /(Đang tải|Đã tải|Downloading|Downloaded)/.test(smokeDl.summary), 'NB-81 smoke: playlist download summary visible', JSON.stringify(smokeDl));
     ok(smokeDl.viewName.includes('Smoke Mix'), 'NB-81 smoke: playlist view switches to created playlist', smokeDl.viewName);
+
+    // SECTION 8: NB-82 — removed filter pill bar, scoped search, sidebar nav incl. Local Files
+    await runNb82Checks(browser, baseUrl, ok, { shotPath: process.env.NB82_SHOT || '' });
 
     await ctx.close();
   } finally {
