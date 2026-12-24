@@ -129,6 +129,19 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- row menu adds to the queue ----
+{
+  const p = await open();
+  await p.click('#plList .plRow:nth-child(3)', { button: 'right' });
+  const labels = await p.evaluate(() => [...document.querySelectorAll('#rowCtxMenu .ctxItem')].map((b) => b.textContent));
+  ok(labels.includes('Phát tiếp theo') && labels.includes('Thêm vào hàng đợi'), 'menu: queue items present', labels.join('|'));
+  await p.click('#rowCtxMenu .ctxItem:has-text("Thêm vào hàng đợi")', { timeout: 3000 }).catch(() => {});
+  await sleep(400);
+  const q = await p.evaluate(() => window.__m.queue.map((t) => t.title).join(','));
+  ok(q === 'Track 3', 'menu: add to queue', q);
+  await close(p);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();

@@ -643,6 +643,7 @@
         ev.preventDefault(); ev.stopPropagation();
         openRowCtxMenu(ev, [
           { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playFavorite(f) },
+          ...uqMenuItems([{ path: f.path, subsong: f.subsong || 0 }]),
           { label: T('fav.remove'), icon: TRASH_SVG, danger: true, action: () => removeFavorite(f) },
         ]);
       });

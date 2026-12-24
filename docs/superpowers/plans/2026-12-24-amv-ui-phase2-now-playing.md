@@ -15,7 +15,7 @@
 - Branch `feat/ui-phase-1`. Local commits only: **no push, no OTA release, no version bump**.
 - Never edit built `index.html`. After any `src/` change: `node scripts/build-skin.mjs && node scripts/build-skin.mjs --check`. Commit both built copies.
 - Every `.js`/`.css` under `src/` is listed in `src/build.manifest.json`.
-- `mainScript` is one shared scope: new top-level names must be prefixed (`uq*`).
+- The main IIFE starts in `preamble.view.js` and **closes at the end of `history.view.js`**. Later files (`now-playing/*`, `library-shell`, `marquee`) are their own IIFEs and only see `window` globals. New shared names must be prefixed (`uq*`) and listed **before** `history.view.js`.
 - Every new UI string exists in both VI and EN blocks of `src/core/i18n.view.js`.
 - Tests need: `export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"` and run as `env -u PLAYWRIGHT_BROWSERS_PATH node scripts/<test>.mjs`.
 - Commits: author and committer `Luyen Ninh <luyen.ninh@ubisen.net>`, only trailer `Co-authored-by: Luyen Ninh <luyen.ninh@ubisen.net>`. Cursor injects its own trailer into `git commit`, so commit with this script (save as `/tmp/amv-commit.sh`):
@@ -413,7 +413,7 @@ git add scripts/test-now-playing.mjs src webview-ui AppleMusicCD && sh /tmp/amv-
   uqRefresh();
 ```
 
-In `src/build.manifest.json` add `"src/features/queue/user-queue.logic.js",` in `mainScript` directly before `"src/features/now-playing/now-playing.logic.js",`.
+In `src/build.manifest.json` add `"src/features/queue/user-queue.logic.js",` in `mainScript` directly before `"src/features/history/history.view.js",` (the main IIFE ends in that file; `now-playing.logic.js` is a separate IIFE).
 
 In `src/core/i18n.view.js` add to the VI block:
 
@@ -523,7 +523,7 @@ git add src scripts webview-ui AppleMusicCD && sh /tmp/amv-commit.sh "fix: let f
 **Files:**
 - Modify: `src/features/playlist/custom-playlists.view.js` (two `openRowCtxMenu` calls), `src/features/favorites/favorites.view.js` (one), `scripts/test-now-playing.mjs`
 
-**Interfaces:** Consumes `uqMenuItems(tracks)`. No `⋯` menu exists in the skin today; phase 5 adds it to the lists.
+**Interfaces:** Consumes `uqMenuItems(tracks)`. `custom-playlists.view.js` runs inside the main IIFE, so it can call `uqMenuItems` directly. `favorites.view.js` also runs inside that IIFE. No `⋯` menu exists in the skin today; phase 5 adds it to the lists.
 
 - [ ] **Step 1: Add the failing test section**
 
