@@ -29,6 +29,35 @@
   }
   let _amvPy3 = null;
   let _amvPy3Promise = null;
+  function amvPythonDirSortKey(name) {
+    const m = /^Python(\d+)/i.exec(String(name || ''));
+    return m ? parseInt(m[1], 10) : 0;
+  }
+  function amvDeriveLocalProgramsPythonFromPath(anyPath) {
+    const p = String(anyPath || '');
+    const m = p.match(/^(.+)[\\/]AppData[\\/]Local[\\/]/i);
+    if (!m) return null;
+    return amvJoinPath(m[1], 'AppData', 'Local', 'Programs', 'Python');
+  }
+  function amvDeriveDriveRoot(anyPath) {
+    const m = String(anyPath || '').match(/^([A-Za-z]:)[\\/]/);
+    return m ? m[1] + '\\' : 'C:\\';
+  }
+  function amvIsWindowsAppsPath(p) {
+    return /WindowsApps/i.test(String(p || ''));
+  }
+  function amvPickPythonExeLine(out) {
+    const lines = String(out || '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+    for (const l of lines) {
+      if (amvIsWindowsAppsPath(l)) continue;
+      if (/\.exe$/i.test(l) || /python/i.test(l)) return l;
+    }
+    return '';
+  }
+  function amvProbeOutPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-py-probe.out'); }
+  function amvPyPathLiteral(winPath) {
+    return '"' + String(winPath || '').replace(/\\/g, '\\\\') + '"';
+  }
   async function amvReadSpawnOut(sr) {
     const d = sr && (sr.data || sr);
     if (!d) return '';
@@ -36,31 +65,114 @@
     for (const c of chunks) if (typeof c === 'string' && c.trim()) return c.trim();
     return '';
   }
+  async function amvReadFileText(filePath) {
+    try {
+      const fr = await call('file.read', { path: filePath });
+      const c = fr && (fr.content != null ? fr.content : (fr.data != null ? fr.data : fr.text));
+      if (typeof c === 'string') return c.trim();
+    } catch (e) {}
+    return '';
+  }
+  async function amvWinExpandEnvInPath(pathWithPct) {
+    const p = String(pathWithPct || '');
+    if (!/%[A-Za-z_]+%/.test(p)) return p;
+    const out = amvJoinPath(amvDcStatusRoot(), 'amv-env-expand.out');
+    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    try { await call('file.write', { path: out, content: '' }); } catch (e) {}
+    const q = String(out).replace(/"/g, '""');
+    await callResult('shell.spawn', {
+      executable: 'cmd.exe',
+      args: ['/c', 'echo ' + p + '> "' + q + '"'],
+      waitForExitMs: 8000,
+    });
+    const expanded = await amvReadFileText(out);
+    return expanded || p;
+  }
+  async function amvCollectCmdPythonCandidates() {
+    const outPath = amvJoinPath(amvDcStatusRoot(), 'amv-py-candidates.out');
+    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    try { await call('file.write', { path: outPath, content: '' }); } catch (e) {}
+    const q = String(outPath).replace(/"/g, '""');
+    const script = '(where python 2>nul & where py 2>nul) > "' + q + '"'
+      + ' & for /d %G in ("%LOCALAPPDATA%\\Programs\\Python\\Python3*") do @if exist "%G\\python.exe" echo %G\\python.exe>>"' + q + '"'
+      + ' & for /d %G in ("%ProgramFiles%\\Python3*") do @if exist "%G\\python.exe" echo %G\\python.exe>>"' + q + '"'
+      + ' & for /d %G in ("C:\\Python3*") do @if exist "%G\\python.exe" echo %G\\python.exe>>"' + q + '"';
+    await callResult('shell.spawn', { executable: 'cmd.exe', args: ['/c', script], waitForExitMs: 20000 });
+    const text = await amvReadFileText(outPath);
+    const paths = [];
+    const seen = new Set();
+    for (const line of text.split(/[\r\n]+/)) {
+      const t = line.trim();
+      if (!t || amvIsWindowsAppsPath(t) || seen.has(t.toLowerCase())) continue;
+      seen.add(t.toLowerCase());
+      paths.push(t);
+    }
+    paths.sort((a, b) => amvPythonDirSortKey(b) - amvPythonDirSortKey(a));
+    return paths;
+  }
   async function amvProbePython(exe, prefix) {
     const probe = amvJoinPath(amvDcStatusRoot(), 'amv-py-probe.py');
-    const body = 'import sys\nif sys.version_info[0]!=3: raise SystemExit(8)\nif "WindowsApps" in (sys.executable or "").replace("/","\\\\\\\\"): raise SystemExit(9)\nprint(sys.executable)\n';
+    const probeOut = amvProbeOutPath();
+    const body = [
+      'import sys',
+      'if sys.version_info[0]!=3: raise SystemExit(8)',
+      '_exe=sys.executable or ""',
+      'if "WindowsApps" in _exe.replace("/","\\\\"): raise SystemExit(9)',
+      'open(' + amvPyPathLiteral(probeOut) + ',"w",encoding="utf-8").write(_exe)',
+      'print(_exe)',
+    ].join('\n');
     try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+    try { await call('file.write', { path: probeOut, content: '' }); } catch (e) {}
     await call('file.write', { path: probe, content: body });
     const args = (prefix || []).concat(['-S', probe]);
     const sr = await callResult('shell.spawn', { executable: exe, args, waitForExitMs: 10000 });
     if (!sr.ok) return null;
-    const out = await amvReadSpawnOut(sr.data);
-    const line = out.split(/[\r\n]+/).find((l) => l && /\.py/i.test(l) || /python/i.test(l)) || out.split(/[\r\n]+/)[0];
-    if (!line || /WindowsApps/i.test(line)) return null;
+    let out = await amvReadSpawnOut(sr.data);
+    if (!out) out = await amvReadFileText(probeOut);
+    const line = amvPickPythonExeLine(out);
+    if (!line) return null;
+    const resolvedExe = /\.exe$/i.test(line) ? line : '';
+    if (resolvedExe) return { exe: resolvedExe, args: [] };
     return { exe, args: prefix || [] };
   }
   async function amvListPythonInRoot(rootPath) {
     const found = [];
     try {
+      const direct = amvJoinPath(rootPath, 'python.exe');
+      try {
+        const fi = await call('file.getInfo', { path: direct });
+        if (fi && fi.exists) found.push(direct);
+      } catch (e) {}
       const ls = await call('file.list', { path: rootPath });
       const items = (ls && (ls.items || ls.files || ls.entries)) || [];
+      const dirs = [];
       for (const it of items) {
-        const name = String(it.name || it || '');
+        const name = String((it && it.name) || it || '');
         if (!/^Python3/i.test(name)) continue;
-        found.push(amvJoinPath(rootPath, name, 'python.exe'));
+        dirs.push({ name, path: amvJoinPath(rootPath, name, 'python.exe') });
       }
+      dirs.sort((a, b) => amvPythonDirSortKey(b.name) - amvPythonDirSortKey(a.name));
+      for (const d of dirs) found.push(d.path);
     } catch (e) {}
     return found;
+  }
+  async function amvResolvePython3ScanRoots() {
+    const roots = [];
+    const seen = new Set();
+    const add = (r) => {
+      const k = String(r || '').toLowerCase();
+      if (!r || seen.has(k)) return;
+      seen.add(k);
+      roots.push(r);
+    };
+    let status = amvDcStatusRoot();
+    try { status = await amvWinExpandEnvInPath(status); } catch (e) {}
+    const local = amvDeriveLocalProgramsPythonFromPath(status);
+    if (local) add(local);
+    const pf = amvJoinPath(amvDeriveDriveRoot(status), 'Program Files');
+    add(pf);
+    add(amvDeriveDriveRoot(status));
+    return roots;
   }
   async function amvResolvePython3() {
     if (_amvPy3) return _amvPy3;
@@ -68,13 +180,22 @@
     if (_amvPy3Promise) return _amvPy3Promise;
     _amvPy3Promise = (async () => {
       const tries = [['py', ['-3']], ['python', []], ['python3', []]];
-      const roots = ['%LOCALAPPDATA%\\Programs\\Python', '%ProgramFiles%\\Python311', '%ProgramFiles%\\Python312', '%ProgramFiles%\\Python313', 'C:\\Python311', 'C:\\Python312', 'C:\\Python313'];
-      for (const r of roots) tries.push(...(await amvListPythonInRoot(r)).map((p) => [p, []]));
+      try {
+        const cmdPaths = await amvCollectCmdPythonCandidates();
+        for (const p of cmdPaths) tries.push([p, []]);
+      } catch (e) {}
+      const scanRoots = await amvResolvePython3ScanRoots();
+      for (const r of scanRoots) {
+        try {
+          tries.push(...(await amvListPythonInRoot(r)).map((p) => [p, []]));
+        } catch (e) {}
+      }
       for (const [exe, pre] of tries) {
         const hit = await amvProbePython(exe, pre);
         if (hit) { _amvPy3 = hit; return hit; }
       }
       _amvPy3 = null;
+      _amvPy3Promise = null;
       return null;
     })();
     return _amvPy3Promise;
@@ -134,4 +255,3 @@
     const args = (py.args || []).concat(['-S', savePy, albumDir]).concat(pairs);
     return call('shell.spawn', { executable: py.exe, args, waitForExitMs: 120000 });
   }
-

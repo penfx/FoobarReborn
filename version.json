@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.4",
-  "sha256": "6559db7a575b06c6c66e45459c3110ad9fd0a23489693274b30be17c9ad557ed",
+  "version": "2026.12.24.5",
+  "sha256": "dc2be15fb1cfe6d66fd6f7a32aaf10a6653d5c404e293291dd16b9d16a37d82a",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Now Playing: sửa hàng đợi, tên và bìa cache; queue hiện bài đang tải và tiến độ; ẩn nhãn tạm dừng; nhấn album mở lại Thư viện; xóa file không còn tải được"
+  "notes": "Windows: sửa phát hiện Python 3 (probe file, cmd where, Python 3.15+) cho Downcode & G-Drive"
 }

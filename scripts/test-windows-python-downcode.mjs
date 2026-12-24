@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-/** NB-63: Windows Downcode/G-Drive Python path and spawn guards in index.html */
+/** NB-63 / NB-79: Windows Downcode/G-Drive Python detection (stdout-less spawn, cmd + scan fallbacks) */
 import fs from 'fs';
 import path from 'path';
+import vm from 'node:vm';
 import { spawnSync } from 'child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
 const htmlPath = path.join(root, 'webview-ui/AppleMusicVinyl/index.html');
+const platPath = path.join(root, 'src/features/platform/platform.logic.js');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const platFrag = fs.readFileSync(path.join(import.meta.dirname, 'amv-downcode-platform.fragment.js'), 'utf8');
+const platFrag = fs.readFileSync(platPath, 'utf8');
 
 function fail(msg) {
   console.error(msg);
@@ -28,6 +30,9 @@ if (!winBlock.includes('dcEnsurePythonScript')) fail('missing script file writer
 if (!winBlock.includes('dcSpawnPython')) fail('missing dcSpawnPython');
 if (!winBlock.includes('amvResolvePython3')) fail('missing python resolver');
 if (!winBlock.includes('WindowsApps')) fail('missing Store stub skip');
+if (!winBlock.includes('amv-py-probe.out')) fail('missing probe output file fallback');
+if (!winBlock.includes('amv-py-candidates.out')) fail('missing cmd.exe candidate discovery');
+if (!winBlock.includes('_amvPy3Promise = null')) fail('must reset _amvPy3Promise on failed resolve');
 
 // macOS path keeps /usr/bin/python3
 if (!html.includes("exe: '/usr/bin/python3'")) fail('macOS python path missing');
@@ -88,5 +93,151 @@ const cr = spawnSync('python3', [path.join(import.meta.dirname, 'amv_mega_crypto
   encoding: 'utf8',
 });
 if (cr.status !== 0) fail('amv_mega_crypto self-test failed: ' + (cr.stdout || cr.stderr));
+
+/** In-memory foobar file + spawn mocks for platform.logic.js */
+function createWindowsPlatformHarness(opts = {}) {
+  const files = new Map(Object.entries(opts.files || {}));
+  const spawnLog = [];
+  const PYTHON315 = 'C:\\Users\\penfx\\AppData\\Local\\Programs\\Python\\Python315\\python.exe';
+  const WINDOWS_APPS_STUB = 'C:\\Users\\penfx\\AppData\\Local\\Microsoft\\WindowsApps\\python.exe';
+
+  const call = async (method, args) => {
+    const p = args && args.path;
+    if (method === 'file.mkdir') return {};
+    if (method === 'file.write') {
+      files.set(p, String(args.content ?? ''));
+      return {};
+    }
+    if (method === 'file.read') {
+      return { content: files.has(p) ? files.get(p) : '' };
+    }
+    if (method === 'file.getInfo') {
+      const exists = files.has(p) || (opts.existingPaths || []).includes(p);
+      return exists ? { exists: true, size: (files.get(p) || '').length || 1 } : { exists: false };
+    }
+    if (method === 'file.list') {
+      const prefix = String(p).replace(/[/\\]+$/, '') + '\\';
+      const items = [];
+      const names = new Set();
+      for (const key of files.keys()) {
+        if (!key.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+        const rest = key.slice(prefix.length);
+        const seg = rest.split(/[/\\]/)[0];
+        if (seg && !names.has(seg)) {
+          names.add(seg);
+          items.push({ name: seg });
+        }
+      }
+      for (const ent of opts.listItems || []) {
+        if (String(ent.root).toLowerCase() === String(p).toLowerCase()) {
+          for (const name of ent.names) items.push({ name });
+        }
+      }
+      return { items };
+    }
+    throw new Error('unexpected call ' + method);
+  };
+
+  const callResult = async (method, args) => {
+    if (method !== 'shell.spawn') throw new Error('unexpected callResult ' + method);
+    spawnLog.push(args);
+    if (opts.spawnHandler) return opts.spawnHandler(args, { files, PYTHON315, WINDOWS_APPS_STUB });
+    return { ok: true, data: { stdout: PYTHON315 } };
+  };
+
+  const src = fs.readFileSync(platPath, 'utf8');
+  const sandbox = {
+    call,
+    callResult,
+    document: { documentElement: { className: 'platform-windows' } },
+    navigator: { platform: 'Win32', userAgent: 'Windows' },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    DC_SCRIPT: 'x'.repeat(60000),
+    DC_SCRIPT_HASH_KEY: 'amv-dc-hash',
+    T: (k) => k,
+    console,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, getPyPromise: () => _amvPy3Promise };',
+    sandbox,
+  );
+  return { sandbox, spawnLog, PYTHON315, WINDOWS_APPS_STUB, files };
+}
+
+async function testProbeEmptyStdoutProbeFile() {
+  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
+  const h = createWindowsPlatformHarness({
+    files: { [probeOut]: '' },
+    spawnHandler: (args, { files, PYTHON315 }) => {
+      if (String(args.executable).toLowerCase() === 'python') {
+        files.set(probeOut, PYTHON315);
+        return { ok: true, data: { success: true } };
+      }
+      return { ok: true, data: {} };
+    },
+  });
+  const hit = await h.sandbox.__plat.amvProbePython('python', []);
+  if (!hit || hit.exe !== h.PYTHON315) fail('probe file fallback did not resolve Python 3.15');
+}
+
+async function testWindowsAppsRejected() {
+  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
+  const h = createWindowsPlatformHarness({
+    spawnHandler: (args, { WINDOWS_APPS_STUB }) => {
+      if (args.executable === 'python') return { ok: true, data: { stdout: WINDOWS_APPS_STUB } };
+      return { ok: false };
+    },
+  });
+  const hit = await h.sandbox.__plat.amvProbePython('python', []);
+  if (hit) fail('WindowsApps stub should be rejected');
+}
+
+async function testCmdDiscoverPython315() {
+  const candOut = '%TEMP%\\amv-downcode-status\\amv-py-candidates.out';
+  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
+  let probeStage = 0;
+  const h = createWindowsPlatformHarness({
+    spawnHandler: (args, { files, PYTHON315 }) => {
+      const exe = String(args.executable).toLowerCase();
+      if (exe === 'cmd.exe') {
+        if (String(args.args[1] || '').includes('where python')) {
+          files.set(candOut, PYTHON315 + '\r\n');
+        }
+        return { ok: true, data: {} };
+      }
+      if (['py', 'python', 'python3'].includes(exe)) return { ok: false };
+      if (args.executable === PYTHON315 || probeStage++ > 0) {
+        files.set(probeOut, PYTHON315);
+        return { ok: true, data: { success: true } };
+      }
+      return { ok: false };
+    },
+  });
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== h.PYTHON315) fail('cmd.exe / directory fallback did not find Python315');
+}
+
+async function testFailedResolveDoesNotCacheNullPromise() {
+  let spawnCalls = 0;
+  const h = createWindowsPlatformHarness({
+    spawnHandler: () => {
+      spawnCalls++;
+      return { ok: false };
+    },
+  });
+  const a = await h.sandbox.__plat.amvResolvePython3();
+  if (a !== null) fail('expected null on failed resolve');
+  if (h.sandbox.__plat.getPyPromise() !== null) fail('_amvPy3Promise must reset to null after failure');
+  const before = spawnCalls;
+  const b = await h.sandbox.__plat.amvResolvePython3();
+  if (b !== null) fail('expected null on second resolve');
+  if (spawnCalls <= before) fail('second resolve should retry after null cache reset');
+}
+
+await testProbeEmptyStdoutProbeFile();
+await testWindowsAppsRejected();
+await testCmdDiscoverPython315();
+await testFailedResolveDoesNotCacheNullPromise();
 
 console.log('OK: test-windows-python-downcode.mjs');
