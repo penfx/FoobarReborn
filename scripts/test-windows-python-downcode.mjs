@@ -39,7 +39,7 @@ if (!html.includes("exe: '/usr/bin/python3'")) fail('macOS python path missing')
 
 // DC spawn sites use file not -c
 if (html.includes("'-c', DC_SCRIPT")) fail('DC_SCRIPT still passed via -c somewhere');
-if (!html.includes("dcBuildPyArgs('gdprepare'")) fail('gdprepare not using dcBuildPyArgs');
+if (!html.includes('dcBuildPyArgs(prepCmd')) fail('gdprepare/tiprepare not using dcBuildPyArgs');
 if (!html.includes('dcBuildPyArgs(jobArgs[0]')) fail('download not using dcBuildPyArgs');
 
 // Python: pure AES + openssl fallback present in embedded script
@@ -159,20 +159,41 @@ function createWindowsPlatformHarness(opts = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, getPyPromise: () => _amvPy3Promise };',
+    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, amvDcStatusRoot, amvWinResolveTempStatusRoot, dcBuildPyArgs, getPyPromise: () => _amvPy3Promise, getWinStatusRoot: () => _amvWinStatusRoot };',
     sandbox,
   );
   return { sandbox, spawnLog, PYTHON315, WINDOWS_APPS_STUB, files };
 }
 
+const REAL_TEMP_STATUS = 'C:\\Users\\penfx\\AppData\\Local\\Temp\\amv-downcode-status';
+const REAL_PROBE_OUT = REAL_TEMP_STATUS + '\\amv-py-probe.out';
+
+function argsContainLiteralTemp(args) {
+  const flat = JSON.stringify(args || []);
+  return /%TEMP%/i.test(flat);
+}
+
+function simulateProbeInlinePython(args, files, PYTHON315) {
+  const idx = (args || []).indexOf('-c');
+  if (idx < 0 || idx + 1 >= args.length) return false;
+  const code = String(args[idx + 1] || '');
+  if (!code.includes('tempfile.gettempdir')) return false;
+  files.set(REAL_PROBE_OUT, PYTHON315 + '\n' + REAL_TEMP_STATUS);
+  return true;
+}
+
 async function testProbeEmptyStdoutProbeFile() {
-  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
   const h = createWindowsPlatformHarness({
-    files: { [probeOut]: '' },
     spawnHandler: (args, { files, PYTHON315 }) => {
-      if (String(args.executable).toLowerCase() === 'python') {
-        files.set(probeOut, PYTHON315);
-        return { ok: true, data: { success: true } };
+      const exe = String(args.executable).toLowerCase();
+      if (exe === 'cmd.exe' && String(args.args[1] || '').startsWith('echo %TEMP%')) {
+        return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+      }
+      if (exe === 'python') {
+        if (argsContainLiteralTemp(args.args)) return { ok: false, data: {} };
+        if (simulateProbeInlinePython(args.args, files, PYTHON315)) {
+          return { ok: true, data: { success: true } };
+        }
       }
       return { ok: true, data: {} };
     },
@@ -182,10 +203,11 @@ async function testProbeEmptyStdoutProbeFile() {
 }
 
 async function testWindowsAppsRejected() {
-  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
   const h = createWindowsPlatformHarness({
     spawnHandler: (args, { WINDOWS_APPS_STUB }) => {
-      if (args.executable === 'python') return { ok: true, data: { stdout: WINDOWS_APPS_STUB } };
+      const exe = String(args.executable).toLowerCase();
+      if (exe === 'cmd.exe') return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+      if (exe === 'python') return { ok: true, data: { stdout: WINDOWS_APPS_STUB } };
       return { ok: false };
     },
   });
@@ -194,21 +216,25 @@ async function testWindowsAppsRejected() {
 }
 
 async function testCmdDiscoverPython315() {
-  const candOut = '%TEMP%\\amv-downcode-status\\amv-py-candidates.out';
-  const probeOut = '%TEMP%\\amv-downcode-status\\amv-py-probe.out';
+  const candOut = REAL_TEMP_STATUS + '\\amv-py-candidates.out';
   let probeStage = 0;
   const h = createWindowsPlatformHarness({
     spawnHandler: (args, { files, PYTHON315 }) => {
       const exe = String(args.executable).toLowerCase();
       if (exe === 'cmd.exe') {
-        if (String(args.args[1] || '').includes('where python')) {
+        const script = String(args.args[1] || '');
+        if (script.startsWith('echo %TEMP%\\amv-downcode-status') && !script.includes('where')) {
+          return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+        }
+        if (script.includes('where python')) {
           files.set(candOut, PYTHON315 + '\r\n');
         }
         return { ok: true, data: {} };
       }
+      if (argsContainLiteralTemp(args.args)) return { ok: false, data: {} };
       if (['py', 'python', 'python3'].includes(exe)) return { ok: false };
       if (args.executable === PYTHON315 || probeStage++ > 0) {
-        files.set(probeOut, PYTHON315);
+        simulateProbeInlinePython(args.args, files, PYTHON315);
         return { ok: true, data: { success: true } };
       }
       return { ok: false };
@@ -218,11 +244,54 @@ async function testCmdDiscoverPython315() {
   if (!py || py.exe !== h.PYTHON315) fail('cmd.exe / directory fallback did not find Python315');
 }
 
+async function testNoLiteralTempInPythonSpawnOrPyArgs() {
+  const candOut = REAL_TEMP_STATUS + '\\amv-py-candidates.out';
+  const h = createWindowsPlatformHarness({
+    files: { [REAL_TEMP_STATUS + '\\amv-downcode.py']: 'x'.repeat(60000) },
+    existingPaths: [REAL_TEMP_STATUS + '\\amv-downcode.py'],
+    spawnHandler: (args, { files, PYTHON315 }) => {
+      const exe = String(args.executable).toLowerCase();
+      if (exe === 'python' || exe === 'py' || exe.endsWith('python.exe')) {
+        if (argsContainLiteralTemp(args.args)) {
+          return { ok: false, data: { stdout: '' } };
+        }
+      }
+      if (exe === 'cmd.exe') {
+        const script = String(args.args[1] || '');
+        if (script.startsWith('echo %TEMP%\\amv-downcode-status') && !script.includes('where')) {
+          return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+        }
+        if (script.includes('where python')) {
+          files.set(candOut, PYTHON315 + '\r\n');
+        }
+        return { ok: true, data: {} };
+      }
+      if (exe === 'py' || exe === 'python' || exe === 'python3') return { ok: false };
+      if (args.executable === PYTHON315) {
+        simulateProbeInlinePython(args.args, files, PYTHON315);
+        return { ok: true, data: { success: true } };
+      }
+      return { ok: false };
+    },
+  });
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== h.PYTHON315) fail('strict %TEMP% mock: amvResolvePython3 failed');
+  const statusRoot = h.sandbox.__plat.amvDcStatusRoot();
+  if (/%TEMP%/i.test(statusRoot)) fail('amvDcStatusRoot still contains literal %TEMP%: ' + statusRoot);
+  if (statusRoot !== REAL_TEMP_STATUS) fail('unexpected status root: ' + statusRoot);
+  const built = await h.sandbox.__plat.dcBuildPyArgs('status', [], REAL_TEMP_STATUS + '\\out.json');
+  const argsJson = JSON.stringify(built.args);
+  if (/%TEMP%/i.test(argsJson)) fail('dcBuildPyArgs still contains literal %TEMP%');
+}
+
 async function testFailedResolveDoesNotCacheNullPromise() {
   let spawnCalls = 0;
   const h = createWindowsPlatformHarness({
-    spawnHandler: () => {
+    spawnHandler: (args) => {
       spawnCalls++;
+      if (String(args.executable).toLowerCase() === 'cmd.exe') {
+        return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+      }
       return { ok: false };
     },
   });
@@ -235,9 +304,13 @@ async function testFailedResolveDoesNotCacheNullPromise() {
   if (spawnCalls <= before) fail('second resolve should retry after null cache reset');
 }
 
+if (!platFrag.includes('tempfile.gettempdir')) fail('platform probe must use tempfile.gettempdir() inline -c probe');
+if (!platFrag.includes('_amvWinStatusRoot')) fail('missing _amvWinStatusRoot cache');
+
 await testProbeEmptyStdoutProbeFile();
 await testWindowsAppsRejected();
 await testCmdDiscoverPython315();
+await testNoLiteralTempInPythonSpawnOrPyArgs();
 await testFailedResolveDoesNotCacheNullPromise();
 
 console.log('OK: test-windows-python-downcode.mjs');
