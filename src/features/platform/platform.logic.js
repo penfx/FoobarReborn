@@ -20,6 +20,18 @@
   }
   function amvDcCacheRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-cache' : '/tmp/amv-downcode-cache'; }
   function amvDcStatusRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-status' : '/tmp/amv-downcode-status'; }
+  function amvArtCacheRoot() { return amvIsWindowsPlatform() ? '%profile%\\cache\\amv-art-cache' : '%profile%/cache/amv-art-cache'; }
+  function amvHashStr(s) {
+    const t = String(s || '');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193 ^ t.length;
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0; h2 ^= h2 >>> 13;
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
   function amvDcScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-downcode.py'); }
   function amvFnvHash32(s) {
     let h = 0x811c9dc5;

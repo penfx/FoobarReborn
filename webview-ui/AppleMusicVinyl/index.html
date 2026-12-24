@@ -5993,7 +5993,12 @@
       thumb.classList.add('noArt');
       thumb.classList.remove('hasArt');
     });
-    img.src = thumbs.get(key) || url;
+    const cachedThumb = thumbs.get(key);
+    if (cachedThumb) img.src = cachedThumb;
+    else if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' &&
+      window.__amvArtCache.isCacheable(url)) {
+      window.__amvArtCache.applyToImg(img, url);
+    } else img.src = url;
     thumb.appendChild(img);
   }
 
@@ -9488,14 +9493,19 @@ if __name__ == '__main__':
       if (fallbackUrl && img.getAttribute('src') !== fallbackUrl) { img.src = fallbackUrl; return; }
       img.remove();
     };
-    // Show the small services/img thumbnail first; swap in the full cover when it arrives
-    // (archive.org/download/... redirects to a data node and can be slow).
-    img.src = fallbackUrl || url;
+    // Load remote cover via art cache when available; show fallback thumbnail first when provided.
     el.appendChild(img);
-    if (url && fallbackUrl && url !== fallbackUrl) {
-      iaCoverDataUrl(url).then((d) => {
-        if (d && img.parentNode === el) img.src = d;
-      });
+    const primary = url || fallbackUrl;
+    const fb = fallbackUrl && url && fallbackUrl !== url ? fallbackUrl : '';
+    if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' && primary && window.__amvArtCache.isCacheable(primary)) {
+      window.__amvArtCache.applyToImg(img, primary, { placeholder: fb || undefined, fallback: fb || undefined });
+    } else {
+      img.src = fb || primary || '';
+      if (url && fallbackUrl && url !== fallbackUrl) {
+        iaCoverDataUrl(url).then((d) => {
+          if (d && img.parentNode === el) img.src = d;
+        });
+      }
     }
   }
 
@@ -10470,6 +10480,18 @@ if __name__ == '__main__':
   }
   function amvDcCacheRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-cache' : '/tmp/amv-downcode-cache'; }
   function amvDcStatusRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-status' : '/tmp/amv-downcode-status'; }
+  function amvArtCacheRoot() { return amvIsWindowsPlatform() ? '%profile%\\cache\\amv-art-cache' : '%profile%/cache/amv-art-cache'; }
+  function amvHashStr(s) {
+    const t = String(s || '');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193 ^ t.length;
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0; h2 ^= h2 >>> 13;
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
   function amvDcScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-downcode.py'); }
   function amvFnvHash32(s) {
     let h = 0x811c9dc5;
@@ -10704,7 +10726,394 @@ if __name__ == '__main__':
     if (!py) throw Object.assign(new Error('NO_PYTHON'), { code: 'NO_PYTHON' });
     const args = (py.args || []).concat(['-S', savePy, albumDir]).concat(pairs);
     return call('shell.spawn', { executable: py.exe, args, waitForExitMs: 120000 });
-  }  // ======================= Downcode =======================
+  }  // ======================= AMV persistent album-art cache (RAM + disk + in-flight dedupe) =======================
+  (function () {
+    const INDEX_NAME = 'index.json';
+    const _testCfg = (typeof window !== 'undefined' && window.__AMV_ART_CACHE_TEST) || null;
+    let MAX_FILES = (_testCfg && _testCfg.maxFiles) || 1000;
+    let MAX_TOTAL_BYTES = (_testCfg && _testCfg.maxTotalBytes) || (80 * 1024 * 1024);
+    const MAX_IMAGE_BYTES = (_testCfg && _testCfg.maxImageBytes) || (2 * 1024 * 1024);
+
+    const ram = new Map(); // normUrl -> { objUrl, mime }
+    const inflight = new Map(); // normUrl -> Promise<string>
+    let index = { v: 1, entries: {} };
+    let indexDirty = false;
+    let indexLoaded = false;
+    let indexLoadPromise = null;
+    let rootPath = '';
+    let rootReady = null;
+    let evictTimer = null;
+
+    const stats = { ramHits: 0, diskHits: 0, netFetches: 0, misses: 0, evictions: 0 };
+
+    function normUrl(url) {
+      let s = String(url || '').trim();
+      if (!s || /^(?:javascript|vbscript|data|blob):/i.test(s)) return '';
+      try { s = s.replace(/#.*$/, ''); } catch (e) {}
+      return s;
+    }
+
+    function isCacheable(url) {
+      const u = normUrl(url);
+      return !!u && /^https?:\/\//i.test(u);
+    }
+
+    function cacheKeyForUrl(s) {
+      const t = normUrl(s) || String(s || '');
+      if (typeof amvHashStr === 'function') return amvHashStr(t);
+      if (typeof bufHash === 'function') return bufHash(t);
+      return String(t.length) + '_' + (typeof amvFnvHash32 === 'function' ? amvFnvHash32(t) : '0');
+    }
+
+    function imgPathForKey(key) {
+      return amvJoinPath(rootPath, key + '.img');
+    }
+
+    function indexPath() {
+      return amvJoinPath(rootPath, INDEX_NAME);
+    }
+
+    async function ensureRoot() {
+      if (rootReady) return rootReady;
+      rootReady = (async () => {
+        let root = typeof amvArtCacheRoot === 'function' ? amvArtCacheRoot() : '';
+        if (!root) root = amvIsWindowsPlatform() ? '%profile%\\cache\\amv-art-cache' : '%profile%/cache/amv-art-cache';
+        if (amvIsWindowsPlatform() && typeof amvWinExpandEnvInPath === 'function') {
+          try { root = await amvWinExpandEnvInPath(root); } catch (e) {}
+        }
+        rootPath = root;
+        try { await call('file.mkdir', { path: rootPath }); } catch (e) {}
+      })();
+      return rootReady;
+    }
+
+    async function loadIndex() {
+      if (indexLoaded) return;
+      if (indexLoadPromise) return indexLoadPromise;
+      indexLoadPromise = (async () => {
+        await ensureRoot();
+        indexLoaded = true;
+        try {
+          const fr = await callResult('file.read', { path: indexPath() });
+          if (fr.ok && fr.data && fr.data.content) {
+            const j = JSON.parse(String(fr.data.content));
+            if (j && typeof j === 'object' && j.entries && typeof j.entries === 'object') {
+              index = { v: 1, entries: j.entries };
+            }
+          }
+        } catch (e) {}
+      })();
+      return indexLoadPromise;
+    }
+
+    function scheduleSaveIndex() {
+      indexDirty = true;
+      clearTimeout(scheduleSaveIndex._t);
+      scheduleSaveIndex._t = setTimeout(() => { flushIndex().catch(() => {}); }, 400);
+    }
+
+    async function flushIndex() {
+      if (!indexDirty) return;
+      await ensureRoot();
+      indexDirty = false;
+      try {
+        await callResult('file.write', {
+          path: indexPath(),
+          content: JSON.stringify(index),
+          atomic: true,
+        });
+      } catch (e) {}
+    }
+
+    function b64ToBytes(b64) {
+      const s = String(b64 || '').replace(/\s+/g, '');
+      const bin = atob(s);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function bytesToB64(bytes) {
+      let s = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(s);
+    }
+
+    function sniffMime(bytes) {
+      if (!bytes || bytes.length < 12) return '';
+      if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+      if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
+      if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+          bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+      return '';
+    }
+
+    function isValidImageBytes(bytes) {
+      if (!bytes || !bytes.length || bytes.length > MAX_IMAGE_BYTES) return false;
+      return !!sniffMime(bytes);
+    }
+
+    function putRam(url, bytes, mime) {
+      const m = mime || sniffMime(bytes) || 'image/jpeg';
+      const prev = ram.get(url);
+      if (prev && prev.objUrl) {
+        try { URL.revokeObjectURL(prev.objUrl); } catch (e) {}
+      }
+      const blob = new Blob([bytes], { type: m });
+      const objUrl = URL.createObjectURL(blob);
+      ram.set(url, { objUrl, mime: m });
+      return objUrl;
+    }
+
+    async function readDisk(key) {
+      const ent = index.entries[key];
+      if (!ent) return null;
+      const path = imgPathForKey(key);
+      const fr = await callResult('file.read', { path, encoding: 'binary' });
+      if (!fr.ok || !fr.data || typeof fr.data.content !== 'string') return null;
+      try {
+        let b64 = String(fr.data.content);
+        if (/^base64:/i.test(b64)) b64 = b64.slice(7);
+        b64 = b64.replace(/\s+/g, '');
+        const bytes = b64ToBytes(b64);
+        if (!isValidImageBytes(bytes)) return null;
+        ent.lastUsedAt = Date.now();
+        ent.size = bytes.length;
+        if (!ent.mime) ent.mime = sniffMime(bytes);
+        scheduleSaveIndex();
+        return { bytes, mime: ent.mime || sniffMime(bytes) };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function writeDisk(key, url, bytes, mime) {
+      await ensureRoot();
+      const m = mime || sniffMime(bytes) || 'image/jpeg';
+      const b64 = bytesToB64(bytes);
+      const path = imgPathForKey(key);
+      const wr = await callResult('file.write', {
+        path,
+        content: 'base64:' + b64,
+        encoding: 'binary',
+        atomic: true,
+      });
+      if (!wr.ok) return false;
+      const now = Date.now();
+      index.entries[key] = { key, url, mime: m, size: bytes.length, lastUsedAt: now };
+      scheduleSaveIndex();
+      scheduleEvict();
+      return true;
+    }
+
+    function scheduleEvict() {
+      clearTimeout(evictTimer);
+      evictTimer = setTimeout(() => { evictIfNeeded().catch(() => {}); }, 1200);
+    }
+
+    async function evictIfNeeded() {
+      await loadIndex();
+      const ents = Object.values(index.entries || {});
+      let total = 0;
+      for (const e of ents) total += e.size || 0;
+      if (ents.length <= MAX_FILES && total <= MAX_TOTAL_BYTES) return;
+      ents.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
+      while (ents.length > MAX_FILES || total > MAX_TOTAL_BYTES) {
+        const victim = ents.shift();
+        if (!victim) break;
+        delete index.entries[victim.key];
+        total -= victim.size || 0;
+        stats.evictions++;
+        try { await callResult('file.delete', { path: imgPathForKey(victim.key), moveToTrash: false }); } catch (e) {}
+        for (const [u, hit] of ram.entries()) {
+          if (cacheKeyForUrl(u) === victim.key) {
+            try { URL.revokeObjectURL(hit.objUrl); } catch (e2) {}
+            ram.delete(u);
+          }
+        }
+      }
+      scheduleSaveIndex();
+    }
+
+    async function fetchBytes(url) {
+      let mime = '';
+      const bridgeGet = async () => {
+        const r = await call('http.get', {
+          url,
+          async: false,
+          responseType: 'base64',
+          headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' },
+        });
+        if (r && r.status === 200 && r.body) {
+          const ct = (r.headers && (r.headers['content-type'] || r.headers['Content-Type'] || '')) || '';
+          const m = /^image\//i.test(ct) ? String(ct).split(';')[0].trim() : '';
+          const bytes = b64ToBytes(r.body);
+          if (isValidImageBytes(bytes)) {
+            stats.netFetches++;
+            return { bytes, mime: m || sniffMime(bytes) };
+          }
+        }
+        return null;
+      };
+      const bridge = typeof window !== 'undefined' ? window.fb2k : null;
+      if (bridge && typeof bridge.invoke === 'function') {
+        const got = await bridgeGet();
+        if (got) return got;
+      }
+      try {
+        if (typeof fetch === 'function') {
+          const res = await fetch(url, { credentials: 'omit', mode: 'cors' });
+          if (res && res.ok) {
+            const ab = await res.arrayBuffer();
+            const bytes = new Uint8Array(ab);
+            if (isValidImageBytes(bytes)) {
+              stats.netFetches++;
+              const ct = (res.headers && res.headers.get('content-type')) || '';
+              mime = /^image\//i.test(ct) ? ct.split(';')[0].trim() : sniffMime(bytes);
+              return { bytes, mime };
+            }
+          }
+        }
+      } catch (e) {}
+      if (!bridge || typeof bridge.invoke !== 'function') {
+        const got = await bridgeGet();
+        if (got) return got;
+      }
+      return null;
+    }
+
+    async function resolveInner(url) {
+      const n = normUrl(url);
+      if (!n) return '';
+      if (!isCacheable(n)) return n;
+
+      const ramHit = ram.get(n);
+      if (ramHit && ramHit.objUrl) {
+        stats.ramHits++;
+        return ramHit.objUrl;
+      }
+
+      await loadIndex();
+      const key = cacheKeyForUrl(n);
+      const disk = await readDisk(key);
+      if (disk) {
+        stats.diskHits++;
+        return putRam(n, disk.bytes, disk.mime);
+      }
+
+      const got = await fetchBytes(n);
+      if (!got) {
+        stats.misses++;
+        return n;
+      }
+
+      const canDisk = !!(typeof call === 'function' && typeof callResult === 'function');
+      if (canDisk) {
+        try {
+          await writeDisk(key, n, got.bytes, got.mime);
+        } catch (e) {}
+      }
+      return putRam(n, got.bytes, got.mime);
+    }
+
+    function resolve(url) {
+      const n = normUrl(url);
+      if (!n) return Promise.resolve('');
+      if (!isCacheable(n)) return Promise.resolve(n);
+      const ramHit = ram.get(n);
+      if (ramHit && ramHit.objUrl) {
+        stats.ramHits++;
+        return Promise.resolve(ramHit.objUrl);
+      }
+      if (inflight.has(n)) return inflight.get(n);
+      const p = resolveInner(n).finally(() => { inflight.delete(n); });
+      inflight.set(n, p);
+      return p;
+    }
+
+    function applyToImg(imgEl, url, opts) {
+      opts = opts || {};
+      const n = normUrl(url);
+      if (!imgEl || !n) return;
+      try { imgEl.dataset.artCacheUrl = n; } catch (e) {}
+
+      if (!isCacheable(n)) {
+        if (imgEl.getAttribute('src') !== n) imgEl.src = n;
+        return;
+      }
+
+      const ramHit = ram.get(n);
+      if (ramHit && ramHit.objUrl) {
+        stats.ramHits++;
+        if (imgEl.src !== ramHit.objUrl) imgEl.src = ramHit.objUrl;
+        return;
+      }
+
+      const placeholder = opts.placeholder ? normUrl(opts.placeholder) : '';
+      if (placeholder && imgEl.getAttribute('src') !== placeholder) imgEl.src = placeholder;
+      else if (opts.fallback && !imgEl.getAttribute('src')) imgEl.src = normUrl(opts.fallback);
+
+      resolve(n).then((src) => {
+        if (!src || !imgEl.isConnected) return;
+        if (imgEl.dataset.artCacheUrl !== n) return;
+        if (imgEl.src === src) return;
+        const cur = imgEl.getAttribute('src') || '';
+        if (ram.has(n) && cur === ram.get(n).objUrl) return;
+        imgEl.src = src;
+      }).catch(() => {});
+    }
+
+    function prefetch(url) {
+      const n = normUrl(url);
+      if (!isCacheable(n)) return Promise.resolve('');
+      return resolve(n);
+    }
+
+    async function clear(opts) {
+      opts = opts || {};
+      for (const hit of ram.values()) {
+        try { URL.revokeObjectURL(hit.objUrl); } catch (e) {}
+      }
+      ram.clear();
+      inflight.clear();
+      if (opts.disk) {
+        await loadIndex();
+        const keys = Object.keys(index.entries || {});
+        for (const k of keys) {
+          try { await callResult('file.delete', { path: imgPathForKey(k), moveToTrash: false }); } catch (e) {}
+        }
+        index = { v: 1, entries: {} };
+        await flushIndex();
+      }
+    }
+
+    function getStats() {
+      return Object.assign({ ramSize: ram.size, inflight: inflight.size, files: Object.keys(index.entries || {}).length }, stats);
+    }
+
+    const api = {
+      resolve,
+      applyToImg,
+      prefetch,
+      clear,
+      stats: getStats,
+      isCacheable,
+      normUrl,
+    };
+    if (_testCfg) {
+      api.configure = (cfg) => {
+        if (cfg && cfg.maxFiles != null) MAX_FILES = cfg.maxFiles;
+        if (cfg && cfg.maxTotalBytes != null) MAX_TOTAL_BYTES = cfg.maxTotalBytes;
+      };
+      api._evictNow = () => evictIfNeeded();
+      api._cacheRoot = () => rootPath;
+    }
+    window.__amvArtCache = api;
+  })();  // ======================= Downcode =======================
   const DC_SCRIPT_HASH_KEY = 'amv.dcScriptHash.v1';
   const DC_CACHE = amvDcCacheRoot();
   const DC_STATUS_DIR = amvDcStatusRoot();
@@ -15804,10 +16213,21 @@ if __name__ == '__main__':
   }, true);
 
   // ---- stage integration: cover art + palette via native http.get (base64, no CORS) ----
-  const iaArtCache = new Map(); // coverUrl -> dataURL | null
+  const iaArtCache = new Map(); // coverUrl -> dataURL | objectURL | null
   async function iaCoverDataUrl(url) {
     if (!url) return null;
     if (iaArtCache.has(url)) return iaArtCache.get(url);
+    if (window.__amvArtCache && typeof window.__amvArtCache.resolve === 'function' &&
+      window.__amvArtCache.isCacheable(url)) {
+      try {
+        const resolved = await window.__amvArtCache.resolve(url);
+        if (resolved) {
+          if (iaArtCache.size > 80) iaArtCache.clear();
+          iaArtCache.set(url, resolved);
+          return resolved;
+        }
+      } catch (e) {}
+    }
     const r = await call('http.get', { url, async: false, responseType: 'base64' });
     let out = null;
     if (r && r.status === 200 && r.body) {
@@ -23448,7 +23868,10 @@ except Exception:
         ph.innerHTML = NOTE_SVG;
         thumb.appendChild(ph);
       });
-      img.src = url;
+      if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' &&
+        window.__amvArtCache.isCacheable(url)) {
+        window.__amvArtCache.applyToImg(img, url);
+      } else img.src = url;
       thumb.appendChild(img);
     }
 
@@ -25295,11 +25718,20 @@ except Exception:
       if (ba && sub && ba.textContent !== (sub.textContent || '')) ba.textContent = sub.textContent || '';
       if (thumb) {
         const src = liveArtSrc();
-        const want = src ? 'url("' + src.replace(/"/g, '%22') + '")' : '';
         if ((thumb.dataset.artSrc || '') !== src) {
           thumb.dataset.artSrc = src;
-          thumb.style.backgroundImage = want;
           thumb.classList.toggle('hasArt', !!src);
+          const applyBg = (u) => {
+            thumb.style.backgroundImage = u ? 'url("' + String(u).replace(/"/g, '%22') + '")' : '';
+          };
+          if (src && window.__amvArtCache && typeof window.__amvArtCache.resolve === 'function' &&
+            window.__amvArtCache.isCacheable(src)) {
+            const pending = src;
+            window.__amvArtCache.resolve(src).then((u) => {
+              if (thumb.dataset.artSrc !== pending) return;
+              applyBg(u || pending);
+            }).catch(() => applyBg(src));
+          } else applyBg(src);
         }
       }
       if (fmt) {

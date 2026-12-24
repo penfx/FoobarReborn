@@ -131,7 +131,12 @@
       thumb.classList.add('noArt');
       thumb.classList.remove('hasArt');
     });
-    img.src = thumbs.get(key) || url;
+    const cachedThumb = thumbs.get(key);
+    if (cachedThumb) img.src = cachedThumb;
+    else if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' &&
+      window.__amvArtCache.isCacheable(url)) {
+      window.__amvArtCache.applyToImg(img, url);
+    } else img.src = url;
     thumb.appendChild(img);
   }
 

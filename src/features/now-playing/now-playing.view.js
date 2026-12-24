@@ -226,7 +226,10 @@
         ph.innerHTML = NOTE_SVG;
         thumb.appendChild(ph);
       });
-      img.src = url;
+      if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' &&
+        window.__amvArtCache.isCacheable(url)) {
+        window.__amvArtCache.applyToImg(img, url);
+      } else img.src = url;
       thumb.appendChild(img);
     }
 

@@ -754,14 +754,19 @@ if __name__ == '__main__':
       if (fallbackUrl && img.getAttribute('src') !== fallbackUrl) { img.src = fallbackUrl; return; }
       img.remove();
     };
-    // Show the small services/img thumbnail first; swap in the full cover when it arrives
-    // (archive.org/download/... redirects to a data node and can be slow).
-    img.src = fallbackUrl || url;
+    // Load remote cover via art cache when available; show fallback thumbnail first when provided.
     el.appendChild(img);
-    if (url && fallbackUrl && url !== fallbackUrl) {
-      iaCoverDataUrl(url).then((d) => {
-        if (d && img.parentNode === el) img.src = d;
-      });
+    const primary = url || fallbackUrl;
+    const fb = fallbackUrl && url && fallbackUrl !== url ? fallbackUrl : '';
+    if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' && primary && window.__amvArtCache.isCacheable(primary)) {
+      window.__amvArtCache.applyToImg(img, primary, { placeholder: fb || undefined, fallback: fb || undefined });
+    } else {
+      img.src = fb || primary || '';
+      if (url && fallbackUrl && url !== fallbackUrl) {
+        iaCoverDataUrl(url).then((d) => {
+          if (d && img.parentNode === el) img.src = d;
+        });
+      }
     }
   }
 

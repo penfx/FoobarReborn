@@ -557,11 +557,20 @@
       if (ba && sub && ba.textContent !== (sub.textContent || '')) ba.textContent = sub.textContent || '';
       if (thumb) {
         const src = liveArtSrc();
-        const want = src ? 'url("' + src.replace(/"/g, '%22') + '")' : '';
         if ((thumb.dataset.artSrc || '') !== src) {
           thumb.dataset.artSrc = src;
-          thumb.style.backgroundImage = want;
           thumb.classList.toggle('hasArt', !!src);
+          const applyBg = (u) => {
+            thumb.style.backgroundImage = u ? 'url("' + String(u).replace(/"/g, '%22') + '")' : '';
+          };
+          if (src && window.__amvArtCache && typeof window.__amvArtCache.resolve === 'function' &&
+            window.__amvArtCache.isCacheable(src)) {
+            const pending = src;
+            window.__amvArtCache.resolve(src).then((u) => {
+              if (thumb.dataset.artSrc !== pending) return;
+              applyBg(u || pending);
+            }).catch(() => applyBg(src));
+          } else applyBg(src);
         }
       }
       if (fmt) {

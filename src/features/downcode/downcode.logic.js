@@ -5098,10 +5098,21 @@ if __name__ == '__main__':
   }, true);
 
   // ---- stage integration: cover art + palette via native http.get (base64, no CORS) ----
-  const iaArtCache = new Map(); // coverUrl -> dataURL | null
+  const iaArtCache = new Map(); // coverUrl -> dataURL | objectURL | null
   async function iaCoverDataUrl(url) {
     if (!url) return null;
     if (iaArtCache.has(url)) return iaArtCache.get(url);
+    if (window.__amvArtCache && typeof window.__amvArtCache.resolve === 'function' &&
+      window.__amvArtCache.isCacheable(url)) {
+      try {
+        const resolved = await window.__amvArtCache.resolve(url);
+        if (resolved) {
+          if (iaArtCache.size > 80) iaArtCache.clear();
+          iaArtCache.set(url, resolved);
+          return resolved;
+        }
+      } catch (e) {}
+    }
     const r = await call('http.get', { url, async: false, responseType: 'base64' });
     let out = null;
     if (r && r.status === 200 && r.body) {
