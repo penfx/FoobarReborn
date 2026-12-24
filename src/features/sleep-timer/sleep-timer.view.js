@@ -65,17 +65,17 @@
     }
   }
   function positionSleepPop() {
-    const sr = stageEl.getBoundingClientRect();
     const br = sleepBtn.getBoundingClientRect();
-    sleepPop.style.top = Math.round(br.bottom - sr.top + 8) + 'px';
-    const right = Math.max(4, Math.round(sr.right - br.right));
-    sleepPop.style.right = right + 'px';
+    const w = sleepPop.offsetWidth, h = sleepPop.offsetHeight;
+    sleepPop.style.top = Math.max(8, Math.round(br.top - h - 8)) + 'px';
+    sleepPop.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, br.left))) + 'px';
+    sleepPop.style.right = 'auto';
   }
   sleepBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     const open = !sleepPop.classList.contains('open');
     sleepPop.classList.toggle('open', open);
-    if (open) { positionSleepPop(); renderSleep(); }
+    if (open) { renderSleep(); positionSleepPop(); }
   });
   sleepPop.addEventListener('click', (ev) => ev.stopPropagation());
   document.addEventListener('click', () => sleepPop.classList.remove('open'));

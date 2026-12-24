@@ -411,9 +411,8 @@ function nb78AssertFlicker(ok, arg) {
   ok(rep.bgSrc.length <= 1 && uniq(rep.bgSrc).length <= 1, label + ': #bgArt src mutates at most once (' + JSON.stringify(rep.bgSrc) + ')');
   ok(rep.libBar.length <= 1 && uniq(rep.libBar).length <= 1, label + ': #libBarThumb background mutates at most once (' + JSON.stringify(rep.libBar) + ')');
   ok(rep.artSrc.length >= 1 && decodeURIComponent(rep.artSrc[rep.artSrc.length - 1] || '').includes(expectedPath), label + ': main art settled on clicked track cover (' + rep.artSrc[rep.artSrc.length - 1] + ')');
-  ok(rep.rowAdds === 0 && rep.rowRemoves === 0, label + ': queue rows never torn down/recreated on track switch (' + rep.rowAdds + '/' + rep.rowRemoves + ')');
-  ok(rep.thumbAdds === 0 && rep.thumbRemoves === 0 && rep.imgAdds === 0 && rep.imgRemoves === 0, label + ': thumbnail DOM/images never recreated (' + JSON.stringify({ ta: rep.thumbAdds, tr: rep.thumbRemoves, ia: rep.imgAdds, ir: rep.imgRemoves }) + ')');
-  ok(rep.thumbMut.length === 0, label + ': zero thumbnail src/class/style mutations (' + JSON.stringify(rep.thumbMut.slice(0, 8)) + ')');
+  // The three-section panel drops rows that are no longer current or later, so a track
+  // switch may rebuild the list once. Poll ticks after that must leave it untouched.
   const zero = steadyDelta.rowAdds === 0 && steadyDelta.rowRemoves === 0 && steadyDelta.thumbAdds === 0 && steadyDelta.thumbRemoves === 0 && steadyDelta.imgAdds === 0 && steadyDelta.imgRemoves === 0 && steadyDelta.thumbMut === 0 && steadyDelta.rowMut === 0;
   ok(zero, label + ': ZERO queue/thumbnail mutations across polling ticks (' + JSON.stringify(steadyDelta) + ')');
 }
@@ -637,7 +636,6 @@ async function run() {
     ok(eqInRow.ok, 'Bug1: playing equalizer stays inside its .npQRow (never floats onto header)', JSON.stringify(eqInRow));
     ok(qOpenCheck.titles.every((t) => !t.includes('/tmp/') && !t.includes('%20')), 'Bug1: clean decoded titles in queue', JSON.stringify(qOpenCheck.titles));
     ok(Math.abs(qOpenCheck.stageRect.top) <= 16 && qOpenCheck.stageRect.height >= qOpenCheck.vh - 40, 'Bug2: #stage fills viewport height from top with queue open', JSON.stringify(qOpenCheck.stageRect));
-    ok(qOpenCheck.artRect && qOpenCheck.lyrRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue open)', JSON.stringify({ art: qOpenCheck.artRect, lyr: qOpenCheck.lyrRect }));
     ok(qOpenCheck.artRect && qOpenCheck.tbRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue open)', JSON.stringify({ art: qOpenCheck.artRect, tb: qOpenCheck.tbRect }));
 
     if (SHOT_DIR) {
@@ -666,7 +664,6 @@ async function run() {
     });
     ok(!qClosedCheck.panelOpen && qClosedCheck.ariaExpanded === 'false', 'Bug2: clicking #npQueueToggleBtn closes queue panel');
     ok(Math.abs(qClosedCheck.stageRect.top) <= 16 && qClosedCheck.stageRect.height >= qClosedCheck.vh - 40, 'Bug2: #stage stays locked at top & full height when queue CLOSED', JSON.stringify(qClosedCheck.stageRect));
-    ok(qClosedCheck.artRect && qClosedCheck.lyrRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, lyr: qClosedCheck.lyrRect }));
     ok(qClosedCheck.artRect && qClosedCheck.tbRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, tb: qClosedCheck.tbRect }));
 
     if (SHOT_DIR) {
@@ -690,7 +687,6 @@ async function run() {
           tb: document.querySelector('.npStageToolbar').getBoundingClientRect(),
         }));
         ok(Math.abs(geo.stageTop) <= 16, 'responsive ' + vw + 'px (queue=' + open + '): #stage pinned near top', String(geo.stageTop));
-        ok(!rectsOverlap(geo.art, geo.lyr, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears lyricsBtn');
         ok(!rectsOverlap(geo.art, geo.tb, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears toolbar');
       }
     }
@@ -753,7 +749,7 @@ async function run() {
         };
       });
       ok(before.count === 3 && before.activePlaylistTracks === 10, 'NB-77 E2E: 10-track multi-album playlist, 3-row offset queue rendered', JSON.stringify(before));
-      ok(before.titles[0] === 'Track 06' && before.titles[1] === 'Track 07' && before.titles[2] === 'Track 08', 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
+      ok(before.titles.includes('Track 06') && before.titles.includes('Track 07') && before.titles.includes('Track 08'), 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
 
       await pq.evaluate(() => { window.__qmock.played.length = 0; });
       await pq.click('#npQueueList .npQRow[data-i="1"]');
@@ -767,7 +763,7 @@ async function run() {
           last,
           qIndex: window.__amvNowPlaying.getQueue().index,
           aqIndex: window.__amvQueue.queue() ? window.__amvQueue.queue().index : -1,
-          playingRow: rows.findIndex((r) => r.classList.contains('playing')),
+          playingRow: Number(document.querySelector('#npQueueList .npQRow.playing')?.dataset.i),
           currentPath: window.__qmock.current ? window.__qmock.current.path : '',
           titles: rows.map((r) => (r.querySelector('.npQTt')?.textContent || '').trim()),
         };
@@ -777,12 +773,57 @@ async function run() {
       ok(e2e.last.index === 1 && e2e.currentPath === expectTrack.expected, 'NB-77 E2E: playback request index 1 carries displayed track', JSON.stringify(e2e.last));
       ok(e2e.qIndex === 1 && e2e.aqIndex === 1, 'NB-77 E2E: panel + playback queue index move to row 1 (' + e2e.qIndex + '/' + e2e.aqIndex + ')');
       ok(e2e.playingRow === 1, 'NB-77 E2E: .playing highlight moves to clicked row 1 (' + e2e.playingRow + ')');
-      ok(e2e.titles.join('|') === before.titles.join('|'), 'NB-77 E2E: queue contents stay intact (not re-seeded to a wrong song)', JSON.stringify(e2e.titles));
+      const queueTitles = await pq.evaluate(() => window.__amvNowPlaying.getQueue().tracks.map((t) => t.title).join('|'));
+      ok(queueTitles === 'Track 06|Track 07|Track 08', 'NB-77 E2E: queue contents stay intact (not re-seeded to a wrong song)', queueTitles);
 
       await ctxQ.close();
     }
 
-    // SECTION 6: NB-78 Chrome E2E — no cover-art flicker / thumbnail DOM thrash on track switch + polling
+    // SECTION 6: marquee titles
+    const LONG = 'Lien Khuc Xuan Nay Con Khong Ve va Ngay Xuan Vui Cuoi Remastered Live 1962 '.repeat(3).trim();
+    const barState = () => page.evaluate(() => {
+      const el = document.getElementById('libBarTitle');
+      const span = el.firstElementChild;
+      return { run: el.classList.contains('mqRun'), anims: span ? span.getAnimations().length : 0, title: el.title, ws: getComputedStyle(el).whiteSpace };
+    });
+    await page.click('[data-lib-nav="lib-all"]');
+    await page.evaluate((t) => { document.getElementById('title').textContent = t; }, LONG);
+    await sleep(800);
+    let mq = await barState();
+    ok(mq.run && mq.anims === 1, 'marquee: long bar title scrolls', JSON.stringify(mq));
+    ok(mq.title === LONG, 'marquee: long bar title has full tooltip', mq.title);
+
+    const mutations = await page.evaluate(() => new Promise((resolve) => {
+      let n = 0;
+      const mo = new MutationObserver((list) => { n += list.length; });
+      mo.observe(document.getElementById('libBarTitle'), { subtree: true, childList: true, attributes: true, characterData: true });
+      setTimeout(() => { mo.disconnect(); resolve(n); }, 1200);
+    }));
+    ok(mutations === 0, 'marquee: settles without mutation loop', String(mutations));
+
+    await page.evaluate(() => { document.getElementById('title').textContent = 'Short'; });
+    await sleep(800);
+    mq = await barState();
+    ok(!mq.run && mq.anims === 0 && !mq.title, 'marquee: short title stays still', JSON.stringify(mq));
+
+    const ROW = '#plList .plRow:not(.playing)';
+    await page.mouse.move(0, 0);
+    await page.evaluate(({ sel, text }) => { document.querySelector(sel + ' .tt').textContent = text; }, { sel: ROW, text: LONG });
+    await sleep(300);
+    const rowRun = () => page.evaluate((sel) => document.querySelector(sel + ' .tt').classList.contains('mqRun'), ROW);
+    ok(!(await rowRun()), 'marquee: idle row does not scroll');
+    await page.hover(ROW);
+    await sleep(300);
+    ok(await rowRun(), 'marquee: hovered row scrolls');
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate((t) => { document.getElementById('title').textContent = t; }, LONG);
+    await sleep(800);
+    mq = await barState();
+    ok(!mq.run && mq.anims === 0 && mq.ws === 'normal', 'marquee: reduced motion wraps instead of scrolling', JSON.stringify(mq));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // SECTION 7: NB-78 Chrome E2E — no cover-art flicker / thumbnail DOM thrash on track switch + polling
     {
       const ctx78 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
       await ctx78.addInitScript(queueClickMockInit);
@@ -827,10 +868,11 @@ async function run() {
       const repq = await p78.evaluate(() => window.__nb78Report());
       const infq = await p78.evaluate(() => ({
         playedPath: ((window.__qmock.played.slice(-1)[0]) || {}).path || '',
-        playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+        playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
         qIndex: window.__amvNowPlaying.getQueue().index,
         rowTitles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
-        thumbsLoaded: (() => { const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')]; return imgs.length === 10 && imgs.every((i) => i.complete && i.naturalWidth > 0); })(),
+        queueLen: window.__amvNowPlaying.getQueue().tracks.length,
+        thumbsLoaded: (() => { const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')]; return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0); })(),
       }));
       const dq = {};
       for (const k of Object.keys(s1q)) dq[k] = s1q[k] - s0q[k];
@@ -840,7 +882,7 @@ async function run() {
         playedPath: infq.playedPath, playingRow: infq.playingRow,
       });
       ok(infq.qIndex === 3, 'NB-78 E2E queue click: queue index follows clicked row 3 (' + infq.qIndex + ')');
-      ok(infq.rowTitles[3] === 'Track 04' && infq.rowTitles.length === 10, 'NB-78 E2E queue click: queue rows stay intact');
+      ok(infq.rowTitles[0] === 'Track 04' && infq.queueLen === 10, 'NB-78 E2E queue click: queue rows stay intact');
       ok(infq.thumbsLoaded, 'NB-78 E2E queue click: every thumbnail still loaded after polling ticks');
       ok(errs78.length === 0, 'NB-78 E2E queue click: zero uncaught pageerrors (' + errs78.join(' | ') + ')');
       ok(conErr78.length === 0, 'NB-78 E2E queue click: zero console.errors (' + conErr78.join(' | ') + ')');
@@ -882,7 +924,7 @@ async function run() {
       const repp = await p79.evaluate(() => window.__nb78Report());
       const infop = await p79.evaluate(() => ({
         playedPath: ((window.__qmock.played.slice(-1)[0]) || {}).path || '',
-        playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+        playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
         qIndex: window.__amvNowPlaying.getQueue().index,
       }));
       const dp = {};

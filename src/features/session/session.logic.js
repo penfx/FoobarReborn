@@ -231,7 +231,6 @@
       }
       const savedPlScrollTop = typeof s.plScrollTop === 'number' ? s.plScrollTop : (typeof s.libScrollTop === 'number' ? s.libScrollTop : 0);
       setTimeout(() => { if (s.activeTab === 'lib') plList.scrollTop = savedPlScrollTop || 0; }, 400);
-      if (s.lyricsOpen) setLyricsOpen(true);
 
       const st = await call('playback.getState');
       const live = st && (st.state === 'playing' || st.state === 'paused');

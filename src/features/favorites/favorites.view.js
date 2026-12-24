@@ -276,6 +276,7 @@
     const key = info && info.url ? ('u:' + iaKey(info.url)) : '';
     b._dl = info; b._dlKey = key;
     b.style.display = key ? '' : 'none';
+    b.dataset.lbl = T('card.dl');
     const job = key ? dlJobs.get(key) : null;
     const st = job ? job.state : '';
     b.classList.toggle('busy', st === 'busy');
@@ -643,6 +644,7 @@
         ev.preventDefault(); ev.stopPropagation();
         openRowCtxMenu(ev, [
           { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playFavorite(f) },
+          ...uqMenuItems([{ path: f.path, subsong: f.subsong || 0 }]),
           { label: T('fav.remove'), icon: TRASH_SVG, danger: true, action: () => removeFavorite(f) },
         ]);
       });

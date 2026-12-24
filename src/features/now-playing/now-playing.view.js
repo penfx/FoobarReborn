@@ -2,10 +2,7 @@
   (function () {
     'use strict';
     const listEl = document.getElementById('npQueueList');
-    const metaEl = document.getElementById('npQMeta');
     const panel = document.getElementById('npQueuePanel');
-    const toggleBtn = document.getElementById('npQueueToggle');
-    const clearBtn = document.getElementById('npQueueClear');
     if (!listEl || !window.__amvNowPlaying) return;
 
     function T(k, v) {
@@ -263,14 +260,24 @@
         ext.setAttribute('aria-label', label);
         ext.setAttribute('title', label);
       }
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (badge && panel) badge.dataset.empty = badge.textContent === '0' ? '1' : '0';
       requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
+    const OPEN_KEY = 'amv.npQueueOpen';
+    const NARROW_PX = 960;
+    const isNarrow = () => window.innerWidth < NARROW_PX;
+
     function toggleQueue() {
       if (!panel) return;
-      setQueueOpen(!panel.classList.contains('open'));
+      const open = !panel.classList.contains('open');
+      setQueueOpen(open);
+      if (!isNarrow()) { try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
+    }
+    function applyEntryState() {
+      let saved = '';
+      try { saved = localStorage.getItem(OPEN_KEY) || ''; } catch (e) {}
+      setQueueOpen(!isNarrow() && saved !== '0');
     }
 
     function updateQueueBadge(n) {
@@ -287,102 +294,213 @@
       return [t.url || '', t.local || '', t.path || '', t.subsong || 0, t.identifier || '', t.title || '', t.artist || '', t.album || '', t.duration || 0].join('\u0001');
     }
 
-    function setText(el, sel, text) {
-      const node = el.querySelector(sel);
-      if (node && node.textContent !== text) node.textContent = text;
+    const LATER_CAP = 200;
+    let drag = null, suppressClick = false;
+
+    function uq() { return window.__amvUserQueue || null; }
+    function isShuffle() {
+      const btn = document.getElementById('btnShuffle');
+      return !!(btn && btn.classList.contains('on'));
+    }
+    function liveSnap() { return window.__amvLive || { state: 'stopped', track: null }; }
+    function isSomethingLoaded() {
+      const live = liveSnap();
+      if (live.state && live.state !== 'stopped') return true;
+      return !!(window.__amvState && typeof window.__amvState.restored === 'function' && window.__amvState.restored());
     }
 
-    function syncRow(el, t, i, idx, tracks, liveSrc) {
-      el._track = t;
-      el._index = i;
-      if (el.dataset.i !== String(i)) el.dataset.i = String(i);
-      setText(el, '.npQNum', String(i + 1));
-      setText(el, '.npQTt', rowTitle(t));
-      setText(el, '.npQAr', rowArtist(t));
-      setText(el, '.npQDur', fmtDur(t.duration));
-      const playing = i === idx;
-      if (el.classList.contains('playing') !== playing) el.classList.toggle('playing', playing);
-      const thumb = el.querySelector('.npQThumb');
-      if (thumb) paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
-      const pill = el.querySelector('.npQSyncPill');
-      if (pill) paintQueuePill(pill, rowUrl(t), formatLabel(t));
-    }
-
-    function createRow(t, i, idx, tracks, liveSrc) {
+    function buildRow(t, opts) {
       const el = document.createElement('div');
-      el.className = 'npQRow' + (i === idx ? ' playing' : '');
+      el.className = 'npQRow' + (opts.cls ? ' ' + opts.cls : '');
+      el.tabIndex = 0;
       el.setAttribute('role', 'listitem');
-      el._index = i;
+      el._track = t;
       const num = document.createElement('span');
       num.className = 'npQIdx';
-      num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
+      num.innerHTML = '<span class="npQNum"></span><span class="eq"><i></i><i></i><i></i></span>';
+      num.firstChild.textContent = opts.num;
       const thumb = document.createElement('div');
       thumb.className = 'npQThumb';
+      paintThumb(thumb, opts.cover);
       const body = document.createElement('div');
       body.className = 'npQBody';
       body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
+      body.querySelector('.npQTt').textContent = rowTitle(t);
+      body.querySelector('.npQAr').textContent = rowArtist(t);
       const pill = document.createElement('span');
       pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
       const dur = document.createElement('span');
       dur.className = 'npQDur';
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'npQDel';
-      del.textContent = '×';
-      del.title = T('pl.ctx.remove');
+      dur.textContent = fmtDur(t.duration);
       const tail = document.createElement('div');
       tail.className = 'npQTail';
-      tail.append(pill, dur, del);
+      tail.append(pill, dur);
+      if (opts.onRemove) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'npQDel';
+        del.textContent = '×';
+        del.title = T('pl.ctx.remove');
+        del.setAttribute('aria-label', del.title);
+        del.addEventListener('click', (ev) => { ev.stopPropagation(); opts.onRemove(); });
+        tail.appendChild(del);
+      }
       el.append(num, thumb, body, tail);
-      el.addEventListener('click', (ev) => {
-        if (ev.target && ev.target.closest && ev.target.closest('.npQDel')) return;
-        const t = el._track;
-        const i = el._index;
-        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.playQueueIndex === 'function') window.__amvNowPlaying.playQueueIndex(i, t);
-        else if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
-        else if (window.__amvNowPlaying.replaceQueue) {
-          const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], sourceMeta: {} };
-          window.__amvNowPlaying.replaceQueue(q.tracks || [], i, q.sourceMeta);
-        }
-      });
-      del.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        window.__amvNowPlaying.removeFromQueue(el._index);
-        render();
-      });
-      syncRow(el, t, i, idx, tracks, liveSrc);
+      paintQueuePill(pill, rowUrl(t), formatLabel(t));
+      if (opts.onPlay) {
+        el.addEventListener('click', (ev) => { if (!suppressClick && !ev.target.closest('.npQDel')) opts.onPlay(); });
+        el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target === el) opts.onPlay(); });
+      }
       return el;
     }
 
+    function addSection(title, note, onClear) {
+      const head = document.createElement('div');
+      head.className = 'npQSec';
+      const name = document.createElement('span');
+      name.textContent = title;
+      head.appendChild(name);
+      if (note) {
+        const extra = document.createElement('span');
+        extra.className = 'npQSecNote';
+        extra.textContent = note;
+        head.appendChild(extra);
+      }
+      if (onClear) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'npQueueClear';
+        btn.textContent = T('common.clear');
+        btn.addEventListener('click', onClear);
+        head.appendChild(btn);
+      }
+      listEl.appendChild(head);
+    }
+
+    function addEmpty(key, vars) {
+      const el = document.createElement('div');
+      el.className = 'npQEmpty';
+      el.textContent = T(key, vars);
+      listEl.appendChild(el);
+    }
+
     function render() {
-      const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], index: 0, sourceMeta: {} };
+      if (drag && drag.active) return;
+      const q = window.__amvNowPlaying.getQueue();
       const tracks = q.tracks || [];
       const idx = q.index || 0;
-      const src = q.sourceMeta && q.sourceMeta.title ? String(q.sourceMeta.title) : T('shell.nowPlayingQueue');
-      updateQueueBadge(tracks.length);
-      if (metaEl) {
-        const metaTxt = T('shell.queueMeta', {
-          title: src,
-          n: tracks.length,
-          dur: fmtDur(totalDur(tracks)),
-        });
-        if (metaEl.textContent !== metaTxt) metaEl.textContent = metaTxt;
-      }
+      const src = (q.sourceMeta && q.sourceMeta.title) || T('shell.queueToggle');
+      const userQueue = uq();
+      const user = userQueue ? userQueue.items() : [];
+      const isQueuedPlaying = !!(userQueue && userQueue.isPlayingQueued());
+      const live = liveSnap().track;
+      const current = isSomethingLoaded() ? (isQueuedPlaying ? live : tracks[idx]) : null;
       const liveSrc = liveArtSrc();
-      // Reconcile rows in place: an index-only change (track switch) must not tear down
-      // and re-create every row/thumbnail (which made art flash on every event/poll tick).
-      const sig = tracks.map(rowKey).join('\u0002');
-      const rows = listEl.children;
-      if (listEl._rowSig === sig && rows.length === tracks.length) {
-        for (let i = 0; i < tracks.length; i++) syncRow(rows[i], tracks[i], i, idx, tracks, liveSrc);
+      updateQueueBadge(user.length);
+      if (!current && !tracks.length && !user.length) {
+        if (listEl._panelSig === 'empty') return;
+        listEl._panelSig = 'empty';
+        listEl.textContent = '';
+        addEmpty('queue.empty');
         return;
       }
+      if (!tracks.length) {
+        const lang0 = window.__amvLang && typeof window.__amvLang.get === 'function' ? window.__amvLang.get() : '';
+        const sig0 = ['user-only', current ? rowKey(current) : '', user.map(rowKey).join('\u0002'), lang0].join('\u0003');
+        if (listEl._panelSig === sig0) return;
+        listEl._panelSig = sig0;
+        listEl.textContent = '';
+        if (current) {
+          addSection(T('queue.current'));
+          const cover = isQueuedPlaying ? (liveSrc || derivedCoverUrl(current)) : resolveRowCover(current, idx, idx, tracks, liveSrc);
+          const el = buildRow(current, { cls: 'playing', num: '', cover });
+          listEl.appendChild(el);
+        }
+        if (userQueue && userQueue.supported()) {
+          addSection(T('queue.next'), '', user.length ? () => userQueue.clear() : null);
+          if (!user.length) addEmpty('queue.emptyNext');
+          user.forEach((t, u) => {
+            const el = buildRow(t, { cls: 'npQUser', num: '≡', cover: derivedCoverUrl(t), onPlay: () => userQueue.play(u), onRemove: () => userQueue.remove(u) });
+            el.dataset.u = String(u);
+            listEl.appendChild(el);
+          });
+        }
+        return;
+      }
+      const shuffled = isShuffle();
+      let rest = tracks.map((t, i) => i);
+      if (current && !shuffled) rest = rest.slice(idx + 1);
+      else if (current && !isQueuedPlaying) rest = rest.filter((i) => i !== idx);
+      const lang = window.__amvLang && typeof window.__amvLang.get === 'function' ? window.__amvLang.get() : '';
+      const sig = [idx, shuffled ? 1 : 0, isQueuedPlaying ? 1 : 0, current ? rowKey(current) : '', user.map(rowKey).join('\u0002'), rest.join(','), src, lang, tracks.map(rowKey).join('\u0002')].join('\u0003');
+      if (listEl._panelSig === sig) return;
+      listEl._panelSig = sig;
       listEl.textContent = '';
-      listEl._rowSig = sig;
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < tracks.length; i++) frag.appendChild(createRow(tracks[i], i, idx, tracks, liveSrc));
-      listEl.appendChild(frag);
+      if (current) {
+        addSection(T('queue.current'));
+        const cover = isQueuedPlaying ? (liveSrc || derivedCoverUrl(current)) : resolveRowCover(current, idx, idx, tracks, liveSrc);
+        const el = buildRow(current, { cls: 'playing', num: '', cover });
+        if (!isQueuedPlaying) el.dataset.i = String(idx);
+        listEl.appendChild(el);
+      }
+      if (userQueue && userQueue.supported()) {
+        addSection(T('queue.next'), '', user.length ? () => userQueue.clear() : null);
+        if (!user.length) addEmpty('queue.emptyNext');
+        user.forEach((t, u) => {
+          const el = buildRow(t, { cls: 'npQUser', num: '≡', cover: derivedCoverUrl(t), onPlay: () => userQueue.play(u), onRemove: () => userQueue.remove(u) });
+          el.dataset.u = String(u);
+          listEl.appendChild(el);
+        });
+      }
+      addSection(T(shuffled ? 'queue.inList' : 'queue.later', { src }), shuffled ? T('queue.shuffle') : '');
+      if (!rest.length) addEmpty('queue.emptyLater');
+      for (const i of rest.slice(0, LATER_CAP)) {
+        const t = tracks[i];
+        const el = buildRow(t, { num: String(i + 1), cover: resolveRowCover(t, i, idx, tracks, liveSrc), onPlay: () => window.__amvNowPlaying.playQueueIndex(i, t) });
+        el.dataset.i = String(i);
+        listEl.appendChild(el);
+      }
+      if (rest.length > LATER_CAP) addEmpty('queue.more', { n: rest.length - LATER_CAP });
     }
+
+    const userRows = () => [...listEl.querySelectorAll('.npQRow.npQUser')];
+    listEl.addEventListener('pointerdown', (ev) => {
+      const row = ev.target.closest('.npQRow.npQUser');
+      if (!row || ev.button !== 0 || ev.target.closest('.npQDel')) return;
+      drag = { row, from: Number(row.dataset.u), y: ev.clientY, active: false };
+    });
+    window.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      if (!drag.active && Math.abs(ev.clientY - drag.y) < 5) return;
+      drag.active = true;
+      drag.row.classList.add('dragging');
+      const others = userRows().filter((r) => r !== drag.row);
+      if (!others.length) return;
+      const before = others.find((r) => ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      if (before) listEl.insertBefore(drag.row, before);
+      else others[others.length - 1].after(drag.row);
+    });
+    function endDrag() {
+      if (!drag) return;
+      const done = drag;
+      drag = null;
+      if (!done.active) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      uq().move(done.from, userRows().indexOf(done.row)).then(render);
+    }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    listEl.addEventListener('keydown', (ev) => {
+      const row = ev.target.closest('.npQRow.npQUser');
+      if (!row) return;
+      const u = Number(row.dataset.u);
+      if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); uq().remove(u); return; }
+      if (!ev.altKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+      ev.preventDefault();
+      const to = u + (ev.key === 'ArrowUp' ? -1 : 1);
+      uq().move(u, to).then((moved) => { if (moved) userRows()[to].focus(); });
+    });
 
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
@@ -434,23 +552,26 @@
       } catch (e) {}
     }
 
-    if (toggleBtn && panel) toggleBtn.addEventListener('click', toggleQueue);
     const extToggle = document.getElementById('npQueueToggleBtn');
     if (extToggle && panel) extToggle.addEventListener('click', toggleQueue);
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        if (window.__amvNowPlaying.clearQueue) window.__amvNowPlaying.clearQueue();
-        render();
-      });
-    }
 
     if (window.__amvBus && typeof window.__amvBus.on === 'function') {
       window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
+      window.__amvBus.on('userqueue:changed', render);
+      window.__amvBus.on('np:synced', render);
       window.__amvBus.on('sync:status', paintAll);
       window.__amvBus.on('sync:complete', paintAll);
       window.__amvBus.on('playback:trackChanged', scheduleLiveThumbRefresh);
     }
+    const shuffleBtn = document.getElementById('btnShuffle');
+    if (shuffleBtn) new MutationObserver(render).observe(shuffleBtn, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('amv-lang-change', render);
+    if (window.__amvBus) window.__amvBus.on('ui:mode', (e) => { if (e && e.mode === 'stage') applyEntryState(); });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!isNarrow() || !panel.classList.contains('open')) return;
+      if (ev.target.closest('#npQueuePanel, .npStageToolbar, #rowCtxMenu, #libPlayerBar')) return;
+      setQueueOpen(false);
+    });
     observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));

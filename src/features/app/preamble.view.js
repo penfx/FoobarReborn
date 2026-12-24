@@ -26,6 +26,7 @@
   const coverWrap = $('coverWrap'), coverEl = $('cover'), coverArtEl = $('coverArt'), coverFallbackEl = $('coverFallback');
   const modeSwitchEl = $('artModeSwitch'), artModeBtns = Array.from(modeSwitchEl.querySelectorAll('[data-art-mode]'));
   let artMode = document.documentElement.getAttribute('data-art-mode') === 'cover' ? 'cover' : 'vinyl';
+  let lyricsOpen = false;
   let stageHeaderBottom = 38;
   function syncCoverLight() {
     if (coverWrap) coverWrap.classList.toggle('lit', artMode === 'cover' && state === 'playing');
@@ -33,10 +34,12 @@
   function syncArtModeUI() {
     document.documentElement.setAttribute('data-art-mode', artMode);
     for (const b of artModeBtns) {
-      const on = b.getAttribute('data-art-mode') === artMode;
+      const on = !lyricsOpen && b.getAttribute('data-art-mode') === artMode;
       b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
     }
+    lyricsBtn.classList.toggle('on', lyricsOpen);
+    lyricsBtn.setAttribute('aria-selected', lyricsOpen ? 'true' : 'false');
     coverWrap.setAttribute('aria-hidden', artMode === 'cover' ? 'false' : 'true');
     syncCoverLight();
   }
@@ -58,10 +61,20 @@
   }
   for (const b of artModeBtns) {
     b.addEventListener('click', () => {
+      setLyricsOpen(false);
       const m = b.getAttribute('data-art-mode');
       if (m && m !== artMode) setArtMode(m, true);
     });
   }
+  modeSwitchEl.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    const tabs = [...modeSwitchEl.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const next = tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus(); next.click();
+  });
 
   // Safely decode percent-encoded fallback names (e.g. foobar2000 returning "Nang%20len%20..."
   // for an HTTP stream without tags): at most two passes, complete %HH runs only, never '+' -> space.
@@ -298,7 +311,6 @@
   }
 
   // ---------- lyrics (local tags/.lrc + automatic online LRCLIB fallback) ----------
-  let lyricsOpen = false;
   let lyricsKey = '';
   let lyricsLines = [];     // [{ time, text, el }] when synced
   let lyricsSynced = false;
@@ -575,8 +587,10 @@
       const targetTop = el.offsetTop - lyricsScroll.clientHeight * 0.42 + el.clientHeight * 0.5;
       lyricsScroll.scrollTop = Math.max(0, targetTop);
     }
+    syncArtModeUI();
+    layout();
   }
-  lyricsBtn.addEventListener('click', () => setLyricsOpen(!lyricsOpen));
+  lyricsBtn.addEventListener('click', () => setLyricsOpen(true));
 
   // ---------- layout ----------
   // ---------- unified 2-column layout geometry ----------
@@ -626,8 +640,7 @@
     const volTrackEl = $('volTrack');
     volTrackEl.style.width = (narrow ? 64 : 96) + 'px';
 
-    const vuH = Math.max(78, Math.min(136, Math.round(H * 0.19)));
-    const cardW = Math.min(600, Math.max(200, W - 8));
+    const cardW = Math.min(760, Math.max(200, W - 8));
     infoEl.style.width = cardW + 'px';
     const s = uiScale();
     titleEl.style.fontSize = Math.round(20 * s) + 'px';
@@ -635,17 +648,20 @@
     subEl.style.fontSize = Math.round(13.5 * s) + 'px';
     subEl.style.lineHeight = Math.round(19 * s) + 'px';
     setBadgeFonts();
-    infoCardH = infoEl.offsetHeight || Math.round(140 * s);
+    infoCardH = infoEl.offsetHeight || Math.round(250 * s);
 
     // Leave a bottom-right strip clear for the fixed language toggle pill on narrower stages.
     const bottomPad = W < 860 ? 24 : 2;
-    const vuTop = H - vuH - bottomPad;
-    const infoTop = vuTop - 12 - infoCardH;
-    const cdTop = 6;
-    const cdBottom = infoTop - 10;
+    const infoTop = H - bottomPad - infoCardH;
+    stageHeaderBottom = modeSwitchEl.offsetHeight || 34;
+    const cdTop = stageHeaderBottom + 12;
+    const cdBottom = infoTop - 12;
     const cdArea = Math.max(80, cdBottom - cdTop);
-    const D = Math.max(80, Math.min(Math.round(W * 0.80), cdArea));
-    const cx = Math.round(W / 2) - Math.round(D * 0.04); // slight left offset so tonearm sits balanced on the right
+    // Room for two VU meters is reserved from the disc size; 0.66 keeps the tonearm inside the stage.
+    const VU_MIN = 96, VU_GAP = 12;
+    const hasVuRoom = H >= 680 && cardW >= 2 * (VU_MIN + VU_GAP) + 280;
+    const D = Math.max(80, Math.min(Math.round(W * 0.66), cdArea, hasVuRoom ? cardW - 2 * (VU_MIN + VU_GAP) : cdArea));
+    const cx = Math.round(W / 2);
     const cy = cdTop + Math.round(cdArea / 2);
 
     const discLeft = cx - D / 2, discTop = cy - D / 2;
@@ -668,55 +684,36 @@
     tonearmEl.style.top = (discTop + armTop) + 'px';
     tonearmEl.style.transformOrigin = ((D / 2 - armLeft + 80 * armScale) + 'px ' + (D / 2 - armTop) + 'px');
 
-    // Lyrics overlay sits neatly over the disc area
-    lyricsOverlay.style.left = '4px';
-    lyricsOverlay.style.right = '4px';
-    lyricsOverlay.style.top = '40px';
-    lyricsOverlay.style.height = Math.max(60, cdBottom - 40) + 'px';
-    lyricsBtn.style.right = '2px';
-    lyricsBtn.style.top = '0px';
+    const cardLeft = Math.round((W - cardW) / 2);
+    lyricsOverlay.style.left = cardLeft + 'px';
+    lyricsOverlay.style.right = cardLeft + 'px';
+    lyricsOverlay.style.top = cdTop + 'px';
+    lyricsOverlay.style.height = cdArea + 'px';
 
-    // Artwork mode switch: top-left pill, compact/stacked on narrow stages or when the disc leaves little room
-    modeSwitchEl.classList.remove('compact', 'stacked');
-    modeSwitchEl.style.left = '0px';
-    modeSwitchEl.style.top = '0px';
-    const fullSwW = modeSwitchEl.offsetWidth || 184;
-    const compactSw = W < 360 || fullSwW > (discLeft - 8);
-    modeSwitchEl.classList.toggle('compact', compactSw);
-    const swW = modeSwitchEl.offsetWidth || 184;
-    const swH = modeSwitchEl.offsetHeight || 30;
-    const lyrW = lyricsBtn.offsetWidth || 62;
-    const stacked = W < (swW + lyrW + 14);
-    modeSwitchEl.classList.toggle('stacked', stacked);
-    modeSwitchEl.style.top = stacked ? '34px' : '0px';
-    stageHeaderBottom = stacked ? (34 + swH) : Math.max(swH, lyricsBtn.offsetHeight || 30);
-
-    // Static square cover: centered in the disc area below the top controls, never clipped by the info card
-    const coverTopLimit = Math.max(cdTop + 4, stageHeaderBottom + 8);
-    const coverBottomLimit = cdBottom - 4;
-    const coverAvailH = Math.max(48, coverBottomLimit - coverTopLimit);
-    const coverMaxW = Math.max(48, Math.min(Math.round(W * 0.78), W - 16));
-    const C = Math.max(40, Math.min(coverMaxW, coverAvailH));
-    const coverLeft = Math.round((W - C) / 2);
-    const coverTop = Math.round(coverTopLimit + (coverAvailH - C) / 2);
-    coverWrap.style.left = coverLeft + 'px';
-    coverWrap.style.top = coverTop + 'px';
+    const C = Math.max(40, Math.min(cdArea - 8, Math.round(W * 0.78), W - 16));
+    coverWrap.style.left = Math.round((W - C) / 2) + 'px';
+    coverWrap.style.top = Math.round(cdTop + (cdArea - C) / 2) + 'px';
     coverWrap.style.width = C + 'px';
     coverWrap.style.height = C + 'px';
     coverFallbackEl.firstChild.style.fontSize = Math.round(C * 0.24) + 'px';
 
     infoEl.style.top = infoTop + 'px';
-    stateEl.style.left = Math.max(0, Math.round(W / 2 - cardW / 2) - 0) + 'px';
+    stateEl.style.left = cardLeft + 'px';
     stateEl.style.top = (infoTop - 16) + 'px'; stateEl.style.fontSize = '10.5px';
 
-    const vw = Math.min(Math.round((W - 22) / 2), Math.round(vuH * 1.68));
-    vusEl.style.top = vuTop + 'px';
-    vusEl.style.gap = '14px';
+    // Two VU meters flank the disc, outer edges on the card edges; hidden on lyrics, short or narrow stages.
+    const vuSide = Math.min(180, Math.floor((cardW - D) / 2) - VU_GAP);
+    const showVu = hasVuRoom && !lyricsOpen && vuSide >= VU_MIN;
+    const vuW = Math.max(VU_MIN, vuSide), vuH = Math.round(vuW / 1.68);
+    vusEl.style.display = showVu ? 'flex' : 'none';
+    vusEl.style.left = cardLeft + 'px';
+    vusEl.style.width = cardW + 'px';
+    vusEl.style.top = Math.round(cy + D / 2 - vuH) + 'px';
     if (outDevMenu.classList.contains('open')) positionOutDevMenu();
     for (const m of vu) {
-      m.canvas.style.width = vw + 'px'; m.canvas.style.height = vuH + 'px';
-      m.canvas.width = Math.round(vw * dpr); m.canvas.height = Math.round(vuH * dpr);
-      m.w = vw; m.h = vuH;
+      m.canvas.style.width = vuW + 'px'; m.canvas.style.height = vuH + 'px';
+      m.canvas.width = Math.round(vuW * dpr); m.canvas.height = Math.round(vuH * dpr);
+      m.w = vuW; m.h = vuH;
     }
     drawVUs();
     if (typeof miniPlace === 'function') miniPlace();
@@ -853,6 +850,8 @@
   function bgSame(a, b) { return !!a && !!b && a.src === b.src && a.visible === b.visible && a.c.join('|') === b.c.join('|'); }
   function bgPaint(layer, img, st) {
     layer.style.setProperty('--bgc1', st.c[0]); layer.style.setProperty('--bgc2', st.c[1]); layer.style.setProperty('--bgc3', st.c[2]);
+    const npShell = document.getElementById('npShell');
+    if (npShell) { npShell.style.setProperty('--bgc1', st.c[0]); npShell.style.setProperty('--bgc2', st.c[1]); npShell.style.setProperty('--bgc3', st.c[2]); }
     if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
     img.classList.toggle('visible', !!st.visible);
   }
@@ -1063,6 +1062,8 @@
     updateCardActs();
     if (favMode) renderFavList();
     layout();
+    window.__amvLive = { state, track };
+    if (window.__amvBus) window.__amvBus.emit('np:synced');
   }
 
   on('playback:trackChanged', (t) => {
@@ -1089,7 +1090,7 @@
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
     if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
-    if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+    if (e && e.reason === 'eof' && !(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
     }

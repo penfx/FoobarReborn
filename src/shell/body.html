@@ -249,41 +249,26 @@
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
-    <aside id="npQueuePanel" class="glass npQueuePanel open">
-      <div class="npQHead">
-        <button type="button" id="npQueueToggle" class="npQueueToggle" title="Toggle queue" data-i18n-title="shell.queueToggle">&#9776;</button>
-        <div class="npQTitles">
-          <div class="npQTitle" data-i18n="shell.nowPlayingQueue">Now Playing</div>
-          <div id="npQMeta" class="npQMeta"></div>
-        </div>
-        <button type="button" id="npQueueClear" class="npQueueClear" data-i18n="common.clear">Clear</button>
-      </div>
-      <div id="npQueueList" class="npQueueList" role="list"></div>
-    </aside>
-    <div id="npStageWrap" class="npStageWrap">
-      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
-        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
+    <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8592; <span data-i18n="shell.library">Thư viện</span></button>
         <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
           <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
           <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
         </button>
+    </div>
+    <aside id="npQueuePanel" class="glass npQueuePanel open" aria-label="Hàng đợi" data-i18n-aria-label="shell.queueToggle">
+      <div class="npQHead">
+        <div class="npQTitle" data-i18n="shell.queueToggle">Hàng đợi</div>
       </div>
+      <div id="npQueueList" class="npQueueList" role="list"></div>
+    </aside>
+    <div id="npStageWrap" class="npStageWrap">
 <div id="stage">
-  <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
-    <span class="dot"></span>
-    <span data-i18n="lyrics.label">Lời</span>
-  </button>
-
-  <div id="artModeSwitch" class="glass" role="group" aria-label="Kiểu hiển thị bìa đĩa" data-i18n-aria-label="artMode.aria">
-    <button class="artModeBtn on" type="button" data-art-mode="vinyl" aria-pressed="true" title="Đĩa quay — đĩa than có hiệu ứng quay" aria-label="Đĩa quay" data-i18n-title="artMode.vinylTitle" data-i18n-aria-label="artMode.vinyl">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></svg>
-      <span data-i18n="artMode.vinyl">Đĩa quay</span>
-    </button>
-    <button class="artModeBtn" type="button" data-art-mode="cover" aria-pressed="false" title="Bìa vuông — ảnh bìa tĩnh" aria-label="Bìa vuông" data-i18n-title="artMode.coverTitle" data-i18n-aria-label="artMode.cover">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-      <span data-i18n="artMode.cover">Bìa vuông</span>
-    </button>
+  <div id="artModeSwitch" class="glass" role="tablist" aria-label="Kiểu hiển thị" data-i18n-aria-label="artMode.aria">
+    <button class="artModeBtn on" type="button" role="tab" data-art-mode="vinyl" aria-selected="true" data-i18n="np.tabVinyl">Đĩa</button>
+    <button class="artModeBtn" type="button" role="tab" data-art-mode="cover" aria-selected="false" data-i18n="np.tabCover">Bìa</button>
+    <button id="lyricsBtn" class="artModeBtn" type="button" role="tab" aria-selected="false"><span class="dot"></span><span data-i18n="lyrics.label">Lời</span></button>
   </div>
 
   <div id="coverWrap" aria-hidden="true">
@@ -384,13 +369,6 @@
         <div id="title">Không phát nhạc</div>
         <div id="sub"></div>
       </div>
-      <div id="cardActs">
-        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài" data-i18n-title="player.fadeOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
-        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về" data-i18n-title="player.dlTitle"></button>
-        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist" data-i18n-title="ap.addButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích" data-i18n-title="fav.add"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
-      </div>
     </div>
     <div id="seekRow">
       <span id="tCur" class="timeTxt">0:00</span>
@@ -403,7 +381,6 @@
       <span id="tDur" class="timeTxt">0:00</span>
     </div>
     <div id="ctrlRow">
-      <div id="badges"></div>
       <div class="ctlGroup">
         <button id="btnShuffle" class="ctl" type="button" title="Phát ngẫu nhiên" data-i18n-title="player.shuffle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.2c1.6 0 2.6.8 3.6 2.2l4.4 5.6c1 1.3 2 2.2 3.6 2.2H21M3 17h3.2c1.6 0 2.6-.8 3.6-2.2l.9-1.2M14.2 9.2c1-1.3 2-2.2 3.6-2.2H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -423,7 +400,8 @@
           <span id="repeatBadge">1</span>
         </button>
       </div>
-      <div class="volCol">
+    </div>
+    <div class="volCol">
         <div class="volGroup">
           <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng" data-i18n-title="player.mute">
             <svg id="icoVol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -434,33 +412,22 @@
           </div>
           <span id="volDb">0.0 dB</span>
         </div>
+    </div>
+    <div id="cardActs">
+        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích" data-i18n-title="fav.add"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg><span class="caLbl" data-i18n="card.fav">Yêu thích</span></button>
+        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist" data-i18n-title="ap.addButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="caLbl" data-i18n="card.add">Vào playlist</span></button>
+        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về" data-i18n-title="player.dlTitle"></button>
+        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="caLbl" data-i18n="card.sleep">Hẹn giờ tắt</span><span class="slTxt" id="sleepTxt"></span></button>
+        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài" data-i18n-title="player.fadeOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="caLbl">Chuyển bài mượt</span></button>
+    </div>
+    <div id="infoLine">
+      <div id="badges"></div>
         <button id="outDevBtn" class="glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Thiết bị phát" aria-label="Thiết bị phát" data-i18n-title="od.label" data-i18n-aria-label="od.label">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span id="outDevName" data-i18n="od.label">Thiết bị phát</span>
           <svg class="odChev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.2 6 7.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-      </div>
     </div>
-  </div>
-  <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
-  <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
-  <div id="sleepPop" class="glass">
-    <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
-    <div id="sleepRemain"></div>
-    <div class="spChips">
-      <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
-      <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
-      <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
-      <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
-      <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
-      <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
-    </div>
-    <div class="spCustom">
-      <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
-      <button id="sleepSet" type="button" data-i18n="sleep.set">Đặt</button>
-    </div>
-    <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
-    <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
   </div>
   <div id="state"></div>
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
@@ -469,3 +436,23 @@
   </div>
 </div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
+<div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
+<div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
+<div id="sleepPop" class="glass">
+  <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
+  <div id="sleepRemain"></div>
+  <div class="spChips">
+    <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
+    <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
+    <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
+    <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
+    <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
+    <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
+  </div>
+  <div class="spCustom">
+    <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button id="sleepSet" type="button" data-i18n="sleep.set">Đặt</button>
+  </div>
+  <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
+  <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
+</div>

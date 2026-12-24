@@ -3829,6 +3829,7 @@ if __name__ == '__main__':
   on('playback:trackChanged', () => setTimeout(() => { try { dcUpdatePlayingMarks(); } catch (e) {} }, 120));
   on('playback:stopped', (e) => {
     if (!e || e.reason !== 'eof') return;
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) return;
     const q = dc.queue;
     if (!q || !dcQueueActive()) return;
     const qi = q.index;

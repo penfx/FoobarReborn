@@ -49,6 +49,7 @@
   btnNext.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof bufStep === 'function') bufStep(1); else { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); }
@@ -464,8 +465,12 @@
   }
   function paintFadeBtnTitle() {
     const fb = $('fadeBtn');
-    if (fb) fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    if (!fb) return;
+    fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    const lbl = fb.querySelector('.caLbl');
+    if (lbl) lbl.textContent = T(amvFadeEnabled ? 'card.fadeOn' : 'card.fadeOff');
   }
+  document.addEventListener('amv-lang-change', paintFadeBtnTitle);
   function amvFadeSetEnabled(on) {
     amvFadeEnabled = !!on;
     try { localStorage.setItem(AMV_FADE_LS, amvFadeEnabled ? '1' : '0'); } catch (e) {}

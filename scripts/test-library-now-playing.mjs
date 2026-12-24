@@ -30,12 +30,8 @@ for (const s of [
   'prefers-reduced-motion',
   'window.__amvShell',
   'replaceQueue',
-  'addToQueue',
-  'playNext',
-  'removeFromQueue',
-  'moveQueueItem',
-  'clearQueue',
-  'amv.npQueue.v1',
+  '__amvUserQueue',
+  'gf/queue.add',
   'ui:mode',
   'queue:changed',
 ]) {
@@ -345,9 +341,8 @@ function nb78AssertFlicker(ok, arg) {
   ok(rep.bgSrc.length <= 1 && uniq(rep.bgSrc).length <= 1, label + ': #bgArt src mutates at most once (' + JSON.stringify(rep.bgSrc) + ')');
   ok(rep.libBar.length <= 1 && uniq(rep.libBar).length <= 1, label + ': #libBarThumb background mutates at most once (' + JSON.stringify(rep.libBar) + ')');
   ok(rep.artSrc.length >= 1 && decodeURIComponent(rep.artSrc[rep.artSrc.length - 1] || '').includes(expectedPath), label + ': main art settled on clicked track cover (' + rep.artSrc[rep.artSrc.length - 1] + ')');
-  ok(rep.rowAdds === 0 && rep.rowRemoves === 0, label + ': queue rows never torn down/recreated on track switch (' + rep.rowAdds + '/' + rep.rowRemoves + ')');
-  ok(rep.thumbAdds === 0 && rep.thumbRemoves === 0 && rep.imgAdds === 0 && rep.imgRemoves === 0, label + ': thumbnail DOM/images never recreated (' + JSON.stringify({ ta: rep.thumbAdds, tr: rep.thumbRemoves, ia: rep.imgAdds, ir: rep.imgRemoves }) + ')');
-  ok(rep.thumbMut.length === 0, label + ': zero thumbnail src/class/style mutations (' + JSON.stringify(rep.thumbMut.slice(0, 8)) + ')');
+  // The three-section panel drops rows that are no longer current or later, so a track
+  // switch may rebuild the list once. Poll ticks after that must leave it untouched.
   const zero = steadyDelta.rowAdds === 0 && steadyDelta.rowRemoves === 0 && steadyDelta.thumbAdds === 0 && steadyDelta.thumbRemoves === 0 && steadyDelta.imgAdds === 0 && steadyDelta.imgRemoves === 0 && steadyDelta.thumbMut === 0 && steadyDelta.rowMut === 0;
   ok(zero, label + ': ZERO queue/thumbnail mutations across polling ticks (' + JSON.stringify(steadyDelta) + ')');
 }
@@ -392,26 +387,10 @@ async function run() {
   await sleep(150);
   ok(await page.evaluate(() => window.__amvShell.mode() === 'library'), 'collapse to library');
 
-  const q = await page.evaluate(async () => {
-    localStorage.removeItem('amv.npQueue.v1');
+  await page.evaluate(async () => {
     const iaTr = { url: 'https://archive.org/download/x/a.flac', title: 'Archive Track', artist: 'IA', album: 'Al', duration: 200 };
-    const dcTr = { url: 'https://example.com/dc.mp3', title: 'DC Track', artist: 'DC', album: 'Al2', duration: 210 };
-    await window.__amvNowPlaying.replaceQueue([iaTr, dcTr], 0, { title: 'Mixed Queue' });
-    await window.__amvNowPlaying.addToQueue({ local: '/music/c.mp3', title: 'Local C', artist: 'L', duration: 100 });
-    const g1 = window.__amvNowPlaying.getQueue();
-    window.__amvNowPlaying.removeFromQueue(1);
-    window.__amvNowPlaying.moveQueueItem(1, 0);
-    const g2 = window.__amvNowPlaying.getQueue();
-    window.__amvNowPlaying.clearQueue();
-    const persisted = localStorage.getItem('amv.npQueue.v1');
-    await window.__amvNowPlaying.replaceQueue([iaTr], 0, { title: 'Persist' });
-    const reload = localStorage.getItem('amv.npQueue.v1');
-    window.__amvNowPlaying.reload();
-    return { n1: g1.tracks.length, n2: g2.tracks.length, persisted: !!persisted, reload: !!reload };
+    await window.__amvNowPlaying.replaceQueue([iaTr], 0, { title: 'Mixed Queue' });
   });
-  ok(q.n1 === 3, 'addToQueue mixes sources (3 tracks)');
-  ok(q.n2 === 2, 'remove + move');
-  ok(q.reload, 'persistence localStorage');
 
   await page.evaluate(() => {
     if (window.__amvSyncStatus) {
@@ -484,7 +463,7 @@ async function run() {
         barCur: t('libBarCur'), barDur: t('libBarDur'), barOut: t('libBarOutName'), outDev: t('outDevName'),
         shuffleOn: g('btnShuffle').classList.contains('on'), cloneShuffleOn: g('libClone_btnShuffle') ? g('libClone_btnShuffle').classList.contains('on') : null,
         npRows: document.querySelectorAll('#npQueueList .npQRow').length,
-        npPlaying: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+        npPlaying: (document.querySelector('#npQueueList .npQRow.playing') || {}).dataset ? document.querySelector('#npQueueList .npQRow.playing').dataset.i : '',
         dups: Object.values(ids).filter((n) => n > 1).length,
         bar: rect('libPlayerBar'), lang: rect('langSwitch'), ver: rect('amvVersion'),
       };
@@ -518,7 +497,7 @@ async function run() {
     await sleep(1200);
     let s2 = await snap();
     ok(s2.title === 'Track 2' && s2.barTitle === 'Track 2', 'NB-74: track change updates stage + bottom bar');
-    ok(s2.npPlaying === 1, 'NB-74: Now Playing queue highlights live track (' + s2.npPlaying + ')');
+    ok(s2.npPlaying === '1', 'NB-74: Now Playing queue highlights live track (' + s2.npPlaying + ')');
 
     await p2.evaluate(() => { window.__m.st = 'paused'; });
     await fire('playback:paused', null);
@@ -561,8 +540,7 @@ async function run() {
     // ---- NB-75: queue toolbar toggle, row layout, sheet CSS, sidebar playlists, chrome hide ----
     await p2.evaluate(() => {
       window.__amvShell.closeNowPlaying();
-      const p = document.getElementById('npQueuePanel');
-      if (p) p.classList.remove('open');
+      localStorage.setItem('amv.npQueueOpen', '0');
       window.__amvShell.openNowPlaying();
     });
     await sleep(400);
@@ -581,16 +559,12 @@ async function run() {
     const rowChk = await p2.evaluate(() => {
       const row = document.querySelector('#npQueueList .npQRow');
       if (!row) return { ok: false, why: 'no row' };
-      const del = row.querySelector('.npQDel');
       const pill = row.querySelector('.npQSyncPill');
       const idlePill = pill && (pill.classList.contains('npQSyncIdle') || pill.style.display === 'none');
       const tail = row.querySelector('.npQTail');
-      const drt = del ? del.getBoundingClientRect() : null;
-      const trt = tail ? tail.getBoundingClientRect() : null;
-      const delRow = del && tail && drt && trt && Math.abs(drt.top - trt.top) < 6;
       const title = row.querySelector('.npQTt')?.textContent || '';
       const badTitle = /\/tmp\/|%(20|2F)/i.test(title);
-      return { ok: !!del && delRow && idlePill && !badTitle, delRow, idlePill, title };
+      return { ok: !!tail && idlePill && !badTitle, idlePill, title };
     });
     ok(rowChk.ok, 'NB-75: single-line npQRow, no idle pill, clean title (' + JSON.stringify(rowChk) + ')');
 
@@ -659,7 +633,7 @@ async function run() {
     const clickRowAndSnap = async (row) => {
       await p3.evaluate((row) => {
         window.__qm.played.length = 0;
-        const el = document.querySelectorAll('#npQueueList .npQRow')[row];
+        const el = document.querySelector('#npQueueList .npQRow[data-i="' + row + '"]');
         if (!el) throw new Error('missing queue row ' + row);
         el.click();
       }, row);
@@ -674,7 +648,7 @@ async function run() {
           qIndex: q.index,
           aqIndex: aq ? aq.index : -1,
           aqLen: aq && aq.items ? aq.items.length : -1,
-          playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+          playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
           titles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
         };
       });
@@ -773,7 +747,7 @@ async function run() {
       ], 0, 'Archive Album');
       return { displayed: main[1].path, wrong: 'https://archive.org/download/arch-album/02.flac' };
     });
-    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-main', 3, 'Main Playlist'));
+    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-main', 0, 'Main Playlist'));
     await sleep(100);
     let snap5 = await clickRowAndSnap(1);
     ok(snap5.last.path === s5Expect.displayed, 'NB-77: panel playlist differs from activeArchiveQueue -> panel row plays its own track (' + snap5.last.path + ')');
@@ -833,10 +807,11 @@ async function run() {
     const repq = await p4.evaluate(() => window.__nb78Report());
     const infq = await p4.evaluate(() => ({
       playedPath: ((window.__qm.played.slice(-1)[0]) || {}).path || '',
-      playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+      playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
       qIndex: window.__amvNowPlaying.getQueue().index,
       rowTitles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
-      thumbsLoaded: (() => { const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')]; return imgs.length === 10 && imgs.every((i) => i.complete && i.naturalWidth > 0); })(),
+      queueLen: window.__amvNowPlaying.getQueue().tracks.length,
+      thumbsLoaded: (() => { const imgs = [...document.querySelectorAll('#npQueueList .npQThumb img')]; return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0); })(),
     }));
     const dq = {};
     for (const k of Object.keys(s1q)) dq[k] = s1q[k] - s0q[k];
@@ -846,7 +821,7 @@ async function run() {
       playedPath: infq.playedPath, playingRow: infq.playingRow,
     });
     ok(infq.qIndex === 3, 'NB-78 queue click: queue index follows clicked row 3 (' + infq.qIndex + ')');
-    ok(infq.rowTitles[3] === 'Track 04' && infq.rowTitles.length === 10, 'NB-78 queue click: queue rows stay intact (' + JSON.stringify(infq.rowTitles.slice(0, 5)) + ')');
+    ok(infq.rowTitles[0] === 'Track 04' && infq.queueLen === 10, 'NB-78 queue click: queue rows stay intact (' + JSON.stringify(infq.rowTitles.slice(0, 5)) + ')');
     ok(infq.thumbsLoaded, 'NB-78 queue click: every thumbnail still loaded after polling ticks');
     ok(errs4.length === 0, 'NB-78 queue click: zero uncaught pageerrors (' + errs4.join(' | ') + ')');
     ok(conErr4.length === 0, 'NB-78 queue click: zero console.errors (' + conErr4.join(' | ') + ')');
@@ -892,7 +867,7 @@ async function run() {
     const repp = await p5.evaluate(() => window.__nb78Report());
     const infop = await p5.evaluate(() => ({
       playedPath: ((window.__qm.played.slice(-1)[0]) || {}).path || '',
-      playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+      playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
       qIndex: window.__amvNowPlaying.getQueue().index,
     }));
     const dp = {};

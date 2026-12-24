@@ -19,6 +19,19 @@
     --accent: #fa465f;
     --accent2: #ff7a90;
     --accent-rgb: 250, 70, 95;
+    --amv-space-1: 4px;
+    --amv-space-2: 8px;
+    --amv-space-3: 12px;
+    --amv-space-4: 16px;
+    --amv-space-5: 24px;
+    --amv-radius-s: 6px;
+    --amv-radius-m: 10px;
+    --amv-radius-l: 16px;
+    --amv-font-xs: 11px;
+    --amv-font-s: 12px;
+    --amv-font-m: 13px;
+    --amv-font-l: 15px;
+    --amv-glass-border: rgba(255,255,255,.18);
   }
   html, body {
     margin: 0; width: 100%; height: 100%; overflow: hidden; background: #141417; color: #f5f5f7;
@@ -60,7 +73,7 @@
     background: linear-gradient(155deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.05) 48%, rgba(255,255,255,.08) 100%);
     -webkit-backdrop-filter: blur(26px) saturate(190%);
     backdrop-filter: blur(26px) saturate(190%);
-    border: 1px solid rgba(255,255,255,.18);
+    border: 1px solid var(--amv-glass-border);
     box-shadow:
       0 14px 36px rgba(0,0,0,.36),
       0 2px 8px rgba(0,0,0,.22),
@@ -70,7 +83,7 @@
 
   /* ---- Vinyl picture disc + tonearm ---- */
   #discWrap { position: absolute; z-index: 2; transition: opacity .28s ease, transform .28s ease; }
-  #discWrap.dimmed { opacity: 0.12; transform: scale(0.96); pointer-events: none; }
+  #discWrap.dimmed { opacity: 0; transform: scale(0.96); pointer-events: none; }
   #discWrap.modeIn, #tonearm.modeIn { animation: vinylModeIn .22s cubic-bezier(.2,.8,.2,1); }
   @keyframes vinylModeIn {
     from { opacity: 0; transform: scale(.97); }
@@ -86,7 +99,7 @@
   html[data-art-mode="cover"] #coverWrap { display: block; }
   html[data-art-mode="cover"] #discWrap,
   html[data-art-mode="cover"] #tonearm { display: none !important; }
-  #coverWrap.dimmed { opacity: 0.12; transform: scale(0.96); }
+  #coverWrap.dimmed { opacity: 0; transform: scale(0.96); }
   #cover {
     position: absolute; inset: 0; overflow: hidden; border-radius: 22px;
     background: radial-gradient(circle at 50% 42%, #25252a 0%, #131315 72%);
@@ -173,15 +186,15 @@
 
   /* ---- Artwork mode segmented switch (Liquid Glass) ---- */
   #artModeSwitch {
-    position: absolute; top: 0; left: 0; z-index: 12;
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 12;
     display: inline-flex; align-items: center; gap: 2px;
-    height: 30px; padding: 3px; border-radius: 999px; box-sizing: border-box;
+    height: 34px; padding: 3px; border-radius: 999px; box-sizing: border-box;
     max-width: calc(100% - 2px);
   }
   #artModeSwitch .artModeBtn {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     height: 100%; padding: 0 11px; border: 0; border-radius: 999px; background: transparent;
-    color: rgba(255,255,255,.74); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .01em;
+    min-width: 84px; color: rgba(255,255,255,.74); font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .01em;
     white-space: nowrap; cursor: pointer;
     transition: background .18s ease, color .18s ease, box-shadow .18s ease;
   }
@@ -192,9 +205,6 @@
     box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,.4);
   }
   #artModeSwitch .artModeBtn svg { width: 12px; height: 12px; flex: none; opacity: .9; }
-  #artModeSwitch.compact { height: 28px; padding: 2px; gap: 1px; }
-  #artModeSwitch.compact .artModeBtn { padding: 0 7px; font-size: 10.5px; gap: 0; }
-  #artModeSwitch.compact .artModeBtn svg { display: none; }
   #disc {
     position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
     box-shadow:
@@ -239,31 +249,16 @@
     z-index: 6;
     transition: opacity .28s ease, transform .28s ease;
   }
-  #discWrap.dimmed + #tonearm { opacity: 0.12; transform: scale(0.96); }
+  #discWrap.dimmed + #tonearm { opacity: 0; }
   #armGroup { will-change: transform; }
 
-  /* ---- Lyrics toggle pill (Liquid Glass) ---- */
-  #lyricsBtn {
-    position: absolute; top: 14px; right: 16px; z-index: 12;
-    display: inline-flex; align-items: center; gap: 6px;
-    height: 30px; padding: 0 12px; border-radius: 999px;
-    color: rgba(255,255,255,.88); font-size: 12px; font-weight: 600; letter-spacing: .01em;
-    cursor: pointer;
-    transition: background .2s ease, color .2s ease, border-color .2s ease, transform .15s ease;
-  }
-  #lyricsBtn:hover { background: rgba(255,255,255,.20); color: #fff; transform: translateY(-0.5px); }
-  #lyricsBtn.active {
-    background: rgba(var(--accent-rgb), 0.78);
-    border-color: rgba(255,255,255,.35);
-    color: #fff;
-    box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,.4);
-  }
+  /* ---- Lyrics tab dot ---- */
   #lyricsBtn .dot {
     width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.30); display: inline-block;
     transition: background .2s ease;
   }
   #lyricsBtn.has-lyrics .dot { background: #4ade80; box-shadow: 0 0 6px rgba(74,222,128,.7); }
-  #lyricsBtn.active .dot { background: #fff; box-shadow: none; }
+  #lyricsBtn.on .dot { background: #fff; box-shadow: none; }
 
   /* ---- Lyrics Sheet (Liquid Glass) ---- */
   #lyricsOverlay {
@@ -315,8 +310,8 @@
   /* ---- Track info + seekbar + badges (Liquid Glass Player Card) ---- */
   #info {
     position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
-    width: min(600px, calc(100% - 32px));
-    padding: 16px 26px 15px; border-radius: 26px; text-align: left; box-sizing: border-box;
+    width: min(760px, calc(100% - 8px));
+    padding: 16px 26px 15px; border-radius: 26px; text-align: center; box-sizing: border-box;
     container-type: inline-size;
     background:
       radial-gradient(120% 90% at 18% 0%, rgba(255,255,255,.11) 0%, rgba(255,255,255,0) 55%),
@@ -338,13 +333,13 @@
   #headRow { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
   #headText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
   #title {
-    font-weight: 700; letter-spacing: -.015em; color: #ffffff; text-align: left;
+    font-weight: 700; letter-spacing: -.015em; color: #ffffff; text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     text-shadow: 0 1px 8px rgba(0,0,0,.32);
   }
   #sub {
     color: rgba(255,255,255,.64); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    font-weight: 500; letter-spacing: .002em; text-align: left; text-shadow: 0 1px 6px rgba(0,0,0,.22);
+    font-weight: 500; letter-spacing: .002em; text-align: center; text-shadow: 0 1px 6px rgba(0,0,0,.22);
   }
   #state { position: absolute; z-index: 5; color: rgba(255,255,255,.55); font-weight: 700; letter-spacing: .06em; }
 
@@ -414,8 +409,8 @@
 
   /* ---- VU meters (Liquid Glass Panes) ---- */
   #vus {
-    position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
-    display: inline-flex; justify-content: center; align-items: center;
+    position: absolute; z-index: 4; left: 0;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
   }
   #vus canvas {
     display: block; border-radius: 18px;
@@ -674,15 +669,8 @@
   #jumpNow.show { display: inline-flex; }
 
   /* ---- Player card controls row (balanced 3-column grid) ---- */
-  #ctrlRow {
-    position: relative; z-index: 1;
-    display: grid; align-items: center;
-    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
-    grid-template-areas: ". ctl vol" "spec spec spec";
-    column-gap: 12px; row-gap: 7px; margin-top: 8px; padding: 0;
-  }
-  #badges { grid-area: spec; justify-self: center; justify-content: center; margin-top: 0; }
-  .ctlGroup { grid-area: ctl; justify-self: center; display: flex; align-items: center; gap: 2px; }
+  #ctrlRow { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 8px; }
+  .ctlGroup { display: flex; align-items: center; gap: 8px; }
   .ctl {
     width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
     display: inline-flex; align-items: center; justify-content: center; position: relative;
@@ -726,7 +714,9 @@
     display: none;
   }
   #btnRepeat.one #repeatBadge { display: block; }
-  .volCol { grid-area: vol; justify-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
+  .volCol { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 4px; }
+  #infoLine { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin-top: 8px; min-width: 0; }
+  #badges { justify-content: center; min-width: 0; }
   .volGroup { display: flex; align-items: center; gap: 7px; min-width: 0; }
   #btnMute { width: 28px; height: 28px; }
   #btnMute svg { width: 17px; height: 17px; }
@@ -751,12 +741,6 @@
   }
 
   /* ---- Card width adaptations (container = #info) ---- */
-  /* Wide cards: quiet spec readout on the left, transport dead center, volume on the right */
-  @container (min-width: 821px) {
-    #ctrlRow { grid-template-areas: "spec ctl vol"; column-gap: 16px; row-gap: 0; margin-top: 10px; }
-    #badges { justify-self: start; justify-content: flex-start; }
-  }
-  /* Compact cards: keep transport centered + volume right, tuck the spec readout centered below */
   @container (max-width: 720px) {
     .volGroup { gap: 6px; }
     #volTrack { width: 78px !important; }
@@ -768,16 +752,6 @@
     #btnPlay svg { width: 19px; height: 19px; }
     #btnMute { width: 26px; height: 26px; }
     #volDb { min-width: 40px; font-size: 10px; }
-  }
-  /* Very narrow cards: stack volume under the transport so they can never collide */
-  @container (max-width: 500px) {
-    #ctrlRow {
-      grid-template-columns: minmax(0,1fr);
-      grid-template-areas: "ctl" "spec" "vol";
-      justify-items: center; row-gap: 7px;
-    }
-    .ctlGroup, #badges { justify-self: center; }
-    .volCol { justify-self: center; align-items: flex-end; width: max-content; max-width: 100%; }
   }
 
   /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */
@@ -1242,19 +1216,18 @@
   @keyframes dlspin { to { transform: rotate(360deg); } }
 
   /* Player card actions (quiet borderless icon buttons in the header) */
-  #cardActs {
-    flex: none; align-self: center; display: none; align-items: center; gap: 2px;
-  }
-  #cardActs.show { display: inline-flex; }
+  #cardActs { position: relative; z-index: 1; display: none; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+  #cardActs.show { display: flex; }
   .cardAct {
-    width: 30px; height: 30px; border-radius: 50%; cursor: pointer; padding: 0; position: relative;
-    display: inline-flex; align-items: center; justify-content: center; color: rgba(255,255,255,.62);
-    background: transparent; border: 0;
+    height: 30px; border-radius: 999px; cursor: pointer; padding: 0 12px; position: relative; font: inherit; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: rgba(255,255,255,.78);
+    background: rgba(255,255,255,.08); border: 0;
     transition: background .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease;
   }
-  .cardAct:hover { background: rgba(255,255,255,.12); color: #fff; }
-  .cardAct:active { transform: scale(.9); }
+  .cardAct:hover { background: rgba(255,255,255,.16); color: #fff; }
+  .cardAct:active { transform: scale(.96); }
   .cardAct svg { width: 16px; height: 16px; display: block; }
+  #dlNowBtn::after { content: attr(data-lbl); }
   #favNowBtn .hf { display: none; }
   #favNowBtn.on {
     color: #ff8098; background: rgba(255,70,100,.14);
@@ -1270,13 +1243,14 @@
 
   /* Toast */
   #amvToast {
-    position: absolute; left: 50%; bottom: 14px; transform: translate(-50%, 16px); z-index: 40;
+    position: fixed; left: 50%; bottom: 14px; transform: translate(-50%, 16px); z-index: 95;
     max-width: min(520px, calc(100% - 40px)); padding: 9px 12px 9px 14px; border-radius: 14px;
     display: flex; align-items: center; gap: 10px; color: #fff; font-size: 12.5px; font-weight: 600;
     opacity: 0; pointer-events: none; transition: opacity .22s ease, transform .22s ease;
     background: linear-gradient(155deg, rgba(46,42,50,.92), rgba(20,18,24,.94));
   }
   #amvToast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #app.amv-lib-mode ~ #amvToast { bottom: 100px; }
   #amvToast.err { color: #ffb3bf; }
   #amvToast .tMsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #amvToast .tAct {
@@ -1419,7 +1393,7 @@
   #sleepBtn .slTxt { display: none; font-size: 11px; font-weight: 600; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
   #sleepBtn.on .slTxt { display: inline; }
   #sleepPop {
-    position: absolute; z-index: 30; width: 236px; padding: 12px; border-radius: 18px; box-sizing: border-box;
+    position: fixed; z-index: 85; width: 236px; padding: 12px; border-radius: 18px; box-sizing: border-box;
     display: none; flex-direction: column; gap: 9px; color: #fff;
     background: linear-gradient(155deg, rgba(46,42,50,.94), rgba(20,18,24,.96));
   }
@@ -2109,7 +2083,13 @@
     box-sizing: border-box;
     overflow: hidden;
     /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
-    background: #141417;
+    --np-queue-w: clamp(320px, 30vw, 420px);
+    --bgc1: 42, 34, 54; --bgc2: 24, 30, 44; --bgc3: 68, 28, 42;
+    background:
+      radial-gradient(ellipse 78% 68% at 24% 18%, rgba(var(--bgc1), .55) 0%, rgba(var(--bgc1), 0) 68%),
+      radial-gradient(ellipse 74% 66% at 82% 24%, rgba(var(--bgc2), .45) 0%, rgba(var(--bgc2), 0) 70%),
+      radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), .40) 0%, rgba(var(--bgc3), 0) 72%),
+      #141417;
     transform: translate3d(0, 100%, 0);
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
     will-change: transform;
@@ -2138,6 +2118,7 @@
     min-height: 0;
     border-radius: 20px;
     overflow: hidden;
+    margin-top: 54px;
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear 0s;
     transform: translate3d(0, 0, 0);
     opacity: 1;
@@ -2157,7 +2138,7 @@
     visibility: hidden;
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear var(--amv-sheet-dur);
   }
-  #npShell:has(.npQueuePanel.open) { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+  #npShell:has(.npQueuePanel.open) { grid-template-columns: var(--np-queue-w) minmax(0, 1fr); }
   #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
   .npQHead {
     position: relative;
@@ -2183,16 +2164,6 @@
     padding: 6px 10px;
     border-radius: 8px;
     cursor: pointer;
-  }
-  .npQueueToggle {
-    border: 0;
-    background: rgba(255, 255, 255, .10);
-    color: #fff;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    cursor: pointer;
-    flex: none;
   }
   .npQueueList {
     flex: 1 1 auto;
@@ -2300,18 +2271,14 @@
     transition: background .14s ease, transform .14s ease;
   }
   .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
-  .npCollapseBtn { font-size: 17px; padding: 0; justify-content: center; }
+  .npCollapseBtn { padding: 0 12px; }
   .npQueueToggleBtn {
     position: relative;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, .12);
   }
-  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(255, 255, 255, .14); }
-  .npQueueToggleBtn[aria-expanded="false"] {
-    background: rgba(var(--accent-rgb), .26);
-    border-color: rgba(var(--accent-rgb), .48);
-  }
-  .npQueueToggleBtn[aria-expanded="false"]:hover { background: rgba(var(--accent-rgb), .36); }
+  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(var(--accent-rgb), .26); border-color: rgba(var(--accent-rgb), .48); }
+  .npQueueToggleBtn[aria-expanded="true"]:hover { background: rgba(var(--accent-rgb), .36); }
   .npQueueIco { width: 18px; height: 18px; flex: none; }
   .npQueueBadge {
     min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
@@ -2320,11 +2287,12 @@
   }
   .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
   .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
-  @container (max-width: 620px) {
-    .npQueueToggleLbl { display: none; }
-  }
-  @container (max-width: 400px) {
-    #app.amv-stage-mode #npStageWrap #stage #artModeSwitch { top: 62px !important; }
+  @media (max-width: 959px) {
+    #npShell:has(.npQueuePanel.open), #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
+    #npShell #npStageWrap { grid-column: 1 / -1; }
+    .npQueuePanel, .npQueuePanel:not(.open) { position: absolute; left: 12px; top: 66px; bottom: 12px; width: min(360px, 86vw); margin-top: 0; z-index: 34; }
+    .npQueuePanel.open { background: rgba(22, 20, 26, .96); }
+    .npQueuePanel:not(.open) { transform: translate3d(-110%, 0, 0); }
   }
   @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
   @media (max-width: 960px) {
@@ -2360,19 +2328,6 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-  /* Now Playing stage: art mode switch sits centered between the queue toolbar and the lyrics pill. */
-  #app.amv-stage-mode #artModeSwitch {
-    left: 50% !important;
-    right: auto !important;
-    top: 12px !important;
-    transform: translateX(-50%) !important;
-    z-index: 20;
-  }
-  #app.amv-stage-mode #lyricsBtn {
-    right: 12px !important;
-    top: 12px !important;
-    z-index: 35;
-  }
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
   .npQRow .npQIdx { position: relative; font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
   .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: 2px; height: 14px; }
@@ -2436,6 +2391,24 @@
   }
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQSyncPill.npQSyncFmt { color: rgba(255, 255, 255, .82); }
+  .npQSec { display: flex; align-items: baseline; gap: 8px; padding: 12px 8px 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
+  .npQSec > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .npQSecNote { font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .npQSec .npQueueClear { text-transform: none; }
+  .npQEmpty { padding: 6px 8px 10px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .npQRow.npQUser { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .npQRow.dragging { opacity: .6; background: rgba(255, 255, 255, .12); }
+  .npQRow:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  /* ---- marquee titles ---- */
+  .mqRun { text-overflow: clip !important; }
+  .mqRun > .mqText { display: inline-block; will-change: transform; }
+  @media (prefers-reduced-motion: reduce) {
+    #libBarTitle, #title { white-space: normal !important; overflow-wrap: anywhere; }
+    .plRow .tt, .favRow .tt, .iaTrk .tt, .npQRow .npQTt {
+      white-space: normal !important; display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-height: 1.25;
+    }
+  }
 </style>
 </head>
 <body>
@@ -2689,41 +2662,26 @@
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
-    <aside id="npQueuePanel" class="glass npQueuePanel open">
-      <div class="npQHead">
-        <button type="button" id="npQueueToggle" class="npQueueToggle" title="Toggle queue" data-i18n-title="shell.queueToggle">&#9776;</button>
-        <div class="npQTitles">
-          <div class="npQTitle" data-i18n="shell.nowPlayingQueue">Now Playing</div>
-          <div id="npQMeta" class="npQMeta"></div>
-        </div>
-        <button type="button" id="npQueueClear" class="npQueueClear" data-i18n="common.clear">Clear</button>
-      </div>
-      <div id="npQueueList" class="npQueueList" role="list"></div>
-    </aside>
-    <div id="npStageWrap" class="npStageWrap">
-      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
-        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
+    <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8592; <span data-i18n="shell.library">Thư viện</span></button>
         <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
           <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
           <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
         </button>
+    </div>
+    <aside id="npQueuePanel" class="glass npQueuePanel open" aria-label="Hàng đợi" data-i18n-aria-label="shell.queueToggle">
+      <div class="npQHead">
+        <div class="npQTitle" data-i18n="shell.queueToggle">Hàng đợi</div>
       </div>
+      <div id="npQueueList" class="npQueueList" role="list"></div>
+    </aside>
+    <div id="npStageWrap" class="npStageWrap">
 <div id="stage">
-  <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
-    <span class="dot"></span>
-    <span data-i18n="lyrics.label">Lời</span>
-  </button>
-
-  <div id="artModeSwitch" class="glass" role="group" aria-label="Kiểu hiển thị bìa đĩa" data-i18n-aria-label="artMode.aria">
-    <button class="artModeBtn on" type="button" data-art-mode="vinyl" aria-pressed="true" title="Đĩa quay — đĩa than có hiệu ứng quay" aria-label="Đĩa quay" data-i18n-title="artMode.vinylTitle" data-i18n-aria-label="artMode.vinyl">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></svg>
-      <span data-i18n="artMode.vinyl">Đĩa quay</span>
-    </button>
-    <button class="artModeBtn" type="button" data-art-mode="cover" aria-pressed="false" title="Bìa vuông — ảnh bìa tĩnh" aria-label="Bìa vuông" data-i18n-title="artMode.coverTitle" data-i18n-aria-label="artMode.cover">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="2.6" width="10.8" height="10.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-      <span data-i18n="artMode.cover">Bìa vuông</span>
-    </button>
+  <div id="artModeSwitch" class="glass" role="tablist" aria-label="Kiểu hiển thị" data-i18n-aria-label="artMode.aria">
+    <button class="artModeBtn on" type="button" role="tab" data-art-mode="vinyl" aria-selected="true" data-i18n="np.tabVinyl">Đĩa</button>
+    <button class="artModeBtn" type="button" role="tab" data-art-mode="cover" aria-selected="false" data-i18n="np.tabCover">Bìa</button>
+    <button id="lyricsBtn" class="artModeBtn" type="button" role="tab" aria-selected="false"><span class="dot"></span><span data-i18n="lyrics.label">Lời</span></button>
   </div>
 
   <div id="coverWrap" aria-hidden="true">
@@ -2824,13 +2782,6 @@
         <div id="title">Không phát nhạc</div>
         <div id="sub"></div>
       </div>
-      <div id="cardActs">
-        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài" data-i18n-title="player.fadeOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="slTxt" id="sleepTxt"></span></button>
-        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về" data-i18n-title="player.dlTitle"></button>
-        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist" data-i18n-title="ap.addButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích" data-i18n-title="fav.add"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg></button>
-      </div>
     </div>
     <div id="seekRow">
       <span id="tCur" class="timeTxt">0:00</span>
@@ -2843,7 +2794,6 @@
       <span id="tDur" class="timeTxt">0:00</span>
     </div>
     <div id="ctrlRow">
-      <div id="badges"></div>
       <div class="ctlGroup">
         <button id="btnShuffle" class="ctl" type="button" title="Phát ngẫu nhiên" data-i18n-title="player.shuffle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3.2c1.6 0 2.6.8 3.6 2.2l4.4 5.6c1 1.3 2 2.2 3.6 2.2H21M3 17h3.2c1.6 0 2.6-.8 3.6-2.2l.9-1.2M14.2 9.2c1-1.3 2-2.2 3.6-2.2H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -2863,7 +2813,8 @@
           <span id="repeatBadge">1</span>
         </button>
       </div>
-      <div class="volCol">
+    </div>
+    <div class="volCol">
         <div class="volGroup">
           <button id="btnMute" class="ctl" type="button" title="Tắt / bật tiếng" data-i18n-title="player.mute">
             <svg id="icoVol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -2874,33 +2825,22 @@
           </div>
           <span id="volDb">0.0 dB</span>
         </div>
+    </div>
+    <div id="cardActs">
+        <button id="favNowBtn" class="cardAct" type="button" title="Thêm vào Yêu thích" data-i18n-title="fav.add"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="hf" d="M12 20.3 4.6 13a4.6 4.6 0 0 1 6.5-6.5l.9.9.9-.9A4.6 4.6 0 0 1 19.4 13z" fill="currentColor"/></svg><span class="caLbl" data-i18n="card.fav">Yêu thích</span></button>
+        <button id="addNowBtn" class="cardAct" type="button" title="Thêm vào playlist" data-i18n-title="ap.addButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8.4v7.2M8.4 12h7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="caLbl" data-i18n="card.add">Vào playlist</span></button>
+        <button id="dlNowBtn" class="cardAct dlBtn" type="button" title="Tải về" data-i18n-title="player.dlTitle"></button>
+        <button id="sleepBtn" class="cardAct" type="button" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="caLbl" data-i18n="card.sleep">Hẹn giờ tắt</span><span class="slTxt" id="sleepTxt"></span></button>
+        <button id="fadeBtn" class="cardAct" type="button" title="Fade khi đổi bài" data-i18n-title="player.fadeOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 18V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 18V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M16 18V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 18V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="caLbl">Chuyển bài mượt</span></button>
+    </div>
+    <div id="infoLine">
+      <div id="badges"></div>
         <button id="outDevBtn" class="glass" type="button" aria-haspopup="menu" aria-expanded="false" title="Thiết bị phát" aria-label="Thiết bị phát" data-i18n-title="od.label" data-i18n-aria-label="od.label">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" fill="currentColor"/><path d="M15.2 9a4 4 0 0 1 0 6M17.6 6.6a7.2 7.2 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           <span id="outDevName" data-i18n="od.label">Thiết bị phát</span>
           <svg class="odChev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.2 6 7.7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-      </div>
     </div>
-  </div>
-  <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
-  <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
-  <div id="sleepPop" class="glass">
-    <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
-    <div id="sleepRemain"></div>
-    <div class="spChips">
-      <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
-      <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
-      <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
-      <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
-      <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
-      <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
-    </div>
-    <div class="spCustom">
-      <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
-      <button id="sleepSet" type="button" data-i18n="sleep.set">Đặt</button>
-    </div>
-    <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
-    <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
   </div>
   <div id="state"></div>
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
@@ -2909,6 +2849,26 @@
   </div>
 </div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
+<div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
+<div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
+<div id="sleepPop" class="glass">
+  <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
+  <div id="sleepRemain"></div>
+  <div class="spChips">
+    <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
+    <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
+    <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
+    <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
+    <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
+    <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
+  </div>
+  <div class="spCustom">
+    <input id="sleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button id="sleepSet" type="button" data-i18n="sleep.set">Đặt</button>
+  </div>
+  <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
+  <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
+</div>
 <script>
 /* ======================= i18n: Tiếng Việt / English ======================= */
 (function () {
@@ -2945,9 +2905,21 @@
       'shell.playerBar': 'Thanh phát nhạc',
       'shell.openStage': 'Mở màn hình Đang phát',
       'shell.backLibrary': 'Về Thư viện (Esc)',
+      'shell.library': 'Thư viện',
+      'np.tabVinyl': 'Đĩa', 'np.tabCover': 'Bìa',
+      'card.fav': 'Yêu thích', 'card.add': 'Vào playlist', 'card.dl': 'Tải về', 'card.sleep': 'Hẹn giờ tắt',
+      'card.fadeOn': 'Chuyển bài mượt: Bật', 'card.fadeOff': 'Chuyển bài mượt: Tắt',
       'shell.queueToggle': 'Hàng đợi',
       'shell.nowPlayingQueue': 'Đang phát',
-      'shell.queueMeta': '{title} · {n} bài · {dur}',
+      'queue.current': 'Đang phát',
+      'queue.next': 'Phát tiếp theo',
+      'queue.later': 'Sau đó, từ: {src}',
+      'queue.inList': 'Trong danh sách: {src}',
+      'queue.shuffle': 'thứ tự phát ngẫu nhiên',
+      'queue.emptyNext': 'Chuột phải một bài để thêm',
+      'queue.emptyLater': 'Hết danh sách',
+      'queue.empty': 'Chưa có bài nào, hãy chọn bài trong Thư viện',
+      'queue.more': '…và {n} bài nữa',
       'shell.nowPlayingToolbar': 'Đang phát',
       'shell.comingSoonBrowse': 'Chế độ xem theo album/nghệ sĩ sắp có — đang hiển thị danh sách phát.',
       'shell.smartListHint': 'Dùng bộ lọc và tìm kiếm trong danh sách bên dưới.',
@@ -2997,6 +2969,10 @@
       'common.close': 'Đóng',
       'common.closeEsc': 'Đóng (Esc)',
       'common.clear': 'Xoá',
+      'queue.addNext': 'Phát tiếp theo',
+      'queue.addLast': 'Thêm vào hàng đợi',
+      'queue.added': 'Đã thêm vào hàng đợi',
+      'queue.addFail': 'Không thêm được vào hàng đợi',
       'common.clearHistory': 'Xóa lịch sử',
       'common.confirmClear': 'Xác nhận xóa?',
       'common.create': 'Tạo',
@@ -3346,9 +3322,21 @@
       'shell.playerBar': 'Player bar',
       'shell.openStage': 'Open Now Playing',
       'shell.backLibrary': 'Back to Library (Esc)',
+      'shell.library': 'Library',
+      'np.tabVinyl': 'Disc', 'np.tabCover': 'Cover',
+      'card.fav': 'Favorite', 'card.add': 'Add to playlist', 'card.dl': 'Download', 'card.sleep': 'Sleep timer',
+      'card.fadeOn': 'Smooth transition: On', 'card.fadeOff': 'Smooth transition: Off',
       'shell.queueToggle': 'Queue',
       'shell.nowPlayingQueue': 'Now Playing',
-      'shell.queueMeta': '{title} · {n} tracks · {dur}',
+      'queue.current': 'Now playing',
+      'queue.next': 'Play next',
+      'queue.later': 'Then, from: {src}',
+      'queue.inList': 'In: {src}',
+      'queue.shuffle': 'shuffled order',
+      'queue.emptyNext': 'Right-click a track to add it',
+      'queue.emptyLater': 'End of list',
+      'queue.empty': 'Nothing yet, pick a track in the Library',
+      'queue.more': '…and {n} more',
       'shell.nowPlayingToolbar': 'Now Playing',
       'shell.comingSoonBrowse': 'Album/artist browse coming soon — showing playlist below.',
       'shell.smartListHint': 'Use search and filters in the track list below.',
@@ -3398,6 +3386,10 @@
       'common.close': 'Close',
       'common.closeEsc': 'Close (Esc)',
       'common.clear': 'Clear',
+      'queue.addNext': 'Play next',
+      'queue.addLast': 'Add to queue',
+      'queue.added': 'Added to queue',
+      'queue.addFail': 'Could not add to queue',
       'common.clearHistory': 'Clear history',
       'common.confirmClear': 'Confirm delete?',
       'common.create': 'Create',
@@ -3890,6 +3882,7 @@
   const coverWrap = $('coverWrap'), coverEl = $('cover'), coverArtEl = $('coverArt'), coverFallbackEl = $('coverFallback');
   const modeSwitchEl = $('artModeSwitch'), artModeBtns = Array.from(modeSwitchEl.querySelectorAll('[data-art-mode]'));
   let artMode = document.documentElement.getAttribute('data-art-mode') === 'cover' ? 'cover' : 'vinyl';
+  let lyricsOpen = false;
   let stageHeaderBottom = 38;
   function syncCoverLight() {
     if (coverWrap) coverWrap.classList.toggle('lit', artMode === 'cover' && state === 'playing');
@@ -3897,10 +3890,12 @@
   function syncArtModeUI() {
     document.documentElement.setAttribute('data-art-mode', artMode);
     for (const b of artModeBtns) {
-      const on = b.getAttribute('data-art-mode') === artMode;
+      const on = !lyricsOpen && b.getAttribute('data-art-mode') === artMode;
       b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
     }
+    lyricsBtn.classList.toggle('on', lyricsOpen);
+    lyricsBtn.setAttribute('aria-selected', lyricsOpen ? 'true' : 'false');
     coverWrap.setAttribute('aria-hidden', artMode === 'cover' ? 'false' : 'true');
     syncCoverLight();
   }
@@ -3922,10 +3917,20 @@
   }
   for (const b of artModeBtns) {
     b.addEventListener('click', () => {
+      setLyricsOpen(false);
       const m = b.getAttribute('data-art-mode');
       if (m && m !== artMode) setArtMode(m, true);
     });
   }
+  modeSwitchEl.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+    const tabs = [...modeSwitchEl.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const next = tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    next.focus(); next.click();
+  });
 
   // Safely decode percent-encoded fallback names (e.g. foobar2000 returning "Nang%20len%20..."
   // for an HTTP stream without tags): at most two passes, complete %HH runs only, never '+' -> space.
@@ -4162,7 +4167,6 @@
   }
 
   // ---------- lyrics (local tags/.lrc + automatic online LRCLIB fallback) ----------
-  let lyricsOpen = false;
   let lyricsKey = '';
   let lyricsLines = [];     // [{ time, text, el }] when synced
   let lyricsSynced = false;
@@ -4439,8 +4443,10 @@
       const targetTop = el.offsetTop - lyricsScroll.clientHeight * 0.42 + el.clientHeight * 0.5;
       lyricsScroll.scrollTop = Math.max(0, targetTop);
     }
+    syncArtModeUI();
+    layout();
   }
-  lyricsBtn.addEventListener('click', () => setLyricsOpen(!lyricsOpen));
+  lyricsBtn.addEventListener('click', () => setLyricsOpen(true));
 
   // ---------- layout ----------
   // ---------- unified 2-column layout geometry ----------
@@ -4490,8 +4496,7 @@
     const volTrackEl = $('volTrack');
     volTrackEl.style.width = (narrow ? 64 : 96) + 'px';
 
-    const vuH = Math.max(78, Math.min(136, Math.round(H * 0.19)));
-    const cardW = Math.min(600, Math.max(200, W - 8));
+    const cardW = Math.min(760, Math.max(200, W - 8));
     infoEl.style.width = cardW + 'px';
     const s = uiScale();
     titleEl.style.fontSize = Math.round(20 * s) + 'px';
@@ -4499,17 +4504,20 @@
     subEl.style.fontSize = Math.round(13.5 * s) + 'px';
     subEl.style.lineHeight = Math.round(19 * s) + 'px';
     setBadgeFonts();
-    infoCardH = infoEl.offsetHeight || Math.round(140 * s);
+    infoCardH = infoEl.offsetHeight || Math.round(250 * s);
 
     // Leave a bottom-right strip clear for the fixed language toggle pill on narrower stages.
     const bottomPad = W < 860 ? 24 : 2;
-    const vuTop = H - vuH - bottomPad;
-    const infoTop = vuTop - 12 - infoCardH;
-    const cdTop = 6;
-    const cdBottom = infoTop - 10;
+    const infoTop = H - bottomPad - infoCardH;
+    stageHeaderBottom = modeSwitchEl.offsetHeight || 34;
+    const cdTop = stageHeaderBottom + 12;
+    const cdBottom = infoTop - 12;
     const cdArea = Math.max(80, cdBottom - cdTop);
-    const D = Math.max(80, Math.min(Math.round(W * 0.80), cdArea));
-    const cx = Math.round(W / 2) - Math.round(D * 0.04); // slight left offset so tonearm sits balanced on the right
+    // Room for two VU meters is reserved from the disc size; 0.66 keeps the tonearm inside the stage.
+    const VU_MIN = 96, VU_GAP = 12;
+    const hasVuRoom = H >= 680 && cardW >= 2 * (VU_MIN + VU_GAP) + 280;
+    const D = Math.max(80, Math.min(Math.round(W * 0.66), cdArea, hasVuRoom ? cardW - 2 * (VU_MIN + VU_GAP) : cdArea));
+    const cx = Math.round(W / 2);
     const cy = cdTop + Math.round(cdArea / 2);
 
     const discLeft = cx - D / 2, discTop = cy - D / 2;
@@ -4532,55 +4540,36 @@
     tonearmEl.style.top = (discTop + armTop) + 'px';
     tonearmEl.style.transformOrigin = ((D / 2 - armLeft + 80 * armScale) + 'px ' + (D / 2 - armTop) + 'px');
 
-    // Lyrics overlay sits neatly over the disc area
-    lyricsOverlay.style.left = '4px';
-    lyricsOverlay.style.right = '4px';
-    lyricsOverlay.style.top = '40px';
-    lyricsOverlay.style.height = Math.max(60, cdBottom - 40) + 'px';
-    lyricsBtn.style.right = '2px';
-    lyricsBtn.style.top = '0px';
+    const cardLeft = Math.round((W - cardW) / 2);
+    lyricsOverlay.style.left = cardLeft + 'px';
+    lyricsOverlay.style.right = cardLeft + 'px';
+    lyricsOverlay.style.top = cdTop + 'px';
+    lyricsOverlay.style.height = cdArea + 'px';
 
-    // Artwork mode switch: top-left pill, compact/stacked on narrow stages or when the disc leaves little room
-    modeSwitchEl.classList.remove('compact', 'stacked');
-    modeSwitchEl.style.left = '0px';
-    modeSwitchEl.style.top = '0px';
-    const fullSwW = modeSwitchEl.offsetWidth || 184;
-    const compactSw = W < 360 || fullSwW > (discLeft - 8);
-    modeSwitchEl.classList.toggle('compact', compactSw);
-    const swW = modeSwitchEl.offsetWidth || 184;
-    const swH = modeSwitchEl.offsetHeight || 30;
-    const lyrW = lyricsBtn.offsetWidth || 62;
-    const stacked = W < (swW + lyrW + 14);
-    modeSwitchEl.classList.toggle('stacked', stacked);
-    modeSwitchEl.style.top = stacked ? '34px' : '0px';
-    stageHeaderBottom = stacked ? (34 + swH) : Math.max(swH, lyricsBtn.offsetHeight || 30);
-
-    // Static square cover: centered in the disc area below the top controls, never clipped by the info card
-    const coverTopLimit = Math.max(cdTop + 4, stageHeaderBottom + 8);
-    const coverBottomLimit = cdBottom - 4;
-    const coverAvailH = Math.max(48, coverBottomLimit - coverTopLimit);
-    const coverMaxW = Math.max(48, Math.min(Math.round(W * 0.78), W - 16));
-    const C = Math.max(40, Math.min(coverMaxW, coverAvailH));
-    const coverLeft = Math.round((W - C) / 2);
-    const coverTop = Math.round(coverTopLimit + (coverAvailH - C) / 2);
-    coverWrap.style.left = coverLeft + 'px';
-    coverWrap.style.top = coverTop + 'px';
+    const C = Math.max(40, Math.min(cdArea - 8, Math.round(W * 0.78), W - 16));
+    coverWrap.style.left = Math.round((W - C) / 2) + 'px';
+    coverWrap.style.top = Math.round(cdTop + (cdArea - C) / 2) + 'px';
     coverWrap.style.width = C + 'px';
     coverWrap.style.height = C + 'px';
     coverFallbackEl.firstChild.style.fontSize = Math.round(C * 0.24) + 'px';
 
     infoEl.style.top = infoTop + 'px';
-    stateEl.style.left = Math.max(0, Math.round(W / 2 - cardW / 2) - 0) + 'px';
+    stateEl.style.left = cardLeft + 'px';
     stateEl.style.top = (infoTop - 16) + 'px'; stateEl.style.fontSize = '10.5px';
 
-    const vw = Math.min(Math.round((W - 22) / 2), Math.round(vuH * 1.68));
-    vusEl.style.top = vuTop + 'px';
-    vusEl.style.gap = '14px';
+    // Two VU meters flank the disc, outer edges on the card edges; hidden on lyrics, short or narrow stages.
+    const vuSide = Math.min(180, Math.floor((cardW - D) / 2) - VU_GAP);
+    const showVu = hasVuRoom && !lyricsOpen && vuSide >= VU_MIN;
+    const vuW = Math.max(VU_MIN, vuSide), vuH = Math.round(vuW / 1.68);
+    vusEl.style.display = showVu ? 'flex' : 'none';
+    vusEl.style.left = cardLeft + 'px';
+    vusEl.style.width = cardW + 'px';
+    vusEl.style.top = Math.round(cy + D / 2 - vuH) + 'px';
     if (outDevMenu.classList.contains('open')) positionOutDevMenu();
     for (const m of vu) {
-      m.canvas.style.width = vw + 'px'; m.canvas.style.height = vuH + 'px';
-      m.canvas.width = Math.round(vw * dpr); m.canvas.height = Math.round(vuH * dpr);
-      m.w = vw; m.h = vuH;
+      m.canvas.style.width = vuW + 'px'; m.canvas.style.height = vuH + 'px';
+      m.canvas.width = Math.round(vuW * dpr); m.canvas.height = Math.round(vuH * dpr);
+      m.w = vuW; m.h = vuH;
     }
     drawVUs();
     if (typeof miniPlace === 'function') miniPlace();
@@ -4717,6 +4706,8 @@
   function bgSame(a, b) { return !!a && !!b && a.src === b.src && a.visible === b.visible && a.c.join('|') === b.c.join('|'); }
   function bgPaint(layer, img, st) {
     layer.style.setProperty('--bgc1', st.c[0]); layer.style.setProperty('--bgc2', st.c[1]); layer.style.setProperty('--bgc3', st.c[2]);
+    const npShell = document.getElementById('npShell');
+    if (npShell) { npShell.style.setProperty('--bgc1', st.c[0]); npShell.style.setProperty('--bgc2', st.c[1]); npShell.style.setProperty('--bgc3', st.c[2]); }
     if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
     img.classList.toggle('visible', !!st.visible);
   }
@@ -4927,6 +4918,8 @@
     updateCardActs();
     if (favMode) renderFavList();
     layout();
+    window.__amvLive = { state, track };
+    if (window.__amvBus) window.__amvBus.emit('np:synced');
   }
 
   on('playback:trackChanged', (t) => {
@@ -4953,7 +4946,7 @@
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
     if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
-    if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+    if (e && e.reason === 'eof' && !(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
     }
@@ -6468,6 +6461,7 @@
         const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
         openRowCtxMenu(ev, [
           { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
+          ...uqMenuItems([{ path: row.absolutePath || row.path, subsong: row.subsong || 0 }]),
           { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
         ]);
       });
@@ -6921,6 +6915,7 @@
     const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
     openRowCtxMenu(ev, [
       { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
+      ...uqMenuItems([{ path: row.absolutePath || row.path, subsong: row.subsong || 0 }]),
       { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
     ]);
   });
@@ -7192,6 +7187,7 @@
   btnNext.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof bufStep === 'function') bufStep(1); else { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); }
@@ -7607,8 +7603,12 @@
   }
   function paintFadeBtnTitle() {
     const fb = $('fadeBtn');
-    if (fb) fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    if (!fb) return;
+    fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    const lbl = fb.querySelector('.caLbl');
+    if (lbl) lbl.textContent = T(amvFadeEnabled ? 'card.fadeOn' : 'card.fadeOff');
   }
+  document.addEventListener('amv-lang-change', paintFadeBtnTitle);
   function amvFadeSetEnabled(on) {
     amvFadeEnabled = !!on;
     try { localStorage.setItem(AMV_FADE_LS, amvFadeEnabled ? '1' : '0'); } catch (e) {}
@@ -13184,6 +13184,7 @@ if __name__ == '__main__':
   on('playback:trackChanged', () => setTimeout(() => { try { dcUpdatePlayingMarks(); } catch (e) {} }, 120));
   on('playback:stopped', (e) => {
     if (!e || e.reason !== 'eof') return;
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) return;
     const q = dc.queue;
     if (!q || !dcQueueActive()) return;
     const qi = q.index;
@@ -13729,6 +13730,7 @@ if __name__ == '__main__':
     const key = info && info.url ? ('u:' + iaKey(info.url)) : '';
     b._dl = info; b._dlKey = key;
     b.style.display = key ? '' : 'none';
+    b.dataset.lbl = T('card.dl');
     const job = key ? dlJobs.get(key) : null;
     const st = job ? job.state : '';
     b.classList.toggle('busy', st === 'busy');
@@ -14096,6 +14098,7 @@ if __name__ == '__main__':
         ev.preventDefault(); ev.stopPropagation();
         openRowCtxMenu(ev, [
           { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playFavorite(f) },
+          ...uqMenuItems([{ path: f.path, subsong: f.subsong || 0 }]),
           { label: T('fav.remove'), icon: TRASH_SVG, danger: true, action: () => removeFavorite(f) },
         ]);
       });
@@ -14552,17 +14555,17 @@ if __name__ == '__main__':
     }
   }
   function positionSleepPop() {
-    const sr = stageEl.getBoundingClientRect();
     const br = sleepBtn.getBoundingClientRect();
-    sleepPop.style.top = Math.round(br.bottom - sr.top + 8) + 'px';
-    const right = Math.max(4, Math.round(sr.right - br.right));
-    sleepPop.style.right = right + 'px';
+    const w = sleepPop.offsetWidth, h = sleepPop.offsetHeight;
+    sleepPop.style.top = Math.max(8, Math.round(br.top - h - 8)) + 'px';
+    sleepPop.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, br.left))) + 'px';
+    sleepPop.style.right = 'auto';
   }
   sleepBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     const open = !sleepPop.classList.contains('open');
     sleepPop.classList.toggle('open', open);
-    if (open) { positionSleepPop(); renderSleep(); }
+    if (open) { renderSleep(); positionSleepPop(); }
   });
   sleepPop.addEventListener('click', (ev) => ev.stopPropagation());
   document.addEventListener('click', () => sleepPop.classList.remove('open'));
@@ -18972,7 +18975,6 @@ except Exception:
       }
       const savedPlScrollTop = typeof s.plScrollTop === 'number' ? s.plScrollTop : (typeof s.libScrollTop === 'number' ? s.libScrollTop : 0);
       setTimeout(() => { if (s.activeTab === 'lib') plList.scrollTop = savedPlScrollTop || 0; }, 400);
-      if (s.lyricsOpen) setLyricsOpen(true);
 
       const st = await call('playback.getState');
       const live = st && (st.state === 'playing' || st.state === 'paused');
@@ -18996,6 +18998,115 @@ except Exception:
       lsScheduleSave();
     }
   }
+  // foobar2000's own playback queue ("Play next" / "Add to queue"); it plays before the playlist.
+  // Items are added by file path (gf/queue.add) so they keep no playlist position, and playback
+  // resumes where it was once the queue is empty.
+  const UQ_ADVANCE_WINDOW_MS = 500;
+  let uqItems = [];
+  let uqSupported = false;
+  let uqChain = Promise.resolve();
+  let uqAdvancedAt = 0, uqChangedAt = 0, uqPlaying = false;
+
+  async function uqRefresh() {
+    const r = await callResult('queue.get');
+    if (!r.ok) { if (r.code === 'METHOD_NOT_FOUND') uqSupported = false; return uqItems; }
+    uqSupported = true;
+    uqItems = (Array.isArray(r.data.items) ? r.data.items : []).map((t) => Object.assign({}, t, { path: t.absolutePath || t.path || '' }));
+    if (window.__amvBus) window.__amvBus.emit('userqueue:changed');
+    return uqItems;
+  }
+  // Writes run one at a time: "add next" is an add followed by a reorder.
+  function uqRun(job) {
+    const next = uqChain.then(job).catch(() => false);
+    uqChain = next;
+    return next;
+  }
+  async function uqWrite(method, params) {
+    const r = await callResult(method, params);
+    if (!r.ok && r.code === 'METHOD_NOT_FOUND') uqSupported = false;
+    return r.ok;
+  }
+  function uqCanQueue(path) {
+    const p = String(path || '');
+    return !!p && !/^https?:\/\//i.test(p) && !isStrPath(p) && !isBufPath(p);
+  }
+  function uqAdd(tracks, atFront) {
+    return uqRun(async () => {
+      const before = (await uqRefresh()).length;
+      const refs = tracks.map((t) => ({ path: String(t.path || ''), subsong: t.subsong || 0 }));
+      if (!(await uqWrite('gf/queue.add', { tracks: refs }))) return false;
+      const total = (await uqRefresh()).length;
+      if (total <= before) return false;
+      if (!atFront || !before) return true;
+      const perm = [...Array(total).keys()];
+      perm.unshift(...perm.splice(before));
+      const moved = await uqWrite('gf/queue.reorder', { order: perm });
+      await uqRefresh();
+      return moved;
+    });
+  }
+  function uqMove(from, to) {
+    return uqRun(async () => {
+      const n = (await uqRefresh()).length;
+      if (from < 0 || from >= n || to < 0 || to >= n || from === to) return false;
+      const perm = [...Array(n).keys()];
+      perm.splice(to, 0, perm.splice(from, 1)[0]);
+      const moved = await uqWrite('gf/queue.reorder', { order: perm });
+      await uqRefresh();
+      return moved;
+    });
+  }
+  function uqRemove(i) {
+    return uqRun(async () => {
+      const removed = await uqWrite('gf/queue.remove', { indexes: [i] });
+      await uqRefresh();
+      return removed;
+    });
+  }
+  function uqClear() {
+    return uqRun(async () => {
+      const cleared = await uqWrite('queue.clear');
+      await uqRefresh();
+      return cleared;
+    });
+  }
+  // Play a queued item now: move it to the front, then let foobar2000 advance.
+  async function uqPlay(i) {
+    if (i > 0 && !(await uqMove(i, 0))) return false;
+    if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
+    return uqWrite('playback.next');
+  }
+  function uqMenuItems(tracks) {
+    if (!uqSupported || !tracks.every((t) => uqCanQueue(t.path))) return [];
+    const add = async (atFront) => {
+      const done = await uqAdd(tracks, atFront);
+      showToast(T(done ? 'queue.added' : 'queue.addFail'), { ms: 2200, err: !done });
+    };
+    return [
+      { label: T('queue.addNext'), action: () => add(true) },
+      { label: T('queue.addLast'), action: () => add(false) },
+    ];
+  }
+  // A track change that comes with a "playback_advance" (either order) is a queued item playing.
+  on('playback:queueChanged', (e) => {
+    if (e && e.origin === 'playback_advance') {
+      uqAdvancedAt = Date.now();
+      if (uqAdvancedAt - uqChangedAt < UQ_ADVANCE_WINDOW_MS) uqPlaying = true;
+    }
+    uqRefresh();
+  });
+  on('playback:trackChanged', () => {
+    uqChangedAt = Date.now();
+    uqPlaying = uqChangedAt - uqAdvancedAt < UQ_ADVANCE_WINDOW_MS;
+    uqRefresh();
+  });
+  window.__amvUserQueue = {
+    supported: () => uqSupported, items: () => uqItems.slice(), count: () => uqItems.length,
+    isPlayingQueued: () => uqPlaying, refresh: uqRefresh, canQueue: uqCanQueue,
+    addNext: (tracks) => uqAdd(tracks, true), addLast: (tracks) => uqAdd(tracks, false),
+    move: uqMove, remove: uqRemove, clear: uqClear, play: uqPlay,
+  };
+  uqRefresh();
   // ======================= Lịch sử (search & album history) =======================
   const HIST_KEY = 'amv.searchHistory.v1';
   const HIST_MIGRATED_KEY = 'amv.searchHistoryMigrated';
@@ -19725,7 +19836,7 @@ except Exception:
     });
     document.addEventListener('keydown', (ev) => {
       if (!outDevMenu.classList.contains('open')) return;
-      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.stopPropagation(); closeOutDevMenu(true); return; }
+      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeOutDevMenu(true); return; }
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         const items = [...outDevList.querySelectorAll('.odItem:not(:disabled)')];
         if (!items.length) return;
@@ -19798,14 +19909,14 @@ except Exception:
   ensureStream();
   syncAll().catch(() => {});
   initPlaylist().catch(() => {}).then(() => lsRestore());
-  if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => layout()).observe(infoEl); } catch (e) {} }
+  if (typeof ResizeObserver === 'function') { try { const ro = new ResizeObserver(() => layout()); ro.observe(infoEl); ro.observe(stageEl); } catch (e) {} }
   requestAnimationFrame(frame);
 })();
   // Independent Now Playing queue (persisted; decoupled from user playlists).
   (function () {
     'use strict';
-    const LS_KEY = 'amv.npQueue.v1';
     const store = { tracks: [], index: 0, sourceMeta: { title: 'Now Playing' } };
+    try { localStorage.removeItem('amv.npQueue.v1'); } catch (e) {}
 
     function T(k, v) {
       try {
@@ -19890,24 +20001,6 @@ except Exception:
       };
     }
 
-    function persist() {
-      try {
-        localStorage.setItem(LS_KEY, JSON.stringify({ tracks: store.tracks, index: store.index, sourceMeta: store.sourceMeta }));
-      } catch (e) {}
-    }
-
-    function loadPersisted() {
-      try {
-        const raw = localStorage.getItem(LS_KEY);
-        if (!raw) return;
-        const j = JSON.parse(raw);
-        if (!j || !Array.isArray(j.tracks)) return;
-        store.tracks = j.tracks.map(normTrack).filter(Boolean);
-        store.index = Math.max(0, Math.min(j.index || 0, Math.max(0, store.tracks.length - 1)));
-        store.sourceMeta = j.sourceMeta || store.sourceMeta;
-      } catch (e) {}
-    }
-
     function queueName() {
       const t = store.sourceMeta && store.sourceMeta.title;
       return t ? String(t) : T('shell.nowPlayingQueue');
@@ -19921,7 +20014,6 @@ except Exception:
         window.__amvNb65.setQueue(items, store.index, queueName());
       }
       emit('queue:changed', { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) });
-      persist();
     }
 
     async function playActiveIndex() {
@@ -19957,7 +20049,6 @@ except Exception:
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(startIndex, list.length) : 0;
-      userCleared = false;
       store.sourceMeta = Object.assign({ title: queueName() }, sourceMeta || {});
       applyToActiveQueue(store.index);
       emit('queue:active', { tracks: store.tracks.slice(), index: store.index, sourceMeta: store.sourceMeta });
@@ -19971,81 +20062,18 @@ except Exception:
       return Math.max(0, Math.min(i == null ? 0 : i, len - 1));
     }
 
-    function asArray(trackOrTracks) {
-      return Array.isArray(trackOrTracks) ? trackOrTracks : trackOrTracks ? [trackOrTracks] : [];
-    }
-
-    async function playNext(trackOrTracks) {
-      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
-      const ins = store.index + 1;
-      if (add.length) store.tracks.splice(ins, 0, ...add);
-      else if (store.index < store.tracks.length - 1) {
-        store.index += 1;
-        applyToActiveQueue(store.index);
-        return playActiveIndex();
-      }
-      applyToActiveQueue(store.index);
-      if (add.length === 1 && ins === store.index + 1) {
-        store.index = ins;
-        applyToActiveQueue(store.index);
-        return playActiveIndex();
-      }
-      return { ok: true };
-    }
-
-    async function addToQueue(trackOrTracks) {
-      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
-      if (!add.length) return { ok: false };
-      store.tracks.push(...add);
-      if (store.tracks.length === add.length) store.index = 0;
-      applyToActiveQueue(store.index);
-      return { ok: true };
-    }
-
-    function removeFromQueue(index) {
-      if (index < 0 || index >= store.tracks.length) return false;
-      store.tracks.splice(index, 1);
-      if (store.index >= store.tracks.length) store.index = Math.max(0, store.tracks.length - 1);
-      else if (index < store.index) store.index -= 1;
-      applyToActiveQueue(store.index);
-      return true;
-    }
-
-    function moveQueueItem(fromIndex, toIndex) {
-      if (fromIndex < 0 || fromIndex >= store.tracks.length) return false;
-      const t = toIndex == null ? fromIndex : Math.max(0, Math.min(toIndex, store.tracks.length - 1));
-      const item = store.tracks.splice(fromIndex, 1)[0];
-      store.tracks.splice(t, 0, item);
-      if (fromIndex === store.index) store.index = t;
-      else if (fromIndex < store.index && t >= store.index) store.index -= 1;
-      else if (fromIndex > store.index && t <= store.index) store.index += 1;
-      applyToActiveQueue(store.index);
-      return true;
-    }
-
-    function clearQueue() {
-      userCleared = true;
-      store.tracks = [];
-      store.index = 0;
-      applyToActiveQueue(0);
-      emit('queue:active', { tracks: [], index: 0, sourceMeta: store.sourceMeta });
-    }
-
     function getQueue() {
       return { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) };
     }
 
 
     // ---- NB-74: adopt queues without restarting playback + follow the live track ----
-    let userCleared = false;
     function adoptQueue(tracks, index, sourceMeta) {
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(index, list.length) : 0;
       const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
       store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
-      if (list.length) userCleared = false;
-      persist();
       emit('queue:changed', getQueue());
       return getQueue();
     }
@@ -20143,12 +20171,13 @@ except Exception:
 
     let followSeq = 0;
     async function followLiveTrack() {
+      if (window.__amvUserQueue && window.__amvUserQueue.isPlayingQueued()) return;
       const seq = ++followSeq;
       const paths = await liveTrackPaths();
       if (seq !== followSeq || !paths.length) return;
       const hit = findInQueue(paths);
       if (hit >= 0) {
-        if (hit !== store.index) { store.index = hit; persist(); emit('queue:changed', getQueue()); }
+        if (hit !== store.index) { store.index = hit; emit('queue:changed', getQueue()); }
         return;
       }
       // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
@@ -20159,7 +20188,7 @@ except Exception:
 
     // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
     async function startupPopulate() {
-      if (store.tracks.length || userCleared) return;
+      if (store.tracks.length) return;
       const loc = await currentLocation();
       if (store.tracks.length) return;
       if (loc && loc.playlistGuid) {
@@ -20172,18 +20201,10 @@ except Exception:
       if (guid && !store.tracks.length) await adoptPlaylist(guid, 0);
     }
 
-    loadPersisted();
-
     const api = {
       playQueueIndex,
       replaceQueue,
-      playNext,
-      addToQueue,
-      removeFromQueue,
-      moveQueueItem,
-      clearQueue,
       getQueue,
-      reload: loadPersisted,
       adoptQueue,
       adoptPlaylist,
       followLiveTrack,
@@ -20210,10 +20231,7 @@ except Exception:
   (function () {
     'use strict';
     const listEl = document.getElementById('npQueueList');
-    const metaEl = document.getElementById('npQMeta');
     const panel = document.getElementById('npQueuePanel');
-    const toggleBtn = document.getElementById('npQueueToggle');
-    const clearBtn = document.getElementById('npQueueClear');
     if (!listEl || !window.__amvNowPlaying) return;
 
     function T(k, v) {
@@ -20471,14 +20489,24 @@ except Exception:
         ext.setAttribute('aria-label', label);
         ext.setAttribute('title', label);
       }
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (badge && panel) badge.dataset.empty = badge.textContent === '0' ? '1' : '0';
       requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
+    const OPEN_KEY = 'amv.npQueueOpen';
+    const NARROW_PX = 960;
+    const isNarrow = () => window.innerWidth < NARROW_PX;
+
     function toggleQueue() {
       if (!panel) return;
-      setQueueOpen(!panel.classList.contains('open'));
+      const open = !panel.classList.contains('open');
+      setQueueOpen(open);
+      if (!isNarrow()) { try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
+    }
+    function applyEntryState() {
+      let saved = '';
+      try { saved = localStorage.getItem(OPEN_KEY) || ''; } catch (e) {}
+      setQueueOpen(!isNarrow() && saved !== '0');
     }
 
     function updateQueueBadge(n) {
@@ -20495,102 +20523,213 @@ except Exception:
       return [t.url || '', t.local || '', t.path || '', t.subsong || 0, t.identifier || '', t.title || '', t.artist || '', t.album || '', t.duration || 0].join('\u0001');
     }
 
-    function setText(el, sel, text) {
-      const node = el.querySelector(sel);
-      if (node && node.textContent !== text) node.textContent = text;
+    const LATER_CAP = 200;
+    let drag = null, suppressClick = false;
+
+    function uq() { return window.__amvUserQueue || null; }
+    function isShuffle() {
+      const btn = document.getElementById('btnShuffle');
+      return !!(btn && btn.classList.contains('on'));
+    }
+    function liveSnap() { return window.__amvLive || { state: 'stopped', track: null }; }
+    function isSomethingLoaded() {
+      const live = liveSnap();
+      if (live.state && live.state !== 'stopped') return true;
+      return !!(window.__amvState && typeof window.__amvState.restored === 'function' && window.__amvState.restored());
     }
 
-    function syncRow(el, t, i, idx, tracks, liveSrc) {
-      el._track = t;
-      el._index = i;
-      if (el.dataset.i !== String(i)) el.dataset.i = String(i);
-      setText(el, '.npQNum', String(i + 1));
-      setText(el, '.npQTt', rowTitle(t));
-      setText(el, '.npQAr', rowArtist(t));
-      setText(el, '.npQDur', fmtDur(t.duration));
-      const playing = i === idx;
-      if (el.classList.contains('playing') !== playing) el.classList.toggle('playing', playing);
-      const thumb = el.querySelector('.npQThumb');
-      if (thumb) paintThumb(thumb, resolveRowCover(t, i, idx, tracks, liveSrc));
-      const pill = el.querySelector('.npQSyncPill');
-      if (pill) paintQueuePill(pill, rowUrl(t), formatLabel(t));
-    }
-
-    function createRow(t, i, idx, tracks, liveSrc) {
+    function buildRow(t, opts) {
       const el = document.createElement('div');
-      el.className = 'npQRow' + (i === idx ? ' playing' : '');
+      el.className = 'npQRow' + (opts.cls ? ' ' + opts.cls : '');
+      el.tabIndex = 0;
       el.setAttribute('role', 'listitem');
-      el._index = i;
+      el._track = t;
       const num = document.createElement('span');
       num.className = 'npQIdx';
-      num.innerHTML = '<span class="npQNum">' + (i + 1) + '</span><span class="eq"><i></i><i></i><i></i></span>';
+      num.innerHTML = '<span class="npQNum"></span><span class="eq"><i></i><i></i><i></i></span>';
+      num.firstChild.textContent = opts.num;
       const thumb = document.createElement('div');
       thumb.className = 'npQThumb';
+      paintThumb(thumb, opts.cover);
       const body = document.createElement('div');
       body.className = 'npQBody';
       body.innerHTML = '<div class="npQTt"></div><div class="npQAr"></div>';
+      body.querySelector('.npQTt').textContent = rowTitle(t);
+      body.querySelector('.npQAr').textContent = rowArtist(t);
       const pill = document.createElement('span');
       pill.className = 'iaFmt bufPill npQSyncPill npQSyncIdle';
       const dur = document.createElement('span');
       dur.className = 'npQDur';
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'npQDel';
-      del.textContent = '×';
-      del.title = T('pl.ctx.remove');
+      dur.textContent = fmtDur(t.duration);
       const tail = document.createElement('div');
       tail.className = 'npQTail';
-      tail.append(pill, dur, del);
+      tail.append(pill, dur);
+      if (opts.onRemove) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'npQDel';
+        del.textContent = '×';
+        del.title = T('pl.ctx.remove');
+        del.setAttribute('aria-label', del.title);
+        del.addEventListener('click', (ev) => { ev.stopPropagation(); opts.onRemove(); });
+        tail.appendChild(del);
+      }
       el.append(num, thumb, body, tail);
-      el.addEventListener('click', (ev) => {
-        if (ev.target && ev.target.closest && ev.target.closest('.npQDel')) return;
-        const t = el._track;
-        const i = el._index;
-        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.playQueueIndex === 'function') window.__amvNowPlaying.playQueueIndex(i, t);
-        else if (window.__amvNb65 && typeof window.__amvNb65.playIndex === 'function') window.__amvNb65.playIndex(i);
-        else if (window.__amvNowPlaying.replaceQueue) {
-          const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], sourceMeta: {} };
-          window.__amvNowPlaying.replaceQueue(q.tracks || [], i, q.sourceMeta);
-        }
-      });
-      del.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        window.__amvNowPlaying.removeFromQueue(el._index);
-        render();
-      });
-      syncRow(el, t, i, idx, tracks, liveSrc);
+      paintQueuePill(pill, rowUrl(t), formatLabel(t));
+      if (opts.onPlay) {
+        el.addEventListener('click', (ev) => { if (!suppressClick && !ev.target.closest('.npQDel')) opts.onPlay(); });
+        el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target === el) opts.onPlay(); });
+      }
       return el;
     }
 
+    function addSection(title, note, onClear) {
+      const head = document.createElement('div');
+      head.className = 'npQSec';
+      const name = document.createElement('span');
+      name.textContent = title;
+      head.appendChild(name);
+      if (note) {
+        const extra = document.createElement('span');
+        extra.className = 'npQSecNote';
+        extra.textContent = note;
+        head.appendChild(extra);
+      }
+      if (onClear) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'npQueueClear';
+        btn.textContent = T('common.clear');
+        btn.addEventListener('click', onClear);
+        head.appendChild(btn);
+      }
+      listEl.appendChild(head);
+    }
+
+    function addEmpty(key, vars) {
+      const el = document.createElement('div');
+      el.className = 'npQEmpty';
+      el.textContent = T(key, vars);
+      listEl.appendChild(el);
+    }
+
     function render() {
-      const q = window.__amvNowPlaying.getQueue ? window.__amvNowPlaying.getQueue() : { tracks: [], index: 0, sourceMeta: {} };
+      if (drag && drag.active) return;
+      const q = window.__amvNowPlaying.getQueue();
       const tracks = q.tracks || [];
       const idx = q.index || 0;
-      const src = q.sourceMeta && q.sourceMeta.title ? String(q.sourceMeta.title) : T('shell.nowPlayingQueue');
-      updateQueueBadge(tracks.length);
-      if (metaEl) {
-        const metaTxt = T('shell.queueMeta', {
-          title: src,
-          n: tracks.length,
-          dur: fmtDur(totalDur(tracks)),
-        });
-        if (metaEl.textContent !== metaTxt) metaEl.textContent = metaTxt;
-      }
+      const src = (q.sourceMeta && q.sourceMeta.title) || T('shell.queueToggle');
+      const userQueue = uq();
+      const user = userQueue ? userQueue.items() : [];
+      const isQueuedPlaying = !!(userQueue && userQueue.isPlayingQueued());
+      const live = liveSnap().track;
+      const current = isSomethingLoaded() ? (isQueuedPlaying ? live : tracks[idx]) : null;
       const liveSrc = liveArtSrc();
-      // Reconcile rows in place: an index-only change (track switch) must not tear down
-      // and re-create every row/thumbnail (which made art flash on every event/poll tick).
-      const sig = tracks.map(rowKey).join('\u0002');
-      const rows = listEl.children;
-      if (listEl._rowSig === sig && rows.length === tracks.length) {
-        for (let i = 0; i < tracks.length; i++) syncRow(rows[i], tracks[i], i, idx, tracks, liveSrc);
+      updateQueueBadge(user.length);
+      if (!current && !tracks.length && !user.length) {
+        if (listEl._panelSig === 'empty') return;
+        listEl._panelSig = 'empty';
+        listEl.textContent = '';
+        addEmpty('queue.empty');
         return;
       }
+      if (!tracks.length) {
+        const lang0 = window.__amvLang && typeof window.__amvLang.get === 'function' ? window.__amvLang.get() : '';
+        const sig0 = ['user-only', current ? rowKey(current) : '', user.map(rowKey).join('\u0002'), lang0].join('\u0003');
+        if (listEl._panelSig === sig0) return;
+        listEl._panelSig = sig0;
+        listEl.textContent = '';
+        if (current) {
+          addSection(T('queue.current'));
+          const cover = isQueuedPlaying ? (liveSrc || derivedCoverUrl(current)) : resolveRowCover(current, idx, idx, tracks, liveSrc);
+          const el = buildRow(current, { cls: 'playing', num: '', cover });
+          listEl.appendChild(el);
+        }
+        if (userQueue && userQueue.supported()) {
+          addSection(T('queue.next'), '', user.length ? () => userQueue.clear() : null);
+          if (!user.length) addEmpty('queue.emptyNext');
+          user.forEach((t, u) => {
+            const el = buildRow(t, { cls: 'npQUser', num: '≡', cover: derivedCoverUrl(t), onPlay: () => userQueue.play(u), onRemove: () => userQueue.remove(u) });
+            el.dataset.u = String(u);
+            listEl.appendChild(el);
+          });
+        }
+        return;
+      }
+      const shuffled = isShuffle();
+      let rest = tracks.map((t, i) => i);
+      if (current && !shuffled) rest = rest.slice(idx + 1);
+      else if (current && !isQueuedPlaying) rest = rest.filter((i) => i !== idx);
+      const lang = window.__amvLang && typeof window.__amvLang.get === 'function' ? window.__amvLang.get() : '';
+      const sig = [idx, shuffled ? 1 : 0, isQueuedPlaying ? 1 : 0, current ? rowKey(current) : '', user.map(rowKey).join('\u0002'), rest.join(','), src, lang, tracks.map(rowKey).join('\u0002')].join('\u0003');
+      if (listEl._panelSig === sig) return;
+      listEl._panelSig = sig;
       listEl.textContent = '';
-      listEl._rowSig = sig;
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < tracks.length; i++) frag.appendChild(createRow(tracks[i], i, idx, tracks, liveSrc));
-      listEl.appendChild(frag);
+      if (current) {
+        addSection(T('queue.current'));
+        const cover = isQueuedPlaying ? (liveSrc || derivedCoverUrl(current)) : resolveRowCover(current, idx, idx, tracks, liveSrc);
+        const el = buildRow(current, { cls: 'playing', num: '', cover });
+        if (!isQueuedPlaying) el.dataset.i = String(idx);
+        listEl.appendChild(el);
+      }
+      if (userQueue && userQueue.supported()) {
+        addSection(T('queue.next'), '', user.length ? () => userQueue.clear() : null);
+        if (!user.length) addEmpty('queue.emptyNext');
+        user.forEach((t, u) => {
+          const el = buildRow(t, { cls: 'npQUser', num: '≡', cover: derivedCoverUrl(t), onPlay: () => userQueue.play(u), onRemove: () => userQueue.remove(u) });
+          el.dataset.u = String(u);
+          listEl.appendChild(el);
+        });
+      }
+      addSection(T(shuffled ? 'queue.inList' : 'queue.later', { src }), shuffled ? T('queue.shuffle') : '');
+      if (!rest.length) addEmpty('queue.emptyLater');
+      for (const i of rest.slice(0, LATER_CAP)) {
+        const t = tracks[i];
+        const el = buildRow(t, { num: String(i + 1), cover: resolveRowCover(t, i, idx, tracks, liveSrc), onPlay: () => window.__amvNowPlaying.playQueueIndex(i, t) });
+        el.dataset.i = String(i);
+        listEl.appendChild(el);
+      }
+      if (rest.length > LATER_CAP) addEmpty('queue.more', { n: rest.length - LATER_CAP });
     }
+
+    const userRows = () => [...listEl.querySelectorAll('.npQRow.npQUser')];
+    listEl.addEventListener('pointerdown', (ev) => {
+      const row = ev.target.closest('.npQRow.npQUser');
+      if (!row || ev.button !== 0 || ev.target.closest('.npQDel')) return;
+      drag = { row, from: Number(row.dataset.u), y: ev.clientY, active: false };
+    });
+    window.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      if (!drag.active && Math.abs(ev.clientY - drag.y) < 5) return;
+      drag.active = true;
+      drag.row.classList.add('dragging');
+      const others = userRows().filter((r) => r !== drag.row);
+      if (!others.length) return;
+      const before = others.find((r) => ev.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2);
+      if (before) listEl.insertBefore(drag.row, before);
+      else others[others.length - 1].after(drag.row);
+    });
+    function endDrag() {
+      if (!drag) return;
+      const done = drag;
+      drag = null;
+      if (!done.active) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      uq().move(done.from, userRows().indexOf(done.row)).then(render);
+    }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    listEl.addEventListener('keydown', (ev) => {
+      const row = ev.target.closest('.npQRow.npQUser');
+      if (!row) return;
+      const u = Number(row.dataset.u);
+      if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); uq().remove(u); return; }
+      if (!ev.altKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+      ev.preventDefault();
+      const to = u + (ev.key === 'ArrowUp' ? -1 : 1);
+      uq().move(u, to).then((moved) => { if (moved) userRows()[to].focus(); });
+    });
 
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
@@ -20642,23 +20781,26 @@ except Exception:
       } catch (e) {}
     }
 
-    if (toggleBtn && panel) toggleBtn.addEventListener('click', toggleQueue);
     const extToggle = document.getElementById('npQueueToggleBtn');
     if (extToggle && panel) extToggle.addEventListener('click', toggleQueue);
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        if (window.__amvNowPlaying.clearQueue) window.__amvNowPlaying.clearQueue();
-        render();
-      });
-    }
 
     if (window.__amvBus && typeof window.__amvBus.on === 'function') {
       window.__amvBus.on('queue:changed', () => { render(); paintAll(); });
+      window.__amvBus.on('userqueue:changed', render);
+      window.__amvBus.on('np:synced', render);
       window.__amvBus.on('sync:status', paintAll);
       window.__amvBus.on('sync:complete', paintAll);
       window.__amvBus.on('playback:trackChanged', scheduleLiveThumbRefresh);
     }
+    const shuffleBtn = document.getElementById('btnShuffle');
+    if (shuffleBtn) new MutationObserver(render).observe(shuffleBtn, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('amv-lang-change', render);
+    if (window.__amvBus) window.__amvBus.on('ui:mode', (e) => { if (e && e.mode === 'stage') applyEntryState(); });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!isNarrow() || !panel.classList.contains('open')) return;
+      if (ev.target.closest('#npQueuePanel, .npStageToolbar, #rowCtxMenu, #libPlayerBar')) return;
+      setQueueOpen(false);
+    });
     observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));
@@ -21243,7 +21385,12 @@ except Exception:
 
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && isStage()) {
+        if (ev.defaultPrevented) return;
         ev.preventDefault();
+        const sleepPop = document.getElementById('sleepPop');
+        if (sleepPop && sleepPop.classList.contains('open')) { sleepPop.classList.remove('open'); return; }
+        const panel = document.getElementById('npQueuePanel');
+        if (window.innerWidth < 960 && panel && panel.classList.contains('open')) { window.__amvNowPlaying.setQueuePanelOpen(false); return; }
         closeNowPlaying();
         return;
       }
@@ -21326,7 +21473,121 @@ except Exception:
     const libShuf = document.getElementById('libShuffleAll');
     if (libPlay) libPlay.addEventListener('click', () => { const b = document.getElementById('btnPlay'); if (b) b.click(); });
     if (libShuf) libShuf.addEventListener('click', () => { const b = document.getElementById('btnShuffle'); if (b) b.click(); });
-  })();</script>
+  })();  // ---------- marquee: scroll song titles that do not fit ----------
+  (function () {
+    'use strict';
+    const PAUSE_MS = 2000;
+    const SPEED_PX_PER_S = 40;
+    const ACTIVE_ROW = '.playing, :hover, :focus-within';
+    const MOTION = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+    function timing(overflowPx) {
+      const scrollMs = Math.round((overflowPx / SPEED_PX_PER_S) * 1000);
+      const duration = PAUSE_MS * 2 + scrollMs;
+      const end = 'translateX(-' + overflowPx + 'px)';
+      return {
+        duration: duration,
+        keyframes: [
+          { transform: 'translateX(0px)', offset: 0 },
+          { transform: 'translateX(0px)', offset: PAUSE_MS / duration },
+          { transform: end, offset: (PAUSE_MS + scrollMs) / duration },
+          { transform: end, offset: 1 },
+        ],
+      };
+    }
+
+    // Other code writes titles with textContent, which drops the span; wrap again.
+    function wrap(el) {
+      const first = el.firstChild;
+      if (el.childNodes.length === 1 && first.nodeType === 1 && first.classList.contains('mqText')) return first;
+      const span = document.createElement('span');
+      span.className = 'mqText';
+      while (el.firstChild) span.appendChild(el.firstChild);
+      el.appendChild(span);
+      return span;
+    }
+
+    // classList.remove records a mutation even when the class is absent, so guard it
+    // or the MutationObserver below would loop forever.
+    function stop(el) {
+      if (el._mqAnim) { el._mqAnim.cancel(); el._mqAnim = null; }
+      el._mqKey = '';
+      if (el.classList.contains('mqRun')) el.classList.remove('mqRun');
+    }
+
+    function setTooltip(el, text) {
+      if (text) {
+        if (el.title !== text) el.title = text;
+        el._mqTitled = true;
+      } else if (el._mqTitled) {
+        el.removeAttribute('title');
+        el._mqTitled = false;
+      }
+    }
+
+    function sync(el, rowSelector) {
+      const span = wrap(el);
+      const overflow = Math.ceil(span.offsetWidth - el.clientWidth);
+      const text = span.textContent;
+      setTooltip(el, overflow > 1 ? text : '');
+      const row = rowSelector ? el.closest(rowSelector) : null;
+      const isActive = !rowSelector || !!(row && row.matches(ACTIVE_ROW));
+      if (overflow <= 1 || !isActive || (MOTION && MOTION.matches)) { stop(el); return; }
+      const key = overflow + '|' + text;
+      if (el._mqKey === key && el._mqSpan === span) return;
+      stop(el);
+      el._mqKey = key;
+      el._mqSpan = span;
+      el.classList.add('mqRun');
+      const t = timing(overflow);
+      el._mqAnim = span.animate(t.keyframes, { duration: t.duration, iterations: Infinity });
+    }
+
+    // rowSelector null: always scroll (pause on hover). Otherwise only the playing,
+    // hovered or focused row scrolls.
+    function watch(root, titleSelector, rowSelector) {
+      if (!root) return;
+      let queued = false;
+      const run = () => {
+        queued = false;
+        for (const el of root.querySelectorAll(titleSelector)) sync(el, rowSelector);
+      };
+      const schedule = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(run);
+      };
+      new MutationObserver(schedule).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+      if (window.ResizeObserver) new ResizeObserver(schedule).observe(root);
+      if (MOTION && MOTION.addEventListener) MOTION.addEventListener('change', schedule);
+      if (rowSelector) {
+        for (const name of ['pointerover', 'pointerout', 'focusin', 'focusout']) root.addEventListener(name, schedule);
+      } else {
+        const setPaused = (isPaused) => {
+          for (const el of root.querySelectorAll(titleSelector)) {
+            if (el._mqAnim) el._mqAnim[isPaused ? 'pause' : 'play']();
+          }
+        };
+        root.addEventListener('pointerenter', () => setPaused(true));
+        root.addEventListener('pointerleave', () => setPaused(false));
+      }
+      schedule();
+    }
+
+    window.__amvMarquee = { timing: timing, watch: watch };
+
+    const byId = (id) => document.getElementById(id);
+    const barTitle = byId('libBarTitle');
+    const stageTitle = byId('title');
+    watch(barTitle && barTitle.parentNode, '#libBarTitle', null);
+    watch(stageTitle && stageTitle.parentNode, '#title', null);
+    watch(byId('plListWrap'), '.tt', '.plRow');
+    watch(byId('favList'), '.tt', '.favRow');
+    watch(byId('iaTracks'), '.tt', '.iaTrk');
+    watch(byId('dcTracks'), '.tt', '.iaTrk');
+    watch(byId('npQueueList'), '.npQTt', '.npQRow');
+  })();
+</script>
 <script>
 (function () {
   'use strict';

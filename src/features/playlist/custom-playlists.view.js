@@ -1027,6 +1027,7 @@
         const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
         openRowCtxMenu(ev, [
           { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
+          ...uqMenuItems([{ path: row.absolutePath || row.path, subsong: row.subsong || 0 }]),
           { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
         ]);
       });
@@ -1480,6 +1481,7 @@
     const delLbl = pl.allMode && row.playlistName ? T('pl.ctx.removeFrom', { name: row.playlistName }) : T('pl.ctx.remove');
     openRowCtxMenu(ev, [
       { label: T('pl.ctx.play'), icon: ROW_PLAY_SVG, action: () => playRow(row) },
+      ...uqMenuItems([{ path: row.absolutePath || row.path, subsong: row.subsong || 0 }]),
       { label: delLbl, icon: TRASH_SVG, danger: true, action: () => deletePlaylistTrack(row) },
     ]);
   });
