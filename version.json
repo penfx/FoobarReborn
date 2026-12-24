@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.7",
-  "sha256": "57f8bc119ff7619462a7956f5bd2a35f05ea258c974ce8e96848dd484eeab09c",
+  "version": "2026.12.24.8",
+  "sha256": "8617f5d5d377ee9d26bacf16d3f0fc34ff07603babb6e501afeb661cd2654acd",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sync format badges and download progress across screens"
+  "notes": "Thêm nút hẹn giờ tắt nhạc (Sleep Timer) trên thanh player Thư viện"
 }
