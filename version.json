@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.26",
-  "sha256": "8ad8140b8973862804cdcfaa18e8b96a3a95c6631a5eba72e1fcfbd927d77f64",
+  "version": "2026.12.24.27",
+  "sha256": "7f39dc6bfbb2ba1ef7ca86ca9b86315baeb24461cabd3a16cee198fb5b6eeeb2",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode & G-Drive: hỗ trợ file nén .rar/.7z (kể cả có mật khẩu) từ transfer.it và Google Drive"
+  "notes": "Thống nhất component hiển thị tiến độ tải từng bài trên mọi màn hình (Downcode / Transfer.it / Archive / Playlist / Now Playing)"
 }
