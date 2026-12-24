@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.2",
-  "sha256": "c02d30831ed7ac6d3491d41d06dd5dae4b522b8b4e5d12faa3c3d64eb2951198",
+  "version": "2026.12.24.3",
+  "sha256": "784e6e70c1b3395f629f48c9089fbd49a0bc92f6a56d5594af9a6e2e68fe1ad2",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Fix continuous cover-art flicker when switching tracks (#NB-78)"
+  "notes": "Now Playing: hàng đợi ba phần, hàng đợi phát foobar2000, giữ bản sửa nhấp nháy bìa"
 }
