@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.11",
-  "sha256": "e0e60188c1a370461581ca4b437b39e17aa5ca474a0efeda06840ccfe844d217",
+  "version": "2026.12.24.12",
+  "sha256": "0aa0e4fa50852d2b9c67b6cd447afba8503a29c830b351c25b0152e1f248ae18",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode & G-Drive: hỗ trợ file ZIP trong Google Drive (kể cả ZIP trong thư mục) và ZIP có mật khẩu với ô nhập mật khẩu ngay trong giao diện"
+  "notes": "Downcode & G-Drive: sửa lỗi tải file nén bị đứng, thẻ tiến độ tải (tên file, %, MB, tốc độ) kèm nút Huỷ / Thử lại"
 }
