@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.12",
-  "sha256": "0aa0e4fa50852d2b9c67b6cd447afba8503a29c830b351c25b0152e1f248ae18",
+  "version": "2026.12.24.13",
+  "sha256": "15291e8a86e8f81a78f454102d4098b16dc059688b9886bfe063bba0f357adb6",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode & G-Drive: sửa lỗi tải file nén bị đứng, thẻ tiến độ tải (tên file, %, MB, tốc độ) kèm nút Huỷ / Thử lại"
+  "notes": "Bỏ thanh pill filter trong playlist, chỉ giữ ô tìm kiếm lọc trong playlist/album đang mở"
 }
