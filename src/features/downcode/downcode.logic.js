@@ -3028,6 +3028,11 @@ if __name__ == '__main__':
     if (dcHomeView) dcHomeView.classList.toggle('show', v === 'home');
     if (dcMsgView) dcMsgView.classList.toggle('show', v === 'msg');
     if (dcItemView) dcItemView.classList.toggle('show', v === 'item');
+    if (v !== 'msg') {
+      if (dcMsg) dcMsg.innerHTML = '';
+      dcArchiveCardHide();
+      dcZipClearPrompt();
+    }
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   function dcOnShow() {

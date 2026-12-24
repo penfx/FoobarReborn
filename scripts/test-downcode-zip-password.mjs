@@ -19,6 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const HTML_PATH = path.join(ROOT, 'webview-ui/AppleMusicVinyl/index.html');
 const SHOT_PATH = process.env.NB85_SHOT || '/tmp/nb85-gdrive-zip-pass.png';
+const SHOT_UNLOCK_PATH = process.env.NB90_SHOT || '/tmp/nb90-dc-zip-ui-cleanup.png';
 const PY_BIN = process.env.PYTHON || '/usr/bin/python3';
 const PASS_GOOD = 'secret123';
 const PASS_WRONG = 'wrongpass';
@@ -808,6 +809,61 @@ mod.main()
       }
       return JSON.stringify(o);
     });
+    const dcLayout = () => page.evaluate(() => {
+      const vis = (el) => {
+        if (!el || el.hidden) return false;
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0 && r.width > 0 && r.height > 0;
+      };
+      const msgView = document.getElementById('dcMsgView');
+      const msg = document.getElementById('dcMsg');
+      const passBox = document.getElementById('dcPassBox');
+      const archiveCard = document.getElementById('dcArchiveCard');
+      const item = document.getElementById('dcItemView');
+      const recent = document.getElementById('dcRecent');
+      const toolRow = document.getElementById('dcToolRow');
+      const anchor = vis(recent) ? recent : toolRow;
+      const head = item ? item.querySelector('.iaHead') : null;
+      const anchorRect = anchor ? anchor.getBoundingClientRect() : null;
+      const itemRect = item ? item.getBoundingClientRect() : null;
+      const headRect = head ? head.getBoundingClientRect() : null;
+      const msgText = msg ? (msg.innerText || '') : '';
+      const linkCards = [...document.querySelectorAll('#dcPanel .dcLinkCard')].filter(vis);
+      return {
+        msgViewVisible: vis(msgView),
+        msgViewDisplay: msgView ? getComputedStyle(msgView).display : '',
+        msgVisible: vis(msg),
+        msgHasNeedPassword: /bảo vệ bằng mật khẩu|password-protected/i.test(msgText),
+        msgText,
+        itemVisible: vis(item),
+        passHidden: !!passBox && passBox.hidden,
+        passVisible: vis(passBox),
+        archiveCardAbsentOrHidden: !archiveCard || !vis(archiveCard),
+        visibleLinkCards: linkCards.length,
+        visibleLinkCardTexts: linkCards.map((e) => (e.textContent || '').trim().slice(0, 120)),
+        gapItem: anchorRect && itemRect ? itemRect.top - anchorRect.bottom : null,
+        gapHeader: anchorRect && headRect ? headRect.top - anchorRect.bottom : null,
+        anchorId: anchor ? anchor.id : '',
+        recentVisible: vis(recent),
+      };
+    });
+    const assertPromptLayout = (tag, L) => {
+      ok(L.msgViewVisible && L.msgViewDisplay === 'flex' && L.msgVisible && L.msgHasNeedPassword && L.passVisible && !L.passHidden,
+        tag + ': prompt shows #dcMsgView, message and #dcPassBox', JSON.stringify(L));
+      ok(L.visibleLinkCards === 1, tag + ': prompt shows exactly one decoded link bar', JSON.stringify(L));
+    };
+    const assertAlbumUnlockedLayout = (tag, L) => {
+      ok(!L.msgViewVisible && L.msgViewDisplay === 'none' && !L.msgVisible && !L.msgHasNeedPassword,
+        tag + ': password message and #dcMsgView are hidden after unlock', JSON.stringify(L));
+      ok(L.passHidden && !L.passVisible && L.archiveCardAbsentOrHidden,
+        tag + ': #dcPassBox hidden and #dcArchiveCard absent/hidden after unlock', JSON.stringify(L));
+      ok(L.visibleLinkCards === 1,
+        tag + ': exactly one visible decoded link bar after unlock', JSON.stringify(L));
+      ok(L.itemVisible && L.gapItem != null && L.gapItem >= 0 && L.gapItem < 80
+        && L.gapHeader != null && L.gapHeader >= 0 && L.gapHeader < 80,
+        tag + ': album sits flush under input/recent-codes bar (gap < 80px)', JSON.stringify(L));
+    };
 
     // Flow 1 — plain direct Drive ZIP keeps fast Range listing, rows + format badges.
     await openLink('https://drive.google.com/file/d/' + plainId + '/view');
@@ -845,6 +901,7 @@ mod.main()
     ok(promptUi.title === 'Giải nén ZIP có mật khẩu' && promptUi.unlock === 'Giải nén' && promptUi.cancel === 'Hủy', 'UI encrypted: VI prompt labels (title / Unlock / Cancel)', JSON.stringify(promptUi));
     ok(promptUi.eye === 'Hiện mật khẩu' && promptUi.ph === 'Nhập mật khẩu ZIP...' && /Secret Album/.test(promptUi.file), 'UI encrypted: eye toggle title, placeholder and zip file name shown', JSON.stringify(promptUi));
     ok(/mật khẩu/i.test(promptUi.msg), 'UI encrypted: message explains ZIP needs password', promptUi.msg);
+    assertPromptLayout('UI encrypted ZIP', await dcLayout());
     ok(fs.existsSync(encArchive) && fs.statSync(encArchive).size === encSize, 'UI encrypted: downloaded .zip is kept, not deleted, while asking password');
     ok(!fs.existsSync(path.join(encExtract, '.amv-gd-complete')), 'UI encrypted: extraction not marked complete before password');
     ok((fullGets[encId] || 0) === 1, 'UI encrypted: archive downloaded exactly once before prompt', String(fullGets[encId]));
@@ -920,6 +977,9 @@ mod.main()
     }));
     ok(successUi.hidden && successUi.rows === 3 && successUi.labels.join('|') === 'FLAC|WAV|MP3', 'UI encrypted: correct password unlocks + shows 3 tracks with badges', JSON.stringify(successUi));
     ok(successUi.ready === 3 && successUi.titles.some((t) => /Hello/.test(t)) && successUi.value === '' && successUi.inputType === 'password', 'UI encrypted: tracks are ready/playable and password field cleared/reset', JSON.stringify(successUi));
+    assertAlbumUnlockedLayout('UI encrypted ZIP', await dcLayout());
+    await page.screenshot({ path: SHOT_UNLOCK_PATH });
+    console.log('  SHOT ' + SHOT_UNLOCK_PATH);
     const encFiles = walkFiles(encExtract).map((p) => path.relative(encExtract, p).replace(/\\/g, '/'));
     ok(fs.existsSync(path.join(encExtract, '.amv-gd-complete'))
       && encFiles.some((f) => /Album\/01 - Hello\.flac$/.test(f))
@@ -1002,6 +1062,7 @@ mod.main()
       file: document.getElementById('dcPassFile')?.textContent.trim() || '',
     }));
     ok(!aesPrompt.hidden && /mật khẩu/i.test(aesPrompt.msg) && !/7-Zip/i.test(aesPrompt.msg), 'UI AES: password prompt appears without any 7-Zip requirement message', JSON.stringify(aesPrompt));
+    assertPromptLayout('UI AES-256', await dcLayout());
     const aesArchive = path.join(cacheRoot, 'gdrive-' + aesId, 'archive.zip');
     const aesExtract = path.join(cacheRoot, 'gdrive-' + aesId, 'extracted');
     ok(fs.existsSync(aesArchive) && fs.statSync(aesArchive).size === aesSize && !fs.existsSync(path.join(aesExtract, '.amv-gd-complete')), 'UI AES: archive downloaded and kept before password');
@@ -1036,6 +1097,7 @@ mod.main()
       panelText: document.getElementById('dcPanel')?.innerText || '',
     }));
     ok(aesUi.hidden && aesUi.rows === 2 && aesUi.labels.join('|') === 'FLAC|MP3' && aesUi.ready === 2, 'UI AES: correct password extracts and lists FLAC + MP3 tracks', JSON.stringify(aesUi));
+    assertAlbumUnlockedLayout('UI AES-256', await dcLayout());
     ok(!/7-Zip/i.test(aesUi.panelText), 'UI AES: no 7-Zip requirement shown after successful extraction');
     ok(fs.existsSync(path.join(aesExtract, '.amv-gd-complete'))
       && sha256File(path.join(aesExtract, 'Album', '01 - Hello.flac')) === flacSha

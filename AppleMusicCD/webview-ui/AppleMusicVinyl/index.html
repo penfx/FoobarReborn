@@ -1040,7 +1040,7 @@
   #dcArchiveCard .dcArchRetry { border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .24); }
   #dcArchiveCard.stalled .dcArchStage { color: #fde68a; }
   #dcArchiveCard.error .dcArchBarFill { background: linear-gradient(90deg, #fb7185, #f43f5e); box-shadow: 0 0 10px rgba(244,63,94,.4); }
-  #dcMsgView { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; }
+  #dcMsgView { align-items: stretch; justify-content: flex-start; }
   #dcMsg { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
   #dcItemView { overflow: hidden; }
   #dcLinkCard { flex: none; }
@@ -14177,6 +14177,11 @@ if __name__ == '__main__':
     if (dcHomeView) dcHomeView.classList.toggle('show', v === 'home');
     if (dcMsgView) dcMsgView.classList.toggle('show', v === 'msg');
     if (dcItemView) dcItemView.classList.toggle('show', v === 'item');
+    if (v !== 'msg') {
+      if (dcMsg) dcMsg.innerHTML = '';
+      dcArchiveCardHide();
+      dcZipClearPrompt();
+    }
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
   function dcOnShow() {
