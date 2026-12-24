@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.6",
-  "sha256": "5f746efd8bbd693458df96473fc8a9ba129f54c48c4c4ec0ebdf0791384ab39a",
+  "version": "2026.12.24.7",
+  "sha256": "57f8bc119ff7619462a7956f5bd2a35f05ea258c974ce8e96848dd484eeab09c",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sidebar download progress on Archive.org and Downcode & G-Drive"
+  "notes": "Sync format badges and download progress across screens"
 }
