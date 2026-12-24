@@ -2103,27 +2103,37 @@
     border-radius: 18px;
     min-height: 72px;
   }
+  /* Reserve the last bar column for the floating language/version chrome. */
+  #libPlayerBar::after {
+    content: '';
+    width: 80px;
+    height: 1px;
+  }
   .libBarChrome {
+    position: fixed;
+    right: 26px;
+    bottom: 28px;
+    z-index: 36;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     justify-content: center;
     gap: 4px;
-    flex: none;
-    padding-left: 4px;
+    padding-left: 0;
+    pointer-events: none;
   }
-  #app.amv-lib-mode #libPlayerBar #langSwitch,
-  #app.amv-lib-mode #libPlayerBar #amvVersion {
-    position: static !important;
-    right: auto !important;
-    bottom: auto !important;
-    left: auto !important;
-    top: auto !important;
-    transform: none !important;
-    margin: 0;
+  #app.amv-lib-mode .libBarChrome #langSwitch,
+  #app.amv-lib-mode .libBarChrome #amvVersion {
+    position: static;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    top: auto;
+    transform: none;
+    pointer-events: auto;
   }
-  #app.amv-lib-mode #libPlayerBar #langSwitch { height: 22px; min-height: 22px; }
-  #app.amv-lib-mode #libPlayerBar #amvVersion { font-size: 9px; }
+  #app.amv-lib-mode .libBarChrome #langSwitch { height: 22px; min-height: 22px; }
+  #app.amv-lib-mode .libBarChrome #amvVersion { font-size: 9px; }
   .libBarArtBtn {
     display: flex; align-items: center; gap: 6px; border: 0; padding: 0; cursor: pointer;
     background: transparent; color: inherit;
@@ -2182,7 +2192,7 @@
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
   #app {
-    --amv-sheet-dur: 380ms;
+    --amv-sheet-dur: 420ms;
     --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
     position: relative;
     height: 100%;
@@ -2203,11 +2213,10 @@
     box-sizing: border-box;
   }
   #libShell {
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease);
-    transform-origin: center center;
-    will-change: transform, opacity;
+    overflow: hidden;
+    box-sizing: border-box;
   }
-  /* Keep the library shell laid out under the sheet while Now Playing slides in/out. */
+  /* Keep the library shell laid out under the sheet; its children part to the sides. */
   #app.amv-stage-mode #libShell {
     flex: 1 1 auto;
     min-height: 0;
@@ -2222,9 +2231,26 @@
     box-sizing: border-box;
     height: 100%;
     pointer-events: none;
-    transform: scale(0.975);
-    opacity: .48;
+    transform: none;
+    opacity: 1;
   }
+  /* NB-87: Library parts part to the sides; the sheet rises into the middle. */
+  #libNav,
+  #libMain,
+  #libPlayerBar {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease) 10ms, opacity var(--amv-sheet-dur) var(--amv-sheet-ease) 10ms;
+    will-change: transform, opacity;
+  }
+  #app.amv-stage-mode #libNav,
+  #app.amv-stage-mode #libMain,
+  #app.amv-stage-mode #libPlayerBar {
+    transition-delay: 60ms;
+  }
+  #app.amv-stage-mode #libNav { transform: translate3d(-110%, 0, 0); opacity: 0; }
+  #app.amv-stage-mode #libMain { transform: translate3d(110%, 0, 0); opacity: 0; }
+  #app.amv-stage-mode #libPlayerBar { transform: translate3d(0, 120%, 0); opacity: 0; }
   #app.amv-stage-mode #libMain:has(#side.iaMode) #libTopBar,
   #app.amv-stage-mode #libMain:has(#side.dcMode) #libTopBar {
     display: none !important;
@@ -2252,23 +2278,27 @@
       radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), .40) 0%, rgba(var(--bgc3), 0) 72%),
       #141417;
     transform: translate3d(0, 100%, 0);
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
-    will-change: transform;
+    opacity: 0;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
+    will-change: transform, opacity;
     pointer-events: none;
     visibility: visible;
     backface-visibility: hidden;
   }
   #app.amv-lib-mode #npShell {
     transform: translate3d(0, 100%, 0);
+    opacity: 0;
     pointer-events: none;
     visibility: visible;
   }
   #app.amv-stage-mode #npShell {
     transform: translate3d(0, 0, 0);
+    opacity: 1;
     pointer-events: auto;
+    transition-delay: 25ms;
   }
   @media (prefers-reduced-motion: reduce) {
-    #libShell, #npShell, .npQueuePanel { transition: none !important; }
+    #libShell, #npShell, .npQueuePanel, #libNav, #libMain, #libPlayerBar { transition: none !important; }
   }
   .npQueuePanel {
     grid-column: 1;
@@ -2475,6 +2505,7 @@
   }
   /* ==== NB-74/75: bottom bar clearance (lang now in nav footer in library mode) ==== */
   #app.amv-lib-mode #libShell { padding-bottom: 10px; }
+  #app.amv-stage-mode .libBarChrome { z-index: 60; }
   #app.amv-stage-mode .libBarChrome #langSwitch {
     position: fixed; right: 90px; bottom: 8px; z-index: 60;
   }
@@ -3136,13 +3167,13 @@
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
       <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
-      <div class="libBarChrome" id="libBarChrome">
-        <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
-          <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
-        </button>
-        <div id="amvVersion" aria-hidden="true"></div>
-      </div>
     </footer>
+  </div>
+  <div class="libBarChrome" id="libBarChrome">
+    <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
+      <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
+    </button>
+    <div id="amvVersion" aria-hidden="true"></div>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
     <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">

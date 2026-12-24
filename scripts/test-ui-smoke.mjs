@@ -750,6 +750,122 @@ async function run() {
     ok(midDown > 0 && midDown < 800, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown);
     ok(afterDown.libMode && afterDown.top >= afterDown.vh - 2, 'Bug4: collapse returns to amv-lib-mode with #npShell off-screen', JSON.stringify(afterDown));
 
+    // SECTION 4b: NB-87 choreographed Library <-> Now Playing transition
+    {
+      const shotDir87 = process.env.NB87_SHOT_DIR || '';
+      await page.evaluate(() => { window.__amvShell.closeNowPlaying(); });
+      await sleep(650);
+      const r87 = () => page.evaluate(() => {
+        const rect = (id) => {
+          const el = document.getElementById(id);
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom };
+        };
+        const op = (id) => { const el = document.getElementById(id); return el ? parseFloat(getComputedStyle(el).opacity) : -1; };
+        const st = document.getElementById('stage');
+        const sb = st ? st.getBoundingClientRect() : null;
+        return {
+          nav: rect('libNav'), main: rect('libMain'), bar: rect('libPlayerBar'), np: rect('npShell'),
+          navOp: op('libNav'), mainOp: op('libMain'), barOp: op('libPlayerBar'), npOp: op('npShell'),
+          stage: sb ? { top: sb.top, height: sb.height } : null,
+          vw: window.innerWidth, vh: window.innerHeight,
+          scrollW: document.documentElement.scrollWidth,
+        };
+      });
+      const base87 = await r87();
+      ok(base87.np && base87.np.y >= base87.vh - 2, 'NB-87: starts with #npShell parked below viewport', JSON.stringify(base87.np));
+
+      await page.click('#libBarArtBtn');
+      await sleep(140);
+      const midOpen = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-open.png') });
+      ok(midOpen.nav && midOpen.nav.x < 0, 'NB-87: mid-open #libNav slides out left (x < 0)', JSON.stringify(midOpen.nav));
+      ok(midOpen.main && midOpen.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-open #libMain slides out right', JSON.stringify({ base: base87.main, mid: midOpen.main }));
+      ok(midOpen.np && midOpen.np.y > 0 && midOpen.np.y < midOpen.vh, 'NB-87: mid-open #npShell rises from bottom', JSON.stringify(midOpen.np));
+      ok(midOpen.bar && midOpen.bar.y > base87.bar.y + 0.5 && midOpen.barOp < 1, 'NB-87: mid-open #libPlayerBar slides down + fades', JSON.stringify({ base: base87.bar, mid: midOpen.bar, op: midOpen.barOp }));
+      ok(midOpen.navOp < 1 && midOpen.mainOp < 1 && midOpen.npOp > 0, 'NB-87: mid-open parts fade while sheet fades in', JSON.stringify({ nav: midOpen.navOp, main: midOpen.mainOp, np: midOpen.npOp }));
+
+      await sleep(600);
+      const openDone = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-open-done.png') });
+      ok(Math.round(openDone.np.y) === 0, 'NB-87: opened #npShell rests at top 0', JSON.stringify(openDone.np));
+      ok(openDone.stage && Math.abs(openDone.stage.top) <= 16 && openDone.stage.height >= openDone.vh - 40, 'NB-87: opened #stage locked at top and full height', JSON.stringify(openDone.stage));
+      ok(openDone.scrollW <= openDone.vw, 'NB-87: opened has no horizontal overflow (' + openDone.scrollW + ' <= ' + openDone.vw + ')');
+
+      await page.click('#npCollapseBtn');
+      await sleep(140);
+      const midClose = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-close.png') });
+      ok(midClose.np && midClose.np.y > 0 && midClose.np.y < midClose.vh, 'NB-87: mid-close #npShell slides down', JSON.stringify(midClose.np));
+      ok(midClose.nav && midClose.nav.x < base87.nav.x && midClose.nav.x < 0, 'NB-87: mid-close #libNav returns from left', JSON.stringify(midClose.nav));
+      ok(midClose.main && midClose.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-close #libMain returns from right', JSON.stringify({ base: base87.main, mid: midClose.main }));
+      ok(midClose.bar && midClose.bar.y > base87.bar.y && midClose.barOp < 1, 'NB-87: mid-close #libPlayerBar returns upward', JSON.stringify({ base: base87.bar, mid: midClose.bar, op: midClose.barOp }));
+
+      await sleep(650);
+      const closeDone = await page.evaluate(() => {
+        const rect = (id) => {
+          const el = document.getElementById(id);
+          const b = el.getBoundingClientRect();
+          return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 };
+        };
+        const ids = ['libNav', 'libMain', 'libPlayerBar'];
+        const out = { vw: window.innerWidth, scrollW: document.documentElement.scrollWidth, parts: {} };
+        for (const id of ids) {
+          const el = document.getElementById(id);
+          const r = rect(id);
+          const h = document.elementFromPoint(r.cx, r.cy);
+          out.parts[id] = { x: r.x, y: r.y, w: r.w, h: r.h, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+        }
+        return out;
+      });
+      const basePart = (id) => (id === 'libNav' ? base87.nav : id === 'libMain' ? base87.main : base87.bar);
+      for (const id of ['libNav', 'libMain', 'libPlayerBar']) {
+        const a = closeDone.parts[id], b0 = basePart(id);
+        ok(Math.abs(a.x - b0.x) <= 1 && Math.abs(a.y - b0.y) <= 1 && Math.abs(a.w - b0.w) <= 1 && Math.abs(a.h - b0.h) <= 1, 'NB-87: close restores #' + id + ' geometry', JSON.stringify({ base: b0, done: a }));
+        ok(a.op === 1, 'NB-87: close restores #' + id + ' opacity 1 (' + a.op + ')');
+        ok(a.hit, 'NB-87: close leaves #' + id + ' clickable (elementFromPoint)');
+      }
+      ok(closeDone.scrollW <= closeDone.vw, 'NB-87: closed library has no horizontal overflow (' + closeDone.scrollW + ' <= ' + closeDone.vw + ')');
+
+      // Rapid toggle: interrupt CSS transitions repeatedly; UI must settle cleanly without errors.
+      const errStart = pageErrors.length + consoleErrors.length;
+      await page.evaluate(async () => {
+        const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+        const s = window.__amvShell;
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying();
+      });
+      await sleep(700);
+      const rapidStage = await r87();
+      ok(Math.abs(rapidStage.np.y) <= 1 && Math.abs(rapidStage.stage.top) <= 16 && rapidStage.stage.height >= rapidStage.vh - 40, 'NB-87: rapid toggle settles cleanly on Player', JSON.stringify({ np: rapidStage.np, stage: rapidStage.stage }));
+      ok(rapidStage.navOp === 0 && rapidStage.mainOp === 0 && rapidStage.barOp === 0 && rapidStage.npOp === 1, 'NB-87: rapid toggle Player parts fully offscreen/faded', JSON.stringify({ nav: rapidStage.navOp, main: rapidStage.mainOp, bar: rapidStage.barOp, np: rapidStage.npOp }));
+      await page.evaluate(async () => {
+        const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+        const s = window.__amvShell;
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying();
+      });
+      await sleep(750);
+      const rapidLib = await page.evaluate(() => {
+        const parts = ['libNav', 'libMain', 'libPlayerBar'].map((id) => {
+          const el = document.getElementById(id), b = el.getBoundingClientRect();
+          const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return { id, x: b.left, y: b.top, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+        });
+        const np = document.getElementById('npShell');
+        return { parts, npTop: Math.round(np.getBoundingClientRect().top), vh: window.innerHeight, lib: document.getElementById('app').classList.contains('amv-lib-mode') };
+      });
+      ok(rapidLib.lib && rapidLib.npTop >= rapidLib.vh - 2 && rapidLib.parts.every((p) => p.op === 1 && p.hit), 'NB-87: rapid toggle settles cleanly back on Library', JSON.stringify(rapidLib));
+      ok(pageErrors.length + consoleErrors.length === errStart, 'NB-87: rapid toggle has zero pageerror/console.error');
+    }
+
     // SECTION 5: NB-77 Chrome E2E — clicking an offset Now Playing queue row plays the exact displayed track
     {
       const ctxQ = await browser.newContext({ viewport: { width: 1280, height: 800 } });

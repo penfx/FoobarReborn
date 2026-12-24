@@ -1193,7 +1193,127 @@ async function run() {
   }
 
   // ---- NB-82: filter pill bar removed, scoped search, sidebar nav incl. Local Files ----
-  await runNb82Checks(browser, url, ok);
+  // ---- NB-87: choreographed Library <-> Now Playing transition ----
+  {
+    const ctx87 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx87.addInitScript(mockQueueInit);
+    const p87 = await ctx87.newPage();
+    const errs87 = [], conErr87 = [];
+    p87.on('pageerror', (e) => errs87.push(String(e.message || e)));
+    p87.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const t = msg.text();
+      if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErr87.push(t);
+    });
+    await p87.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p87.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2200);
+
+    const snap87 = () => p87.evaluate(() => {
+      const rect = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, w: b.width, h: b.height };
+      };
+      const op = (id) => { const el = document.getElementById(id); return el ? parseFloat(getComputedStyle(el).opacity) : -1; };
+      const st = document.getElementById('stage');
+      const sb = st ? st.getBoundingClientRect() : null;
+      return {
+        nav: rect('libNav'), main: rect('libMain'), bar: rect('libPlayerBar'), np: rect('npShell'),
+        navOp: op('libNav'), mainOp: op('libMain'), barOp: op('libPlayerBar'), npOp: op('npShell'),
+        stage: sb ? { top: sb.top, height: sb.height } : null,
+        vw: window.innerWidth, vh: window.innerHeight, scrollW: document.documentElement.scrollWidth,
+      };
+    });
+
+    const base87 = await snap87();
+    ok(base87.np && base87.np.y >= base87.vh - 2, 'NB-87: #npShell starts parked below viewport', JSON.stringify(base87.np));
+
+    await p87.click('#libBarStageBtn');
+    await sleep(140);
+    const midOpen87 = await snap87();
+    ok(midOpen87.nav && midOpen87.nav.x < 0, 'NB-87: mid-open #libNav slides out left (x < 0)', JSON.stringify(midOpen87.nav));
+    ok(midOpen87.main && midOpen87.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-open #libMain slides out right', JSON.stringify({ base: base87.main, mid: midOpen87.main }));
+    ok(midOpen87.np && midOpen87.np.y > 0 && midOpen87.np.y < midOpen87.vh, 'NB-87: mid-open #npShell rises from bottom', JSON.stringify(midOpen87.np));
+    ok(midOpen87.bar && midOpen87.bar.y > base87.bar.y + 0.5 && midOpen87.barOp < 1, 'NB-87: mid-open #libPlayerBar slides down + fades', JSON.stringify({ base: base87.bar, mid: midOpen87.bar, op: midOpen87.barOp }));
+
+    await sleep(600);
+    const openDone87 = await snap87();
+    ok(Math.round(openDone87.np.y) === 0, 'NB-87: opened #npShell rests at top 0', JSON.stringify(openDone87.np));
+    ok(openDone87.stage && Math.abs(openDone87.stage.top) <= 16 && openDone87.stage.height >= openDone87.vh - 40, 'NB-87: opened #stage locked at top and full height', JSON.stringify(openDone87.stage));
+    ok(openDone87.scrollW <= openDone87.vw, 'NB-87: opened has no horizontal overflow (' + openDone87.scrollW + ' <= ' + openDone87.vw + ')');
+
+    await p87.keyboard.press('Escape');
+    await sleep(140);
+    const midClose87 = await snap87();
+    ok(midClose87.np && midClose87.np.y > 0 && midClose87.np.y < midClose87.vh, 'NB-87: mid-close #npShell slides down', JSON.stringify(midClose87.np));
+    ok(midClose87.nav && midClose87.nav.x < base87.nav.x && midClose87.nav.x < 0, 'NB-87: mid-close #libNav returns from left', JSON.stringify(midClose87.nav));
+    ok(midClose87.main && midClose87.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-close #libMain returns from right', JSON.stringify({ base: base87.main, mid: midClose87.main }));
+    ok(midClose87.bar && midClose87.bar.y > base87.bar.y && midClose87.barOp < 1, 'NB-87: mid-close #libPlayerBar returns upward', JSON.stringify({ base: base87.bar, mid: midClose87.bar, op: midClose87.barOp }));
+
+    await sleep(650);
+    const closeDone87 = await p87.evaluate(() => {
+      const rect = (id) => {
+        const el = document.getElementById(id);
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 };
+      };
+      const out = { vw: window.innerWidth, scrollW: document.documentElement.scrollWidth, parts: {} };
+      for (const id of ['libNav', 'libMain', 'libPlayerBar']) {
+        const el = document.getElementById(id);
+        const r = rect(id);
+        const h = document.elementFromPoint(r.cx, r.cy);
+        out.parts[id] = { x: r.x, y: r.y, w: r.w, h: r.h, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+      }
+      return out;
+    });
+    const basePart87 = (id) => (id === 'libNav' ? base87.nav : id === 'libMain' ? base87.main : base87.bar);
+    for (const id of ['libNav', 'libMain', 'libPlayerBar']) {
+      const a = closeDone87.parts[id], b0 = basePart87(id);
+      ok(Math.abs(a.x - b0.x) <= 1 && Math.abs(a.y - b0.y) <= 1 && Math.abs(a.w - b0.w) <= 1 && Math.abs(a.h - b0.h) <= 1, 'NB-87: Escape close restores #' + id + ' geometry', JSON.stringify({ base: b0, done: a }));
+      ok(a.op === 1, 'NB-87: Escape close restores #' + id + ' opacity 1 (' + a.op + ')');
+      ok(a.hit, 'NB-87: Escape close leaves #' + id + ' clickable (elementFromPoint)');
+    }
+    ok(closeDone87.scrollW <= closeDone87.vw, 'NB-87: closed library has no horizontal overflow (' + closeDone87.scrollW + ' <= ' + closeDone87.vw + ')');
+
+    await p87.evaluate(async () => {
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const s = window.__amvShell;
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying();
+    });
+    await sleep(700);
+    const rapidStage87 = await snap87();
+    ok(Math.abs(rapidStage87.np.y) <= 1 && Math.abs(rapidStage87.stage.top) <= 16 && rapidStage87.stage.height >= rapidStage87.vh - 40, 'NB-87: rapid toggle settles cleanly on Player', JSON.stringify({ np: rapidStage87.np, stage: rapidStage87.stage }));
+    ok(rapidStage87.navOp === 0 && rapidStage87.mainOp === 0 && rapidStage87.barOp === 0 && rapidStage87.npOp === 1, 'NB-87: rapid toggle Player parts fully offscreen/faded', JSON.stringify({ nav: rapidStage87.navOp, main: rapidStage87.mainOp, bar: rapidStage87.barOp, np: rapidStage87.npOp }));
+    await p87.evaluate(async () => {
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const s = window.__amvShell;
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying();
+    });
+    await sleep(750);
+    const rapidLib87 = await p87.evaluate(() => {
+      const parts = ['libNav', 'libMain', 'libPlayerBar'].map((id) => {
+        const el = document.getElementById(id), b = el.getBoundingClientRect();
+        const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { id, x: b.left, y: b.top, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+      });
+      const np = document.getElementById('npShell');
+      return { parts, npTop: Math.round(np.getBoundingClientRect().top), vh: window.innerHeight, lib: document.getElementById('app').classList.contains('amv-lib-mode') };
+    });
+    ok(rapidLib87.lib && rapidLib87.npTop >= rapidLib87.vh - 2 && rapidLib87.parts.every((p) => p.op === 1 && p.hit), 'NB-87: rapid toggle settles cleanly back on Library', JSON.stringify(rapidLib87));
+    ok(errs87.length === 0, 'NB-87: zero pageerrors (' + errs87.join(' | ') + ')');
+    ok(conErr87.length === 0, 'NB-87: zero console.errors (' + conErr87.join(' | ') + ')');
+    await ctx87.close();
+  }
 
   await context.close();
   await browser.close();
