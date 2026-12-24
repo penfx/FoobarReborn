@@ -36,15 +36,55 @@
       return s + '|subsong:' + sub;
     }
 
+    function enrichFormat(nt) {
+      if (!nt) return nt;
+      const paths = [nt.url, nt.local, nt.path].filter(Boolean);
+      let remote = '';
+      for (const p of paths) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (/^https?:\/\//i.test(u)) { remote = u; break; }
+      }
+      if (remote && typeof iaQualityPlan === 'function') {
+        try {
+          const plan = iaQualityPlan(remote);
+          if (plan && plan.target) {
+            const tf = typeof iaFmtLabel === 'function'
+              ? iaFmtLabel({ name: plan.target.name || plan.target.url || '', format: plan.target.format || '' })
+              : '';
+            if (tf) {
+              nt.targetFormat = tf;
+              const cur = String(nt.format || nt.codec || '').toUpperCase();
+              if (!cur || cur === 'MP3' || cur === 'MPEG' || cur === 'AAC') {
+                nt.format = tf;
+                nt.codec = tf;
+              }
+            }
+            if (!nt.url && plan.target.url) nt.url = plan.target.url;
+          }
+        } catch (e) {}
+      }
+      if (typeof archiveMetaFor === 'function') {
+        try {
+          const am = archiveMetaFor(remote || nt.path || nt.url);
+          if (am) {
+            if (!nt.identifier && am.identifier) nt.identifier = am.identifier;
+            if (!nt.coverUrl && am.coverUrl) nt.coverUrl = am.coverUrl;
+          }
+        } catch (e) {}
+      }
+      return nt;
+    }
+
     function normTrack(t) {
       if (!t) return null;
-      if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t, subsong: 0, playlistGuid: '', index: -1 };
+      if (typeof t === 'string') return enrichFormat({ path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t, subsong: 0, playlistGuid: '', index: -1 });
       const path = t.path || t.url || t.local || '';
       const remote = /^https?:\/\//i.test(path) || (t.url && /^https?:\/\//i.test(t.url));
       const rawLocal = t.local || (!remote && path ? path : '');
       const subsong = subsongOf(t, rawLocal) || subsongOf(t, path);
       const local = remote ? rawLocal : withSubsong(rawLocal, subsong);
-      return {
+      return enrichFormat({
         path,
         url: t.url || (remote ? path : ''),
         local,
@@ -59,13 +99,79 @@
         art: t.art || '',
         artwork: t.artwork || '',
         thumb: t.thumb || '',
-        format: t.format || t.codec || '',
-        codec: t.codec || '',
+        format: t.format || t.codec || t.targetFormat || '',
+        codec: t.codec || t.format || '',
+        targetFormat: t.targetFormat || '',
         source: t.source || '',
         subsong: subsong || 0,
         playlistGuid: t.playlistGuid || '',
         index: typeof t.index === 'number' ? t.index : (typeof t.playlistIndex === 'number' ? t.playlistIndex : -1),
-      };
+      });
+    }
+
+    function archiveStemKey(t) {
+      if (!t) return '';
+      for (const p of trackPaths(t)) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (!/^https?:\/\//i.test(u)) continue;
+        const m = /archive\.org\/download\/([^/?#]+)\//i.exec(u);
+        if (!m) continue;
+        let id = m[1];
+        try { id = decodeURIComponent(id); } catch (e) {}
+        let file = u.split('/').pop().split('?')[0];
+        try { file = decodeURIComponent(file); } catch (e) {}
+        const stem = typeof iaQualityStem === 'function' ? iaQualityStem(file) : file.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+        if (stem) return String(id).toLowerCase() + '|' + stem;
+      }
+      if (t.identifier) {
+        const ti = foldText(t.title || '');
+        if (ti) return String(t.identifier).toLowerCase() + '|' + ti;
+      }
+      return '';
+    }
+
+    function foldText(s) {
+      return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function variantScore(t) {
+      let score = 0;
+      for (const p of trackPaths(t)) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (/\.flac(\?|$)/i.test(u) || /\.flac(\?|$)/i.test(p)) score += 120;
+        if (/\.wav(e)?(\?|$)/i.test(u)) score += 110;
+        if (/\.mp3(\?|$)/i.test(u)) score -= 15;
+        if (typeof isBufPath === 'function' && isBufPath(p)) score += 60;
+      }
+      const fmt = String(t.targetFormat || t.format || t.codec || '').toUpperCase();
+      if (fmt === 'FLAC' || fmt === 'WAV' || fmt === 'ALAC') score += 90;
+      if (fmt === 'MP3') score -= 8;
+      return score;
+    }
+
+    function preferVariant(a, b) {
+      return variantScore(a) >= variantScore(b) ? a : b;
+    }
+
+    function dedupeVariantTracks(tracks) {
+      const list = (tracks || []).slice();
+      const out = [];
+      const stemAt = new Map();
+      for (const t of list) {
+        const sk = archiveStemKey(t);
+        if (!sk) { out.push(t); continue; }
+        const prevIdx = stemAt.get(sk);
+        if (prevIdx == null) {
+          stemAt.set(sk, out.length);
+          out.push(t);
+          continue;
+        }
+        const merged = preferVariant(out[prevIdx], t);
+        out[prevIdx] = merged;
+      }
+      return out;
     }
 
     function toAqItem(t) {
@@ -189,7 +295,7 @@
 
     // ---- NB-74: adopt queues without restarting playback + follow the live track ----
     function adoptQueue(tracks, index, sourceMeta) {
-      const list = (tracks || []).map(normTrack).filter(Boolean);
+      const list = dedupeVariantTracks((tracks || []).map(normTrack).filter(Boolean));
       store.tracks = list;
       store.index = list.length ? clampIndex(index, list.length) : 0;
       const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
@@ -221,12 +327,50 @@
     function trackPaths(t) {
       return [t.path, t.url, t.local].filter(Boolean).map((x) => String(x).replace(/\|subsong:\d+$/, ''));
     }
+    function iaKeysForPaths(paths) {
+      const keys = new Set();
+      if (typeof iaKey !== 'function') return keys;
+      for (const p of paths.filter(Boolean)) {
+        try {
+          let u = String(p);
+          if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+          const k = iaKey(u);
+          if (k) keys.add(k);
+          if (typeof iaVariantsOf === 'function') {
+            const list = iaVariantsOf(u);
+            if (list) for (const v of list) {
+              if (v && v.url) { const vk = iaKey(v.url); if (vk) keys.add(vk); }
+            }
+          }
+        } catch (e) {}
+      }
+      return keys;
+    }
+
     function findInQueue(paths) {
       const keys = paths.filter(Boolean).map(pathKey);
       if (!keys.length) return -1;
       for (let i = 0; i < store.tracks.length; i++) {
         const tp = trackPaths(store.tracks[i]).map(pathKey);
         if (tp.some((x) => keys.includes(x))) return i;
+      }
+      const iaKeys = iaKeysForPaths(paths);
+      if (iaKeys.size) {
+        for (let i = 0; i < store.tracks.length; i++) {
+          const tk = iaKeysForPaths(trackPaths(store.tracks[i]));
+          for (const k of tk) if (iaKeys.has(k)) return i;
+        }
+      }
+      const stems = new Set();
+      for (const p of paths.filter(Boolean)) {
+        const sk = archiveStemKey({ path: p, url: p, local: p });
+        if (sk) stems.add(sk);
+      }
+      if (stems.size) {
+        for (let i = 0; i < store.tracks.length; i++) {
+          const sk = archiveStemKey(store.tracks[i]);
+          if (sk && stems.has(sk)) return i;
+        }
       }
       // cached buffer copies / proxy URLs: fall back to identical file names
       const bases = paths.filter(Boolean).map(baseName).filter((b) => b.length > 3);
@@ -249,8 +393,9 @@
         for (let j = 0; j < r.tracks.length; j++) {
           const t = r.tracks[j];
           const p = String(t.absolutePath || t.path || '');
+          const remote = /^https?:\/\//i.test(p);
           out.push({
-            path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
+            path: p, local: p, url: remote ? p : (t.url || ''), title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
             duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
             codec: t.codec || '', format: t.codec || t.format || '', bitrate: t.bitrate || 0,
             playlistGuid: guid, index: start + j,
@@ -275,11 +420,38 @@
       try {
         if (window.__amvNowPlaying && typeof window.__amvNowPlaying.prunePlaylist === 'function') await window.__amvNowPlaying.prunePlaylist(guid);
       } catch (e) {}
-      const tracks = await readPlaylistTracks(guid);
+      let tracks = await readPlaylistTracks(guid);
+      if (!tracks.length) return false;
+      tracks = dedupeVariantTracks(tracks.map(normTrack).filter(Boolean));
       if (!tracks.length) return false;
       let idx = typeof index === 'number' && index >= 0 ? index : 0;
+      const loc = await currentLocation();
+      if (loc && loc.playlistGuid === guid && typeof loc.index === 'number') {
+        const livePaths = await liveTrackPaths();
+        const hit = findInQueue(livePaths);
+        if (hit >= 0) idx = hit;
+        else if (loc.index >= 0 && loc.index < tracks.length) {
+          const raw = await readPlaylistTracks(guid);
+          const rawRow = raw[loc.index];
+          if (rawRow) {
+            const nh = findInQueue(trackPaths(normTrack(rawRow)));
+            if (nh >= 0) idx = nh;
+          }
+        }
+      }
       adoptQueue(tracks, idx, { title: name || (await playlistName(guid)), playlistGuid: guid });
       return true;
+    }
+
+    function dedupeVariantTracksInStore() {
+      const before = store.tracks.length;
+      const idxPath = store.tracks[store.index];
+      store.tracks = dedupeVariantTracks(store.tracks);
+      if (idxPath) {
+        const hit = findInQueue(trackPaths(idxPath));
+        if (hit >= 0) store.index = hit;
+      }
+      if (store.tracks.length !== before) emit('queue:changed', getQueue());
     }
 
     async function currentLocation() {
@@ -340,6 +512,7 @@
       adoptPlaylist,
       followLiveTrack,
       startupPopulate,
+      dedupeVariantTracks: dedupeVariantTracksInStore,
       _store: () => store,
     };
 

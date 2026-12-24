@@ -94,7 +94,16 @@
     }
 
     function rowUrl(t) {
-      return t.url || t.local || t.path || '';
+      if (t && window.__amvSongRow && typeof window.__amvSongRow.statusUrl === 'function') {
+        const u = window.__amvSongRow.statusUrl(t);
+        if (u) return u;
+      }
+      const primary = t.url || t.local || t.path || '';
+      if (typeof getOriginalUrl === 'function') {
+        const ou = getOriginalUrl(primary);
+        if (ou && /^https?:\/\//i.test(ou)) return ou;
+      }
+      return primary;
     }
 
     function syncStatusState(url) {

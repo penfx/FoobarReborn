@@ -17,13 +17,37 @@
     return String(t.local || t.absolutePath || t.path || t.url || t.name || '');
   }
 
+  function resolveOriginalUrl(p) {
+    let u = String(p || '');
+    if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+    return u;
+  }
+
+  function targetVariant(t) {
+    if (!t) return null;
+    const paths = [t.url, t.local, t.absolutePath, t.path, t.name].filter(Boolean);
+    for (const p of paths) {
+      const u = resolveOriginalUrl(p);
+      if (!/^https?:\/\//i.test(u)) continue;
+      if (typeof iaQualityPlan === 'function') {
+        try {
+          const plan = iaQualityPlan(u);
+          if (plan && plan.target) return plan.target;
+        } catch (e) {}
+      }
+      break;
+    }
+    return null;
+  }
+
   function formatOf(t) {
     if (!t) return '';
+    const target = targetVariant(t);
     const name = pathOf(t);
-    const fmt = t.format || t.codec || t.fmt || '';
-    if (typeof iaFmtLabel === 'function' && (name || fmt)) {
+    const fmt = t.targetFormat || t.format || t.codec || t.fmt || (target && target.format) || '';
+    if (typeof iaFmtLabel === 'function' && (name || fmt || (target && target.name))) {
       try {
-        const label = String(iaFmtLabel({ name: name || 'x', format: fmt }) || '').trim();
+        const label = String(iaFmtLabel({ name: (target && target.name) || name || 'x', format: fmt }) || '').trim();
         if (label) return label;
       } catch (e) {}
     }
@@ -113,7 +137,13 @@
 
   function statusUrl(t) {
     if (!t) return '';
-    return String(t.url || t.local || t.absolutePath || t.path || '');
+    const target = targetVariant(t);
+    if (target && target.url) return String(target.url);
+    const raw = String(t.url || t.local || t.absolutePath || t.path || '');
+    let u = resolveOriginalUrl(raw);
+    if (/^https?:\/\//i.test(u)) return u;
+    if (t.url && /^https?:\/\//i.test(t.url)) return String(t.url);
+    return raw;
   }
 
   function paintStatus(pill, t) {

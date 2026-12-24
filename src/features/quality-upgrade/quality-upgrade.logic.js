@@ -777,6 +777,11 @@ except Exception:
       refreshInfo();
       paintUpgBadge();
       if (typeof updateBufBadge === 'function') updateBufBadge();
+      try {
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.dedupeVariantTracks === 'function') {
+          window.__amvNowPlaying.dedupeVariantTracks();
+        }
+      } catch (e) {}
     }
   }
   setInterval(() => { upgCheckReady().catch(() => {}); }, 700);

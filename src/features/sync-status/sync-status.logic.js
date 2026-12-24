@@ -7,15 +7,64 @@
     return String(p || '');
   }
 
+  function syncStatusArchiveStemAlias(url) {
+    let u = String(url || '').trim();
+    if (!u || !/^https?:\/\//i.test(u)) return '';
+    if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+    const m = /archive\.org\/download\/([^/?#]+)\/([^?#]+)/i.exec(u);
+    if (!m) return '';
+    let id = m[1];
+    let file = m[2];
+    try { id = decodeURIComponent(id); } catch (e) {}
+    try { file = decodeURIComponent(file); } catch (e) {}
+    const stem = typeof iaQualityStem === 'function' ? iaQualityStem(file) : String(file || '').replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+    if (!stem) return '';
+    return 'iastem:' + String(id).toLowerCase() + '/' + stem;
+  }
+
+  function syncStatusLinkVariants(url) {
+    const aliases = new Set();
+    const u = url ? String(url) : '';
+    if (!u || typeof iaVariantsOf !== 'function') return aliases;
+    let list;
+    try { list = iaVariantsOf(u); } catch (e) { list = null; }
+    if (!list || !list.length) return aliases;
+    for (const v of list) {
+      if (!v || !v.url) continue;
+      const vu = String(v.url);
+      if (typeof iaKey === 'function') {
+        const k = iaKey(vu);
+        if (k) aliases.add('ia:' + k);
+      }
+      const sa = syncStatusArchiveStemAlias(vu);
+      if (sa) aliases.add(sa);
+    }
+    return aliases;
+  }
+
   function syncStatusAliasesFor(meta) {
     const aliases = new Set();
     const m = meta && typeof meta === 'object' ? meta : { url: meta };
     const url = m.url || m.remoteUrl || '';
     const path = m.path || m.localPath || m.absolutePath || '';
+    const extraUrls = [m.mp3Url, m.flacUrl, m.upgradeUrl, m.altUrl].filter(Boolean);
+    for (const eu of extraUrls) {
+      if (typeof iaKey === 'function') {
+        const ek = iaKey(eu);
+        if (ek) aliases.add('ia:' + ek);
+      }
+      const esa = syncStatusArchiveStemAlias(eu);
+      if (esa) aliases.add(esa);
+      for (const va of syncStatusLinkVariants(eu)) aliases.add(va);
+    }
     if (url && typeof iaKey === 'function') {
       const k = iaKey(url);
       if (k) aliases.add('ia:' + k);
     }
+    const stemUrl = url || (typeof getOriginalUrl === 'function' ? getOriginalUrl(path) : '');
+    const stemA = syncStatusArchiveStemAlias(stemUrl);
+    if (stemA) aliases.add(stemA);
+    for (const va of syncStatusLinkVariants(stemUrl)) aliases.add(va);
     if (path) {
       const ou = typeof getOriginalUrl === 'function' ? getOriginalUrl(path) : path;
       if (ou && typeof iaKey === 'function') {
@@ -33,7 +82,21 @@
     if (m.dcXh != null && m.dcH != null) aliases.add('dc:' + String(m.dcXh) + ':' + String(m.dcH));
     if (m.dcKey) aliases.add('dckey:' + String(m.dcKey));
     if (m.streamId) aliases.add('str:' + String(m.streamId));
+    if (m.trackKey) aliases.add('trk:' + String(m.trackKey));
     return [...aliases];
+  }
+
+  function syncStatusLinkAlias(fromMeta, toMeta) {
+    const toId = syncStatusCanonicalId(toMeta);
+    const fromAliases = syncStatusAliasesFor(fromMeta);
+    const prev = syncStatusRecords.get(toId) || syncStatusEmpty();
+    syncStatusRegisterAliases(toId, fromAliases, prev);
+    if (syncStatusRecords.has(toId)) {
+      const rec = syncStatusRecords.get(toId);
+      rec.aliases = syncStatusRegisterAliases(toId, fromAliases, rec);
+      syncStatusRecords.set(toId, rec);
+    }
+    return toId;
   }
 
   function syncStatusCanonicalId(meta) {
@@ -221,6 +284,7 @@
   window.__amvSyncStatus = {
     get: syncStatusGet,
     report: syncStatusReport,
+    linkAlias: syncStatusLinkAlias,
     mirrorBuffer: syncStatusMirrorFromBuffer,
     hydrate: syncStatusHydrate,
     channelAggregate: syncStatusChannelAggregate,

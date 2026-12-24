@@ -893,6 +893,76 @@ async function run() {
     await ctx5.close();
   }
 
+  // ---- NB-84: format badge + download progress sync across Library queue and Now Playing ----
+  {
+    const ctx84 = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await ctx84.addInitScript(mockQueueInit);
+    const p84 = await ctx84.newPage();
+    await p84.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p84.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvSyncStatus), null, { timeout: 30000 });
+    await sleep(2000);
+
+    const ALB = 'nb84-album';
+    const flac07 = `https://archive.org/download/${ALB}/07.flac`;
+    const mp307 = `https://archive.org/download/${ALB}/07.mp3`;
+    const mp301 = `https://archive.org/download/${ALB}/01.mp3`;
+    const flac01 = `https://archive.org/download/${ALB}/01.flac`;
+
+    await p84.evaluate(({ ALB, flac07, mp307, mp301, flac01 }) => {
+      window.__amvNb65.register({
+        id: ALB,
+        files: [
+          { name: '01.flac', format: 'Flac', size: 30000000 },
+          { name: '01.mp3', format: 'VBR MP3', size: 6000000 },
+          { name: '07.flac', format: 'Flac', size: 30000000 },
+          { name: '07.mp3', format: 'VBR MP3', size: 6000000 },
+        ],
+      });
+      window.__amvSyncStatus.report({ url: flac07 }, { state: 'downloading', channel: 'archive', loaded: 28000, total: 100000, pct: 28 });
+      window.__amvNowPlaying.adoptQueue([
+        { url: mp307, path: mp307, local: mp307, title: 'Track 07', artist: 'AA', album: 'Al', duration: 200, identifier: ALB, format: 'MP3', codec: 'MP3' },
+        { url: mp301, path: mp301, local: mp301, title: 'Track 01', artist: 'AA', album: 'Al', duration: 200, identifier: ALB, format: 'MP3', codec: 'MP3' },
+        { url: flac01, path: flac01, local: flac01, title: 'Track 01 FLAC', artist: 'AA', album: 'Al', duration: 200, identifier: ALB, format: 'FLAC', codec: 'FLAC' },
+      ], 0, { title: 'Play Next' });
+      window.__amvShell.openNowPlaying();
+    }, { ALB, flac07, mp307, mp301, flac01 });
+    await sleep(500);
+
+    const row07Pct = await p84.evaluate(() => {
+      const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+      const r = rows.find((x) => (x.querySelector('.npQTt') || {}).textContent === 'Track 07');
+      const lbl = r && r.querySelector('.iaFmtLbl');
+      return lbl ? String(lbl.textContent || '').trim() : '';
+    });
+    ok(row07Pct === '28%', 'NB-84: Play Next row shows 28% while FLAC downloads (' + row07Pct + ')');
+
+    const fmt01 = await p84.evaluate(() => {
+      const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+      const r = rows.find((x) => /^Track 01/.test((x.querySelector('.npQTt') || {}).textContent || ''));
+      const lbl = r && r.querySelector('.iaFmtLbl');
+      return lbl ? String(lbl.textContent || '').trim() : '';
+    });
+    ok(fmt01 === 'FLAC', 'NB-84: MP3 queue row shows FLAC target badge (' + fmt01 + ')');
+
+    const qlen = await p84.evaluate(() => window.__amvNowPlaying.getQueue().tracks.length);
+    ok(qlen === 2, 'NB-84: mp3+flac duplicate stem deduped in queue (' + qlen + ' rows)');
+
+    await p84.evaluate(installFlickerObservers);
+    const s0 = await p84.evaluate(() => window.__nb78Steady());
+    for (let tick = 0; tick < 8; tick++) {
+      await p84.evaluate(({ flac07, pct, loaded }) => {
+        window.__amvSyncStatus.report({ url: flac07 }, { state: 'downloading', channel: 'archive', loaded, total: 100000, pct });
+      }, { flac07, pct: 28 + tick, loaded: 28000 + tick * 100 });
+      await sleep(120);
+    }
+    const s1 = await p84.evaluate(() => window.__nb78Steady());
+    const dq = {};
+    for (const k of Object.keys(s1)) dq[k] = s1[k] - s0[k];
+    ok(dq.rowAdds === 0 && dq.rowRemoves === 0 && dq.thumbAdds === 0 && dq.thumbRemoves === 0, 'NB-84: zero queue DOM thrash on sync:status ticks (' + JSON.stringify(dq) + ')');
+
+    await ctx84.close();
+  }
+
   await context.close();
   await browser.close();
   srv.close();

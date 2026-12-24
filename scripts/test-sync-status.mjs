@@ -32,14 +32,18 @@ for (const s of [
   'libNav-dl-active',
   'libNavDlBar',
   'paintNavDownloads',
+  'function syncStatusLinkAlias',
+  'function syncStatusArchiveStemAlias',
   'sync:status',
   'sync:complete',
   'sync:error',
   'window.__amvSyncStatus',
+  'linkAlias:',
   'AMVBus.on(\'sync:status\'',
   'function plCurrentPlaybackAliases',
   'function plPlayingFollowKey',
   'function plRowMatchesActiveQueueUrl',
+  'dedupeVariantTracks',
 ]) {
   check(html.includes(s), 'static: ' + s);
 }
@@ -256,6 +260,39 @@ async function tryPlaywright() {
 
   const rec = await page.evaluate((u) => window.__amvSyncStatus.get({ url: u }), flac('01-a'));
   check(rec && rec.state === 'downloading' && rec.channel === 'archive', 'sync store retains archive downloading state');
+
+  const mp3Alias = `https://archive.org/download/${ID}/01-a.mp3`;
+  const viaMp3 = await page.evaluate((u) => window.__amvSyncStatus.get({ url: u }), mp3Alias);
+  check(viaMp3 && viaMp3.state === 'downloading' && viaMp3.pct >= 2, 'NB-84: flac download progress visible via mp3 URL alias');
+
+  await page.evaluate(
+    ({ albumId, flacUrl, mp3Url }) => {
+      window.__amvNb65.register({
+        id: albumId,
+        files: [
+          { name: '07.flac', format: 'Flac', size: 30000000 },
+          { name: '07.mp3', format: 'VBR MP3', size: 6000000 },
+        ],
+      });
+      window.__amvSyncStatus.report({ url: flacUrl }, { state: 'downloading', channel: 'archive', loaded: 28000, total: 100000, pct: 28 });
+      window.__amvNowPlaying.adoptQueue([
+        { url: mp3Url, path: mp3Url, local: mp3Url, title: 'Track 07', artist: 'A', album: 'Al', duration: 200, identifier: albumId, format: 'MP3', codec: 'MP3' },
+      ], 0, { title: 'Play Next' });
+      window.__amvShell.openNowPlaying();
+    },
+    { albumId: ID, flacUrl: flac('07'), mp3Url: `https://archive.org/download/${ID}/07.mp3` },
+  );
+  await new Promise((r) => setTimeout(r, 400));
+  const pillTxt = await page.evaluate(() => {
+    const lbl = document.querySelector('#npQueueList .npQRow .iaFmtLbl');
+    return lbl ? String(lbl.textContent || '').trim() : '';
+  });
+  check(pillTxt === '28%', 'NB-84: npQueueList row paints live download pct (' + pillTxt + ')');
+
+  // NB-84 leaves track 07 downloading; reset it so NB-83 sidebar aggregate assertions see only 01-a at 2%.
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'idle', channel: 'archive' });
+  }, flac('07'));
 
   await page.evaluate(() => {
     const agg = window.__amvSyncStatus.channelAggregate(['archive']);
