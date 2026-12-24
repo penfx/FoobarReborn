@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.30",
-  "sha256": "ba14fdb0b39aeef06770e4b852d0921a9aaf9b21457cfde3810e3b0ba4bf75d1",
+  "version": "2026.12.24.31",
+  "sha256": "73851f3c512cbc485aca2685ebcab865c12d2938918c60b5ee17e6e96d4afc61",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows: sửa dứt điểm lỗi dò Python 3 (dùng %profile% + file probe, bỏ -c và %TEMP%)"
+  "notes": "Windows: dùng C:\\Users\\Public\\amv-downcode-status làm thư mục làm việc chuẩn cho dò Python 3 và + Thêm file / thư mục"
 }
