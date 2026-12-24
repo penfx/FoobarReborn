@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.13",
-  "sha256": "15291e8a86e8f81a78f454102d4098b16dc059688b9886bfe063bba0f357adb6",
+  "version": "2026.12.24.14",
+  "sha256": "5455c24a7d37bbdf5d8c78b2fadcb337329244a2528ae4c635dcc846f0bc8ddd",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Bỏ thanh pill filter trong playlist, chỉ giữ ô tìm kiếm lọc trong playlist/album đang mở"
+  "notes": "Cache ảnh bìa album ra ổ đĩa (amv-art-cache): mở lại hiện tức thì, gộp request trùng, tự dọn LRU"
 }
