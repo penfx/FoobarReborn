@@ -55,6 +55,7 @@ async function launchBrowser() {
     }
   }
   const exePaths = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',
@@ -961,6 +962,232 @@ async function run() {
     ok(dq.rowAdds === 0 && dq.rowRemoves === 0 && dq.thumbAdds === 0 && dq.thumbRemoves === 0, 'NB-84: zero queue DOM thrash on sync:status ticks (' + JSON.stringify(dq) + ')');
 
     await ctx84.close();
+  }
+
+  // ---- NB-80: Library player bar sleep timer (Hẹn giờ tắt nhạc) ----
+  {
+    const ctxS = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctxS.addInitScript(mockQueueInit);
+    const ps = await ctxS.newPage();
+    const errsS = [], conErrS = [];
+    ps.on('pageerror', (e) => errsS.push(String(e.message || e)));
+    ps.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const t = msg.text();
+      if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErrS.push(t);
+    });
+    await ps.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await ps.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2300);
+
+    const hasTxt = (s) => typeof s === 'string' && /^\d{1,2}:\d{2}(:\d{2})?$/.test(s);
+    const snapSleep = () => ps.evaluate(() => {
+      const g = (id) => document.getElementById(id);
+      const txt = (id) => (g(id) ? String(g(id).textContent || '').trim() : '');
+      return {
+        barExists: !!g('libBarSleepBtn'),
+        barInBar: !!(g('libBarSleepBtn') && g('libBarSleepBtn').closest('#libPlayerBar')),
+        barVisible: !!(g('libBarSleepBtn') && g('libBarSleepBtn').offsetParent !== null && g('libBarSleepBtn').getBoundingClientRect().width > 0),
+        barOn: !!(g('libBarSleepBtn') && g('libBarSleepBtn').classList.contains('on')),
+        barTxt: txt('libBarSleepTxt'),
+        stageOn: !!(g('sleepBtn') && g('sleepBtn').classList.contains('on')),
+        stageTxt: txt('sleepTxt'),
+        libPopOpen: !!(g('libBarSleepPop') && g('libBarSleepPop').classList.contains('open')),
+        stagePopOpen: !!(g('sleepPop') && g('sleepPop').classList.contains('open')),
+        stored: (() => { try { return parseInt(localStorage.getItem('sleepTimerEndTs') || '0', 10) || 0; } catch (e) { return 0; } })(),
+      };
+    });
+    const clickId = (id) => ps.evaluate((x) => { const b = document.getElementById(x); if (b) b.click(); }, id);
+    const clickSel = (sel) => ps.evaluate((s) => { const b = document.querySelector(s); if (b) b.click(); }, sel);
+
+    const s0 = await snapSleep();
+    ok(s0.barExists && s0.barInBar && s0.barVisible, 'NB-80: sleep timer button visible in #libPlayerBar');
+
+    for (const vw of [900, 1280, 1440]) {
+      await ps.setViewportSize({ width: vw, height: 800 });
+      await sleep(220);
+      const geoV = await ps.evaluate(() => {
+        const r = (id) => { const el = document.getElementById(id); if (!el) return null; const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const bar = document.getElementById('libPlayerBar');
+        const kids = bar ? [...bar.children].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0) : [];
+        let overlap = false;
+        for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+          const a = kids[i], b = kids[j];
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlap = true;
+        }
+        const meta = document.querySelector('.libBarMeta');
+        return { lang: r('langSwitch'), ver: r('amvVersion'), btn: r('libBarSleepBtn'), bar: r('libPlayerBar'), vw: window.innerWidth, vh: window.innerHeight, overlap, metaW: meta ? meta.getBoundingClientRect().width : 0 };
+      });
+      ok(geoV.lang && geoV.lang.l >= -0.5 && geoV.lang.r <= geoV.vw + 0.5 && geoV.lang.t >= -0.5 && geoV.lang.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: VI/EN switch fully inside viewport', JSON.stringify(geoV.lang));
+      ok(geoV.ver && geoV.ver.l >= -0.5 && geoV.ver.r <= geoV.vw + 0.5 && geoV.ver.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: version badge inside viewport', JSON.stringify(geoV.ver));
+      ok(geoV.btn && geoV.btn.w > 0 && geoV.btn.r <= geoV.vw + 0.5 && geoV.btn.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: bar sleep button visible inside viewport', JSON.stringify(geoV.btn));
+      ok(!geoV.overlap && geoV.metaW >= 120, 'NB-80 ' + vw + 'px: bar controls do not overlap and track meta stays readable', JSON.stringify({ overlap: geoV.overlap, metaW: geoV.metaW }));
+    }
+    await ps.setViewportSize({ width: 1280, height: 800 });
+    await sleep(150);
+
+    await clickId('libBarSleepBtn');
+    await sleep(200);
+    const popGeo = await ps.evaluate(() => {
+      const pop = document.getElementById('libBarSleepPop');
+      const bar = document.getElementById('libPlayerBar');
+      if (!pop || !bar) return { missing: true };
+      const r = pop.getBoundingClientRect();
+      const br = bar.getBoundingClientRect();
+      const items = [...pop.querySelectorAll('.spChip, #libBarSleepCustom, #libBarSleepSet')];
+      const hits = items.map((el) => {
+        const b = el.getBoundingClientRect();
+        if (!(b.width > 0 && b.height > 0)) return false;
+        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return !!(top && pop.contains(top));
+      });
+      const cs = getComputedStyle(pop);
+      return {
+        open: pop.classList.contains('open'),
+        rect: { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height },
+        barTop: br.top, vw: window.innerWidth, vh: window.innerHeight,
+        hits, chipCount: pop.querySelectorAll('.spChip').length,
+        hasCustom: !!pop.querySelector('#libBarSleepCustom'),
+        hasSet: !!pop.querySelector('#libBarSleepSet'),
+        pos: cs.position, z: parseInt(cs.zIndex, 10) || 0,
+        shellZ: parseInt(getComputedStyle(document.getElementById('libShell')).zIndex, 10) || 0,
+      };
+    });
+    ok(popGeo.open && !popGeo.missing, 'NB-80: clicking bar sleep button opens popover');
+    ok(popGeo.rect && popGeo.rect.l >= -0.5 && popGeo.rect.t >= -0.5 && popGeo.rect.r <= popGeo.vw + 0.5 && popGeo.rect.b <= popGeo.vh + 0.5, 'NB-80: popover fully inside viewport', JSON.stringify(popGeo.rect));
+    ok(popGeo.rect && popGeo.rect.b <= popGeo.barTop + 1, 'NB-80: popover opens upward above #libPlayerBar', JSON.stringify({ popBottom: popGeo.rect && popGeo.rect.b, barTop: popGeo.barTop }));
+    ok(Array.isArray(popGeo.hits) && popGeo.hits.length === 8 && popGeo.hits.every(Boolean), 'NB-80: popover items hit-test unclipped (elementFromPoint)', JSON.stringify(popGeo.hits));
+    ok(popGeo.chipCount === 6 && popGeo.hasCustom && popGeo.hasSet, 'NB-80: popover has same 6 presets + custom input + Set');
+    ok(popGeo.pos === 'fixed' && popGeo.z > popGeo.shellZ, 'NB-80: popover z-index above #libShell', JSON.stringify({ pos: popGeo.pos, z: popGeo.z, shellZ: popGeo.shellZ }));
+
+    await clickSel('#libBarSleepPop .spChip[data-min="15"]');
+    await sleep(350);
+    const s1 = await snapSleep();
+    ok(s1.barOn && hasTxt(s1.barTxt), 'NB-80: selecting 15 min activates bar sleep timer countdown (' + s1.barTxt + ')');
+    ok(s1.stageOn && hasTxt(s1.stageTxt), 'NB-80: bar selection immediately updates stage sleep button (' + s1.stageTxt + ')');
+    ok(!s1.libPopOpen && s1.stored > Date.now(), 'NB-80: selecting preset persists timer and closes popover');
+
+    await sleep(1100);
+    const s1b = await snapSleep();
+    ok(s1b.barOn && hasTxt(s1b.barTxt) && hasTxt(s1b.stageTxt) && s1b.stored === s1.stored, 'NB-80: countdown keeps ticking on both surfaces (' + s1b.barTxt + ' / ' + s1b.stageTxt + ')');
+
+    await clickId('libBarSleepBtn');
+    await sleep(160);
+    const cancelVisible = await ps.evaluate(() => {
+      const c = document.getElementById('libBarSleepCancel');
+      if (!c) return false;
+      const b = c.getBoundingClientRect();
+      return getComputedStyle(c).display !== 'none' && b.width > 0 && b.height > 0;
+    });
+    ok(cancelVisible, 'NB-80: cancel action visible in bar menu while timer active');
+    await clickId('libBarSleepCancel');
+    await sleep(220);
+    const s2 = await snapSleep();
+    ok(!s2.barOn && s2.barTxt === '' && !s2.stageOn && s2.stageTxt === '' && s2.stored === 0, 'NB-80: cancelling from bar clears bar + stage timers', JSON.stringify(s2));
+
+    // custom input validation + setting from bar menu
+    await clickId('libBarSleepBtn');
+    await sleep(140);
+    await ps.evaluate(() => { const i = document.getElementById('libBarSleepCustom'); if (i) i.value = 'abc'; });
+    await clickId('libBarSleepSet');
+    await sleep(140);
+    const badCustom = await ps.evaluate(() => !!(document.getElementById('libBarSleepErr') && document.getElementById('libBarSleepErr').classList.contains('show')));
+    ok(badCustom, 'NB-80: invalid custom hours shows validation error');
+    await ps.evaluate(() => { const i = document.getElementById('libBarSleepCustom'); if (i) i.value = '1.5'; });
+    await clickId('libBarSleepSet');
+    await sleep(280);
+    const sCustom = await snapSleep();
+    ok(sCustom.barOn && hasTxt(sCustom.barTxt) && !sCustom.libPopOpen, 'NB-80: custom hours from bar menu sets timer (' + sCustom.barTxt + ')');
+    await clickId('libBarSleepBtn');
+    await sleep(120);
+    await clickId('libBarSleepCancel');
+    await sleep(200);
+
+    // i18n: English labels + data-i18n switching
+    await clickId('libBarSleepBtn');
+    await sleep(140);
+    await ps.evaluate(() => { if (window.__amvLang && window.__amvLang.set) window.__amvLang.set('en'); });
+    await sleep(140);
+    const enTxt = await ps.evaluate(() => ({
+      title: (document.querySelector('#libBarSleepPop .spTitle span') || {}).textContent || '',
+      first: (document.querySelector('#libBarSleepPop .spChip') || {}).textContent || '',
+      cancel: (document.getElementById('libBarSleepCancel') || {}).textContent || '',
+      btnTitle: (document.getElementById('libBarSleepBtn') || {}).title || '',
+    }));
+    ok(/Sleep timer/i.test(enTxt.title) && /15 min/i.test(enTxt.first) && /Cancel timer/i.test(enTxt.cancel) && /Sleep timer/i.test(enTxt.btnTitle), 'NB-80: bar sleep menu + button localized in English', JSON.stringify(enTxt));
+    await ps.evaluate(() => { if (window.__amvLang && window.__amvLang.set) window.__amvLang.set('vi'); });
+    await sleep(120);
+    await clickId('libBarSleepBtn');
+    await sleep(140);
+
+    // reverse direction: start/cancel from stage updates the bar
+    await ps.evaluate(() => window.__amvShell.openNowPlaying());
+    await sleep(700);
+    await clickId('sleepBtn');
+    await sleep(160);
+    await clickSel('#sleepPop .spChip[data-min="30"]');
+    await sleep(350);
+    const s3 = await snapSleep();
+    ok(s3.stageOn && hasTxt(s3.stageTxt) && s3.barOn && hasTxt(s3.barTxt), 'NB-80: starting from #stage updates bar sleep button + countdown (' + s3.barTxt + ')');
+    ok(!s3.stagePopOpen && !s3.libPopOpen, 'NB-80: starting from stage closes menus');
+    await clickId('sleepBtn');
+    await sleep(150);
+    await clickId('sleepCancel');
+    await sleep(220);
+    const s4 = await snapSleep();
+    ok(!s4.stageOn && s4.stageTxt === '' && !s4.barOn && s4.barTxt === '' && s4.stored === 0, 'NB-80: cancelling from #stage clears bar + stage timers', JSON.stringify(s4));
+
+    await ps.evaluate(() => window.__amvShell.closeNowPlaying());
+    await sleep(700);
+
+    // opening one sleep menu closes the other
+    await clickId('libBarSleepBtn');
+    await sleep(150);
+    await clickId('sleepBtn');
+    await sleep(200);
+    const sEx = await snapSleep();
+    ok(!sEx.libPopOpen && sEx.stagePopOpen, 'NB-80: opening stage sleep menu closes bar sleep menu');
+    await ps.keyboard.press('Escape');
+    await sleep(160);
+    const sEscStage = await snapSleep();
+    ok(!sEscStage.stagePopOpen && !sEscStage.libPopOpen, 'NB-80: Escape closes open sleep menu');
+    await clickId('sleepBtn');
+    await sleep(100);
+    await clickId('sleepBtn');
+    await sleep(100);
+
+    // outside click closes bar menu
+    await clickId('libBarSleepBtn');
+    await sleep(160);
+    const outOpen = (await snapSleep()).libPopOpen;
+    await ps.mouse.click(120, 120);
+    await sleep(180);
+    const outClosed = await snapSleep();
+    ok(outOpen && !outClosed.libPopOpen, 'NB-80: outside click closes bar sleep menu');
+
+    // Escape closes bar menu
+    await clickId('libBarSleepBtn');
+    await sleep(160);
+    const escOpen = (await snapSleep()).libPopOpen;
+    await ps.keyboard.press('Escape');
+    await sleep(180);
+    const escClosed = await snapSleep();
+    ok(escOpen && !escClosed.libPopOpen, 'NB-80: Escape closes bar sleep menu');
+
+    // persisted timer renders on bar at load (re-seed after the mock init clears localStorage)
+    await ctxS.addInitScript(() => {
+      try { localStorage.setItem('sleepTimerEndTs', String(Date.now() + 15 * 60000)); } catch (e) {}
+    });
+    await ps.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+    await ps.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(1900);
+    const s5 = await snapSleep();
+    ok(s5.barOn && hasTxt(s5.barTxt) && s5.stageOn && hasTxt(s5.stageTxt), 'NB-80: persisted sleep timer renders on bar + stage at load (' + s5.barTxt + ')');
+    await ps.evaluate(() => { try { localStorage.removeItem('sleepTimerEndTs'); } catch (e) {} });
+
+    ok(errsS.length === 0, 'NB-80: zero pageerrors (' + errsS.join(' | ') + ')');
+    ok(conErrS.length === 0, 'NB-80: zero console.errors (' + conErrS.join(' | ') + ')');
+    await ctxS.close();
   }
 
   await context.close();

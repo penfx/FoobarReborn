@@ -2,6 +2,8 @@
   const SLEEP_KEY = 'sleepTimerEndTs';
   const sleepBtn = $('sleepBtn'), sleepTxt = $('sleepTxt'), sleepPop = $('sleepPop');
   const sleepRemain = $('sleepRemain'), sleepCustom = $('sleepCustom'), sleepErr = $('sleepErr');
+  const libSleepBtn = $('libBarSleepBtn'), libSleepTxt = $('libBarSleepTxt'), libSleepPop = $('libBarSleepPop');
+  const libSleepRemain = $('libBarSleepRemain'), libSleepCustom = $('libBarSleepCustom'), libSleepErr = $('libBarSleepErr');
   let sleepEnd = 0, sleepTick = 0, sleepFiring = false;
   try { sleepEnd = parseInt(localStorage.getItem(SLEEP_KEY) || '0', 10) || 0; } catch (e) { sleepEnd = 0; }
   function fmtRemain(ms) {
@@ -10,22 +12,38 @@
     const p2 = (n) => String(n).padStart(2, '0');
     return h > 0 ? (h + ':' + p2(m) + ':' + p2(ss)) : (m + ':' + p2(ss));
   }
+  function closeSleepPops() {
+    if (sleepPop) sleepPop.classList.remove('open');
+    if (libSleepPop) libSleepPop.classList.remove('open');
+    if (libSleepBtn) libSleepBtn.setAttribute('aria-expanded', 'false');
+  }
   function renderSleep() {
     const active = sleepEnd > Date.now();
+    const txt = active ? fmtRemain(sleepEnd - Date.now()) : '';
+    const title = active ? T('sleep.titleRemain', { t: txt }) : T('sleep.title');
+    const remain = active ? T('sleep.remain', { t: txt }) : '';
     sleepBtn.classList.toggle('on', active);
     sleepPop.classList.toggle('active', active);
     infoEl.classList.toggle('hasSleep', true);
     infoEl.classList.toggle('sleepWide', active);
-    const txt = active ? fmtRemain(sleepEnd - Date.now()) : '';
     sleepTxt.textContent = txt;
-    sleepRemain.textContent = active ? T('sleep.remain', { t: txt }) : '';
-    sleepBtn.title = active ? T('sleep.titleRemain', { t: txt }) : T('sleep.title');
+    sleepRemain.textContent = remain;
+    sleepBtn.title = title;
+    if (libSleepBtn) {
+      libSleepBtn.classList.toggle('on', active);
+      libSleepBtn.title = title;
+      libSleepBtn.setAttribute('aria-label', title);
+    }
+    if (libSleepTxt) libSleepTxt.textContent = txt;
+    if (libSleepPop) libSleepPop.classList.toggle('active', active);
+    if (libSleepRemain) libSleepRemain.textContent = remain;
   }
   function setSleep(minutes) {
     if (!(minutes > 0) || !Number.isFinite(minutes)) return;
     sleepEnd = Date.now() + Math.round(minutes * 60000);
     try { localStorage.setItem(SLEEP_KEY, String(sleepEnd)); } catch (e) {}
     sleepErr.classList.remove('show');
+    if (libSleepErr) libSleepErr.classList.remove('show');
     renderSleep();
     if (sleepTick) clearInterval(sleepTick);
     sleepTick = setInterval(sleepStep, 500);
@@ -64,42 +82,76 @@
       showToast(T('sleep.firedToast'), { ms: 5000 });
     }
   }
-  function positionSleepPop() {
-    const br = sleepBtn.getBoundingClientRect();
-    const w = sleepPop.offsetWidth, h = sleepPop.offsetHeight;
-    sleepPop.style.top = Math.max(8, Math.round(br.top - h - 8)) + 'px';
-    sleepPop.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, br.left))) + 'px';
-    sleepPop.style.right = 'auto';
+  function positionSleepPop(btn, pop) {
+    const br = btn.getBoundingClientRect();
+    // The library bar menu must clear the whole player bar, not just its trigger button.
+    const bar = pop === libSleepPop ? $('libPlayerBar') : null;
+    const anchorTop = bar ? Math.min(br.top, bar.getBoundingClientRect().top) : br.top;
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    pop.style.top = Math.max(8, Math.round(anchorTop - h - 8)) + 'px';
+    pop.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, br.left))) + 'px';
+    pop.style.right = 'auto';
+  }
+  function openSleepPop(pop, btn) {
+    if (!pop || !btn) return;
+    const open = !pop.classList.contains('open');
+    closeSleepPops();
+    if (!open) return;
+    renderSleep();
+    pop.classList.add('open');
+    positionSleepPop(btn, pop);
+    if (btn === libSleepBtn) btn.setAttribute('aria-expanded', 'true');
   }
   sleepBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    const open = !sleepPop.classList.contains('open');
-    sleepPop.classList.toggle('open', open);
-    if (open) { renderSleep(); positionSleepPop(); }
+    openSleepPop(sleepPop, sleepBtn);
+  });
+  if (libSleepBtn) libSleepBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openSleepPop(libSleepPop, libSleepBtn);
   });
   sleepPop.addEventListener('click', (ev) => ev.stopPropagation());
-  document.addEventListener('click', () => sleepPop.classList.remove('open'));
-  sleepPop.querySelector('.spChips').addEventListener('click', (ev) => {
-    const b = ev.target.closest('.spChip');
-    if (!b) return;
-    setSleep(parseInt(b.dataset.min, 10));
-    sleepPop.classList.remove('open');
-  });
-  function submitCustomSleep() {
-    const raw = String(sleepCustom.value || '').trim().replace(',', '.');
-    const h = parseFloat(raw);
-    if (!/^\d*\.?\d+$/.test(raw) || !(h > 0) || h > 24) { sleepErr.classList.add('show'); return; }
-    setSleep(h * 60);
-    sleepCustom.value = '';
-    sleepPop.classList.remove('open');
+  if (libSleepPop) libSleepPop.addEventListener('click', (ev) => ev.stopPropagation());
+  document.addEventListener('click', () => closeSleepPops());
+  function wireSleepPopover(pop, customEl, errEl, setEl, cancelEl) {
+    if (!pop || !customEl || !errEl || !setEl || !cancelEl) return;
+    const closePop = () => {
+      pop.classList.remove('open');
+      if (pop === libSleepPop) libSleepBtn.setAttribute('aria-expanded', 'false');
+    };
+    pop.querySelector('.spChips').addEventListener('click', (ev) => {
+      const b = ev.target.closest('.spChip');
+      if (!b) return;
+      setSleep(parseInt(b.dataset.min, 10));
+      closePop();
+    });
+    function submitCustom() {
+      const raw = String(customEl.value || '').trim().replace(',', '.');
+      const h = parseFloat(raw);
+      if (!/^\d*\.?\d+$/.test(raw) || !(h > 0) || h > 24) { errEl.classList.add('show'); return; }
+      setSleep(h * 60);
+      customEl.value = '';
+      closePop();
+    }
+    setEl.addEventListener('click', submitCustom);
+    customEl.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') submitCustom();
+      if (ev.key === 'Escape') closePop();
+      ev.stopPropagation();
+    });
+    cancelEl.addEventListener('click', () => { clearSleep(); closePop(); showToast(T('sleep.clearToast'), { ms: 2000 }); });
   }
-  $('sleepSet').addEventListener('click', submitCustomSleep);
-  sleepCustom.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') submitCustomSleep();
-    if (ev.key === 'Escape') sleepPop.classList.remove('open');
-    ev.stopPropagation();
+  wireSleepPopover(sleepPop, sleepCustom, sleepErr, $('sleepSet'), $('sleepCancel'));
+  wireSleepPopover(libSleepPop, libSleepCustom, libSleepErr, $('libBarSleepSet'), $('libBarSleepCancel'));
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    const stageOpen = sleepPop && sleepPop.classList.contains('open');
+    const libOpen = libSleepPop && libSleepPop.classList.contains('open');
+    if (!stageOpen && !libOpen) return;
+    closeSleepPops();
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
   });
-  $('sleepCancel').addEventListener('click', () => { clearSleep(); sleepPop.classList.remove('open'); showToast(T('sleep.clearToast'), { ms: 2000 }); });
   // card actions are visible even when stopped so the timer can be set anytime
   cardActs.classList.add('show');
   infoEl.classList.add('hasSleep');
@@ -111,6 +163,6 @@
     sleepTick = setInterval(sleepStep, 500);
   }
   renderSleep();
+  document.addEventListener('amv-lang-change', renderSleep);
 
   // (Title/action cluster is a flex header row now; the title's min-width:0 + ellipsis keeps it clear of the buttons.)
-

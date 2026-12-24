@@ -236,6 +236,7 @@
       </div>
       <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
       <div class="libBarTransport" id="libBarTransport"></div>
+      <button type="button" id="libBarSleepBtn" class="libBarIconBtn libBarSleepBtn" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title" aria-label="Hẹn giờ tắt nhạc" data-i18n-aria-label="sleep.title" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span id="libBarSleepTxt" class="libBarSleepTxt"></span></button>
       <button type="button" id="libBarQueue" class="libBarIconBtn" title="Queue" data-i18n-title="shell.queueToggle">&#9776;</button>
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
@@ -455,4 +456,22 @@
   </div>
   <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
   <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
+</div>
+<div id="libBarSleepPop" class="glass" role="dialog" aria-label="Hẹn giờ tắt nhạc" data-i18n-aria-label="sleep.title">
+  <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
+  <div id="libBarSleepRemain"></div>
+  <div class="spChips">
+    <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
+    <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
+    <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
+    <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
+    <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
+    <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
+  </div>
+  <div class="spCustom">
+    <input id="libBarSleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button id="libBarSleepSet" type="button" data-i18n="sleep.set">Đặt</button>
+  </div>
+  <div id="libBarSleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
+  <button id="libBarSleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
 </div>
