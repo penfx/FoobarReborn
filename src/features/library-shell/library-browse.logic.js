@@ -84,6 +84,7 @@
     let title = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.title || '') : (t.title || '');
     if (!title) title = typeof fileTitle === 'function' ? fileTitle(t.absolutePath || path) : String(path).split(/[\\/]/).pop() || '';
     let artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.artist || t.albumArtist || '') : (t.artist || t.albumArtist || '');
+    const albumArtist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.albumArtist || '') : (t.albumArtist || '');
     let album = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.album || '') : (t.album || '');
     const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
     if (shown) {
@@ -101,6 +102,7 @@
       subsong: t.subsong || 0,
       title,
       artist,
+      albumArtist,
       album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
       codec: t.codec || '',
@@ -133,8 +135,49 @@
     return libBrowseUnknownArtist();
   }
 
-  function libBrowseAlbumKey(artistLabel, albumLabel) {
-    return libBrowseFold(artistLabel) + '\x1f' + libBrowseFold(albumLabel);
+  function libBrowsePrimaryArtist(artistLabel) {
+    let s = String(artistLabel || '').trim();
+    if (!s) return '';
+    s = s.replace(/\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b[^)\]]*[)\]]/gi, ' ');
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|with)\s+.*$/i, '');
+    s = s.split(/\s*(?:,|;|\/)\s*/)[0] || s;
+    s = s.replace(/\s+[xX×]\s+.*$/, '');
+    return s.replace(/\s+/g, ' ').trim() || String(artistLabel || '').trim();
+  }
+
+  function libBrowseAlbumKey(albumLabel, albumArtist) {
+    const base = 'alb\x1f' + libBrowseFold(albumLabel);
+    const aa = libBrowseFold(albumArtist || '').trim();
+    return aa ? base + '\x1f' + aa : base;
+  }
+
+  function libBrowseAlbumDisplayArtist(rows) {
+    const aaMap = new Map();
+    for (const row of rows) {
+      const aa = String((row && row.albumArtist) || '').trim();
+      if (!aa) continue;
+      const k = libBrowseFold(aa);
+      const cur = aaMap.get(k);
+      if (cur) cur.count++;
+      else aaMap.set(k, { label: aa, count: 1 });
+    }
+    if (aaMap.size) {
+      const best = Array.from(aaMap.values()).sort((a, b) => b.count - a.count || libBrowseFold(a.label).localeCompare(libBrowseFold(b.label)))[0];
+      if (best) return best.label;
+    }
+    const arMap = new Map();
+    for (const row of rows) {
+      const raw = libBrowseArtistLabel(row);
+      const primary = libBrowsePrimaryArtist(raw) || raw;
+      const k = libBrowseFold(primary);
+      const cur = arMap.get(k);
+      if (cur) cur.count++;
+      else arMap.set(k, { label: primary, count: 1 });
+    }
+    if (arMap.size >= 3) return libBrowseT('browse.variousArtists');
+    if (!arMap.size) return libBrowseUnknownArtist();
+    const best = Array.from(arMap.values()).sort((a, b) => b.count - a.count || libBrowseFold(a.label).localeCompare(libBrowseFold(b.label)))[0];
+    return best ? best.label : libBrowseUnknownArtist();
   }
 
   function libBrowseArtistKey(artistLabel) {
@@ -155,33 +198,48 @@
   }
 
   function libBrowseGroupAlbums(trackRows) {
-    const map = new Map();
+    const baseGroups = new Map();
     for (const row of trackRows) {
-      const artist = libBrowseArtistLabel(row);
       const album = libBrowseAlbumLabel(row);
-      const key = libBrowseAlbumKey(artist, album);
-      let ent = map.get(key);
-      if (!ent) {
-        ent = {
-          key,
-          album,
-          artist,
-          tracks: [],
-          trackCount: 0,
-          totalDuration: 0,
-          coverUrl: '',
-          format: '',
-        };
-        map.set(key, ent);
+      const base = libBrowseFold(album);
+      let g = baseGroups.get(base);
+      if (!g) { g = []; baseGroups.set(base, g); }
+      g.push({ row, album, aa: String(row.albumArtist || '').trim() });
+    }
+    const map = new Map();
+    for (const g of baseGroups.values()) {
+      const aaSet = new Set();
+      for (const x of g) if (x.aa) aaSet.add(libBrowseFold(x.aa));
+      const splitByAa = aaSet.size > 1;
+      for (const x of g) {
+        const album = x.album;
+        const key = splitByAa ? libBrowseAlbumKey(album, x.aa) : libBrowseAlbumKey(album, '');
+        let ent = map.get(key);
+        if (!ent) {
+          ent = {
+            key,
+            album,
+            artist: '',
+            tracks: [],
+            trackCount: 0,
+            totalDuration: 0,
+            coverUrl: '',
+            format: '',
+          };
+          map.set(key, ent);
+        }
+        ent.tracks.push(x.row);
+        ent.trackCount++;
+        ent.totalDuration += x.row.duration || 0;
+        if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(x.row);
+        if (!ent.format) ent.format = libBrowseFormatBadge(x.row);
       }
-      ent.tracks.push(row);
-      ent.trackCount++;
-      ent.totalDuration += row.duration || 0;
-      if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(row);
-      if (!ent.format) ent.format = libBrowseFormatBadge(row);
     }
     const albums = Array.from(map.values());
-    for (const a of albums) libBrowseSortTracks(a.tracks);
+    for (const a of albums) {
+      a.artist = libBrowseAlbumDisplayArtist(a.tracks);
+      libBrowseSortTracks(a.tracks);
+    }
     albums.sort((x, y) => {
       const c = libBrowseFold(x.album).localeCompare(libBrowseFold(y.album), undefined, { sensitivity: 'base' });
       if (c) return c;
@@ -323,4 +381,6 @@
     filterArtists: libBrowseFilterArtists,
     coverUrl: libBrowseCoverUrl,
     formatBadge: libBrowseFormatBadge,
+    primaryArtist: libBrowsePrimaryArtist,
+    albumDisplayArtist: libBrowseAlbumDisplayArtist,
   };

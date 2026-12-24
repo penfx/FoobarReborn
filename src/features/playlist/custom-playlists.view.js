@@ -5,6 +5,12 @@
   const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode', 'Now Playing'];
   let plMenuCreating = false, plMenuRenamingGuid = '';
 
+  function closeLibraryBrowse() {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
+  }
+
   function plNameNorm(s) { return foldText(String(s == null ? '' : s).trim()); }
   function isReservedPlaylistName(name) {
     const n = plNameNorm(name);
@@ -723,6 +729,7 @@
   }
 
   async function selectAllMode() {
+    closeLibraryBrowse();
     pl.allMode = true;
     pl.source = 'all';
     resetPlMenuFormState();
@@ -739,6 +746,7 @@
 
   async function selectPlaylist(x) {
     if (!x || !x.guid) return;
+    closeLibraryBrowse();
     pl.source = 'all';
     pl.allMode = false;
     resetPlMenuFormState();
@@ -830,6 +838,7 @@
       ae.title = T('plmenu.allTitle');
       ae.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         if (pl.allMode && !favMode) {
@@ -851,6 +860,7 @@
       fe.title = T('plmenu.favTitle');
       fe.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         setFavMode(true);
@@ -922,6 +932,7 @@
       if (acts.childNodes.length) it.appendChild(acts);
       it.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         if (active) {

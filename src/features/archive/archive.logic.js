@@ -782,6 +782,9 @@ if __name__ == '__main__':
   }
 
   function setSideTab(tab, persist) {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
     const raw = String(tab || 'lib');
     const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
     ia.tab = t;

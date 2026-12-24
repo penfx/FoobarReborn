@@ -80,9 +80,16 @@
       searchInput.addEventListener('input', syncGlobalSearchFromSide);
     }
 
+    function closeBrowseView() {
+      try {
+        if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+      } catch (e) {}
+    }
+
     let libNavActive = '';
     function setLibNavActive(nav) {
       libNavActive = nav || '';
+      if (nav !== 'lib-albums' && nav !== 'lib-artists') closeBrowseView();
       if (!libNav) return;
       for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', !!nav && b.dataset.libNav === nav);
     }
@@ -133,6 +140,7 @@
     }
 
     function clickTab(tab) {
+      closeBrowseView();
       const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
       if (b) b.click();
     }
@@ -726,6 +734,7 @@
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
+          closeBrowseView();
           clickTab('lib');
           if (guid) await selectPlaylistByGuid(guid);
           else item.click();

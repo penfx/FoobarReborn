@@ -44,9 +44,27 @@
       return m + ':' + String(r).padStart(2, '0');
     }
 
-    function coverStyle(url) {
-      const u = (url || '').trim() || COVER_FALLBACK;
-      return 'background-image:url("' + String(u).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '")';
+    function coverImg(url, fallback) {
+      const u = String(url || '').trim();
+      const fb = fallback || COVER_FALLBACK;
+      return '<img class="libBrowseArtImg" alt="" draggable="false" decoding="async" src="' + esc(fb) + '"'
+        + (u ? ' data-cover-src="' + esc(u) + '"' : '') + '>';
+    }
+
+    function hydrateCoverArt(root) {
+      if (!root) return;
+      const imgs = root.querySelectorAll('img[data-cover-src]');
+      for (const img of imgs) {
+        const url = img.getAttribute('data-cover-src') || '';
+        img.removeAttribute('data-cover-src');
+        if (!url) continue;
+        img.addEventListener('error', () => {
+          if (img.src !== COVER_FALLBACK) img.src = COVER_FALLBACK;
+        }, { once: true });
+        const cache = window.__amvArtCache;
+        if (cache && typeof cache.applyToImg === 'function') cache.applyToImg(img, url);
+        else img.src = url;
+      }
     }
 
     function isVisible() {
@@ -126,7 +144,7 @@
       } else if (mode === 'albums') {
         for (const a of items) {
           html += '<button type="button" class="libBrowseCard libBrowseCardAlbum" data-album-key="' + esc(a.key) + '">'
-            + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+            + '<span class="libBrowseCover">' + coverImg(a.coverUrl) + '</span>'
             + '<span class="libBrowseFmt">' + esc(a.format || '') + '</span>'
             + '<span class="libBrowseCardTitle">' + esc(a.album) + '</span>'
             + '<span class="libBrowseCardSub">' + esc(a.artist) + '</span>'
@@ -136,7 +154,7 @@
       } else {
         for (const ar of items) {
           html += '<button type="button" class="libBrowseCard libBrowseCardArtist" data-artist-key="' + esc(ar.key) + '">'
-            + '<span class="libBrowseAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+            + '<span class="libBrowseAvatar">' + coverImg(ar.coverUrl, AVATAR_FALLBACK) + '</span>'
             + '<span class="libBrowseCardTitle">' + esc(ar.artist) + '</span>'
             + '<span class="libBrowseCardMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</span>'
             + '</button>';
@@ -144,6 +162,7 @@
       }
       host.innerHTML = html;
       host.classList.toggle('is-empty', !items.length);
+      hydrateCoverArt(host);
     }
 
     function renderDetail() {
@@ -178,7 +197,7 @@
         const a = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="albums">' + esc(T('browse.backAlbums')) + '</a></p>'
           + '<header class="libBrowseDetailHead">'
-          + '<span class="libBrowseDetailArt" style="' + coverStyle(a.coverUrl) + '"></span>'
+          + '<span class="libBrowseDetailArt">' + coverImg(a.coverUrl) + '</span>'
           + '<div class="libBrowseDetailInfo"><h2>' + esc(a.album) + '</h2><p class="libBrowseDetailSub">' + esc(a.artist) + '</p>'
           + '<p class="libBrowseDetailMeta">' + esc(T('browse.trackCount', { n: a.trackCount })) + ' · ' + esc(fmtDur(a.totalDuration)) + '</p>'
           + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-album="' + esc(a.key) + '">' + esc(T('browse.playAlbum')) + '</button>'
@@ -195,7 +214,7 @@
         const ar = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="artists">' + esc(T('browse.backArtists')) + '</a></p>'
           + '<header class="libBrowseDetailHead libBrowseDetailHeadArtist">'
-          + '<span class="libBrowseDetailArt libBrowseDetailAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+          + '<span class="libBrowseDetailArt libBrowseDetailAvatar">' + coverImg(ar.coverUrl, AVATAR_FALLBACK) + '</span>'
           + '<div class="libBrowseDetailInfo"><h2>' + esc(ar.artist) + '</h2>'
           + '<p class="libBrowseDetailMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</p>'
           + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-artist="' + esc(ar.key) + '">' + esc(T('browse.playAll')) + '</button>'
@@ -204,7 +223,7 @@
           head += '<h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionAlbums')) + '</h3><div class="libBrowseMiniGrid">';
           for (const a of ar.albums) {
             head += '<button type="button" class="libBrowseMiniCard" data-album-key="' + esc(a.key) + '">'
-              + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+              + '<span class="libBrowseCover">' + coverImg(a.coverUrl) + '</span>'
               + '<span class="libBrowseMiniTitle">' + esc(a.album) + '</span></button>';
           }
           head += '</div><h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionTracks')) + '</h3>';
@@ -221,6 +240,7 @@
         }
       }
       panel.innerHTML = head + '<div class="libBrowseTrackList">' + rows + '</div>';
+      hydrateCoverArt(panel);
     }
 
     function updateMeta() {
@@ -460,6 +480,6 @@
         const nav = b.dataset.libNav;
         if (nav === 'lib-albums' || nav === 'lib-artists') return;
         closeBrowse();
-      });
+      }, true);
     });
   })();

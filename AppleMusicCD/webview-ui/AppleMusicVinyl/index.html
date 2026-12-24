@@ -2603,6 +2603,9 @@
   #app.amv-browse-mode #libBrowse {
     display: flex;
   }
+  #libBrowse[hidden] {
+    display: none !important;
+  }
   #app.amv-browse-mode #side.libSidePane {
     display: none !important;
   }
@@ -2640,6 +2643,11 @@
     align-items: center;
     justify-content: center;
   }
+  .libBrowseGrid[hidden],
+  .libBrowseDetail[hidden],
+  .libBrowseToolbar[hidden] {
+    display: none !important;
+  }
   .libBrowseEmpty {
     color: rgba(255, 255, 255, .55);
     font-size: 14px;
@@ -2670,11 +2678,19 @@
     width: 100%;
     aspect-ratio: 1;
     border-radius: 12px;
+    overflow: hidden;
     background: rgba(255, 255, 255, .08) center/cover no-repeat;
     border: 1px solid rgba(255, 255, 255, .12);
     transition: transform .2s ease, box-shadow .2s ease;
   }
   .libBrowseAvatar { border-radius: 50%; }
+  .libBrowseArtImg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
   .libBrowseFmt {
     position: absolute;
     top: 8px;
@@ -2713,8 +2729,15 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 2px 0 8px;
+    padding: 12px 14px 16px;
+    border-radius: 16px;
+    background: linear-gradient(155deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .035) 55%, rgba(255, 255, 255, .06));
+    border: 1px solid rgba(255, 255, 255, .14);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .12);
   }
+  .libBrowseDetail > p:first-child { margin: 0 0 8px; }
   .libBrowseBack {
     font-size: 13px;
     font-weight: 600;
@@ -2727,14 +2750,23 @@
     gap: 16px;
     align-items: flex-start;
     margin: 8px 0 18px;
+    padding: 16px;
+    border-radius: 18px;
+    background: linear-gradient(155deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .06) 55%, rgba(255, 255, 255, .10));
+    border: 1px solid rgba(255, 255, 255, .16);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .18);
   }
   .libBrowseDetailArt {
     width: 140px;
     height: 140px;
     flex: none;
     border-radius: 14px;
+    overflow: hidden;
     background: rgba(255, 255, 255, .08) center/cover no-repeat;
     border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, .50), 0 4px 14px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .18);
   }
   .libBrowseDetailAvatar { border-radius: 50%; }
   .libBrowseDetailInfo h2 {
@@ -3457,6 +3489,7 @@
       'shell.smartListHint': 'Dùng bộ lọc và tìm kiếm trong danh sách bên dưới.',
       'browse.unknownAlbum': 'Không rõ album',
       'browse.unknownArtist': 'Không rõ nghệ sĩ',
+      'browse.variousArtists': 'Nhiều nghệ sĩ',
       'browse.searchPlaceholder': 'Tìm album, nghệ sĩ, bài hát…',
       'browse.searchAria': 'Tìm trong thư viện',
       'browse.empty': 'Không có kết quả',
@@ -3929,6 +3962,7 @@
       'shell.smartListHint': 'Use search and filters in the track list below.',
       'browse.unknownAlbum': 'Unknown Album',
       'browse.unknownArtist': 'Unknown Artist',
+      'browse.variousArtists': 'Various Artists',
       'browse.searchPlaceholder': 'Search albums, artists, tracks…',
       'browse.searchAria': 'Search library',
       'browse.empty': 'No results',
@@ -6246,6 +6280,12 @@
   const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode', 'Now Playing'];
   let plMenuCreating = false, plMenuRenamingGuid = '';
 
+  function closeLibraryBrowse() {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
+  }
+
   function plNameNorm(s) { return foldText(String(s == null ? '' : s).trim()); }
   function isReservedPlaylistName(name) {
     const n = plNameNorm(name);
@@ -6964,6 +7004,7 @@
   }
 
   async function selectAllMode() {
+    closeLibraryBrowse();
     pl.allMode = true;
     pl.source = 'all';
     resetPlMenuFormState();
@@ -6980,6 +7021,7 @@
 
   async function selectPlaylist(x) {
     if (!x || !x.guid) return;
+    closeLibraryBrowse();
     pl.source = 'all';
     pl.allMode = false;
     resetPlMenuFormState();
@@ -7071,6 +7113,7 @@
       ae.title = T('plmenu.allTitle');
       ae.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         if (pl.allMode && !favMode) {
@@ -7092,6 +7135,7 @@
       fe.title = T('plmenu.favTitle');
       fe.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         setFavMode(true);
@@ -7163,6 +7207,7 @@
       if (acts.childNodes.length) it.appendChild(acts);
       it.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        closeLibraryBrowse();
         resetPlMenuFormState();
         plPicker.classList.remove('open');
         if (active) {
@@ -9552,6 +9597,9 @@ if __name__ == '__main__':
   }
 
   function setSideTab(tab, persist) {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
     const raw = String(tab || 'lib');
     const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
     ia.tab = t;
@@ -17304,6 +17352,9 @@ if __name__ == '__main__':
   const favPlayAll = $('favPlayAll'), favFootL = $('favFootL'), favFootR = $('favFootR'), favToolsL = $('favToolsL');
   const favClearBtn = $('favClearAll');
   function setFavMode(on, persist) {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
     favMode = !!on;
     if (favMode) {
       pl.allMode = false;
@@ -24874,6 +24925,7 @@ except Exception:
     let title = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.title || '') : (t.title || '');
     if (!title) title = typeof fileTitle === 'function' ? fileTitle(t.absolutePath || path) : String(path).split(/[\\/]/).pop() || '';
     let artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.artist || t.albumArtist || '') : (t.artist || t.albumArtist || '');
+    const albumArtist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.albumArtist || '') : (t.albumArtist || '');
     let album = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.album || '') : (t.album || '');
     const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
     if (shown) {
@@ -24891,6 +24943,7 @@ except Exception:
       subsong: t.subsong || 0,
       title,
       artist,
+      albumArtist,
       album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
       codec: t.codec || '',
@@ -24923,8 +24976,49 @@ except Exception:
     return libBrowseUnknownArtist();
   }
 
-  function libBrowseAlbumKey(artistLabel, albumLabel) {
-    return libBrowseFold(artistLabel) + '\x1f' + libBrowseFold(albumLabel);
+  function libBrowsePrimaryArtist(artistLabel) {
+    let s = String(artistLabel || '').trim();
+    if (!s) return '';
+    s = s.replace(/\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b[^)\]]*[)\]]/gi, ' ');
+    s = s.replace(/\s+(?:feat\.?|ft\.?|featuring|with)\s+.*$/i, '');
+    s = s.split(/\s*(?:,|;|\/)\s*/)[0] || s;
+    s = s.replace(/\s+[xX×]\s+.*$/, '');
+    return s.replace(/\s+/g, ' ').trim() || String(artistLabel || '').trim();
+  }
+
+  function libBrowseAlbumKey(albumLabel, albumArtist) {
+    const base = 'alb\x1f' + libBrowseFold(albumLabel);
+    const aa = libBrowseFold(albumArtist || '').trim();
+    return aa ? base + '\x1f' + aa : base;
+  }
+
+  function libBrowseAlbumDisplayArtist(rows) {
+    const aaMap = new Map();
+    for (const row of rows) {
+      const aa = String((row && row.albumArtist) || '').trim();
+      if (!aa) continue;
+      const k = libBrowseFold(aa);
+      const cur = aaMap.get(k);
+      if (cur) cur.count++;
+      else aaMap.set(k, { label: aa, count: 1 });
+    }
+    if (aaMap.size) {
+      const best = Array.from(aaMap.values()).sort((a, b) => b.count - a.count || libBrowseFold(a.label).localeCompare(libBrowseFold(b.label)))[0];
+      if (best) return best.label;
+    }
+    const arMap = new Map();
+    for (const row of rows) {
+      const raw = libBrowseArtistLabel(row);
+      const primary = libBrowsePrimaryArtist(raw) || raw;
+      const k = libBrowseFold(primary);
+      const cur = arMap.get(k);
+      if (cur) cur.count++;
+      else arMap.set(k, { label: primary, count: 1 });
+    }
+    if (arMap.size >= 3) return libBrowseT('browse.variousArtists');
+    if (!arMap.size) return libBrowseUnknownArtist();
+    const best = Array.from(arMap.values()).sort((a, b) => b.count - a.count || libBrowseFold(a.label).localeCompare(libBrowseFold(b.label)))[0];
+    return best ? best.label : libBrowseUnknownArtist();
   }
 
   function libBrowseArtistKey(artistLabel) {
@@ -24945,33 +25039,48 @@ except Exception:
   }
 
   function libBrowseGroupAlbums(trackRows) {
-    const map = new Map();
+    const baseGroups = new Map();
     for (const row of trackRows) {
-      const artist = libBrowseArtistLabel(row);
       const album = libBrowseAlbumLabel(row);
-      const key = libBrowseAlbumKey(artist, album);
-      let ent = map.get(key);
-      if (!ent) {
-        ent = {
-          key,
-          album,
-          artist,
-          tracks: [],
-          trackCount: 0,
-          totalDuration: 0,
-          coverUrl: '',
-          format: '',
-        };
-        map.set(key, ent);
+      const base = libBrowseFold(album);
+      let g = baseGroups.get(base);
+      if (!g) { g = []; baseGroups.set(base, g); }
+      g.push({ row, album, aa: String(row.albumArtist || '').trim() });
+    }
+    const map = new Map();
+    for (const g of baseGroups.values()) {
+      const aaSet = new Set();
+      for (const x of g) if (x.aa) aaSet.add(libBrowseFold(x.aa));
+      const splitByAa = aaSet.size > 1;
+      for (const x of g) {
+        const album = x.album;
+        const key = splitByAa ? libBrowseAlbumKey(album, x.aa) : libBrowseAlbumKey(album, '');
+        let ent = map.get(key);
+        if (!ent) {
+          ent = {
+            key,
+            album,
+            artist: '',
+            tracks: [],
+            trackCount: 0,
+            totalDuration: 0,
+            coverUrl: '',
+            format: '',
+          };
+          map.set(key, ent);
+        }
+        ent.tracks.push(x.row);
+        ent.trackCount++;
+        ent.totalDuration += x.row.duration || 0;
+        if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(x.row);
+        if (!ent.format) ent.format = libBrowseFormatBadge(x.row);
       }
-      ent.tracks.push(row);
-      ent.trackCount++;
-      ent.totalDuration += row.duration || 0;
-      if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(row);
-      if (!ent.format) ent.format = libBrowseFormatBadge(row);
     }
     const albums = Array.from(map.values());
-    for (const a of albums) libBrowseSortTracks(a.tracks);
+    for (const a of albums) {
+      a.artist = libBrowseAlbumDisplayArtist(a.tracks);
+      libBrowseSortTracks(a.tracks);
+    }
     albums.sort((x, y) => {
       const c = libBrowseFold(x.album).localeCompare(libBrowseFold(y.album), undefined, { sensitivity: 'base' });
       if (c) return c;
@@ -25113,6 +25222,8 @@ except Exception:
     filterArtists: libBrowseFilterArtists,
     coverUrl: libBrowseCoverUrl,
     formatBadge: libBrowseFormatBadge,
+    primaryArtist: libBrowsePrimaryArtist,
+    albumDisplayArtist: libBrowseAlbumDisplayArtist,
   };
   // ======================= Library browse UI (Albums / Artists) =======================
   (function () {
@@ -25160,9 +25271,27 @@ except Exception:
       return m + ':' + String(r).padStart(2, '0');
     }
 
-    function coverStyle(url) {
-      const u = (url || '').trim() || COVER_FALLBACK;
-      return 'background-image:url("' + String(u).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '")';
+    function coverImg(url, fallback) {
+      const u = String(url || '').trim();
+      const fb = fallback || COVER_FALLBACK;
+      return '<img class="libBrowseArtImg" alt="" draggable="false" decoding="async" src="' + esc(fb) + '"'
+        + (u ? ' data-cover-src="' + esc(u) + '"' : '') + '>';
+    }
+
+    function hydrateCoverArt(root) {
+      if (!root) return;
+      const imgs = root.querySelectorAll('img[data-cover-src]');
+      for (const img of imgs) {
+        const url = img.getAttribute('data-cover-src') || '';
+        img.removeAttribute('data-cover-src');
+        if (!url) continue;
+        img.addEventListener('error', () => {
+          if (img.src !== COVER_FALLBACK) img.src = COVER_FALLBACK;
+        }, { once: true });
+        const cache = window.__amvArtCache;
+        if (cache && typeof cache.applyToImg === 'function') cache.applyToImg(img, url);
+        else img.src = url;
+      }
     }
 
     function isVisible() {
@@ -25242,7 +25371,7 @@ except Exception:
       } else if (mode === 'albums') {
         for (const a of items) {
           html += '<button type="button" class="libBrowseCard libBrowseCardAlbum" data-album-key="' + esc(a.key) + '">'
-            + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+            + '<span class="libBrowseCover">' + coverImg(a.coverUrl) + '</span>'
             + '<span class="libBrowseFmt">' + esc(a.format || '') + '</span>'
             + '<span class="libBrowseCardTitle">' + esc(a.album) + '</span>'
             + '<span class="libBrowseCardSub">' + esc(a.artist) + '</span>'
@@ -25252,7 +25381,7 @@ except Exception:
       } else {
         for (const ar of items) {
           html += '<button type="button" class="libBrowseCard libBrowseCardArtist" data-artist-key="' + esc(ar.key) + '">'
-            + '<span class="libBrowseAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+            + '<span class="libBrowseAvatar">' + coverImg(ar.coverUrl, AVATAR_FALLBACK) + '</span>'
             + '<span class="libBrowseCardTitle">' + esc(ar.artist) + '</span>'
             + '<span class="libBrowseCardMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</span>'
             + '</button>';
@@ -25260,6 +25389,7 @@ except Exception:
       }
       host.innerHTML = html;
       host.classList.toggle('is-empty', !items.length);
+      hydrateCoverArt(host);
     }
 
     function renderDetail() {
@@ -25294,7 +25424,7 @@ except Exception:
         const a = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="albums">' + esc(T('browse.backAlbums')) + '</a></p>'
           + '<header class="libBrowseDetailHead">'
-          + '<span class="libBrowseDetailArt" style="' + coverStyle(a.coverUrl) + '"></span>'
+          + '<span class="libBrowseDetailArt">' + coverImg(a.coverUrl) + '</span>'
           + '<div class="libBrowseDetailInfo"><h2>' + esc(a.album) + '</h2><p class="libBrowseDetailSub">' + esc(a.artist) + '</p>'
           + '<p class="libBrowseDetailMeta">' + esc(T('browse.trackCount', { n: a.trackCount })) + ' · ' + esc(fmtDur(a.totalDuration)) + '</p>'
           + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-album="' + esc(a.key) + '">' + esc(T('browse.playAlbum')) + '</button>'
@@ -25311,7 +25441,7 @@ except Exception:
         const ar = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="artists">' + esc(T('browse.backArtists')) + '</a></p>'
           + '<header class="libBrowseDetailHead libBrowseDetailHeadArtist">'
-          + '<span class="libBrowseDetailArt libBrowseDetailAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+          + '<span class="libBrowseDetailArt libBrowseDetailAvatar">' + coverImg(ar.coverUrl, AVATAR_FALLBACK) + '</span>'
           + '<div class="libBrowseDetailInfo"><h2>' + esc(ar.artist) + '</h2>'
           + '<p class="libBrowseDetailMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</p>'
           + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-artist="' + esc(ar.key) + '">' + esc(T('browse.playAll')) + '</button>'
@@ -25320,7 +25450,7 @@ except Exception:
           head += '<h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionAlbums')) + '</h3><div class="libBrowseMiniGrid">';
           for (const a of ar.albums) {
             head += '<button type="button" class="libBrowseMiniCard" data-album-key="' + esc(a.key) + '">'
-              + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+              + '<span class="libBrowseCover">' + coverImg(a.coverUrl) + '</span>'
               + '<span class="libBrowseMiniTitle">' + esc(a.album) + '</span></button>';
           }
           head += '</div><h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionTracks')) + '</h3>';
@@ -25337,6 +25467,7 @@ except Exception:
         }
       }
       panel.innerHTML = head + '<div class="libBrowseTrackList">' + rows + '</div>';
+      hydrateCoverArt(panel);
     }
 
     function updateMeta() {
@@ -25576,7 +25707,7 @@ except Exception:
         const nav = b.dataset.libNav;
         if (nav === 'lib-albums' || nav === 'lib-artists') return;
         closeBrowse();
-      });
+      }, true);
     });
   })();
   // Library shell: vertical nav, bottom player bar, stage mode transitions.
@@ -25661,9 +25792,16 @@ except Exception:
       searchInput.addEventListener('input', syncGlobalSearchFromSide);
     }
 
+    function closeBrowseView() {
+      try {
+        if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+      } catch (e) {}
+    }
+
     let libNavActive = '';
     function setLibNavActive(nav) {
       libNavActive = nav || '';
+      if (nav !== 'lib-albums' && nav !== 'lib-artists') closeBrowseView();
       if (!libNav) return;
       for (const b of libNav.querySelectorAll('.libNavBtn')) b.classList.toggle('on', !!nav && b.dataset.libNav === nav);
     }
@@ -25714,6 +25852,7 @@ except Exception:
     }
 
     function clickTab(tab) {
+      closeBrowseView();
       const b = document.querySelector('#sideTabs .seg[data-tab="' + tab + '"]');
       if (b) b.click();
     }
@@ -26307,6 +26446,7 @@ except Exception:
         btn.addEventListener('click', async (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
+          closeBrowseView();
           clickTab('lib');
           if (guid) await selectPlaylistByGuid(guid);
           else item.click();
