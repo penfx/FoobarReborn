@@ -1193,6 +1193,7 @@ async function run() {
   }
 
   // ---- NB-82: filter pill bar removed, scoped search, sidebar nav incl. Local Files ----
+  await runNb82Checks(browser, url, ok);
   // ---- NB-87: choreographed Library <-> Now Playing transition ----
   {
     const ctx87 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -1231,28 +1232,28 @@ async function run() {
     ok(base87.np && base87.np.y >= base87.vh - 2, 'NB-87: #npShell starts parked below viewport', JSON.stringify(base87.np));
 
     await p87.click('#libBarStageBtn');
-    await sleep(140);
+    await sleep(280);
     const midOpen87 = await snap87();
     ok(midOpen87.nav && midOpen87.nav.x < 0, 'NB-87: mid-open #libNav slides out left (x < 0)', JSON.stringify(midOpen87.nav));
     ok(midOpen87.main && midOpen87.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-open #libMain slides out right', JSON.stringify({ base: base87.main, mid: midOpen87.main }));
     ok(midOpen87.np && midOpen87.np.y > 0 && midOpen87.np.y < midOpen87.vh, 'NB-87: mid-open #npShell rises from bottom', JSON.stringify(midOpen87.np));
     ok(midOpen87.bar && midOpen87.bar.y > base87.bar.y + 0.5 && midOpen87.barOp < 1, 'NB-87: mid-open #libPlayerBar slides down + fades', JSON.stringify({ base: base87.bar, mid: midOpen87.bar, op: midOpen87.barOp }));
 
-    await sleep(600);
+    await sleep(1100);
     const openDone87 = await snap87();
     ok(Math.round(openDone87.np.y) === 0, 'NB-87: opened #npShell rests at top 0', JSON.stringify(openDone87.np));
     ok(openDone87.stage && Math.abs(openDone87.stage.top) <= 16 && openDone87.stage.height >= openDone87.vh - 40, 'NB-87: opened #stage locked at top and full height', JSON.stringify(openDone87.stage));
     ok(openDone87.scrollW <= openDone87.vw, 'NB-87: opened has no horizontal overflow (' + openDone87.scrollW + ' <= ' + openDone87.vw + ')');
 
     await p87.keyboard.press('Escape');
-    await sleep(140);
+    await sleep(280);
     const midClose87 = await snap87();
     ok(midClose87.np && midClose87.np.y > 0 && midClose87.np.y < midClose87.vh, 'NB-87: mid-close #npShell slides down', JSON.stringify(midClose87.np));
     ok(midClose87.nav && midClose87.nav.x < base87.nav.x && midClose87.nav.x < 0, 'NB-87: mid-close #libNav returns from left', JSON.stringify(midClose87.nav));
     ok(midClose87.main && midClose87.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-close #libMain returns from right', JSON.stringify({ base: base87.main, mid: midClose87.main }));
     ok(midClose87.bar && midClose87.bar.y > base87.bar.y && midClose87.barOp < 1, 'NB-87: mid-close #libPlayerBar returns upward', JSON.stringify({ base: base87.bar, mid: midClose87.bar, op: midClose87.barOp }));
 
-    await sleep(650);
+    await sleep(1100);
     const closeDone87 = await p87.evaluate(() => {
       const rect = (id) => {
         const el = document.getElementById(id);
@@ -1286,7 +1287,7 @@ async function run() {
       s.closeNowPlaying(); await wait(45);
       s.openNowPlaying();
     });
-    await sleep(700);
+    await sleep(1200);
     const rapidStage87 = await snap87();
     ok(Math.abs(rapidStage87.np.y) <= 1 && Math.abs(rapidStage87.stage.top) <= 16 && rapidStage87.stage.height >= rapidStage87.vh - 40, 'NB-87: rapid toggle settles cleanly on Player', JSON.stringify({ np: rapidStage87.np, stage: rapidStage87.stage }));
     ok(rapidStage87.navOp === 0 && rapidStage87.mainOp === 0 && rapidStage87.barOp === 0 && rapidStage87.npOp === 1, 'NB-87: rapid toggle Player parts fully offscreen/faded', JSON.stringify({ nav: rapidStage87.navOp, main: rapidStage87.mainOp, bar: rapidStage87.barOp, np: rapidStage87.npOp }));
@@ -1299,7 +1300,7 @@ async function run() {
       s.openNowPlaying(); await wait(45);
       s.closeNowPlaying();
     });
-    await sleep(750);
+    await sleep(1200);
     const rapidLib87 = await p87.evaluate(() => {
       const parts = ['libNav', 'libMain', 'libPlayerBar'].map((id) => {
         const el = document.getElementById(id), b = el.getBoundingClientRect();

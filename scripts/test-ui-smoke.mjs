@@ -633,7 +633,7 @@ async function run() {
     await page.click('#libBarStageBtn');
     await sleep(90);
     const midUp = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
-    await sleep(500);
+    await sleep(1000);
     const openSheet = await page.evaluate(() => ({
       top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
       stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
@@ -689,7 +689,7 @@ async function run() {
     }
 
     await page.click('#npQueueToggleBtn');
-    await sleep(450);
+    await sleep(1000);
     const qClosedCheck = await page.evaluate(() => {
       const panel = document.getElementById('npQueuePanel');
       const stage = document.getElementById('stage');
@@ -724,7 +724,7 @@ async function run() {
           const p = document.getElementById('npQueuePanel');
           if (p.classList.contains('open') !== wantOpen) document.getElementById('npQueueToggleBtn').click();
         }, open);
-        await sleep(250);
+        await sleep(1000);
         const geo = await page.evaluate(() => ({
           stageTop: Math.round(document.getElementById('stage').getBoundingClientRect().top),
           art: document.getElementById('artModeSwitch').getBoundingClientRect(),
@@ -741,7 +741,7 @@ async function run() {
     await page.click('#npCollapseBtn');
     await sleep(90);
     const midDown = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
-    await sleep(500);
+    await sleep(1000);
     const afterDown = await page.evaluate(() => ({
       libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
       top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
@@ -754,7 +754,7 @@ async function run() {
     {
       const shotDir87 = process.env.NB87_SHOT_DIR || '';
       await page.evaluate(() => { window.__amvShell.closeNowPlaying(); });
-      await sleep(650);
+      await sleep(1100);
       const r87 = () => page.evaluate(() => {
         const rect = (id) => {
           const el = document.getElementById(id);
@@ -777,7 +777,7 @@ async function run() {
       ok(base87.np && base87.np.y >= base87.vh - 2, 'NB-87: starts with #npShell parked below viewport', JSON.stringify(base87.np));
 
       await page.click('#libBarArtBtn');
-      await sleep(140);
+      await sleep(280);
       const midOpen = await r87();
       if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-open.png') });
       ok(midOpen.nav && midOpen.nav.x < 0, 'NB-87: mid-open #libNav slides out left (x < 0)', JSON.stringify(midOpen.nav));
@@ -786,7 +786,7 @@ async function run() {
       ok(midOpen.bar && midOpen.bar.y > base87.bar.y + 0.5 && midOpen.barOp < 1, 'NB-87: mid-open #libPlayerBar slides down + fades', JSON.stringify({ base: base87.bar, mid: midOpen.bar, op: midOpen.barOp }));
       ok(midOpen.navOp < 1 && midOpen.mainOp < 1 && midOpen.npOp > 0, 'NB-87: mid-open parts fade while sheet fades in', JSON.stringify({ nav: midOpen.navOp, main: midOpen.mainOp, np: midOpen.npOp }));
 
-      await sleep(600);
+      await sleep(1100);
       const openDone = await r87();
       if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-open-done.png') });
       ok(Math.round(openDone.np.y) === 0, 'NB-87: opened #npShell rests at top 0', JSON.stringify(openDone.np));
@@ -794,7 +794,7 @@ async function run() {
       ok(openDone.scrollW <= openDone.vw, 'NB-87: opened has no horizontal overflow (' + openDone.scrollW + ' <= ' + openDone.vw + ')');
 
       await page.click('#npCollapseBtn');
-      await sleep(140);
+      await sleep(280);
       const midClose = await r87();
       if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-close.png') });
       ok(midClose.np && midClose.np.y > 0 && midClose.np.y < midClose.vh, 'NB-87: mid-close #npShell slides down', JSON.stringify(midClose.np));
@@ -802,7 +802,7 @@ async function run() {
       ok(midClose.main && midClose.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-close #libMain returns from right', JSON.stringify({ base: base87.main, mid: midClose.main }));
       ok(midClose.bar && midClose.bar.y > base87.bar.y && midClose.barOp < 1, 'NB-87: mid-close #libPlayerBar returns upward', JSON.stringify({ base: base87.bar, mid: midClose.bar, op: midClose.barOp }));
 
-      await sleep(650);
+      await sleep(1100);
       const closeDone = await page.evaluate(() => {
         const rect = (id) => {
           const el = document.getElementById(id);
@@ -839,7 +839,7 @@ async function run() {
         s.closeNowPlaying(); await wait(45);
         s.openNowPlaying();
       });
-      await sleep(700);
+      await sleep(1200);
       const rapidStage = await r87();
       ok(Math.abs(rapidStage.np.y) <= 1 && Math.abs(rapidStage.stage.top) <= 16 && rapidStage.stage.height >= rapidStage.vh - 40, 'NB-87: rapid toggle settles cleanly on Player', JSON.stringify({ np: rapidStage.np, stage: rapidStage.stage }));
       ok(rapidStage.navOp === 0 && rapidStage.mainOp === 0 && rapidStage.barOp === 0 && rapidStage.npOp === 1, 'NB-87: rapid toggle Player parts fully offscreen/faded', JSON.stringify({ nav: rapidStage.navOp, main: rapidStage.mainOp, bar: rapidStage.barOp, np: rapidStage.npOp }));
@@ -852,7 +852,7 @@ async function run() {
         s.openNowPlaying(); await wait(45);
         s.closeNowPlaying();
       });
-      await sleep(750);
+      await sleep(1200);
       const rapidLib = await page.evaluate(() => {
         const parts = ['libNav', 'libMain', 'libPlayerBar'].map((id) => {
           const el = document.getElementById(id), b = el.getBoundingClientRect();

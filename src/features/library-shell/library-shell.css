@@ -308,8 +308,8 @@
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
   #app {
-    --amv-sheet-dur: 420ms;
-    --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --amv-sheet-dur: 800ms;
+    --amv-sheet-ease: cubic-bezier(0.4, 0, 0.15, 1);
     position: relative;
     height: 100%;
     max-height: 100vh;
