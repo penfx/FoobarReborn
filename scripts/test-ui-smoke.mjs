@@ -449,6 +449,11 @@ async function run() {
   ok(html.includes('const BUF_MAX_CONCURRENT = 10') && html.includes('const BUF_BATCH_SIZE = 10'), 'NB-81 static: Archive.org prefetch/cache concurrency is 10');
   ok(html.includes('id="plDlSummary"') && html.includes('function plUpdateDownloadSummary'), 'NB-81 static: playlist download summary UI present');
   ok(html.includes('function plStageAddItems') && html.includes('function plFlushStaged'), 'NB-81 static: staged pending playlist rows present');
+  ok(html.includes('id="dcPassBox"') && html.includes('id="dcPassInput"') && /\bid="dcPassInput"[^>]*\btype="password"/.test(html), 'NB-85 static: inline ZIP password prompt markup (#dcPassBox + password input)');
+  ok(html.includes('id="dcPassEye"') && html.includes('id="dcPassSubmit"') && html.includes('id="dcPassCancel"') && html.includes('id="dcPassErr"'), 'NB-85 static: ZIP prompt eye toggle, Unlock, Cancel and error slot present');
+  ok(html.includes('id="dcArchives"') && html.includes('dcZipRow') && html.includes('dcOpenGdriveZip'), 'NB-85 static: Drive folder ZIP rows + opener present');
+  ok(html.includes("'dc.zipWrongPassword'") && html.includes("'dc.zipAesNeed7z'") && html.includes("'dc.zipPasswordTitle'") && html.includes("'dc.zipUnlock'"), 'NB-85 static: VI/EN ZIP password i18n keys present');
+  ok(html.includes('needPassword') && html.includes('badPassword') && html.includes('zip_aes'), 'NB-85 static: ZIP password status protocol wired in helper + UI');
   ok(html.includes('position: fixed;'), 'static: #npShell fixed full-viewport sheet');
 
   const srv = createServer((req, res) => {
@@ -581,6 +586,17 @@ async function run() {
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
     ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
     ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+    const dcPassUi = await page.evaluate(() => {
+      const box = document.getElementById('dcPassBox');
+      const inp = document.getElementById('dcPassInput');
+      return {
+        exists: !!box, hidden: !!(box && box.hidden), type: inp ? inp.type : '',
+        eye: !!document.getElementById('dcPassEye'), submit: !!document.getElementById('dcPassSubmit'), cancel: !!document.getElementById('dcPassCancel'),
+        archives: !!document.getElementById('dcArchives'),
+      };
+    });
+    ok(dcPassUi.exists && dcPassUi.hidden && dcPassUi.type === 'password' && dcPassUi.eye && dcPassUi.submit && dcPassUi.cancel, 'NB-85 UI: ZIP password prompt hidden by default with password input + controls', JSON.stringify(dcPassUi));
+    ok(dcPassUi.archives, 'NB-85 UI: Downcode folder archive container present');
 
     if (SHOT_DIR) {
       await page.screenshot({ path: join(SHOT_DIR, 'nb76-downcode-fmt.png') });

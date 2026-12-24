@@ -50,6 +50,60 @@
   }
   #dcItemView { overflow: hidden; }
   #dcLinkCard { flex: none; }
+  .dcArchives { flex: none; max-height: 44%; overflow-y: auto; padding: 2px 6px 6px; scrollbar-width: thin; }
+  .dcArchives[hidden] { display: none; }
+  .dcZipRow {
+    width: 100%; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05);
+    color: inherit; font: inherit; text-align: left; cursor: pointer; margin-bottom: 4px;
+  }
+  .dcZipRow:hover { background: rgba(var(--accent-rgb), .18); border-color: rgba(var(--accent-rgb), .45); }
+  .dcZipRow .idx { color: rgba(255,255,255,.72); display: flex; align-items: center; justify-content: center; }
+  .dcZipRow .idx svg { width: 14px; height: 14px; }
+  .dcZipRow .iaFmt { color: #fff; border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .24); }
+  .dcZipRow .sz { color: rgba(255,255,255,.55); }
+  .dcPassBox {
+    margin: 10px 12px 12px; padding: 12px; border-radius: 14px;
+    background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.07));
+    border: 1px solid rgba(255,255,255,.20);
+    box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  .dcPassBox[hidden] { display: none; }
+  .dcPassHead { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+  .dcPassIco {
+    width: 30px; height: 30px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    color: #fff; background: rgba(var(--accent-rgb), .28); border: 1px solid rgba(var(--accent-rgb), .55);
+  }
+  .dcPassIco svg { width: 16px; height: 16px; }
+  .dcPassTitles { flex: 1; min-width: 0; }
+  .dcPassTitle { font-size: 12.5px; font-weight: 750; color: #fff; }
+  .dcPassFile { font-size: 10.5px; color: rgba(255,255,255,.58); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dcPassRow { display: flex; align-items: center; gap: 6px; }
+  .dcPassInputWrap { position: relative; flex: 1; min-width: 0; }
+  #dcPassInput {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 34px 0 10px; border-radius: 10px;
+    background: rgba(0,0,0,.24); border: 1px solid rgba(255,255,255,.20); color: #fff;
+    font: inherit; font-size: 12.5px; outline: none; -webkit-user-select: text; user-select: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  #dcPassInput:focus { background: rgba(0,0,0,.34); border-color: rgba(var(--accent-rgb), .75); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .18); }
+  #dcPassInput::placeholder { color: rgba(255,255,255,.45); }
+  #dcPassEye {
+    position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: 8px; padding: 0;
+    background: transparent; color: rgba(255,255,255,.68); cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  #dcPassEye:hover { background: rgba(255,255,255,.14); color: #fff; }
+  #dcPassEye svg { width: 16px; height: 16px; }
+  #dcPassEye .eyeOff { display: none; }
+  #dcPassEye.on .eyeOn { display: none; }
+  #dcPassEye.on .eyeOff { display: block; }
+  #dcPassSubmit, #dcPassCancel { height: 30px; flex: none; }
+  .dcPassErr {
+    min-height: 0; margin-top: 0; font-size: 11.5px; font-weight: 600; color: #ff9aab;
+    white-space: normal; line-height: 1.35;
+  }
+  .dcPassErr:not(:empty) { margin-top: 8px; }
+  #dcPassSubmit:disabled, #dcPassCancel:disabled, #dcPassEye:disabled, #dcPassInput:disabled { opacity: .55; cursor: default; }
   #dcFoot {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px;
     border-top: 1px solid rgba(255,255,255,.10); font-size: 11px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums;
