@@ -18,12 +18,19 @@
     }
     return p;
   }
-  function amvDcCacheRoot() { return amvIsWindowsPlatform() ? '%TEMP%\\amv-downcode-cache' : '/tmp/amv-downcode-cache'; }
   let _amvWinStatusRoot = null;
+  let _amvWinBootstrapPyExe = null;
+  function amvDcCacheRoot() {
+    if (!amvIsWindowsPlatform()) return '/tmp/amv-downcode-cache';
+    if (_amvWinStatusRoot) {
+      return amvJoinPath(String(_amvWinStatusRoot).replace(/[\\/]amv-downcode-status$/i, ''), 'amv-downcode-cache');
+    }
+    return '%profile%\\amv-downcode-cache';
+  }
   function amvDcStatusRoot() {
     if (!amvIsWindowsPlatform()) return '/tmp/amv-downcode-status';
     if (_amvWinStatusRoot) return _amvWinStatusRoot;
-    return '%TEMP%\\amv-downcode-status';
+    return '%profile%\\amv-downcode-status';
   }
   function amvWinSetStatusRootFromPath(absPath) {
     const p = String(absPath || '').trim();
@@ -32,6 +39,7 @@
     if (/[\\/]amv-downcode-status$/i.test(norm) && /^[A-Za-z]:[\\/]/.test(norm)) _amvWinStatusRoot = norm;
   }
   let _amvPy3Diag = null;
+  let _amvWinDirDiag = null;
   function amvDiagTrunc(s, max) {
     const t = String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();
     const n = max > 0 ? max : 64;
@@ -39,7 +47,7 @@
     return t.slice(0, Math.max(0, n - 1)) + '\u2026';
   }
   function amvDiagSafePath(p) {
-    const s = amvDiagTrunc(p, 52);
+    const s = amvDiagTrunc(p, 96);
     if (!s || /%[A-Za-z_]+%/.test(s)) return s || '?';
     return s.replace(/^([A-Za-z]:\\Users\\)[^\\]+/i, '$1*');
   }
@@ -58,7 +66,7 @@
   }
   function amvBuildPy3Diag(parts) {
     const line = parts.filter(Boolean).join(' ');
-    _amvPy3Diag = line.length > 280 ? line.slice(0, 279) + '\u2026' : line;
+    _amvPy3Diag = line.length > 360 ? line.slice(0, 359) + '\u2026' : line;
   }
   function amvProfileDiagFromGetInfo(fi) {
     if (!fi || typeof fi !== 'object') return 'prof=?';
@@ -66,69 +74,158 @@
     const profPath = fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '';
     return 'prof=' + amvDiagSafePath(profPath) + ' keys=' + amvDiagTrunc(keys, 40);
   }
+  const AMV_WIN_PROBE_PY = [
+    'import os, sys',
+    'if sys.version_info[0] != 3:',
+    '    raise SystemExit(8)',
+    "e = sys.executable or ''",
+    "if 'WindowsApps' in e.replace('/', '\\\\'):",
+    '    raise SystemExit(9)',
+    'd = os.path.dirname(os.path.abspath(__file__))',
+    "open(os.path.join(d, 'amv-py-probe.out'), 'w', encoding='utf-8').write(e + '\\n' + d)",
+    'print(e)',
+    '',
+  ].join('\n');
+  function amvWinProbeFindCmdText() {
+    return [
+      '@echo off',
+      'setlocal',
+      'set "P=%~dp0amv-py-probe.py"',
+      'set "O=%~dp0amv-py-probe.out"',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'py -3 -S "%P%" >nul 2>nul',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'python -S "%P%" >nul 2>nul',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'python3 -S "%P%" >nul 2>nul',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'call :scan "%LOCALAPPDATA%\\Programs\\Python"',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'call :scan "%ProgramFiles%"',
+      'if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      'call :scan "C:"',
+      'exit /b 0',
+      ':scan',
+      'if "%~1"=="" exit /b 0',
+      'for /f "delims=" %%D in (\'dir /b /ad /o-n "%~1\\Python3*" 2^>nul\') do (',
+      '  if exist "%~1\\%%D\\python.exe" (',
+      '    "%~1\\%%D\\python.exe" -S "%P%" >nul 2>nul',
+      '    if exist "%O%" for %%F in ("%O%") do if %%~zF gtr 0 exit /b 0',
+      '  )',
+      ')',
+      'exit /b 0',
+      '',
+    ].join('\r\n');
+  }
+  function amvWinResolveDirCmdText() {
+    return [
+      '@echo off',
+      '> "%~dp0amv-dir.out" echo %~dp0',
+      '',
+    ].join('\r\n');
+  }
+  function amvWinProbeBootstrapCommand() {
+    const dirs = [
+      '%APPDATA%\\foobar2000-v2\\amv-downcode-status',
+      '%APPDATA%\\foobar2000\\amv-downcode-status',
+      '%LOCALAPPDATA%\\foobar2000-v2\\amv-downcode-status',
+      '%CD%\\profile\\amv-downcode-status',
+      '%CD%\\amv-downcode-status',
+    ];
+    const parts = [];
+    const earlierDirOuts = [];
+    const earlierProbeOuts = [];
+    for (const dir of dirs) {
+      const resolveCmd = dir + '\\amv-resolve-dir.cmd';
+      const dirOut = dir + '\\amv-dir.out';
+      const cmdFile = dir + '\\amv-py-find.cmd';
+      const outFile = dir + '\\amv-py-probe.out';
+      const dirGuards = earlierDirOuts.map((o) => 'if not exist "' + o + '"').join(' ');
+      parts.push((dirGuards ? dirGuards + ' ' : '') + 'if exist "' + resolveCmd + '" call "' + resolveCmd + '"');
+      const probeGuards = earlierProbeOuts.map((o) => 'if not exist "' + o + '"').join(' ');
+      parts.push((probeGuards ? probeGuards + ' ' : '') + 'if exist "' + cmdFile + '" call "' + cmdFile + '"');
+      earlierDirOuts.push(dirOut);
+      earlierProbeOuts.push(outFile);
+    }
+    return parts.join(' & ');
+  }
+  async function amvWinPrepareProbeBootstrap() {
+    const dir = amvJoinPath('%profile%', 'amv-downcode-status');
+    const probePy = amvJoinPath(dir, 'amv-py-probe.py');
+    const findCmd = amvJoinPath(dir, 'amv-py-find.cmd');
+    const probeOut = amvJoinPath(dir, 'amv-py-probe.out');
+    const resolveDirCmd = amvJoinPath(dir, 'amv-resolve-dir.cmd');
+    const dirOut = amvJoinPath(dir, 'amv-dir.out');
+    try { await call('file.mkdir', { path: dir }); } catch (e) {}
+    try { await call('file.write', { path: probePy, content: AMV_WIN_PROBE_PY }); } catch (e) {}
+    try { await call('file.write', { path: findCmd, content: amvWinProbeFindCmdText() }); } catch (e) {}
+    try { await call('file.write', { path: probeOut, content: '' }); } catch (e) {}
+    try { await call('file.write', { path: resolveDirCmd, content: amvWinResolveDirCmdText() }); } catch (e) {}
+    try { await call('file.write', { path: dirOut, content: '' }); } catch (e) {}
+    return { dir, probePy, findCmd, probeOut, resolveDirCmd, dirOut };
+  }
+  function amvWinStatusRootDiagText(root) {
+    const detail = _amvWinDirDiag || _amvPy3Diag || '';
+    return 'root=' + String(root || '?') + (detail ? ' [' + detail + ']' : '');
+  }
   async function amvWinResolveTempStatusRoot(pyDiag) {
     if (!amvIsWindowsPlatform()) return amvDcStatusRoot();
-    if (_amvWinStatusRoot) return _amvWinStatusRoot;
     const diag = Array.isArray(pyDiag) ? pyDiag : null;
-    let cmdTag = 'cmd ok=0 code=? outLen=0 exit=-';
+    if (_amvWinStatusRoot) {
+      if (diag && _amvWinDirDiag) diag.push(_amvWinDirDiag);
+      return _amvWinStatusRoot;
+    }
+    const localDiag = [];
+    const pushDiag = (s) => {
+      if (!s) return;
+      if (diag) diag.push(s);
+      localDiag.push(s);
+    };
+    _amvWinBootstrapPyExe = null;
     try {
+      const boot = await amvWinPrepareProbeBootstrap();
       const sr = await callResult('shell.spawn', {
         executable: 'cmd.exe',
-        args: ['/c', 'echo %TEMP%\\amv-downcode-status'],
-        waitForExitMs: 8000,
+        args: ['/c', amvWinProbeBootstrapCommand()],
+        waitForExitMs: 20000,
       });
-      const out = await amvReadSpawnOut(sr.data);
+      const spawnOk = amvSpawnOk(sr);
       const d = sr && (sr.data || sr);
       const exitCode = d && d.exitCode != null ? d.exitCode : '-';
-      cmdTag = 'cmd ok=' + (amvSpawnOk(sr) ? 1 : 0)
-        + ' code=' + amvSpawnErrLabel(sr)
-        + ' outLen=' + String(out || '').length
-        + ' exit=' + exitCode;
-      if (diag) diag.push(cmdTag);
-      const line = String(out).split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean)[0] || '';
-      if (line && !/%[A-Za-z_]+%/.test(line) && /^[A-Za-z]:[\\/]/.test(line)) {
-        _amvWinStatusRoot = line.replace(/[/\\]+$/, '');
+      const dirText = String(await amvReadFileText(boot.dirOut) || '').trim().replace(/[/\\]+$/, '');
+      let dirRootSet = false;
+      if (dirText && !/%[A-Za-z_]+%/.test(dirText)) {
+        amvWinSetStatusRootFromPath(dirText);
+        dirRootSet = !!_amvWinStatusRoot;
+      }
+      const outText = await amvReadFileText(boot.probeOut);
+      const lines = String(outText || '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+      const exe = amvPickPythonExeLine(lines[0] || '');
+      const realDir = lines[1] || '';
+      if (!_amvWinStatusRoot && realDir) amvWinSetStatusRootFromPath(realDir);
+      const rootSet = !!_amvWinStatusRoot;
+      if (rootSet && exe && /\.exe$/i.test(exe)) _amvWinBootstrapPyExe = exe;
+      pushDiag(
+        'boot=' + (spawnOk ? 'ok1' : 'ok0')
+          + ' code=' + amvSpawnErrLabel(sr)
+          + ' exit=' + exitCode
+          + ' file=' + (outText ? 1 : 0)
+          + ' bytes=' + String(outText || '').length
+          + ' dir=' + (dirRootSet ? 1 : 0)
+          + ' root=' + (rootSet ? 1 : 0),
+      );
+      if (rootSet) {
+        _amvWinDirDiag = localDiag.join(' ');
         return _amvWinStatusRoot;
       }
     } catch (e) {
-      if (diag) diag.push('cmd ok=0 code=' + amvDiagTrunc(e && e.message, 20) + ' outLen=0 exit=-');
+      pushDiag('boot=err code=' + amvDiagTrunc(e && e.message, 20) + ' file=0 dir=0 root=0');
     }
-    const setRootFromProfPath = (profPath) => {
-      if (!profPath || typeof profPath !== 'string' || !/^[A-Za-z]:[\\/]/i.test(profPath)) return false;
-      const local = amvDeriveLocalProgramsPythonFromPath(profPath);
-      if (local) {
-        const userRoot = local.replace(/[\\/]Local[\\/]Programs[\\/]Python$/i, '');
-        _amvWinStatusRoot = amvJoinPath(userRoot, 'Temp', 'amv-downcode-status');
-        return true;
-      }
-      const m = profPath.match(/^(.+)[\\/]AppData[\\/]Roaming[\\/]/i);
-      if (m) {
-        _amvWinStatusRoot = amvJoinPath(m[1], 'AppData', 'Local', 'Temp', 'amv-downcode-status');
-        return true;
-      }
-      return false;
-    };
     try {
       const fi = await call('file.getInfo', { path: '%profile%' });
-      if (diag) diag.push(amvProfileDiagFromGetInfo(fi));
-      const profPath = fi && (fi.path || fi.absolutePath || fi.fullPath || fi.realPath);
-      if (setRootFromProfPath(profPath)) return _amvWinStatusRoot;
+      pushDiag(amvProfileDiagFromGetInfo(fi));
     } catch (e) {}
-    try {
-      const cacheDir = amvJoinPath('%profile%', 'cache');
-      try { await call('file.mkdir', { path: cacheDir }); } catch (e2) {}
-      const marker = amvJoinPath(cacheDir, 'amv-temp-test');
-      try { await call('file.write', { path: marker, content: '1' }); } catch (e3) {}
-      const mfi = await call('file.getInfo', { path: marker });
-      const mp = mfi && (mfi.path || mfi.absolutePath || mfi.fullPath || mfi.realPath);
-      if (mp && setRootFromProfPath(String(mp).replace(/[\\/]cache[\\/]amv-temp-test$/i, ''))) return _amvWinStatusRoot;
-      const mfiProf = await call('file.getInfo', { path: '%profile%' });
-      if (diag && !String((diag[diag.length - 1] || '')).startsWith('prof=')) {
-        diag.push(amvProfileDiagFromGetInfo(mfiProf));
-      }
-      const profPath2 = mfiProf && (mfiProf.path || mfiProf.absolutePath || mfiProf.fullPath || mfiProf.realPath);
-      if (setRootFromProfPath(profPath2)) return _amvWinStatusRoot;
-    } catch (e) {}
+    _amvWinDirDiag = localDiag.join(' ');
     return amvDcStatusRoot();
   }
   function amvArtCacheRoot() { return amvIsWindowsPlatform() ? '%profile%\\cache\\amv-art-cache' : '%profile%/cache/amv-art-cache'; }
@@ -247,6 +344,51 @@
     return amvDiagTrunc(leaf, 16);
   }
   async function amvProbePython(exe, prefix, recordDiag) {
+    if (amvIsWindowsPlatform()) {
+      let root = _amvWinStatusRoot;
+      if (!root) {
+        await amvWinResolveTempStatusRoot();
+        root = _amvWinStatusRoot;
+      }
+      if (!root || !/^[A-Za-z]:[\\/]/.test(root) || /%[A-Za-z_]+%/.test(root)) {
+        if (recordDiag) recordDiag.push(amvProbeExeDiagLabel(exe) + ':ok=0 code=noroot exit=- out=0 file=0');
+        return null;
+      }
+      const probePy = amvJoinPath(root, 'amv-py-probe.py');
+      const probeOut = amvJoinPath(root, 'amv-py-probe.out');
+      try { await call('file.mkdir', { path: root }); } catch (e) {}
+      try { await call('file.write', { path: probePy, content: AMV_WIN_PROBE_PY }); } catch (e) {}
+      try { await call('file.write', { path: probeOut, content: '' }); } catch (e) {}
+      const args = (prefix || []).concat(['-S', probePy]);
+      const sr = await callResult('shell.spawn', { executable: exe, args, waitForExitMs: 10000 });
+      const spawnOk = amvSpawnOk(sr);
+      const d = sr && (sr.data || sr);
+      const exitCode = d && d.exitCode != null ? d.exitCode : '-';
+      let out = spawnOk ? await amvReadSpawnOut(sr.data) : '';
+      let fileText = '';
+      if (!out || !/\.exe/i.test(out)) {
+        fileText = await amvReadFileText(probeOut);
+        if (fileText) {
+          const fromFile = amvApplyProbeOutFile(fileText);
+          if (fromFile) out = fromFile;
+        }
+      }
+      if (recordDiag) {
+        recordDiag.push(
+          amvProbeExeDiagLabel(exe) + ':ok=' + (spawnOk ? 1 : 0)
+            + ' code=' + amvSpawnErrLabel(sr)
+            + ' exit=' + exitCode
+            + ' out=' + String(out || '').length
+            + ' file=' + String(fileText || '').length,
+        );
+      }
+      if (!spawnOk) return null;
+      const line = amvPickPythonExeLine(out);
+      if (!line) return null;
+      const resolvedExe = /\.exe$/i.test(line) ? line : '';
+      if (resolvedExe) return { exe: resolvedExe, args: [] };
+      return { exe, args: prefix || [] };
+    }
     await amvWinResolveTempStatusRoot();
     const probeOut = amvProbeOutPath();
     const probeCode = [
@@ -269,15 +411,11 @@
     let fileText = '';
     if (!out || !/\.exe/i.test(out)) {
       if (probeOut && !/%[A-Za-z_]+%/.test(probeOut)) fileText = await amvReadFileText(probeOut);
-      if (!fileText) fileText = await amvReadFileText('%TEMP%\\amv-downcode-status\\amv-py-probe.out');
       if (!fileText) {
         const resolved = _amvWinStatusRoot || await amvWinResolveTempStatusRoot();
         if (resolved && !/%/.test(resolved)) {
           fileText = await amvReadFileText(amvJoinPath(resolved, 'amv-py-probe.out'));
         }
-      }
-      if (!fileText && (!probeOut || /%[A-Za-z_]+%/.test(probeOut) || !/^[A-Za-z]:[\\/]/.test(String(_amvWinStatusRoot || '')))) {
-        fileText = await amvReadFileText(amvJoinPath('%profile%', 'cache', 'amv-py-probe.out'));
       }
       if (fileText) {
         const fromFile = amvApplyProbeOutFile(fileText);
@@ -348,31 +486,42 @@
       const diagParts = [];
       const statusRoot = await amvWinResolveTempStatusRoot(diagParts);
       diagParts.unshift('root=' + amvDiagSafePath(statusRoot));
+      if (_amvWinBootstrapPyExe && !amvIsWindowsAppsPath(_amvWinBootstrapPyExe)) {
+        const hit = { exe: _amvWinBootstrapPyExe, args: [] };
+        _amvPy3Diag = null;
+        _amvPy3 = hit;
+        return hit;
+      }
       const tries = [['py', ['-3']], ['python', []], ['python3', []]];
-      try {
-        const cmdPaths = await amvCollectCmdPythonCandidates();
-        for (const p of cmdPaths) tries.push([p, []]);
-      } catch (e) {}
-      const scanRoots = await amvResolvePython3ScanRoots();
-      for (const r of scanRoots) {
+      const rootKnown = !!_amvWinStatusRoot;
+      if (rootKnown) {
         try {
-          tries.push(...(await amvListPythonInRoot(r)).map((p) => [p, []]));
+          const cmdPaths = await amvCollectCmdPythonCandidates();
+          for (const p of cmdPaths) tries.push([p, []]);
         } catch (e) {}
+        const scanRoots = await amvResolvePython3ScanRoots();
+        for (const r of scanRoots) {
+          try {
+            tries.push(...(await amvListPythonInRoot(r)).map((p) => [p, []]));
+          } catch (e) {}
+        }
       }
       const probeDiag = [];
       let probeDiagN = 0;
-      for (const [exe, pre] of tries) {
-        const slot = probeDiagN < 4 ? probeDiag : null;
-        const hit = await amvProbePython(exe, pre, slot);
-        if (slot) probeDiagN++;
-        if (hit) {
-          _amvPy3Diag = null;
-          _amvPy3 = hit;
-          return hit;
+      if (rootKnown) {
+        for (const [exe, pre] of tries) {
+          const slot = probeDiagN < 4 ? probeDiag : null;
+          const hit = await amvProbePython(exe, pre, slot);
+          if (slot) probeDiagN++;
+          if (hit) {
+            _amvPy3Diag = null;
+            _amvPy3 = hit;
+            return hit;
+          }
         }
       }
       diagParts.push.apply(diagParts, probeDiag);
-      diagParts.push('n=' + tries.length);
+      diagParts.push('n=' + (rootKnown ? tries.length : 0));
       amvBuildPy3Diag(diagParts);
       _amvPy3 = null;
       _amvPy3Promise = null;
@@ -416,6 +565,7 @@
     try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
   }
   async function dcSaveCopyPy(albumDir, pairs) {
+    await amvWinResolveTempStatusRoot();
     const savePy = amvJoinPath(amvDcStatusRoot(), 'amv-dc-save.py');
     const body = [
       'import os, sys, shutil',

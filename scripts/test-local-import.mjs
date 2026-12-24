@@ -111,6 +111,49 @@ function mockInit() {
   window.__testPickResult = { ok: true, cancelled: true, paths: [] };
   window.__testFolderResult = { ok: true, paths: [] };
   window.__testTempRoot = 'C:\\Users\\Test\\AppData\\Local\\Temp\\amv-downcode-status';
+  window.__testProfileDir = 'C:\\Users\\Test\\AppData\\Roaming\\foobar2000-v2';
+  const normWin = (p) => {
+    let s = String(p == null ? '' : p).replace(/\//g, '\\').replace(/\\{2,}/g, '\\');
+    if (s.length > 3) s = s.replace(/\\+$/, '');
+    return s;
+  };
+  const resolveMockPath = (p) => {
+    let s = String(p == null ? '' : p);
+    if (/%profile%/i.test(s)) return normWin(s.replace(/%profile%/gi, window.__testProfileDir));
+    if (/^[A-Za-z]:[\\/]/.test(s)) return normWin(s);
+    return s;
+  };
+  const expandCmdEnv = (s) => String(s == null ? '' : s)
+    .replace(/%APPDATA%/gi, 'C:\\Users\\Test\\AppData\\Roaming')
+    .replace(/%LOCALAPPDATA%/gi, 'C:\\Users\\Test\\AppData\\Local')
+    .replace(/%ProgramFiles%/gi, 'C:\\Program Files')
+    .replace(/%CD%/gi, 'C:\\foobar2000')
+    .replace(/%TEMP%/gi, 'C:\\Users\\Test\\AppData\\Local\\Temp');
+  const mockCmdExists = (p) => Object.prototype.hasOwnProperty.call(vfs, normWin(p));
+  const mockRunCmd = (command) => {
+    const parts = String(command || '').split(/\s+&\s+/);
+    for (const raw of parts) {
+      let part = raw.trim();
+      let condOk = true;
+      let im;
+      while ((im = /^if\s+(not\s+)?exist\s+"([^"]+)"\s+/i.exec(part))) {
+        const neg = !!im[1];
+        const p = normWin(expandCmdEnv(im[2]));
+        const ex = mockCmdExists(p);
+        if (neg ? ex : !ex) condOk = false;
+        part = part.slice(im[0].length);
+      }
+      if (!condOk) continue;
+      const cm = /^call\s+"([^"]+)"$/i.exec(part);
+      if (!cm) continue;
+      const cp = normWin(expandCmdEnv(cm[1]));
+      const content = vfs[cp] || '';
+      if (/amv-resolve-dir\.cmd$/i.test(cp) && content.includes('amv-dir.out') && content.includes('%~dp0')) {
+        const dir = cp.replace(/\\[^\\]+$/, '');
+        vfs[dir + '\\amv-dir.out'] = dir + '\\\r\n';
+      }
+    }
+  };
 
   window.fb2k = {
     async invoke(method, params) {
@@ -166,21 +209,23 @@ function mockInit() {
       }
       if (method === 'playlist.playTrack' || method === 'playlist.clear' || method === 'playlist.removeTracks') return { success: true };
       if (method === 'file.mkdir') return { success: true };
-      if (method === 'file.write') { vfs[params.path] = String(params.content == null ? '' : params.content); return { success: true }; }
-      if (method === 'file.delete') { delete vfs[params.path]; return { success: true }; }
+      if (method === 'file.write') { vfs[resolveMockPath(params.path)] = String(params.content == null ? '' : params.content); return { success: true }; }
+      if (method === 'file.delete') { delete vfs[resolveMockPath(params.path)]; return { success: true }; }
       if (method === 'file.read') {
-        if (Object.prototype.hasOwnProperty.call(vfs, params.path)) return { success: true, content: vfs[params.path] };
+        const fp = resolveMockPath(params.path);
+        if (Object.prototype.hasOwnProperty.call(vfs, fp)) return { success: true, content: vfs[fp] };
         return { success: false, error: 'not found' };
       }
-      if (method === 'file.exists') return { success: true, exists: Object.prototype.hasOwnProperty.call(vfs, params.path) };
-      if (method === 'file.getInfo') return { success: true, exists: Object.prototype.hasOwnProperty.call(vfs, params.path), size: 1 };
+      if (method === 'file.exists') return { success: true, exists: Object.prototype.hasOwnProperty.call(vfs, resolveMockPath(params.path)) };
+      if (method === 'file.getInfo') return { success: true, exists: Object.prototype.hasOwnProperty.call(vfs, resolveMockPath(params.path)), size: 1 };
       if (method === 'file.list') return { success: true, items: [] };
       if (method === 'shell.spawn') {
         const exe = String(params.executable || '');
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         state.spawns.push({ executable: exe, args: args.slice(), params: Object.assign({}, params, { args: args.slice() }) });
         if (/^cmd(\.exe)?$/i.test(exe)) {
-          return { success: true, exitCode: 0, stdout: window.__testTempRoot };
+          if (String(args[0] || '').toLowerCase() === '/c') mockRunCmd(args[1]);
+          return { success: true, exitCode: 0, stdout: '' };
         }
         if (window.__testPlatform === 'win' && !/^powershell(\.exe)?$/i.test(exe)) {
           return { success: true, exitCode: 0, stdout: '' };
@@ -584,7 +629,7 @@ async function runBrowser() {
     await clickMenuOption(wpage, 'files');
     await wpage.waitForFunction(() => window.__mock.addPathsCalls.length >= 1, null, { timeout: 6000 }).catch(() => {});
     await sleep(700);
-    const REAL_ROOT = 'C:\\Users\\Test\\AppData\\Local\\Temp\\amv-downcode-status';
+    const REAL_ROOT = 'C:\\Users\\Test\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status';
     res = await wpage.evaluate(() => {
       const sps = window.__mock.spawns.filter((s) => /powershell/i.test(s.executable));
       const sp = sps[0] || null;
@@ -609,8 +654,10 @@ async function runBrowser() {
     ]), 'win files: powershell spawn flags/script/out/prompt', JSON.stringify(sp0 && sp0.args));
     ok(!!sp0 && sp0.wait === 120000, 'win files: waitForExitMs 120000', sp0 && String(sp0.wait));
     ok(res.script.includes('System.Windows.Forms.OpenFileDialog') && res.script.includes('Multiselect = $true') && res.script.includes('UTF8Encoding($false)') && res.script.includes('*.flac;*.wav;') && res.script.includes('*.dsf;'), 'win files: ps1 has OpenFileDialog + audio filter + UTF8 no BOM');
-    ok(helperSpawns.every((s) => !/%TEMP%/i.test(JSON.stringify(s.args))), 'win: no helper spawn argument contains literal %TEMP%', JSON.stringify(helperSpawns.map((s) => s.args)));
+    ok(helperSpawns.every((s) => !/%(?:TEMP|profile)%/i.test(JSON.stringify(s.args))), 'win: no helper spawn argument contains literal %TEMP%/%profile%', JSON.stringify(helperSpawns.map((s) => s.args)));
     ok(res.filePaths.every((p) => !/%TEMP%/i.test(p)), 'win: no file.* path contains literal %TEMP%', JSON.stringify(res.filePaths));
+    const pickFilePaths = res.filePaths.filter((p) => /amv-local-pick/i.test(p));
+    ok(pickFilePaths.length > 0 && pickFilePaths.every((p) => p.startsWith(REAL_ROOT + '\\') && !/%profile%/i.test(p)), 'win files: local-import file.* paths use resolved real root', JSON.stringify(pickFilePaths));
     ok(res.toast === 'Đã thêm 2 bài vào Chill' && res.show && !res.err, 'win files: success toast', res.toast);
     ok(res.spy.browse >= 1 && res.spy.shell >= 1, 'win files: refreshes browse + sidebar', JSON.stringify(res.spy));
 
@@ -645,8 +692,10 @@ async function runBrowser() {
     const wsp = res.spawns[0];
     ok(!!wsp && wsp.exe === 'powershell.exe' && wsp.args.includes('-Mode') && wsp.args[wsp.args.indexOf('-Mode') + 1] === 'folder', 'win folder: calls powershell -Mode folder');
     ok(res.script.includes('System.Windows.Forms.FolderBrowserDialog') && res.script.includes('GetDirectories') && res.script.includes('GetFiles'), 'win folder: ps1 has FolderBrowserDialog + recursive enumeration');
-    ok(res.spawns.every((s) => !/%TEMP%/i.test(JSON.stringify(s.args))), 'win folder: no helper spawn arg contains literal %TEMP%', JSON.stringify(res.spawns.map((s) => s.args)));
+    ok(res.spawns.every((s) => !/%(?:TEMP|profile)%/i.test(JSON.stringify(s.args))), 'win folder: no helper spawn arg contains literal %TEMP%/%profile%', JSON.stringify(res.spawns.map((s) => s.args)));
     ok(res.filePaths.every((p) => !/%TEMP%/i.test(p)), 'win folder: no file.* path contains literal %TEMP%', JSON.stringify(res.filePaths));
+    const pickFolderPaths = res.filePaths.filter((p) => /amv-local-pick/i.test(p));
+    ok(pickFolderPaths.length > 0 && pickFolderPaths.every((p) => p.startsWith(REAL_ROOT + '\\') && !/%profile%/i.test(p)), 'win folder: local-import file.* paths use resolved real root', JSON.stringify(pickFolderPaths));
     ok(res.toast === 'Đã thêm 3 bài vào Default Playlist' && res.show && !res.err, 'win folder: success toast', res.toast);
     ok(res.spy.browse >= 1 && res.spy.shell >= 1, 'win folder: refreshes browse + sidebar', JSON.stringify(res.spy));
 

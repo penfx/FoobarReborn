@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.29",
-  "sha256": "0f81b357e6378391388a460045037a61fd0d276b05922df57d3d805d957ef576",
+  "version": "2026.12.24.30",
+  "sha256": "ba14fdb0b39aeef06770e4b852d0921a9aaf9b21457cfde3810e3b0ba4bf75d1",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Album/Artist detail uses shared SongRow; resolve cached amv-buffer-cache track names"
+  "notes": "Windows: sửa dứt điểm lỗi dò Python 3 (dùng %profile% + file probe, bỏ -c và %TEMP%)"
 }

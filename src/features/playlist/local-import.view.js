@@ -108,7 +108,7 @@ try {
       }
     } catch (e) {}
     try { if (typeof amvDcStatusRoot === 'function') return amvDcStatusRoot(); } catch (e) {}
-    return plLocalIsWin() ? '%TEMP%\\amv-downcode-status' : '/tmp/amv-downcode-status';
+    return plLocalIsWin() ? '%profile%\\amv-downcode-status' : '/tmp/amv-downcode-status';
   }
   function plLocalFold(s) {
     let t = String(s == null ? '' : s).trim().toLowerCase();
@@ -289,6 +289,13 @@ try {
     try {
       const win = plLocalIsWin();
       const root = await plLocalStatusRoot();
+      if (win && (!root || /%[A-Za-z_]+%/.test(String(root)))) {
+        const detail = typeof amvWinStatusRootDiagText === 'function'
+          ? amvWinStatusRootDiagText(root)
+          : String(root || '');
+        showToast(T('localImport.error', { err: detail }), { err: true, ms: 5200 });
+        return;
+      }
       const outPath = plLocalJoin(root, 'amv-local-pick.json');
       const prompt = T(mode === 'folder' ? 'localImport.folderPrompt' : 'localImport.filesPrompt');
       try { await call('file.mkdir', { path: root }); } catch (e) {}

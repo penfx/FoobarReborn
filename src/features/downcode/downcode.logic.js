@@ -1,7 +1,5 @@
   // ======================= Downcode =======================
   const DC_SCRIPT_HASH_KEY = 'amv.dcScriptHash.v1';
-  const DC_CACHE = amvDcCacheRoot();
-  const DC_STATUS_DIR = amvDcStatusRoot();
   const DC_PLAY_PL_NAME = 'Downcode — Đang phát';
   const DC_ADD_PL_NAME = 'Danh sách Downcode';
   const DC_RECENT_KEY = 'amv.dcRecent';
@@ -3813,7 +3811,7 @@ if __name__ == '__main__':
         title: trackTitle, size: n.size || 0,
         ext: tExt, fmt: tFmt,
         gdrive: gd, source: isGd ? 'gdrive' : 'transfer',
-        localPath: isLocal ? String(n.localPath) : amvJoinPath(DC_CACHE, xh, nm),
+        localPath: isLocal ? String(n.localPath) : amvJoinPath(amvDcCacheRoot(), xh, nm),
         state: isLocal ? 'ready' : 'idle', progress: isLocal ? 1 : 0, err: '', el: null, fmEl: null, lnEl: null,
       };
     });
@@ -3850,7 +3848,7 @@ if __name__ == '__main__':
         kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '', dcXh: xh,
         name: cn.name, path: cn.path || cn.name, size: cn.size || 0,
         gdrive: isGd ? (cn.gdrive || { mode: 'file', id: cn.id || res.gdriveId || '', resourceKey: cn.resourceKey || '' }) : null,
-        localPath: cLocal ? String(cn.localPath) : amvJoinPath(DC_CACHE, xh, dcSafeName(cn.name, 'cover.jpg')),
+        localPath: cLocal ? String(cn.localPath) : amvJoinPath(amvDcCacheRoot(), xh, dcSafeName(cn.name, 'cover.jpg')),
         state: cLocal ? 'ready' : 'idle', progress: cLocal ? 1 : 0, err: '',
       };
     }
@@ -3887,9 +3885,11 @@ if __name__ == '__main__':
     return '';
   }
   async function dcRunJson(cmd, rest) {
-    const out = DC_STATUS_DIR + '/r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json';
+    await amvWinResolveTempStatusRoot();
+    const statusRoot = amvDcStatusRoot();
+    const out = amvJoinPath(statusRoot, 'r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json');
     try {
-      try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+      try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
       let sr;
       try {
         const built = await dcBuildPyArgs(cmd, rest, out);
@@ -4237,8 +4237,10 @@ if __name__ == '__main__':
     } catch (e) {}
   }
   async function dcPrepGdriveArchive(seq, res, lx, password) {
+    await amvWinResolveTempStatusRoot();
+    const statusRoot = amvDcStatusRoot();
     const isTransfer = res.kind === 'transfer' || (lx && lx.kind === 'transfer');
-    const statusPath = DC_STATUS_DIR + '/gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status';
+    const statusPath = amvJoinPath(statusRoot, 'gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status');
     const abortPath = statusPath + '.abort';
     const passPath = password ? (statusPath + '.pass') : '';
     const dropPass = async () => {
@@ -4248,7 +4250,7 @@ if __name__ == '__main__':
     const job = { statusPath, abortPath, passPath, cancelled: false };
     dc.prepare = job;
     dc.archivePrepCtx = Object.assign(dc.archivePrepCtx || {}, { seq, res, lx });
-    try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+    try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
     if (passPath) {
       try { await callResult('file.write', { path: passPath, content: password }); } catch (e) {}
     }
@@ -4450,6 +4452,7 @@ if __name__ == '__main__':
       return;
     }
     dcArchiveCardHide();
+    await amvWinResolveTempStatusRoot();
     const album = dcBuildAlbum(res, lx);
     if (!album.tracks.length && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
       await dcOpenGdriveZip(album.archives[0], { norm, isLink, fromRestore, res });
@@ -4988,8 +4991,9 @@ if __name__ == '__main__':
     dcTransferDrain(album);
     return entry;
   }
-  function dcDownloadFile(album, item, opts) {
-    if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+  async function dcDownloadFile(album, item, opts) {
+    await amvWinResolveTempStatusRoot();
+    if (!album || !item || !item.h || !item.localPath) return null;
     if (item.state === 'ready') return Promise.resolve(item.localPath);
     if (album.source !== 'transfer') return dcDownloadFileDirect(album, item, opts);
     if (!item.gdrive && !item.key) return Promise.resolve(null);
@@ -5026,9 +5030,19 @@ if __name__ == '__main__':
     entry.promise = finalP;
     return finalP;
   }
-  function dcDownloadFileDirect(album, item, opts) {
+  function dcDownloadFileDirect(album, item, opts, rootTried) {
     if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (amvIsWindowsPlatform() && !_amvWinStatusRoot && !rootTried) {
+      return amvWinResolveTempStatusRoot().then(() => dcDownloadFileDirect(album, item, opts, true));
+    }
     if (item.state === 'ready') return Promise.resolve(item.localPath);
+    if (amvIsWindowsPlatform() && /%[A-Za-z_]+%/.test(String(item.localPath || ''))) {
+      const pm = String(item.localPath).match(/^%(?:profile|TEMP)%[\\/]amv-downcode-cache[\\/](.*)$/i);
+      if (pm) {
+        const cacheRoot = amvDcCacheRoot();
+        if (cacheRoot && !/%[A-Za-z_]+%/.test(cacheRoot)) item.localPath = amvJoinPath(cacheRoot, pm[1]);
+      }
+    }
     const twKey = album.xh + ':' + item.h;
     const tw = dc.streamWatch && dc.streamWatch.get(twKey);
     if (tw && !tw.stopped) {
@@ -5084,7 +5098,8 @@ if __name__ == '__main__':
       return pending;
     }
     const tok = album.xh + '-' + item.h + '-' + (++dc.jobSeq) + '-' + Date.now().toString(36);
-    const statusPath = DC_STATUS_DIR + '/' + tok + '.status';
+    const statusRoot = amvDcStatusRoot();
+    const statusPath = amvJoinPath(statusRoot, tok + '.status');
     const abortPath = statusPath + '.abort';
     const job = { album, item, key: jk, statusPath, abortPath, outPath: item.localPath, cancelled: false, promise: null };
     item.state = 'downloading'; item.progress = 0; item.err = '';
@@ -5117,7 +5132,7 @@ if __name__ == '__main__':
         } else {
           jobArgs = ['get', album.xh, item.h, item.key, item.localPath, statusPath, String(item.size || '')];
         }
-        try { await call('file.mkdir', { path: DC_STATUS_DIR }); } catch (e) {}
+        try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
         let spawnDiag = '';
         dcBuildPyArgs(jobArgs[0], jobArgs.slice(1)).then((built) => dcSpawnPython(built.args.slice((built.py.args || []).length))).then((sr) => {
           if (!sr.ok) {
