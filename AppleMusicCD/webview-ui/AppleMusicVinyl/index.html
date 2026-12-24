@@ -3258,7 +3258,7 @@
       <div id="dcSubMain" class="panelSubView show">
       <div id="dcSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4 2.5 8l3 4M10.5 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive..." data-i18n-placeholder="dc.placeholder" spellcheck="false" autocomplete="off">
+        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive / transfer.it..." data-i18n-placeholder="dc.placeholder" spellcheck="false" autocomplete="off">
         <button id="dcClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
       </div>
       <div id="dcToolRow">
@@ -3938,7 +3938,7 @@
       'dc.statusMissing': 'Không đọc được trạng thái tải: file trạng thái chưa xuất hiện',
       'ia.openAlbumTitle': 'Mở album trong Thư viện',
       'dc.tabMain': 'Tải mã & Link',
-      'dc.placeholder': 'Nhập mã (4078-8734) hoặc dán link Drive...',
+      'dc.placeholder': 'Nhập mã (4078-8734) hoặc dán link Drive / transfer.it...',
       'dc.submit': 'Xem nội dung',
       'dc.hint': 'Nhập mã code để lấy link',
       'dc.homeHint': 'Nhập mã code (ví dụ <b>4078-8734</b>) rồi bấm <b>Xem nội dung</b> để giải mã link.',
@@ -3997,6 +3997,7 @@
       'dc.archCancel': 'Huỷ',
       'dc.archRetry': 'Thử lại',
       'dc.archBadgeGdrive': 'Google Drive',
+      'dc.archBadgeTransfer': 'transfer.it',
       'dc.archBadgeArchive': 'Archive',
       'dc.archEta': 'còn {eta}',
       'dc.archStalledMsg': 'Không có dữ liệu mới trong 35 giây. Bạn có thể thử lại hoặc huỷ.',
@@ -4417,7 +4418,7 @@
       'dc.statusMissing': 'Could not read download status: status file did not appear',
       'ia.openAlbumTitle': 'Open album in Library',
       'dc.tabMain': 'Codes & Links',
-      'dc.placeholder': 'Enter a code (4078-8734) or paste a Drive link...',
+      'dc.placeholder': 'Enter a code (4078-8734) or paste a Drive / transfer.it link...',
       'dc.submit': 'View content',
       'dc.hint': 'Enter a code to get links',
       'dc.homeHint': 'Enter a code (e.g. <b>4078-8734</b>) then press <b>View content</b> to decode the link.',
@@ -4476,6 +4477,7 @@
       'dc.archCancel': 'Cancel',
       'dc.archRetry': 'Retry',
       'dc.archBadgeGdrive': 'Google Drive',
+      'dc.archBadgeTransfer': 'transfer.it',
       'dc.archBadgeArchive': 'Archive',
       'dc.archEta': '{eta} left',
       'dc.archStalledMsg': 'No new data for 35 seconds. You can retry or cancel.',
@@ -13664,6 +13666,105 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         _status_job(status_path, {'state': 'error', 'code': 'network', 'error': msg})
         return {'ok': False, 'code': 'network', 'error': msg}
 
+def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_size, status_path, pass_path='', multi_flag=''):
+    password = _gd_read_password_file(pass_path)
+    abort_path = status_path + '.abort' if status_path else ''
+    marker = os.path.join(extract_dir, '.amv-gd-complete')
+    multi = _ti_truthy(multi_flag)
+    try:
+        expected = int(archive_size or 0)
+    except Exception:
+        expected = 0
+    _status_job(status_path, {'state': 'running', 'phase': 'download', 'stage': 'connecting', 'got': 0, 'total': expected})
+    part = archive_path + '.part'
+    xh = str(xh or '').strip()
+    handle = str(handle or '').strip()
+    try:
+        if not re.match(r'^[A-Za-z0-9_-]{4,32}$', xh) or not handle or not archive_path or not extract_dir:
+            raise ValueError('invalid')
+        if os.path.isfile(marker):
+            _status_job(status_path, {'state': 'done', 'size': 0})
+            return {'ok': True, 'cached': True}
+        if _gd_check_abort(abort_path):
+            _status_job(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
+        need_dl = True
+        if os.path.isfile(archive_path) and os.path.getsize(archive_path) > 0:
+            sz0 = os.path.getsize(archive_path)
+            if expected <= 0 or sz0 == expected:
+                need_dl = False
+        if need_dl:
+            dl = cmd_get(xh, handle, key_b64, archive_path, status_path, expected)
+            if not dl.get('ok'):
+                code = dl.get('code', 'network')
+                err = dl.get('error', 'Tải file thất bại')
+                if code == 'cancelled':
+                    _status_job(status_path, {'state': 'cancelled'})
+                else:
+                    _status_job(status_path, {'state': 'error', 'code': code, 'error': err})
+                return dl
+            if dl.get('size') and int(dl.get('size') or 0) > 0 and expected <= 0:
+                expected = int(dl.get('size') or 0)
+        if _gd_check_abort(abort_path):
+            _status_job(status_path, {'state': 'cancelled'})
+            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'inspecting', 'got': 0, 'total': 1})
+        if os.path.isdir(extract_dir):
+            try:
+                shutil.rmtree(extract_dir)
+            except Exception:
+                pass
+        os.makedirs(extract_dir, exist_ok=True)
+        ext = str(ext or 'zip').lower()
+        if ext in ('tar', 'tar.gz'):
+            r = _gd_extract_tar(archive_path, extract_dir, abort_path, status_path)
+        elif ext == 'zip':
+            r = _gd_extract_zip(archive_path, extract_dir, abort_path, password, status_path)
+        elif ext in ('rar', '7z'):
+            if status_path:
+                _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': 1})
+            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
+        else:
+            r = _gd_err('unsupported', 'Định dạng file nén chưa được hỗ trợ')
+        if not r.get('ok'):
+            if r.get('code') == 'cancelled':
+                _status_job(status_path, {'state': 'cancelled'})
+            elif r.get('needPassword'):
+                st = {'state': 'needs_password', 'ok': False, 'needPassword': True, 'encrypted': True,
+                      'fileName': r.get('fileName') or os.path.basename(archive_path or '')}
+                if r.get('badPassword'):
+                    st['badPassword'] = True
+                _status_job(status_path, st)
+            else:
+                _status_job(status_path, {'state': 'error', 'code': r.get('code', 'extract'), 'error': r.get('error', 'Giải nén file thất bại')})
+            return r
+        with open(marker, 'w', encoding='utf-8') as w:
+            w.write(str(ext or ''))
+        _status_job(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
+        return {'ok': True}
+    except InterruptedError:
+        try:
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        _status_job(status_path, {'state': 'cancelled'})
+        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+    except Exception as e:
+        try:
+            if os.path.exists(part):
+                os.remove(part)
+        except Exception:
+            pass
+        msg = 'Tải file nén thất bại'
+        if str(e) == 'empty':
+            msg = 'File nén tải về rỗng'
+        elif str(e) == 'invalid':
+            msg = 'Yêu cầu tải không hợp lệ'
+        _status_job(status_path, {'state': 'error', 'code': 'network', 'error': msg})
+        return {'ok': False, 'code': 'network', 'error': msg}
+
 def _dc_url_candidate(s):
     s = str(s or '').strip()
     if not s:
@@ -13699,11 +13800,15 @@ def cmd_resolve_input(raw):
                 return res
             return bad
         if host_badge == 'transfer.it' or host_badge.endswith('.transfer.it'):
-            mm = re.match(r'^/t/([A-Za-z0-9_-]{4,32})', u.path or '')
+            mm = re.match(r'^/t/([A-Za-z0-9_-]+)', u.path or '')
             if mm:
+                tid = mm.group(1)
+                canon = 'https://transfer.it/t/' + tid
                 res['kind'] = 'transfer'
-                res['xh'] = mm.group(1)
+                res['xh'] = tid
                 res['host'] = 'transfer.it'
+                res['link'] = canon
+                res['norm'] = canon
                 return res
             return bad
         if host_badge == 'archive.org' or host_badge.endswith('.archive.org'):
@@ -13785,9 +13890,13 @@ def cmd_resolve(code):
     if host == 'transfer.it' or host.endswith('.transfer.it'):
         mm = re.match(r'^/t/([A-Za-z0-9_-]+)', path or '')
         if mm:
+            tid = mm.group(1)
+            canon = 'https://transfer.it/t/' + tid
             res['kind'] = 'transfer'
-            res['xh'] = mm.group(1)
+            res['xh'] = tid
             res['host'] = 'transfer.it'
+            res['link'] = canon
+            res['norm'] = canon
             return res
     if host == 'archive.org' or host.endswith('.archive.org'):
         res['kind'] = 'archive'
@@ -13809,6 +13918,87 @@ def _decrypt_attr(a, key16):
         return str(obj.get('n') or '')
     except Exception:
         return ''
+
+def _ti_cache_dir(xh, handle='', multi=False):
+    base = os.path.join(GD_CACHE, str(xh or '').strip())
+    if multi and handle:
+        return os.path.join(base, 'zip-' + str(handle))
+    return base
+
+def _ti_truthy(v):
+    return str(v or '').strip().lower() in ('1', 'true', 'yes', 'multi')
+
+def _ti_pending_archive(xh, handle, key_b64, base_title, ext, size, multi=False):
+    cache_dir = _ti_cache_dir(xh, handle, multi)
+    extract_dir = os.path.join(cache_dir, 'extracted')
+    archive_path = os.path.join(cache_dir, 'archive.' + str(ext or 'zip'))
+    marker = os.path.join(extract_dir, '.amv-gd-complete')
+    if os.path.isfile(marker):
+        nodes = _gd_list_extracted(extract_dir)
+        tot = sum(int(n.get('size') or 0) for n in nodes if _gd_ext(n.get('name')) in GD_AUDIO_EXT)
+        return {
+            'ok': True, 'kind': 'transfer', 'xh': xh, 'format': 'archive', 'title': base_title or 'Transfer',
+            'total': tot, 'archiveSize': int(size or 0), 'cacheKey': xh,
+            'transferHandle': str(handle or ''), 'transferKey': str(key_b64 or ''),
+            'nodes': nodes,
+        }
+    return {
+        'ok': True, 'kind': 'transfer', 'pending': True, 'xh': xh, 'format': 'archive',
+        'title': base_title or 'Transfer', 'archiveExt': str(ext or 'zip'), 'archiveSize': int(size or 0),
+        'cacheKey': xh, 'archivePath': archive_path, 'extractDir': extract_dir,
+        'transferHandle': str(handle or ''), 'transferKey': str(key_b64 or ''), 'transferMulti': bool(multi),
+    }
+
+def _ti_shape_nodes(nodes):
+    file_nodes = [n for n in nodes if int(n.get('t') or 0) == 0]
+    audio = [n for n in file_nodes if _gd_ext(n.get('name')) in GD_AUDIO_EXT and not re.match(r'^thumbs\\.db$', str(n.get('name') or ''), re.I)]
+    imgs = [n for n in file_nodes if _gd_ext(n.get('name')) in GD_IMG_EXT]
+    zips = [n for n in file_nodes if _gd_ext(n.get('name')) == 'zip']
+    other = [n for n in file_nodes if n not in audio and n not in imgs and n not in zips]
+    out = []
+    out.extend(audio)
+    out.extend(imgs)
+    for zn in zips:
+        out.append({
+            't': 2, 'h': zn['h'], 'name': zn['name'], 'path': zn['path'], 'size': int(zn.get('size') or 0),
+            'key': str(zn.get('key') or ''), 'ext': 'zip',
+            'transfer': {'mode': 'archive', 'h': zn['h'], 'key': str(zn.get('key') or '')},
+        })
+    return out, audio, imgs, zips, other
+
+def _ti_finalize_list(xh, title, total, files, folders, nodes):
+    cache_dir = _ti_cache_dir(xh, '', False)
+    marker = os.path.join(cache_dir, 'extracted', '.amv-gd-complete')
+    if os.path.isfile(marker):
+        extracted = _gd_list_extracted(os.path.join(cache_dir, 'extracted'))
+        tot = sum(int(n.get('size') or 0) for n in extracted if _gd_ext(n.get('name')) in GD_AUDIO_EXT)
+        return {
+            'ok': True, 'kind': 'transfer', 'xh': xh, 'title': title, 'total': tot or total,
+            'files': files, 'folders': folders, 'nodes': extracted, 'format': 'archive',
+        }
+    shaped, audio, _imgs, zips, other = _ti_shape_nodes(nodes)
+    if len(zips) == 1 and len(audio) == 0 and len(other) == 0:
+        zn = zips[0]
+        base = _gd_strip_ext(zn.get('name')) or title or 'Transfer'
+        return _ti_pending_archive(xh, zn.get('h') or '', zn.get('key') or '', base, 'zip', zn.get('size') or 0, False)
+    return {
+        'ok': True, 'kind': 'transfer', 'xh': xh, 'title': title, 'total': total,
+        'files': files, 'folders': folders, 'nodes': shaped,
+    }
+
+def cmd_tilist(xh, handle, key_b64, size, name, multi_flag=''):
+    xh = str(xh or '').strip()
+    handle = str(handle or '').strip()
+    if not re.match(r'^[A-Za-z0-9_-]{4,32}$', xh) or not handle:
+        return {'ok': False, 'code': 'invalid', 'error': 'Mã transfer không hợp lệ'}
+    multi = _ti_truthy(multi_flag)
+    try:
+        sz = int(size or 0)
+    except Exception:
+        sz = 0
+    nm = str(name or 'archive.zip')
+    base = _gd_strip_ext(nm) or 'ZIP'
+    return _ti_pending_archive(xh, handle, str(key_b64 or ''), base, 'zip', sz, multi)
 
 def cmd_list(xh):
     xh = str(xh or '').strip()
@@ -13872,7 +14062,7 @@ def cmd_list(xh):
             cur = by_h.get(p) if p else None
         parts.reverse()
         node['path'] = '/'.join(parts)
-    return {'ok': True, 'xh': xh, 'title': title, 'total': total, 'files': files, 'folders': folders, 'nodes': nodes}
+    return _ti_finalize_list(xh, title, total, files, folders, nodes)
 
 def _status(path, obj):
     if not path:
@@ -14294,7 +14484,8 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     kind = 'size'
                     msg = 'File tải về không đủ dung lượng'
                     raise _RetryableCdnError(msg)
-                if not _audio_magic_ok(part):
+                arch_ext = _gd_archive_ext(os.path.basename(outpath))
+                if arch_ext not in ('zip', 'rar', '7z', 'tar', 'tar.gz') and not _audio_magic_ok(part):
                     _cleanup_part()
                     _status(status_path, {'state': 'error', 'code': 'format', 'error': 'Tệp tải về không phải tệp âm thanh'})
                     return {'ok': False, 'code': 'format', 'error': 'Tệp tải về không phải tệp âm thanh'}
@@ -14359,6 +14550,16 @@ def main():
         out = cmd_list(args[1] if len(args) > 1 else '')
         _json_write(out, args[2] if len(args) > 2 else '')
         return
+    if cmd == 'tilist':
+        out = cmd_tilist(
+            args[1] if len(args) > 1 else '',
+            args[2] if len(args) > 2 else '',
+            args[3] if len(args) > 3 else '',
+            args[4] if len(args) > 4 else '0',
+            args[5] if len(args) > 5 else '',
+            args[6] if len(args) > 6 else '')
+        _json_write(out, args[7] if len(args) > 7 else '')
+        return
     if cmd == 'get':
         out = cmd_get(
             args[1] if len(args) > 1 else '',
@@ -14399,6 +14600,30 @@ def main():
                 args[3] if len(args) > 3 else '', args[4] if len(args) > 4 else '',
                 args[5] if len(args) > 5 else '', args[6] if len(args) > 6 else '0',
                 st_path, args[8] if len(args) > 8 else '')
+        except Exception as e:
+            out = {'ok': False, 'code': 'api', 'error': 'Lỗi xử lý tải file nén'}
+            _status_job(st_path, {'state': 'error', 'code': 'api', 'error': str(e) or 'Lỗi xử lý tải file nén'})
+        if st_path and isinstance(out, dict) and not out.get('ok') and not out.get('needPassword') and out.get('code') not in ('cancelled',):
+            try:
+                cur = {}
+                if os.path.isfile(st_path):
+                    with open(st_path, 'r', encoding='utf-8') as rf:
+                        cur = json.loads(rf.read() or '{}')
+                if cur.get('state') not in ('error', 'cancelled', 'done', 'needs_password'):
+                    _status_job(st_path, {'state': 'error', 'code': out.get('code', 'error'), 'error': out.get('error', 'Lỗi tải file nén')})
+            except Exception:
+                pass
+        print(json.dumps(out))
+        return
+    if cmd == 'tiprepare':
+        st_path = args[8] if len(args) > 8 else ''
+        try:
+            out = cmd_tiprepare(
+                args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else '',
+                args[3] if len(args) > 3 else '', args[4] if len(args) > 4 else '',
+                args[5] if len(args) > 5 else '', args[6] if len(args) > 6 else '',
+                args[7] if len(args) > 7 else '0',
+                st_path, args[9] if len(args) > 9 else '', args[10] if len(args) > 10 else '')
         except Exception as e:
             out = {'ok': False, 'code': 'api', 'error': 'Lỗi xử lý tải file nén'}
             _status_job(st_path, {'state': 'error', 'code': 'api', 'error': str(e) or 'Lỗi xử lý tải file nén'})
@@ -14619,6 +14844,7 @@ if __name__ == '__main__':
   function dcArchiveBadge(res) {
     const h = String((res && res.host) || '').toLowerCase();
     if (h.includes('drive') || (res && res.kind === 'gdrive')) return T('dc.archBadgeGdrive');
+    if (h.includes('transfer') || (res && res.kind === 'transfer')) return T('dc.archBadgeTransfer');
     if (h.includes('archive')) return T('dc.archBadgeArchive');
     return T('dc.archBadgeArchive');
   }
@@ -14904,16 +15130,19 @@ if __name__ == '__main__':
       };
     });
     const imgs = nodes.filter((n) => n && n.t === 0 && DC_IMG_EXT.includes(dcExt(n.name)));
-    const archives = nodes.filter((n) => n && (n.t === 2 || (n.gdrive && n.gdrive.mode === 'archive')))
+    const archives = nodes.filter((n) => n && (n.t === 2 || (n.gdrive && n.gdrive.mode === 'archive') || (n.transfer && n.transfer.mode === 'archive')))
       .map((n) => ({
-        id: (n.gdrive && n.gdrive.id) || n.id || '',
+        id: (n.gdrive && n.gdrive.id) || n.h || n.id || '',
+        handle: n.h || n.id || '',
+        key: n.key || (n.transfer && n.transfer.key) || '',
         resourceKey: (n.gdrive && n.gdrive.resourceKey !== undefined) ? (n.gdrive.resourceKey || '') : (n.resourceKey || ''),
         name: n.name || 'archive.zip',
         path: n.path || n.name || 'archive.zip',
         size: n.size || 0,
         ext: dcExt(n.name || n.path) || 'zip',
+        transfer: n.transfer || null,
       }))
-      .filter((a) => !!a.id);
+      .filter((a) => !!a.id || !!a.handle);
     const audioParents = new Set(dirs);
     let pool = imgs.filter((n) => audioParents.has(dcParent(n.path || n.name)));
     if (!pool.length) pool = imgs.slice();
@@ -15144,7 +15373,7 @@ if __name__ == '__main__':
     dcShowMsg(T('dc.readingList'), { spin: true, card: res });
     dcSetFoot(T('dc.readingList'));
     dcFootR.textContent = res.host || 'transfer.it';
-    const lx = await dcRunJson('list', [res.xh]);
+    let lx = await dcRunJson('list', [res.xh]);
     if (seq !== dc.seq) return;
     if (!lx || !lx.ok) {
       const msg = dcErrorText(lx, T('dc.readListFail'));
@@ -15153,31 +15382,31 @@ if __name__ == '__main__':
       dcShowMsg(msg, { card: res });
       return;
     }
-    const album = dcBuildAlbum(res, lx);
-    if (!album.tracks.length) {
-      dcSetFoot(T('dc.noPlayable'), true);
-      dcSetHint(T('dc.noPlayable'));
-      dcShowMsg(T('dc.noPlayableInLink'), { card: res });
+    dc.archivePrepCtx = {
+      seq, res, lx: (lx && lx.pending) ? lx : null,
+      afterPrep: async (lx2) => {
+        if (seq !== dc.seq) return;
+        if (lx2 && lx2.needPassword) {
+          dcShowZipPrompt({ seq, res, lx: (dc.archivePrepCtx && dc.archivePrepCtx.lx) || lx, norm, fromRestore, isLink, badPassword: !!lx2.badPassword, fileName: lx2.fileName || '' });
+          return;
+        }
+        await dcApplyGdriveListing(seq, res, lx2, norm, { fromRestore, isLink });
+      },
+    };
+    if (lx && lx.ok && lx.pending) {
+      const prep = await dcHandleGdrivePending(seq, res, lx, { norm, fromRestore, isLink });
+      if (seq !== dc.seq) return;
+      if (!prep || prep.needPassword) return;
+      lx = prep.lx;
+    }
+    if (!lx || !lx.ok) {
+      const msg = dcErrorText(lx, T('dc.readListFail'));
+      dcSetFoot(msg, true);
+      dcSetHint(msg);
+      dcShowMsg(msg, { card: res });
       return;
     }
-    album.code = norm;
-    dc.album = album;
-    dcRenderAlbum();
-    dcSetRecentMeta(norm, album.title);
-    if (!fromRestore && typeof histRecordDc === 'function') {
-      histRecordDc(norm, {
-        title: album.title,
-        url: res.link || album.link || (isLink ? norm : ''),
-        source: histSourceLabel(res, isLink, norm),
-        trackCount: album.tracks.length,
-        cover: histDcCover(album),
-      });
-    }
-    dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
-    dcSetHint(album.title);
-    dcFootR.textContent = res.host || 'transfer.it';
-    dcUpdateButtons();
-    if (album.cover) dcDownloadFile(album, album.cover).catch(() => {});
+    await dcApplyGdriveListing(seq, res, lx, norm, { fromRestore, isLink });
   }
   async function dcRestore(code) {
     const norm = dcNormalizeCode(code);
@@ -15272,6 +15501,7 @@ if __name__ == '__main__':
     } catch (e) {}
   }
   async function dcPrepGdriveArchive(seq, res, lx, password) {
+    const isTransfer = res.kind === 'transfer' || (lx && lx.kind === 'transfer');
     const statusPath = DC_STATUS_DIR + '/gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status';
     const abortPath = statusPath + '.abort';
     const passPath = password ? (statusPath + '.pass') : '';
@@ -15292,9 +15522,23 @@ if __name__ == '__main__':
     dcArchiveCardUpdate({ stage: 'connecting', got: 0, total: lx.archiveSize || 0 }, res, lx);
     dcSetFoot(T('dc.archStageDownloading'));
     let spawnDiag = '';
-    const prepArgs = [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
+    const prepCmd = isTransfer ? 'tiprepare' : 'gdprepare';
+    const prepArgs = isTransfer
+      ? [res.xh || lx.xh || '', lx.transferHandle || '', lx.transferKey || '', lx.archivePath, lx.extractDir, lx.archiveExt || 'zip', String(lx.archiveSize || 0), statusPath]
+      : [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
     if (passPath) prepArgs.push(passPath);
-    dcBuildPyArgs('gdprepare', prepArgs).then((built) => {
+    if (isTransfer && lx.transferMulti) prepArgs.push('multi');
+    const dcRelistAfterArchive = async () => {
+      if (isTransfer) {
+        if (lx.transferMulti && lx.transferHandle) {
+          const zipName = (lx.title || 'archive') + '.zip';
+          return dcRunJson('tilist', [res.xh || lx.xh || '', lx.transferHandle, lx.transferKey || '', String(lx.archiveSize || 0), zipName, 'multi']);
+        }
+        return dcRunJson('list', [res.xh || lx.xh || '']);
+      }
+      return dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
+    };
+    dcBuildPyArgs(prepCmd, prepArgs).then((built) => {
       return dcSpawnPython(built.args.slice((built.py.args || []).length));
     }).then((sr) => {
       if (!sr.ok) spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
@@ -15369,7 +15613,7 @@ if __name__ == '__main__':
             if (seq !== dc.seq) return null;
             dcArchiveCardUpdate(Object.assign({}, data, { pct: 100 }), res, lx, { done: true });
             dcSetFoot(T('dc.readingList'));
-            return await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
+            return await dcRelistAfterArchive();
           } else if (data.state === 'error') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
@@ -15506,17 +15750,24 @@ if __name__ == '__main__':
     }
   }
   async function dcOpenGdriveZip(archive, ctx) {
-    if (!archive || !archive.id) return;
+    if (!archive || (!archive.id && !archive.handle)) return;
     ctx = ctx || {};
     const norm = ctx.norm || dc.code || '';
     const baseRes = ctx.res || dc.res || {};
     const fromRestore = !!ctx.fromRestore;
+    const isTransfer = baseRes.kind === 'transfer' || (dc.album && dc.album.source === 'transfer') || !!(archive.key || archive.transfer);
     if (dc.album) dcCancelAlbumDownloads(dc.album);
     dcCancelGdrivePrepare();
     dcZipClearPrompt();
     const seq = ++dc.seq;
     dc.album = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
-    const zipRes = {
+    const zipRes = isTransfer ? {
+      ok: true, kind: 'transfer', type: 0, norm,
+      link: baseRes.link || ('https://transfer.it/t/' + (baseRes.xh || '')),
+      host: baseRes.host || 'transfer.it',
+      xh: baseRes.xh || '',
+      note: archive.path || archive.name || 'ZIP',
+    } : {
       ok: true, kind: 'gdrive', type: 0, norm,
       link: 'https://drive.google.com/file/d/' + archive.id + '/view',
       host: baseRes.host || 'drive.google.com',
@@ -15529,7 +15780,9 @@ if __name__ == '__main__':
     dcShowMsg(T('dc.readingList'), { spin: true, card: zipRes });
     dcSetFoot(T('dc.readingList'));
     dcFootR.textContent = zipRes.host;
-    let lx = await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
+    let lx = isTransfer
+      ? await dcRunJson('tilist', [zipRes.xh, archive.handle || archive.id, archive.key || '', String(archive.size || 0), archive.path || archive.name || 'archive.zip', 'multi'])
+      : await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
     if (seq !== dc.seq) return;
     dc.archivePrepCtx = { seq, res: zipRes, lx: (lx && lx.pending) ? lx : null };
     if (lx && lx.ok && lx.pending) {
