@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.5",
-  "sha256": "dc2be15fb1cfe6d66fd6f7a32aaf10a6653d5c404e293291dd16b9d16a37d82a",
+  "version": "2026.12.24.6",
+  "sha256": "5f746efd8bbd693458df96473fc8a9ba129f54c48c4c4ec0ebdf0791384ab39a",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows: sửa phát hiện Python 3 (probe file, cmd where, Python 3.15+) cho Downcode & G-Drive"
+  "notes": "Sidebar download progress on Archive.org and Downcode & G-Drive"
 }
