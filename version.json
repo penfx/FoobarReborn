@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.16",
-  "sha256": "70719ff1b4e927a16656f9dd8d1cad8c32b1bf6374566e328d7f4fbb212e37e2",
+  "version": "2026.12.24.17",
+  "sha256": "8437bdcf0b915f5b599d0aa420fe0c6be44a6935fc5b54f0108c79c30d5342b6",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Chuyển cảnh Library <-> Player: sidebar và danh sách trượt ra 2 bên, Player trượt từ dưới lên (800ms, ease-in-out kiểu iOS)"
+  "notes": "Downcode: dọn UI sau khi giải nén ZIP có mật khẩu — ẩn thông báo mật khẩu, bỏ khoảng trống và thanh link lặp"
 }
