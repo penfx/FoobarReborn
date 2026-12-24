@@ -311,8 +311,6 @@
     if (document.readyState === 'complete') startupTimer();
     else window.addEventListener('load', startupTimer);
 
-    if (window.__amvBus && typeof window.__amvBus.on === 'function') {
-      window.__amvBus.on('sync:status', () => emit('queue:changed', getQueue()));
-      window.__amvBus.on('sync:complete', () => emit('queue:changed', getQueue()));
-    }
+    // Sync/download status is painted directly by now-playing.view's paintAll;
+    // it must never emit queue:changed (which would re-render the queue DOM on every poll tick).
   })();

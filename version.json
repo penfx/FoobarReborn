@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.1",
-  "sha256": "7044734b741ddd08d4de4337046594be7f2f14407a95a0b45b91965b95e46304",
+  "version": "2026.12.24.2",
+  "sha256": "c02d30831ed7ac6d3491d41d06dd5dae4b522b8b4e5d12faa3c3d64eb2951198",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Fix Now Playing queue row click playing the wrong track (#NB-77)"
+  "notes": "Fix continuous cover-art flicker when switching tracks (#NB-78)"
 }
