@@ -448,6 +448,8 @@ def _cs(xh, seq, body, with_x=True):
 GD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'}
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
+GD_ARCHIVE_EXT = {'zip', 'rar', '7z'}
+TI_ARCHIVE_EXT = {'zip', 'rar', '7z'}
 GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
 
 def _gd_norm_rk(v):
@@ -804,7 +806,7 @@ def _gd_list_folder(fid, rk=''):
                     return None, sub_err
                 continue
             ext = _gd_ext(name)
-            if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT and ext != 'zip':
+            if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT and ext not in GD_ARCHIVE_EXT:
                 continue
             nodes.append({
                 'id': e['id'], 'name': name, 'path': prefix + name, 'size': 0,
@@ -819,10 +821,10 @@ def _gd_list_folder(fid, rk=''):
     out = []
     for i, n in enumerate(nodes):
         ext = n.get('ext') or _gd_ext(n.get('name'))
-        if ext == 'zip':
+        if ext in GD_ARCHIVE_EXT:
             out.append({
                 't': 2, 'h': 'z-' + n['id'], 'id': n['id'], 'name': n['name'], 'path': n['path'],
-                'size': int(n.get('size') or 0), 'ext': 'zip', 'resourceKey': n.get('resourceKey') or '',
+                'size': int(n.get('size') or 0), 'ext': ext, 'resourceKey': n.get('resourceKey') or '',
                 'gdrive': {'mode': 'archive', 'id': n['id'], 'resourceKey': n.get('resourceKey') or ''},
             })
             continue
@@ -1054,17 +1056,25 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
 
 def _gd_find_tool(ext):
     import shutil as _sh
+    ext = str(ext or '').lower()
     if ext == 'zip':
         names = ['7zz', '7z', '7za', '7z.exe', '7za.exe', '7zz.exe']
     elif ext == 'rar':
-        names = ['unar', 'unrar', '7zz', '7z', '7za', '7z.exe', '7za.exe', '7zz.exe', 'WinRAR.exe']
+        names = ['unar', 'unrar', '7zz', '7z', '7za', 'UnRAR.exe', '7z.exe', '7za.exe', '7zz.exe', 'WinRAR.exe', 'Rar.exe']
+        if os.name != 'nt':
+            names.append('bsdtar')
     else:
         names = ['7zz', '7z', '7za', 'unar', '7z.exe', '7za.exe', '7zz.exe']
+        if os.name != 'nt':
+            names.append('bsdtar')
     dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
     if os.name == 'nt':
         pf = os.environ.get('ProgramFiles', 'C:\\Program Files')
         pf86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
-        dirs += [os.path.join(pf, '7-Zip'), os.path.join(pf86, '7-Zip'), os.path.join(pf, 'NanaZip'), os.path.join(pf, 'WinRAR')]
+        dirs = [
+            os.path.join(pf, '7-Zip'), os.path.join(pf86, '7-Zip'), os.path.join(pf, 'NanaZip'),
+            os.path.join(pf, 'WinRAR'), os.path.join(pf86, 'WinRAR'),
+        ]
     for nm in names:
         w = _sh.which(nm)
         if w and os.path.isfile(w):
@@ -1076,20 +1086,57 @@ def _gd_find_tool(ext):
                 return p
     return ''
 
+def _gd_tool_kind(tool):
+    base = os.path.basename(str(tool or '')).lower()
+    if base.endswith('.exe'):
+        base = base[:-4]
+    if base == 'unar':
+        return 'unar'
+    if base in ('unrar', 'winrar', 'rar'):
+        return 'unrar'
+    if base == 'bsdtar':
+        return 'bsdtar'
+    return '7z'
+
+def _gd_missing_tool_msg(ext='rar'):
+    if os.name == 'nt':
+        return 'Cần cài 7-Zip hoặc WinRAR để giải nén .rar/.7z'
+    return 'Cần cài unar hoặc 7-Zip để giải nén .rar/.7z (chạy: brew install unar)'
+
+def _gd_need_password_tool_msg(ext='rar'):
+    if os.name == 'nt':
+        return 'File nén được bảo vệ bằng mật khẩu. Cần cài 7-Zip hoặc WinRAR để giải nén .rar/.7z có mật khẩu.'
+    return 'File nén được bảo vệ bằng mật khẩu. Cần cài unar hoặc 7-Zip (công cụ hỗ trợ mật khẩu) để giải nén .rar/.7z có mật khẩu.'
+
 def _gd_list_extracted(extract_dir):
     found = []
     if not os.path.isdir(extract_dir):
         return found
+    try:
+        base_real = os.path.realpath(extract_dir)
+    except Exception:
+        base_real = extract_dir
     for root, dirs, files in os.walk(extract_dir):
-        dirs[:] = [d for d in dirs if d != '__MACOSX' and not d.startswith('.')]
+        dirs[:] = [d for d in dirs if d.lower() != '__macosx' and not d.startswith('.') and not os.path.islink(os.path.join(root, d))]
         for fn in files:
             if fn.startswith('.') or fn.startswith('._'):
+                continue
+            full = os.path.join(root, fn)
+            if os.path.islink(full):
+                continue
+            rel = os.path.relpath(full, extract_dir).replace(os.sep, '/')
+            parts = [p for p in rel.split('/') if p]
+            if not parts or any(p == '..' for p in parts) or any(p.lower() == '__macosx' for p in parts):
+                continue
+            try:
+                real_full = os.path.realpath(full)
+                if os.path.commonpath([base_real, real_full]) != base_real:
+                    continue
+            except Exception:
                 continue
             ext = _gd_ext(fn)
             if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT:
                 continue
-            full = os.path.join(root, fn)
-            rel = os.path.relpath(full, extract_dir).replace(os.sep, '/')
             try:
                 sz = os.path.getsize(full)
             except Exception:
@@ -1185,8 +1232,6 @@ def cmd_gdlist(fid, typ, rk):
             'cacheKey': 'gdrive-' + fid, 'nodes': nodes,
         }
     if ext in ('rar', '7z', 'tar', 'tar.gz'):
-        if ext in ('rar', '7z') and not _gd_find_tool(ext):
-            return _gd_err('unsupported', 'File .' + ext + ' cần cài thêm công cụ giải nén (unar hoặc 7z). Bạn có thể mở link để tải thủ công.')
         return _gd_pending_archive(fid, rk, base_title, ext, size)
     if ext:
         msg = 'Định dạng file .' + ext + ' chưa được hỗ trợ. Bạn có thể mở link để tải thủ công.'
@@ -2088,24 +2133,54 @@ def _gd_extract_tar(archive_path, extract_dir, abort_path, status_path):
         except Exception:
             pass
 
-def _gd_extract_tool(ext, archive_path, extract_dir, abort_path):
+def _gd_extract_tool(ext, archive_path, extract_dir, abort_path, password=None, status_path=None):
+    ext = str(ext or '').lower()
+    fname = os.path.basename(archive_path or '')
     tool = _gd_find_tool(ext)
     if not tool:
-        return _gd_err('unsupported', 'File .' + ext + ' cần cài thêm công cụ giải nén (unar hoặc 7z). Bạn có thể mở link để tải thủ công.')
-    base = os.path.basename(tool)
-    if base == 'unar':
-        cmd = [tool, '-q', '-f', '-o', extract_dir, archive_path]
-    elif base == 'unrar':
-        cmd = [tool, 'x', '-o+', '-inul', archive_path, extract_dir + os.sep]
+        return _gd_err('missing_tool', _gd_missing_tool_msg(ext))
+    kind = _gd_tool_kind(tool)
+    if kind == 'bsdtar' and password:
+        return _gd_err('archive_tool_password_required', _gd_need_password_tool_msg(ext))
+    if kind == 'unar':
+        cmd = [tool, '-f', '-q', '-p', password if password else '', '-o', extract_dir, archive_path]
+    elif kind == 'unrar':
+        cmd = [tool, 'x', '-y', '-o+', ('-p' + password) if password else '-p-', archive_path, extract_dir + os.sep]
+    elif kind == 'bsdtar':
+        cmd = [tool, '-x', '-f', archive_path, '-C', extract_dir]
     else:
-        cmd = [tool, 'x', '-y', '-bsp0', '-o' + extract_dir, archive_path]
+        cmd = [tool, 'x', '-y', '-bd', '-p' + (password if password else ''), '-o' + extract_dir, archive_path]
     os.makedirs(extract_dir, exist_ok=True)
+    if status_path:
+        _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': 1})
     try:
-        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        timeout_sec = float(os.environ.get('AMV_DC_EXTRACT_TIMEOUT') or 3600)
     except Exception:
+        timeout_sec = 3600.0
+    out_f = None
+    try:
+        out_f = tempfile.TemporaryFile()
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out_f, stderr=subprocess.STDOUT)
+    except Exception:
+        try:
+            if out_f is not None:
+                out_f.close()
+        except Exception:
+            pass
         return _gd_err('extract', 'Không chạy được công cụ giải nén')
-    while p.poll() is None:
-        if _gd_check_abort(abort_path):
+    started = time.time()
+    cancelled = False
+    timed_out = False
+    try:
+        while p.poll() is None:
+            if _gd_check_abort(abort_path):
+                cancelled = True
+                break
+            if timeout_sec > 0 and (time.time() - started) > timeout_sec:
+                timed_out = True
+                break
+            time.sleep(0.1)
+        if cancelled or timed_out:
             try:
                 p.terminate()
             except Exception:
@@ -2117,14 +2192,42 @@ def _gd_extract_tool(ext, archive_path, extract_dir, abort_path):
                     p.kill()
                 except Exception:
                     pass
-            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
-        time.sleep(0.2)
-    if p.returncode != 0:
-        return _gd_err('extract', 'Giải nén file thất bại (mã ' + str(p.returncode) + ')')
-    return {'ok': True}
+                try:
+                    p.wait(timeout=5)
+                except Exception:
+                    pass
+    finally:
+        try:
+            out_f.seek(0)
+            out_text = out_f.read().decode('utf-8', 'replace')
+        except Exception:
+            out_text = ''
+        try:
+            out_f.close()
+        except Exception:
+            pass
+    if cancelled:
+        return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+    if timed_out:
+        return _gd_err('timeout', 'Giải nén quá lâu, đã dừng công cụ giải nén')
+    rc = p.returncode
+    if rc == 0:
+        return {'ok': True}
+    low = str(out_text or '').lower()
+    enc_pat = re.compile(r'wrong password|password|encrypted|decrypt|enter password|requires a password|cannot open encrypted|data error in encrypted|passphrase', re.I)
+    enc_hit = bool(enc_pat.search(low))
+    if kind == 'bsdtar':
+        return _gd_err('archive_tool_password_required', _gd_need_password_tool_msg(ext))
+    if enc_hit or (kind == 'unar' and rc == 2):
+        res = {'ok': False, 'needPassword': True, 'encrypted': True, 'fileName': fname}
+        if password:
+            res['badPassword'] = True
+        return res
+    return _gd_err('extract', 'Giải nén file thất bại (mã ' + str(rc) + ')')
 
 def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_path, pass_path=''):
     rk = _gd_norm_rk(rk)
+    ext = str(ext or 'zip').lower()
     password = _gd_read_password_file(pass_path)
     abort_path = status_path + '.abort' if status_path else ''
     marker = os.path.join(extract_dir, '.amv-gd-complete')
@@ -2143,6 +2246,10 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         if _gd_check_abort(abort_path):
             _status_job(status_path, {'state': 'cancelled'})
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        if ext in ('rar', '7z') and not _gd_find_tool(ext):
+            err = _gd_err('missing_tool', _gd_missing_tool_msg(ext))
+            _status_job(status_path, {'state': 'error', 'code': 'missing_tool', 'error': err['error']})
+            return err
         os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
         need_dl = True
         if os.path.isfile(archive_path) and os.path.getsize(archive_path) > 0:
@@ -2182,9 +2289,7 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         elif ext == 'zip':
             r = _gd_extract_zip(archive_path, extract_dir, abort_path, password, status_path)
         elif ext in ('rar', '7z'):
-            if status_path:
-                _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': 1})
-            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
+            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path, password, status_path)
         else:
             r = _gd_err('unsupported', 'Định dạng file nén chưa được hỗ trợ')
         if not r.get('ok'):
@@ -2226,6 +2331,7 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         return {'ok': False, 'code': 'network', 'error': msg}
 
 def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_size, status_path, pass_path='', multi_flag=''):
+    ext = str(ext or 'zip').lower()
     password = _gd_read_password_file(pass_path)
     abort_path = status_path + '.abort' if status_path else ''
     marker = os.path.join(extract_dir, '.amv-gd-complete')
@@ -2247,6 +2353,10 @@ def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_s
         if _gd_check_abort(abort_path):
             _status_job(status_path, {'state': 'cancelled'})
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
+        if ext in ('rar', '7z') and not _gd_find_tool(ext):
+            err = _gd_err('missing_tool', _gd_missing_tool_msg(ext))
+            _status_job(status_path, {'state': 'error', 'code': 'missing_tool', 'error': err['error']})
+            return err
         os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
         need_dl = True
         if os.path.isfile(archive_path) and os.path.getsize(archive_path) > 0:
@@ -2275,15 +2385,12 @@ def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_s
             except Exception:
                 pass
         os.makedirs(extract_dir, exist_ok=True)
-        ext = str(ext or 'zip').lower()
         if ext in ('tar', 'tar.gz'):
             r = _gd_extract_tar(archive_path, extract_dir, abort_path, status_path)
         elif ext == 'zip':
             r = _gd_extract_zip(archive_path, extract_dir, abort_path, password, status_path)
         elif ext in ('rar', '7z'):
-            if status_path:
-                _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': 0, 'total': 1})
-            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path)
+            r = _gd_extract_tool(ext, archive_path, extract_dir, abort_path, password, status_path)
         else:
             r = _gd_err('unsupported', 'Định dạng file nén chưa được hỗ trợ')
         if not r.get('ok'):
@@ -2512,15 +2619,16 @@ def _ti_shape_nodes(nodes):
     file_nodes = [n for n in nodes if int(n.get('t') or 0) == 0]
     audio = [n for n in file_nodes if _gd_ext(n.get('name')) in GD_AUDIO_EXT and not re.match(r'^thumbs\\.db$', str(n.get('name') or ''), re.I)]
     imgs = [n for n in file_nodes if _gd_ext(n.get('name')) in GD_IMG_EXT]
-    zips = [n for n in file_nodes if _gd_ext(n.get('name')) == 'zip']
+    zips = [n for n in file_nodes if _gd_ext(n.get('name')) in TI_ARCHIVE_EXT]
     other = [n for n in file_nodes if n not in audio and n not in imgs and n not in zips]
     out = []
     out.extend(audio)
     out.extend(imgs)
     for zn in zips:
+        zext = _gd_ext(zn.get('name')) or str(zn.get('ext') or 'zip').lower()
         out.append({
             't': 2, 'h': zn['h'], 'name': zn['name'], 'path': zn['path'], 'size': int(zn.get('size') or 0),
-            'key': str(zn.get('key') or ''), 'ext': 'zip',
+            'key': str(zn.get('key') or ''), 'ext': zext,
             'transfer': {'mode': 'archive', 'h': zn['h'], 'key': str(zn.get('key') or '')},
         })
     return out, audio, imgs, zips, other
@@ -2538,8 +2646,11 @@ def _ti_finalize_list(xh, title, total, files, folders, nodes):
     shaped, audio, _imgs, zips, other = _ti_shape_nodes(nodes)
     if len(zips) == 1 and len(audio) == 0 and len(other) == 0:
         zn = zips[0]
+        zext = _gd_ext(zn.get('name')) or str(zn.get('ext') or 'zip').lower()
+        if zext not in TI_ARCHIVE_EXT:
+            zext = 'zip'
         base = _gd_strip_ext(zn.get('name')) or title or 'Transfer'
-        return _ti_pending_archive(xh, zn.get('h') or '', zn.get('key') or '', base, 'zip', zn.get('size') or 0, False)
+        return _ti_pending_archive(xh, zn.get('h') or '', zn.get('key') or '', base, zext, zn.get('size') or 0, False)
     return {
         'ok': True, 'kind': 'transfer', 'xh': xh, 'title': title, 'total': total,
         'files': files, 'folders': folders, 'nodes': shaped,
@@ -2556,8 +2667,11 @@ def cmd_tilist(xh, handle, key_b64, size, name, multi_flag=''):
     except Exception:
         sz = 0
     nm = str(name or 'archive.zip')
+    aext = _gd_archive_ext(nm)
+    if aext not in TI_ARCHIVE_EXT:
+        aext = 'zip'
     base = _gd_strip_ext(nm) or 'ZIP'
-    return _ti_pending_archive(xh, handle, str(key_b64 or ''), base, 'zip', sz, multi)
+    return _ti_pending_archive(xh, handle, str(key_b64 or ''), base, aext, sz, multi)
 
 def cmd_list(xh):
     xh = str(xh or '').strip()
@@ -3227,6 +3341,7 @@ if __name__ == '__main__':
   const dcTracks = $('dcTracks'), dcArchives = $('dcArchives'), dcFootMsg = $('dcFootMsg'), dcFootR = $('dcFootR');
   const dcPassBox = $('dcPassBox'), dcPassInput = $('dcPassInput'), dcPassEye = $('dcPassEye');
   const dcPassSubmit = $('dcPassSubmit'), dcPassCancel = $('dcPassCancel'), dcPassFile = $('dcPassFile'), dcPassErr = $('dcPassErr');
+  const dcPassTitle = $('dcPassTitle');
   function dcLooksLikeUrlInput(raw) {
     const s = String(raw || '').trim();
     if (!s) return false;
@@ -3678,11 +3793,11 @@ if __name__ == '__main__':
         nm = stem + ' (' + n.h + ')' + (e ? '.' + e : '');
       }
       used.add(nm.toLowerCase());
-      const gdMode = isGd && n.gdrive ? n.gdrive.mode : '';
+      const gdMode = n.gdrive ? n.gdrive.mode : '';
       const isLocal = gdMode === 'local' && !!n.localPath;
       const gd = isGd ? (n.gdrive || { mode: 'file', id: n.id || res.gdriveId || '', resourceKey: n.resourceKey || '' }) : null;
       let trackTitle = iaCleanTrackTitle(n.name).replace(/\u00ad/g, '');
-      if (isGd && multiDir) {
+      if (multiDir) {
         const seg = decodeDisplayText(dcParent(n.path || '').split('/').filter(Boolean).pop() || '');
         if (seg) trackTitle = seg + ' · ' + trackTitle;
       }
@@ -3712,7 +3827,7 @@ if __name__ == '__main__':
         name: n.name || 'archive.zip',
         path: n.path || n.name || 'archive.zip',
         size: n.size || 0,
-        ext: dcExt(n.name || n.path) || 'zip',
+        ext: dcExt(n.name || n.path) || String(n.ext || '').replace(/^\./, '').toLowerCase() || 'zip',
         transfer: n.transfer || null,
       }))
       .filter((a) => !!a.id || !!a.handle);
@@ -3729,7 +3844,7 @@ if __name__ == '__main__':
     let cover = null;
     if (pool.length) {
       const cn = pool[0];
-      const cgMode = isGd && cn.gdrive ? cn.gdrive.mode : '';
+      const cgMode = cn.gdrive ? cn.gdrive.mode : '';
       const cLocal = cgMode === 'local' && !!cn.localPath;
       cover = {
         kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '',
@@ -3807,8 +3922,18 @@ if __name__ == '__main__':
       try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
     }
   }
+  function dcArchiveMissingToolKey() {
+    const win = typeof amvIsWindowsPlatform === 'function' ? amvIsWindowsPlatform() : false;
+    return win ? 'dc.archiveMissingToolWin' : 'dc.archiveMissingToolMac';
+  }
+  function dcArchiveNeedPasswordToolKey() {
+    const win = typeof amvIsWindowsPlatform === 'function' ? amvIsWindowsPlatform() : false;
+    return win ? 'dc.archiveNeedPasswordToolWin' : 'dc.archiveNeedPasswordToolMac';
+  }
   function dcErrorText(res, fallback) {
     if (!res) return fallback || T('dc.unknownErr');
+    if (res.code === 'missing_tool') return T(dcArchiveMissingToolKey());
+    if (res.code === 'archive_tool_password_required') return T(dcArchiveNeedPasswordToolKey());
     if (res.error) return res.error;
     if (res.code === 'invalid') return T('dc.codeInvalid');
     if (res.code === 'not_found') return T('dc.linkExpired');
@@ -4015,17 +4140,53 @@ if __name__ == '__main__':
     if (dcPassErr) dcPassErr.textContent = '';
     if (dcPassFile) dcPassFile.textContent = '';
   }
+  function dcArchiveExtOf(info) {
+    const lx = (info && info.lx) || {};
+    let e = String((lx && lx.archiveExt) || (info && info.archiveExt) || '').replace(/^\./, '').toLowerCase();
+    if (e) return e;
+    const nm = String((info && info.fileName) || (lx && lx.title) || '').toLowerCase();
+    const m = /\.([a-z0-9]+)\s*$/.exec(nm);
+    if (m) return m[1];
+    return '';
+  }
+  function dcArchiveIsZip(info) {
+    const e = dcArchiveExtOf(info);
+    return !e || e === 'zip';
+  }
+  function dcZipNeedPasswordText(info) {
+    return T(dcArchiveIsZip(info) ? 'dc.zipNeedPassword' : 'dc.archiveNeedPassword');
+  }
+  function dcZipWrongPasswordText(info) {
+    return T(dcArchiveIsZip(info) ? 'dc.zipWrongPassword' : 'dc.archiveWrongPassword');
+  }
+  function dcZipPasswordRequiredText(info) {
+    return T(dcArchiveIsZip(info) ? 'dc.zipPasswordRequired' : 'dc.archivePasswordRequired');
+  }
+  function dcZipApplyPromptLabels(info) {
+    const isZip = dcArchiveIsZip(info);
+    const titleKey = isZip ? 'dc.zipPasswordTitle' : 'dc.archivePasswordTitle';
+    const phKey = isZip ? 'dc.zipPasswordPlaceholder' : 'dc.archivePasswordPlaceholder';
+    if (dcPassTitle) {
+      dcPassTitle.setAttribute('data-i18n', titleKey);
+      dcPassTitle.textContent = T(titleKey);
+    }
+    if (dcPassInput) {
+      dcPassInput.setAttribute('data-i18n-placeholder', phKey);
+      dcPassInput.placeholder = T(phKey);
+    }
+  }
   function dcZipPromptFileName(info) {
     const lx = (info && info.lx) || {};
     let nm = String((info && info.fileName) || '').trim();
+    const aext = dcArchiveExtOf(info);
     if (lx.title) {
       nm = String(lx.title).trim();
-      const ext = '.' + String(lx.archiveExt || 'zip').toLowerCase();
+      const ext = '.' + (aext || 'zip');
       if (ext && !nm.toLowerCase().endsWith(ext)) nm += ext;
       return nm;
     }
-    if (nm && !/\.zip$/i.test(nm) && lx.archiveExt === 'zip') nm += '.zip';
-    return nm || 'ZIP';
+    if (nm && aext && !nm.toLowerCase().endsWith('.' + aext)) nm += '.' + aext;
+    return nm || (dcArchiveIsZip(info) ? 'ZIP' : 'Archive');
   }
   function dcShowZipPrompt(info) {
     if (!dcPassBox || !dcPassInput) return;
@@ -4033,12 +4194,13 @@ if __name__ == '__main__':
     dcZipSetBusy(false);
     dcPassInput.value = '';
     dcZipEyeReset();
+    dcZipApplyPromptLabels(info);
     if (dcPassFile) dcPassFile.textContent = dcZipPromptFileName(info);
-    if (dcPassErr) dcPassErr.textContent = info.badPassword ? T('dc.zipWrongPassword') : '';
+    if (dcPassErr) dcPassErr.textContent = info.badPassword ? dcZipWrongPasswordText(info) : '';
     dcPassBox.hidden = false;
     showDcView('msg');
-    dcShowMsg(T('dc.zipNeedPassword'), { card: info.res });
-    dcSetFoot(T('dc.zipNeedPassword'));
+    dcShowMsg(dcZipNeedPasswordText(info), { card: info.res });
+    dcSetFoot(dcZipNeedPasswordText(info));
     dcFootR.textContent = (info.res && info.res.host) || 'drive.google.com';
     setTimeout(() => {
       try {
@@ -4056,10 +4218,11 @@ if __name__ == '__main__':
     dcPassEye.title = T(key);
     dcPassEye.setAttribute('aria-label', T(key));
     if (dc.pass) {
-      if (dcPassErr && dc.pass.badPassword) dcPassErr.textContent = T('dc.zipWrongPassword');
+      dcZipApplyPromptLabels(dc.pass);
+      if (dcPassErr && dc.pass.badPassword) dcPassErr.textContent = dcZipWrongPasswordText(dc.pass);
       if (dc.view === 'msg') {
-        dcShowMsg(T('dc.zipNeedPassword'), { card: dc.pass.res });
-        dcSetFoot(dc.pass.badPassword ? T('dc.zipWrongPassword') : T('dc.zipNeedPassword'), !!dc.pass.badPassword);
+        dcShowMsg(dcZipNeedPasswordText(dc.pass), { card: dc.pass.res });
+        dcSetFoot(dc.pass.badPassword ? dcZipWrongPasswordText(dc.pass) : dcZipNeedPasswordText(dc.pass), !!dc.pass.badPassword);
         dcFootR.textContent = (dc.pass.res && dc.pass.res.host) || 'drive.google.com';
       }
     }
@@ -4104,7 +4267,8 @@ if __name__ == '__main__':
     const dcRelistAfterArchive = async () => {
       if (isTransfer) {
         if (lx.transferMulti && lx.transferHandle) {
-          const zipName = (lx.title || 'archive') + '.zip';
+          const aext = String(lx.archiveExt || lx.ext || 'zip').replace(/^\./, '').toLowerCase() || 'zip';
+          const zipName = (lx.title || 'archive') + '.' + aext;
           return dcRunJson('tilist', [res.xh || lx.xh || '', lx.transferHandle, lx.transferKey || '', String(lx.archiveSize || 0), zipName, 'multi']);
         }
         return dcRunJson('list', [res.xh || lx.xh || '']);
@@ -4192,7 +4356,9 @@ if __name__ == '__main__':
             await dcCleanupStatus(statusPath, abortPath);
             await dropPass();
             let errMsg = data.error || T('dc.unzipFail');
-            if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
+            if (data.code === 'missing_tool') errMsg = T(dcArchiveMissingToolKey());
+            else if (data.code === 'archive_tool_password_required') errMsg = T(dcArchiveNeedPasswordToolKey());
+            else if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
             errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
             dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg });
             dcSetFoot(errMsg, true);
@@ -4313,7 +4479,7 @@ if __name__ == '__main__':
       dcPump();
     }
     if (album.tracks.length) dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
-    else dcSetFoot(T('dc.zipOpenHint'));
+    else dcSetFoot((album.archives || []).every((a) => String(a.ext || '').toLowerCase() === 'zip') ? T('dc.zipOpenHint') : T('dc.archiveOpenHint'));
     dcSetHint(album.title);
     dcFootR.textContent = res.host || 'drive.google.com';
     dcUpdateButtons();
@@ -4339,14 +4505,14 @@ if __name__ == '__main__':
       link: baseRes.link || ('https://transfer.it/t/' + (baseRes.xh || '')),
       host: baseRes.host || 'transfer.it',
       xh: baseRes.xh || '',
-      note: archive.path || archive.name || 'ZIP',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
     } : {
       ok: true, kind: 'gdrive', type: 0, norm,
       link: 'https://drive.google.com/file/d/' + archive.id + '/view',
       host: baseRes.host || 'drive.google.com',
       gdriveType: 'file', gdriveId: archive.id,
       resourceKey: archive.resourceKey || '',
-      note: archive.path || archive.name || 'ZIP',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
     };
     dc.res = zipRes;
     showDcView('msg');
@@ -4371,7 +4537,7 @@ if __name__ == '__main__':
     if (!info || dc.passBusy) return;
     const pwd = dcPassInput ? String(dcPassInput.value || '') : '';
     if (!pwd) {
-      if (dcPassErr) dcPassErr.textContent = T('dc.zipPasswordRequired');
+      if (dcPassErr) dcPassErr.textContent = dcZipPasswordRequiredText(info);
       if (dcPassInput) dcPassInput.focus();
       return;
     }
@@ -4412,9 +4578,9 @@ if __name__ == '__main__':
       info.badPassword = !!r.badPassword;
       if (r.fileName) info.fileName = r.fileName;
       if (r.badPassword) {
-        if (dcPassErr) dcPassErr.textContent = T('dc.zipWrongPassword');
-        dcShowMsg(T('dc.zipNeedPassword'), { card: info.res });
-        dcSetFoot(T('dc.zipWrongPassword'), true);
+        if (dcPassErr) dcPassErr.textContent = dcZipWrongPasswordText(info);
+        dcShowMsg(dcZipNeedPasswordText(info), { card: info.res });
+        dcSetFoot(dcZipWrongPasswordText(info), true);
         setTimeout(() => {
           try {
             if (dc.pass === info && dcPassInput) {
@@ -4635,19 +4801,22 @@ if __name__ == '__main__':
       const zips = Array.isArray(album.archives) ? album.archives : [];
       dcArchives.hidden = !zips.length;
       zips.forEach((a) => {
+        const aext = String(a.ext || dcExt(a.name) || 'zip').replace(/^\./, '').toLowerCase() || 'zip';
+        const aextUp = aext.toUpperCase();
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'iaTrk dcTrk dcZipRow';
         row.dataset.zipId = a.id;
-        row.title = T('dc.zipOpenHint');
+        row.dataset.zipExt = aext;
+        row.title = aext === 'zip' ? T('dc.zipOpenHint') : T('dc.archiveOpenHint');
         const idx = document.createElement('div'); idx.className = 'idx';
         idx.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v11H3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 2.5v11M5.5 5.5h2M8.5 8h2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
         const tt = document.createElement('div'); tt.className = 'tt';
         tt.textContent = decodeDisplayText(a.path || a.name);
         const fm = document.createElement('span'); fm.className = 'iaFmt';
-        const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = 'ZIP'; fm.appendChild(fmLbl);
+        const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = aextUp; fm.appendChild(fmLbl);
         const sz = document.createElement('div'); sz.className = 'sz';
-        sz.textContent = a.size ? fmtSize(a.size) : 'ZIP';
+        sz.textContent = a.size ? fmtSize(a.size) : aextUp;
         const ln = document.createElement('div'); ln.className = 'ln'; ln.textContent = '›';
         row.appendChild(idx); row.appendChild(tt); row.appendChild(fm); row.appendChild(sz); row.appendChild(ln);
         row.addEventListener('click', (ev) => {
