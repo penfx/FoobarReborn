@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.24",
-  "sha256": "c7d7fdc55289a3eaaa3496c6eaf9b0f46e31fbf966a8eba25ca5ffbbaaaebc9c",
+  "version": "2026.12.24.25",
+  "sha256": "d3bfb32022c63b938d9607fc97d00510d4a4865c1bb7b8c985d71e001055a745",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows: sửa lỗi không tự giải biến %TEMP% khi dò Python 3 và chạy Downcode"
+  "notes": "Windows: thêm dòng mã lỗi chẩn đoán dò Python 3 + fallback qua %profile%"
 }
