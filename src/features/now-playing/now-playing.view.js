@@ -296,7 +296,7 @@
 
     function setQueueOpen(open) {
       if (!panel) return;
-      panel.classList.toggle('open', open);
+      if (panel.classList.contains('open') !== open) panel.classList.toggle('open', open);
       const ext = document.getElementById('npQueueToggleBtn');
       const badge = document.getElementById('npQueueBadge');
       if (ext) {

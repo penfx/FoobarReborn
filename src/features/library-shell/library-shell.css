@@ -304,14 +304,13 @@
     flex: 0 0 auto;
     border-radius: 18px;
     padding: 10px 14px;
-    display: flex;
+    display: none !important;
     flex-direction: column;
     gap: 10px;
     transition: opacity .22s ease, max-height .28s ease, padding .28s ease;
     max-height: 200px;
     overflow: hidden;
   }
-  #app.amv-lib-mode #libTopBar { display: none !important; }
   .libViewIcon.hasIco {
     background: rgba(var(--accent-rgb), .18);
     border-color: rgba(var(--accent-rgb), .35);
@@ -351,14 +350,14 @@
     background: linear-gradient(140deg, rgba(var(--accent-rgb), .9), rgba(var(--accent-rgb), .55));
     border-color: rgba(255, 255, 255, .22);
   }
-  #app.amv-lib-mode #side.libSidePane {
+  #side.libSidePane {
     flex: 1 1 auto;
     width: 100% !important;
     min-height: 0;
     height: auto;
     border-radius: 18px;
   }
-  #app.amv-lib-mode #sideTabs {
+  #sideTabs {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -366,7 +365,7 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  #app.amv-lib-mode #splitter { display: none !important; }
+  #splitter { display: none !important; }
   #libPlayerBar {
     grid-area: player;
     display: grid;
@@ -417,7 +416,7 @@
     border: 1px solid rgba(255, 255, 255, .16); flex: none;
   }
   .libBarExpand { font-size: 14px; color: rgba(255, 255, 255, .6); }
-  .libBarMeta { min-width: 0; }
+  .libBarMeta { min-width: 0; cursor: pointer; }
   .libBarTitle { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .libBarSub { font-size: 12px; color: rgba(255, 255, 255, .62); display: flex; gap: 8px; align-items: center; }
   .libBarFmt {
@@ -514,21 +513,17 @@
   #libPlayerBar {
     transform: translate3d(0, 0, 0);
     opacity: 1;
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease) 10ms, opacity var(--amv-sheet-dur) var(--amv-sheet-ease) 10ms;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease) 40ms, opacity var(--amv-sheet-dur) var(--amv-sheet-ease) 40ms;
     will-change: transform, opacity;
   }
   #app.amv-stage-mode #libNav,
   #app.amv-stage-mode #libMain,
   #app.amv-stage-mode #libPlayerBar {
-    transition-delay: 60ms;
+    transition-delay: 0s;
   }
   #app.amv-stage-mode #libNav { transform: translate3d(-110%, 0, 0); opacity: 0; }
   #app.amv-stage-mode #libMain { transform: translate3d(110%, 0, 0); opacity: 0; }
   #app.amv-stage-mode #libPlayerBar { transform: translate3d(0, 120%, 0); opacity: 0; }
-  #app.amv-stage-mode #libMain:has(#side.iaMode) #libTopBar,
-  #app.amv-stage-mode #libMain:has(#side.dcMode) #libTopBar {
-    display: none !important;
-  }
   #npShell {
     display: grid;
     position: fixed;
@@ -569,10 +564,7 @@
     transform: translate3d(0, 0, 0);
     opacity: 1;
     pointer-events: auto;
-    transition-delay: 25ms;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #libShell, #npShell, .npQueuePanel, #libNav, #libMain, #libPlayerBar { transition: none !important; }
+    transition-delay: 40ms;
   }
   .npQueuePanel {
     grid-column: 1;

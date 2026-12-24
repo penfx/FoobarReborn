@@ -623,7 +623,7 @@ async function run() {
       const np = document.getElementById('npShell');
       const cs = getComputedStyle(np);
       const r = np.getBoundingClientRect();
-      return { position: cs.position, transitionProperty: cs.transitionProperty, transitionDuration: cs.transitionDuration, top: Math.round(r.top), vh: window.innerHeight };
+      return { position: cs.position, transitionProperty: cs.transitionProperty, transitionDuration: cs.transitionDuration, top: Math.round(r.top), rawTop: r.top, vh: window.innerHeight };
     });
     ok(closedSheet.position === 'fixed', 'Bug4: #npShell is position: fixed', closedSheet.position);
     ok(closedSheet.transitionProperty.includes('transform'), 'Bug4: #npShell transition-property includes transform', closedSheet.transitionProperty);
@@ -631,15 +631,19 @@ async function run() {
     ok(closedSheet.top >= closedSheet.vh - 2, 'Bug4: closed #npShell off-screen at bottom', JSON.stringify(closedSheet));
 
     await page.click('#libBarStageBtn');
-    await sleep(90);
-    const midUp = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
+    await sleep(280);
+    const midUp = await page.evaluate(() => document.getElementById('npShell').getBoundingClientRect().top);
     await sleep(1000);
-    const openSheet = await page.evaluate(() => ({
-      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
-      stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
-    }));
+    const openSheet = await page.evaluate(() => {
+      const r = document.getElementById('npShell').getBoundingClientRect();
+      return {
+        top: Math.round(r.top),
+        rawTop: r.top,
+        stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
+      };
+    });
     ok(openSheet.stageMode && openSheet.top === 0, 'Bug4: opened #npShell slides to top === 0', JSON.stringify(openSheet));
-    ok(midUp > 0 && midUp < closedSheet.vh, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' vh=' + closedSheet.vh);
+    ok(midUp > openSheet.rawTop && midUp < closedSheet.rawTop, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' start=' + closedSheet.rawTop + ' end=' + openSheet.rawTop);
 
     // SECTION 4: Bug 1, 2, 3 — Now Playing Queue open/closed, Artwork, No idle '...', No overlap
     await sleep(250);
@@ -739,15 +743,19 @@ async function run() {
     await page.setViewportSize({ width: 1280, height: 800 });
     await sleep(100);
     await page.click('#npCollapseBtn');
-    await sleep(90);
-    const midDown = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
+    await sleep(280);
+    const midDown = await page.evaluate(() => document.getElementById('npShell').getBoundingClientRect().top);
     await sleep(1000);
-    const afterDown = await page.evaluate(() => ({
-      libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
-      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
-      vh: window.innerHeight,
-    }));
-    ok(midDown > 0 && midDown < 800, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown);
+    const afterDown = await page.evaluate(() => {
+      const r = document.getElementById('npShell').getBoundingClientRect();
+      return {
+        libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
+        top: Math.round(r.top),
+        rawTop: r.top,
+        vh: window.innerHeight,
+      };
+    });
+    ok(midDown > openSheet.rawTop && midDown < afterDown.rawTop, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown + ' start=' + openSheet.rawTop + ' end=' + afterDown.rawTop);
     ok(afterDown.libMode && afterDown.top >= afterDown.vh - 2, 'Bug4: collapse returns to amv-lib-mode with #npShell off-screen', JSON.stringify(afterDown));
 
     // SECTION 4b: NB-87 choreographed Library <-> Now Playing transition

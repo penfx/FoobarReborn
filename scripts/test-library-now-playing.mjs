@@ -1316,6 +1316,135 @@ async function run() {
     await ctx87.close();
   }
 
+  // ---- NB-92: iOS-style 800ms transition must still animate under reduced motion + title click opens Player ----
+  {
+    const ctx92 = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    await ctx92.addInitScript(mockQueueInit);
+    const p92 = await ctx92.newPage();
+    const errs92 = [];
+    p92.on('pageerror', (e) => errs92.push(String(e.message || e)));
+    await p92.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p92.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+    await sleep(2200);
+
+    ok(await p92.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), 'NB-92: context prefers reduced motion');
+
+    const readT92 = () => p92.evaluate(() => {
+      const info = (id) => {
+        const el = document.getElementById(id);
+        const cs = getComputedStyle(el);
+        const tf = cs.transform && cs.transform !== 'none' ? cs.transform : 'matrix(1,0,0,1,0,0)';
+        const m = new DOMMatrixReadOnly(tf);
+        const r = el.getBoundingClientRect();
+        return {
+          tx: m.m41, ty: m.m42, op: parseFloat(cs.opacity),
+          dur: cs.transitionDuration, ease: cs.transitionTimingFunction, delay: cs.transitionDelay,
+          x: r.left, y: r.top, w: r.width, h: r.height,
+        };
+      };
+      const bar = document.getElementById('libTopBar');
+      return {
+        nav: info('libNav'), main: info('libMain'), bar: info('libPlayerBar'), np: info('npShell'),
+        mode: document.getElementById('app').classList.contains('amv-stage-mode') ? 'stage' : 'library',
+        libTopBarDisplay: bar ? getComputedStyle(bar).display : '',
+        metaCursor: getComputedStyle(document.querySelector('.libBarMeta')).cursor,
+        vh: window.innerHeight,
+      };
+    });
+
+    const base92 = await readT92();
+    const allDur08 = (e) => {
+      const parts = String(e.dur || '').split(',').map((s) => s.trim()).filter(Boolean);
+      return parts.length > 0 && parts.every((v) => v === '0.8s');
+    };
+    const easeOk = (e) => {
+      const tokens = String(e.ease || '').match(/cubic-bezier\([^)]*\)|ease(?:-in|-out|-in-out)?|linear/g) || [];
+      return tokens.length > 0 && tokens.every((s) => /^cubic-bezier\(0\.4,\s*0,\s*0\.15,\s*1\)$/.test(s.trim()));
+    };
+    for (const k of ['nav', 'main', 'bar', 'np']) {
+      ok(allDur08(base92[k]), 'NB-92: ' + k + ' transition-duration is 0.8s under reduced motion (' + base92[k].dur + ')');
+      ok(easeOk(base92[k]), 'NB-92: ' + k + ' easing is cubic-bezier(0.4, 0, 0.15, 1) (' + base92[k].ease + ')');
+    }
+    ok(base92.metaCursor === 'pointer', 'NB-92: bottom bar meta area has pointer cursor (' + base92.metaCursor + ')');
+    ok(base92.libTopBarDisplay === 'none', 'NB-92: #libTopBar stays display:none in library mode (' + base92.libTopBarDisplay + ')');
+    ok(base92.np.ty >= base92.vh - 2, 'NB-92: #npShell parked below viewport (' + base92.np.ty + ')');
+
+    // Seeking must not open the Player via the meta click handler.
+    await p92.click('#libBarSeekTrack');
+    await sleep(220);
+    ok((await readT92()).mode === 'library', 'NB-92: clicking seek track does not open Player');
+
+    // Open by clicking the song title in the bottom bar.
+    await p92.click('#libBarTitle');
+    await sleep(260);
+    const midOpen92a = await readT92();
+    await sleep(150);
+    const midOpen92b = await readT92();
+    ok(midOpen92a.mode === 'stage', 'NB-92: clicking #libBarTitle opens Player mode');
+    ok(midOpen92a.nav.tx < -1 && midOpen92a.nav.tx > -1.1 * base92.nav.w * 0.95, 'NB-92: mid-open #libNav tx between start and end, moving left (' + midOpen92a.nav.tx + ')');
+    ok(midOpen92a.main.tx > 1 && midOpen92a.main.tx < 1.1 * base92.main.w * 0.95, 'NB-92: mid-open #libMain tx between start and end, moving right (' + midOpen92a.main.tx + ')');
+    ok(midOpen92a.np.ty > 1 && midOpen92a.np.ty < base92.np.ty * 0.95, 'NB-92: mid-open #npShell still below final position, rising (' + midOpen92a.np.ty + ')');
+    ok(midOpen92a.bar.ty > 0.5 && midOpen92a.bar.op < 1, 'NB-92: mid-open #libPlayerBar slides down + fades (' + midOpen92a.bar.ty + ', op ' + midOpen92a.bar.op + ')');
+    ok(midOpen92a.nav.op < 1 && midOpen92a.main.op < 1 && midOpen92a.np.op > 0 && midOpen92a.np.op < 1, 'NB-92: mid-open parts fade while sheet rises');
+    ok(midOpen92b.nav.tx < midOpen92a.nav.tx - 0.5, 'NB-92: #libNav continues moving left (' + midOpen92a.nav.tx + ' -> ' + midOpen92b.nav.tx + ')');
+    ok(midOpen92b.main.tx > midOpen92a.main.tx + 0.5, 'NB-92: #libMain continues moving right (' + midOpen92a.main.tx + ' -> ' + midOpen92b.main.tx + ')');
+    ok(midOpen92b.np.ty < midOpen92a.np.ty - 0.5, 'NB-92: #npShell continues rising (' + midOpen92a.np.ty + ' -> ' + midOpen92b.np.ty + ')');
+
+    await sleep(1100);
+    const openDone92 = await readT92();
+    ok(openDone92.mode === 'stage' && Math.abs(openDone92.np.ty) <= 1, 'NB-92: opened #npShell rests at ty 0 (' + openDone92.np.ty + ')');
+    ok(openDone92.nav.tx <= -1.1 * base92.nav.w * 0.98 && openDone92.main.tx >= 1.1 * base92.main.w * 0.98 && openDone92.bar.op === 0, 'NB-92: opened library parts settle offscreen/faded');
+    ok(openDone92.libTopBarDisplay === 'none', 'NB-92: #libTopBar stays display:none in stage mode (' + openDone92.libTopBarDisplay + ')');
+
+    // Close: reverse choreography (sheet down first, library parts return with delayed start).
+    await p92.click('#npCollapseBtn');
+    await sleep(260);
+    const midClose92a = await readT92();
+    await sleep(150);
+    const midClose92b = await readT92();
+    ok(midClose92a.mode === 'library', 'NB-92: collapsing returns to library mode');
+    ok(midClose92a.np.ty > 1 && midClose92a.np.ty < base92.np.ty * 0.95, 'NB-92: mid-close #npShell slides down (' + midClose92a.np.ty + ')');
+    ok(midClose92b.np.ty > midClose92a.np.ty + 0.5, 'NB-92: #npShell continues sliding down (' + midClose92a.np.ty + ' -> ' + midClose92b.np.ty + ')');
+    ok(midClose92a.nav.tx < -1 && midClose92a.nav.tx > openDone92.nav.tx, 'NB-92: mid-close #libNav returns from left (' + midClose92a.nav.tx + ')');
+    ok(midClose92a.main.tx > 1 && midClose92a.main.tx < openDone92.main.tx, 'NB-92: mid-close #libMain returns from right (' + midClose92a.main.tx + ')');
+    ok(midClose92a.bar.ty > 0.5 && midClose92a.bar.op < 1, 'NB-92: mid-close #libPlayerBar returns upward (' + midClose92a.bar.ty + ', op ' + midClose92a.bar.op + ')');
+    ok(midClose92b.nav.tx > midClose92a.nav.tx + 0.5, 'NB-92: #libNav continues returning from left (' + midClose92a.nav.tx + ' -> ' + midClose92b.nav.tx + ')');
+    ok(midClose92b.main.tx < midClose92a.main.tx - 0.5, 'NB-92: #libMain continues returning from right (' + midClose92a.main.tx + ' -> ' + midClose92b.main.tx + ')');
+    ok(midClose92b.bar.ty < midClose92a.bar.ty - 0.5, 'NB-92: #libPlayerBar continues returning upward (' + midClose92a.bar.ty + ' -> ' + midClose92b.bar.ty + ')');
+
+    await sleep(1100);
+    const closeDone92 = await readT92();
+    ok(closeDone92.mode === 'library' && closeDone92.np.ty >= base92.vh - 2, 'NB-92: closed #npShell parks below viewport again (' + closeDone92.np.ty + ')');
+    ok(Math.abs(closeDone92.nav.tx) <= 1 && Math.abs(closeDone92.main.tx) <= 1 && Math.abs(closeDone92.bar.ty) <= 1 && closeDone92.nav.op === 1 && closeDone92.main.op === 1 && closeDone92.bar.op === 1, 'NB-92: closed library parts restore geometry + opacity 1');
+
+    // Clicking the artist/sub area also opens Player.
+    await p92.evaluate(() => { const a = document.getElementById('libBarArtist'); if (a) a.click(); });
+    await sleep(120);
+    ok((await readT92()).mode === 'stage', 'NB-92: clicking artist area opens Player');
+    await p92.click('#npCollapseBtn');
+    await sleep(1100);
+
+    // Rapid open/close under reduced motion must settle cleanly (no stale timers / stuck states).
+    await p92.evaluate(async () => {
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const s = window.__amvShell;
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying(); await wait(45);
+      s.closeNowPlaying(); await wait(45);
+      s.openNowPlaying();
+    });
+    await sleep(1200);
+    const rapid92 = await readT92();
+    ok(rapid92.mode === 'stage' && Math.abs(rapid92.np.ty) <= 1 && rapid92.nav.op === 0 && rapid92.main.op === 0 && rapid92.bar.op === 0, 'NB-92: rapid toggle settles on Player under reduced motion');
+    await p92.evaluate(() => window.__amvShell.closeNowPlaying());
+    await sleep(1100);
+    const rapidBack92 = await readT92();
+    ok(rapidBack92.mode === 'library' && rapidBack92.np.ty >= base92.vh - 2 && Math.abs(rapidBack92.nav.tx) <= 1 && Math.abs(rapidBack92.main.tx) <= 1 && rapidBack92.nav.op === 1, 'NB-92: rapid toggle settles back on Library under reduced motion');
+    ok(errs92.length === 0, 'NB-92: zero pageerrors (' + errs92.join(' | ') + ')');
+    await ctx92.close();
+  }
+
   await context.close();
   await browser.close();
   srv.close();

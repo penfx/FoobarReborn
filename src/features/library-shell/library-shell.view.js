@@ -31,6 +31,7 @@
     }
 
     function openNowPlaying() {
+      void app.offsetWidth;
       app.classList.remove('amv-lib-mode');
       app.classList.add('amv-stage-mode');
       syncShellAttr();
@@ -39,6 +40,7 @@
     }
 
     function closeNowPlaying() {
+      void app.offsetWidth;
       app.classList.add('amv-lib-mode');
       app.classList.remove('amv-stage-mode');
       syncShellAttr();
@@ -683,6 +685,11 @@
         const el = document.getElementById(id);
         if (el) el.addEventListener('click', (ev) => { ev.preventDefault(); fn(); });
       }
+      const meta = document.querySelector('.libBarMeta');
+      if (meta) meta.addEventListener('click', (ev) => {
+        if (ev.target.closest('#libBarSeekTrack')) return;
+        openNowPlaying();
+      });
       const lyr = document.getElementById('libBarLyrics');
       if (lyr) lyr.addEventListener('click', () => { const b = document.getElementById('lyricsBtn'); if (b) b.click(); });
       const q = document.getElementById('libBarQueue');
