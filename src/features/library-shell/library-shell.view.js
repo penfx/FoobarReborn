@@ -192,6 +192,206 @@
       'online-dc': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
       playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
     };
+    const LIB_PL_EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4.1L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.6 18.6zM14 6.8l3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const LIB_PL_TRASH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l.8 11.2A1.8 1.8 0 0 0 9.1 20h5.8a1.8 1.8 0 0 0 1.8-1.8L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    function cpApi() {
+      return window.__amvCustomPlaylists || null;
+    }
+
+    const libPlModalEl = document.getElementById('libPlModal');
+    const libPlModalBackdrop = document.getElementById('libPlModalBackdrop');
+    const libPlModalTitle = document.getElementById('libPlModalTitle');
+    const libPlModalMsg = document.getElementById('libPlModalMsg');
+    const libPlModalInput = document.getElementById('libPlModalInput');
+    const libPlModalErr = document.getElementById('libPlModalErr');
+    const libPlModalCancel = document.getElementById('libPlModalCancel');
+    const libPlModalOk = document.getElementById('libPlModalOk');
+    let libPlModalState = null;
+    let libPlModalBusy = false;
+
+    function setLibPlModalErr(msg) {
+      if (!libPlModalErr) return;
+      const on = !!msg;
+      libPlModalErr.textContent = msg || '';
+      libPlModalErr.classList.toggle('show', on);
+    }
+
+    function paintLibPlModal() {
+      const st = libPlModalState;
+      if (!st || !libPlModalTitle || !libPlModalOk || !libPlModalCancel || !libPlModalInput || !libPlModalMsg) return;
+      libPlModalCancel.textContent = T('shell.plModal.cancel');
+      if (st.mode === 'create') {
+        libPlModalTitle.textContent = T('shell.plModal.createTitle');
+        libPlModalMsg.hidden = true;
+        libPlModalInput.hidden = false;
+        libPlModalInput.placeholder = T('shell.plModal.namePlaceholder');
+        libPlModalInput.value = st.value || '';
+        libPlModalOk.textContent = T('common.create');
+        libPlModalOk.classList.remove('danger');
+        libPlModalOk.classList.add('primary');
+      } else if (st.mode === 'rename') {
+        libPlModalTitle.textContent = T('shell.plModal.renameTitle');
+        libPlModalMsg.hidden = true;
+        libPlModalInput.hidden = false;
+        libPlModalInput.placeholder = T('shell.plModal.namePlaceholder');
+        libPlModalInput.value = st.value || '';
+        libPlModalOk.textContent = T('common.save');
+        libPlModalOk.classList.remove('danger');
+        libPlModalOk.classList.add('primary');
+      } else {
+        libPlModalTitle.textContent = T('shell.plModal.deleteConfirm', { name: st.name || '' });
+        libPlModalMsg.hidden = true;
+        libPlModalInput.hidden = true;
+        libPlModalOk.textContent = T('shell.plModal.delete');
+        libPlModalOk.classList.remove('primary');
+        libPlModalOk.classList.add('danger');
+      }
+      setLibPlModalErr('');
+      libPlModalOk.disabled = !!libPlModalBusy;
+    }
+
+    function closeLibPlModal() {
+      libPlModalState = null;
+      libPlModalBusy = false;
+      if (libPlModalEl) {
+        libPlModalEl.classList.remove('open');
+        libPlModalEl.setAttribute('aria-hidden', 'true');
+      }
+      setLibPlModalErr('');
+    }
+
+    function openLibPlModal(mode, ctx) {
+      if (!libPlModalEl) return;
+      const c = ctx || {};
+      libPlModalState = {
+        mode: mode || 'create',
+        guid: c.guid || '',
+        name: c.name || '',
+        value: mode === 'rename' ? (c.name || '') : '',
+      };
+      libPlModalBusy = false;
+      paintLibPlModal();
+      libPlModalEl.classList.add('open');
+      libPlModalEl.setAttribute('aria-hidden', 'false');
+      if (mode !== 'delete' && libPlModalInput) {
+        setTimeout(() => {
+          if (!libPlModalState || libPlModalState.mode !== mode) return;
+          libPlModalInput.focus();
+          if (mode === 'rename') libPlModalInput.select();
+        }, 0);
+      } else if (libPlModalOk) {
+        setTimeout(() => { if (libPlModalState && libPlModalState.mode === 'delete') libPlModalOk.focus(); }, 0);
+      }
+    }
+
+    async function submitLibPlModal() {
+      if (!libPlModalState || libPlModalBusy) return;
+      const api = cpApi();
+      if (!api) return;
+      const st = libPlModalState;
+      if (st.mode === 'delete') {
+        const x = api.findByGuid(st.guid) || { guid: st.guid, name: st.name };
+        libPlModalBusy = true;
+        paintLibPlModal();
+        try {
+          await api.deletePlaylistByGuid(x);
+          closeLibPlModal();
+          refreshLibPlaylists();
+          const vt = document.getElementById('libViewTitle');
+          if (vt && libNavActive && libNavActive.startsWith('pl-') && libNavActive === 'pl-' + st.guid) {
+            vt.textContent = T('shell.allTracks');
+          }
+          syncLibNavFromState();
+        } finally {
+          libPlModalBusy = false;
+        }
+        return;
+      }
+      const raw = libPlModalInput ? libPlModalInput.value : (st.value || '');
+      if (st.mode === 'create') {
+        libPlModalBusy = true;
+        paintLibPlModal();
+        const res = await api.createPlaylistByName(raw);
+        libPlModalBusy = false;
+        if (!res || !res.ok) {
+          setLibPlModalErr((res && res.error) || T('plerr.createFail'));
+          paintLibPlModal();
+          if (libPlModalInput) libPlModalInput.focus();
+          return;
+        }
+        closeLibPlModal();
+        refreshLibPlaylists();
+        const nav = 'pl-' + res.guid;
+        setLibNavActive(nav);
+        const vt = document.getElementById('libViewTitle');
+        if (vt) vt.textContent = res.name || st.name || '';
+        syncLibTopChrome();
+        return;
+      }
+      if (st.mode === 'rename') {
+        const x = api.findByGuid(st.guid);
+        if (!x) { setLibPlModalErr(T('plerr.renameFail')); return; }
+        libPlModalBusy = true;
+        paintLibPlModal();
+        const res = await api.renamePlaylistEntry(x, raw);
+        libPlModalBusy = false;
+        if (!res || !res.ok) {
+          setLibPlModalErr((res && res.error) || T('plerr.renameFail'));
+          paintLibPlModal();
+          if (libPlModalInput) libPlModalInput.focus();
+          return;
+        }
+        closeLibPlModal();
+        refreshLibPlaylists();
+        if (libNavActive === 'pl-' + st.guid) {
+          const vt = document.getElementById('libViewTitle');
+          if (vt && res.name) vt.textContent = res.name;
+        }
+        syncLibTopChrome();
+      }
+    }
+
+    if (libPlModalBackdrop) {
+      libPlModalBackdrop.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        if (!libPlModalBusy) closeLibPlModal();
+      });
+    }
+    if (libPlModalCancel) {
+      libPlModalCancel.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        if (!libPlModalBusy) closeLibPlModal();
+      });
+    }
+    if (libPlModalOk) {
+      libPlModalOk.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        submitLibPlModal().catch((e) => console.error(e));
+      });
+    }
+    if (libPlModalInput) {
+      libPlModalInput.addEventListener('input', () => {
+        if (libPlModalState) libPlModalState.value = libPlModalInput.value;
+        setLibPlModalErr('');
+      });
+      libPlModalInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); submitLibPlModal().catch((e) => console.error(e)); }
+        else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); if (!libPlModalBusy) closeLibPlModal(); }
+      });
+    }
+    document.addEventListener('keydown', (ev) => {
+      if (!libPlModalEl || !libPlModalEl.classList.contains('open')) return;
+      if (ev.key === 'Escape' || ev.key === 'Esc') {
+        if (libPlModalBusy) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeLibPlModal();
+      }
+    }, true);
+    document.addEventListener('amv-lang-change', () => {
+      if (libPlModalEl && libPlModalEl.classList.contains('open')) paintLibPlModal();
+    });
 
     const libNavDlState = new Map();
 
@@ -333,9 +533,10 @@
     }
     const plNew = document.getElementById('libNavPlNew');
     if (plNew) {
-      plNew.addEventListener('click', () => {
-        const btn = document.getElementById('plNewBtn');
-        if (btn) btn.click();
+      plNew.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openLibPlModal('create');
       });
     }
 
@@ -715,35 +916,83 @@
       document.addEventListener('amv-lang-change', decorateNavButtons);
     });
 
+    function playlistSidebarSelect(guid, label, libNav) {
+      return async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeBrowseView();
+        clickTab('lib');
+        if (guid) await selectPlaylistByGuid(guid);
+        setLibNavActive(libNav);
+        const vt = document.getElementById('libViewTitle');
+        if (vt) vt.textContent = label;
+        syncLibTopChrome();
+      };
+    }
+
+    function appendSidebarPlaylistRow(host, x, fallbackItem) {
+      const guid = (x && x.guid) || (fallbackItem && fallbackItem.dataset.guid) || '';
+      const name = (x && x.name) || ((fallbackItem && fallbackItem.querySelector('.nm')) ? fallbackItem.querySelector('.nm').textContent : '') || 'Playlist';
+      const libNav = 'pl-' + (guid || name);
+      const row = document.createElement('div');
+      row.className = 'libNavPlRow';
+      if (guid) row.dataset.guid = guid;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'libNavBtn';
+      btn.dataset.libNav = libNav;
+      const lbl = document.createElement('span');
+      lbl.className = 'libNavLblTxt';
+      lbl.textContent = name;
+      btn.appendChild(lbl);
+      btn.addEventListener('click', playlistSidebarSelect(guid, name, libNav));
+      row.appendChild(btn);
+      const api = cpApi();
+      const canManage = x ? api && api.canManagePlaylist(x) : !!(fallbackItem && fallbackItem.querySelector('.plRenameBtn'));
+      if (canManage && guid) {
+        const acts = document.createElement('span');
+        acts.className = 'libNavPlActs';
+        const ren = document.createElement('button');
+        ren.type = 'button';
+        ren.className = 'libNavPlAct libNavPlRen';
+        ren.title = T('plmenu.renameTitle');
+        ren.setAttribute('data-i18n-title', 'plmenu.renameTitle');
+        ren.innerHTML = LIB_PL_EDIT_SVG;
+        ren.addEventListener('click', (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          openLibPlModal('rename', { guid, name });
+        });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'libNavPlAct libNavPlDel';
+        del.title = T('plmenu.deleteTitle');
+        del.setAttribute('data-i18n-title', 'plmenu.deleteTitle');
+        del.innerHTML = LIB_PL_TRASH_SVG;
+        del.addEventListener('click', (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          openLibPlModal('delete', { guid, name });
+        });
+        acts.appendChild(ren);
+        acts.appendChild(del);
+        row.appendChild(acts);
+      }
+      host.appendChild(row);
+    }
+
     function refreshLibPlaylists() {
       const host = document.getElementById('libNavPlaylists');
       const menu = document.getElementById('plMenu');
-      if (!host || !menu) return;
+      if (!host) return;
       host.textContent = '';
-      for (const item of menu.querySelectorAll('.plItem:not(.allEntry):not(.favEntry)')) {
-        const guid = item.dataset.guid || '';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'libNavBtn';
-        btn.dataset.libNav = 'pl-' + (guid || (item.querySelector('.nm') && item.querySelector('.nm').textContent) || 'x');
-        const nm = item.querySelector('.nm');
-        const lbl = document.createElement('span');
-        lbl.className = 'libNavLblTxt';
-        lbl.textContent = nm ? nm.textContent : item.textContent.trim();
-        btn.appendChild(lbl);
-        btn.addEventListener('click', async (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          closeBrowseView();
-          clickTab('lib');
-          if (guid) await selectPlaylistByGuid(guid);
-          else item.click();
-          setLibNavActive(btn.dataset.libNav);
-          const vt = document.getElementById('libViewTitle');
-          if (vt) vt.textContent = lbl.textContent;
-          syncLibTopChrome();
-        });
-        host.appendChild(btn);
+      const api = cpApi();
+      const lists = api ? (api.getLists() || []).filter((x) => x && x.guid && x.name !== 'Yêu thích') : [];
+      if (lists.length) {
+        for (const x of lists) appendSidebarPlaylistRow(host, x, null);
+      } else if (menu) {
+        for (const item of menu.querySelectorAll('.plItem:not(.allEntry):not(.favEntry):not(.editing)')) {
+          if (item.classList.contains('plCreateWrap') || !item.querySelector('.nm')) continue;
+          appendSidebarPlaylistRow(host, null, item);
+        }
       }
       decorateNavButtons();
       syncLibNavFromState();

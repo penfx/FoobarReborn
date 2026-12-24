@@ -811,6 +811,48 @@
     showToast(T('pl.toast.renamed', { name: v.name }), { ms: 2400 });
   }
 
+  async function createPlaylistByName(rawName) {
+    const v = validateNewPlaylistName(rawName);
+    if (!v.ok) return { ok: false, error: v.error };
+    const dup = findPlaylistByName(v.name, pl.lists);
+    if (dup) {
+      if (dup.guid && !dup.isLocked && !dup.isAutoplaylist) {
+        resetPlMenuFormState();
+        plPicker.classList.remove('open');
+        showToast(T('pl.toast.exists', { name: (dup.name || v.name) }), { ms: 2400 });
+        await selectPlaylist(dup);
+        return { ok: true, duplicate: true, guid: dup.guid, name: dup.name || v.name };
+      }
+      return { ok: false, error: T('plerr.nameExists') };
+    }
+    const res = await callResult('playlist.create', { name: v.name });
+    let guid = res.ok ? plExtractGuid(res.data) : '';
+    if (!guid && res.ok) guid = await plFindCreatedGuid(v.name, '');
+    if (!guid) return { ok: false, error: T('plerr.createFail') };
+    resetPlMenuFormState();
+    plPicker.classList.remove('open');
+    await refreshPlaylistList();
+    const nx = pl.lists.find((x) => x && x.guid === guid) || { guid, index: typeof res.data.index === 'number' ? res.data.index : 0, name: v.name, trackCount: 0 };
+    await selectPlaylist(nx);
+    showToast(T('pl.toast.created', { name: v.name }), { ms: 2400 });
+    return { ok: true, guid, name: v.name };
+  }
+
+  async function renamePlaylistEntry(x, rawName) {
+    if (!x || !x.guid) return { ok: false, error: T('plerr.renameFail') };
+    const v = validateNewPlaylistName(rawName);
+    if (!v.ok) return { ok: false, error: v.error };
+    if (v.name === String(x.name || '').trim()) return { ok: true, unchanged: true, name: v.name };
+    const dup = findPlaylistByName(v.name, pl.lists);
+    if (dup && dup.guid !== x.guid) return { ok: false, error: T('plerr.nameExists') };
+    const res = await callResult('playlist.rename', { playlistGuid: x.guid, name: v.name });
+    if (!res.ok) return { ok: false, error: res.code === 'LOCKED' ? T('plerr.locked') : T('plerr.renameFail') };
+    await refreshPlaylistList();
+    if (pl.allMode && !favMode) await loadPlaylistRows();
+    showToast(T('pl.toast.renamed', { name: v.name }), { ms: 2400 });
+    return { ok: true, name: v.name };
+  }
+
   async function deletePlaylistByGuid(x) {
     if (!x || !x.guid) return;
     const res = await callResult('playlist.remove', { playlistGuid: x.guid });
@@ -2026,4 +2068,21 @@
     await syncPlayingLocation(false);
     scrollToPlaying(false);
   }
+
+  window.__amvCustomPlaylists = {
+    validateNewPlaylistName,
+    validateCustomPlaylistName: validateNewPlaylistName,
+    isReservedPlaylistName,
+    canManagePlaylist,
+    findPlaylistByName,
+    plExtractGuid,
+    getLists: () => pl.lists || [],
+    findByGuid: (guid) => (pl.lists || []).find((x) => x && x.guid === guid) || null,
+    refreshPlaylistList,
+    selectPlaylist,
+    selectAllMode,
+    createPlaylistByName,
+    renamePlaylistEntry,
+    deletePlaylistByGuid,
+  };
 
