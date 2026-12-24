@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.15",
-  "sha256": "2fc92f5d29b11871c7a30ef7efa939fd5498310ba3ea65c70207b1140afe1666",
+  "version": "2026.12.24.16",
+  "sha256": "70719ff1b4e927a16656f9dd8d1cad8c32b1bf6374566e328d7f4fbb212e37e2",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode & G-Drive: giải nén ZIP mã hoá AES-256/192/128 (WinZip AE-1/AE-2) bằng bộ giải mã tích hợp, không cần cài 7-Zip trên macOS lẫn Windows"
+  "notes": "Chuyển cảnh Library <-> Player: sidebar và danh sách trượt ra 2 bên, Player trượt từ dưới lên (800ms, ease-in-out kiểu iOS)"
 }
