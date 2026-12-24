@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.22",
-  "sha256": "10127282016d00f77611f65034402e0d7bac2631e7e2a9d0613932602738afa2",
+  "version": "2026.12.24.23",
+  "sha256": "6d692d0825ca083d459f91602bde27057a161b57a74c3defef6091efdff3b079",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sửa lỗi mất hiệu ứng chuyển cảnh 800ms kiểu iOS trên macOS bật Reduce Motion + bấm tên bài hát mở Player"
+  "notes": "Thêm hỗ trợ DSD (.dsf/.dff/.dsd) và SACD .iso"
 }
