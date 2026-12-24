@@ -83,28 +83,146 @@
     return '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=256';
   }
 
+  const LIB_BROWSE_CACHE_DIR_RE = /(?:^|[\\/])(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)(?:[\\/]|$)/i;
+
+  function libBrowseDecodeText(v) {
+    let s = String(v == null ? '' : v);
+    if (typeof decodeDisplayText === 'function') {
+      try { return decodeDisplayText(s); } catch (e) {}
+    }
+    if (s.indexOf('%') < 0) return s;
+    try { return decodeURIComponent(s); } catch (e) {
+      return s.replace(/%([0-9a-f]{2})/gi, (m) => { try { return decodeURIComponent(m); } catch (e2) { return m; } });
+    }
+  }
+
+  function libBrowseOriginalUrl(p) {
+    const s = String(p || '');
+    try {
+      if (window.__amvBuf && typeof window.__amvBuf.orig === 'function') {
+        const u = window.__amvBuf.orig(s);
+        if (u) return String(u);
+      }
+    } catch (e) {}
+    try {
+      const map = window.__amvBuf && typeof window.__amvBuf.getMap === 'function' ? window.__amvBuf.getMap() : null;
+      if (map && map.byCache) {
+        const norm = s.replace(/^\/private\/tmp\//, '/tmp/').replace(/^file:\/\//i, '');
+        if (norm.indexOf('/tmp/amv-buffer-cache/') === 0) {
+          const base = norm.split('/').pop();
+          if (base && map.byCache[base]) return String(map.byCache[base]);
+        }
+      }
+    } catch (e) {}
+    return s;
+  }
+
+  function libBrowseFileTitle(p) {
+    let s = libBrowseDecodeText(p).split(/[?#]/)[0];
+    const base = s.split(/[\\/]/).pop() || '';
+    return base.replace(/\.[a-z0-9]{2,5}$/i, '');
+  }
+
+  function libBrowseTrackDisplay(path, title, artist, album) {
+    try {
+      if (typeof window.__amvTrackDisplay === 'function') {
+        const d = window.__amvTrackDisplay(path, title, artist, album);
+        if (d) return d;
+      }
+    } catch (e) {}
+    try {
+      if (typeof iaDisplayFor === 'function') return iaDisplayFor(path, title, artist, album);
+    } catch (e) {}
+    return null;
+  }
+
+  function libBrowseIsCacheName(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return false;
+    return /^(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)$/i.test(s) || LIB_BROWSE_CACHE_DIR_RE.test(s);
+  }
+
+  function libBrowseIsHashName(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return false;
+    return /^[0-9a-f]{16}(?:\.[a-z0-9]{2,5})?$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}(?:\.[a-z0-9]{2,5})?$/i.test(s);
+  }
+
+  function libBrowseCacheish(p, orig) {
+    const s = String(p || '');
+    if (LIB_BROWSE_CACHE_DIR_RE.test(s)) return true;
+    try { if (typeof isBufPath === 'function' && (isBufPath(s) || (orig && isBufPath(orig)))) return true; } catch (e) {}
+    const o = String(orig || '');
+    return !!(o && o !== s && /^https?:\/\//i.test(o));
+  }
+
+  function libBrowseCleanField(v) {
+    const s = libBrowseDecodeText(v || '');
+    if (!s) return '';
+    if (libBrowseIsCacheName(s) || libBrowseIsHashName(s)) return '';
+    return s;
+  }
+
+  function libBrowseUrlFileName(u) {
+    try {
+      const s = libBrowseDecodeText(String(u || '').split(/[?#]/)[0]);
+      if (!/^https?:\/\//i.test(s)) return '';
+      let base = s.split('/').pop() || '';
+      try { base = decodeURIComponent(base); } catch (e) {}
+      base = libBrowseDecodeText(base).replace(/\+/g, ' ').trim();
+      if (!base || libBrowseIsHashName(base)) return '';
+      if (typeof iaCleanTrackTitle === 'function') {
+        try { const c = String(iaCleanTrackTitle(base) || '').trim(); if (c) return c; } catch (e) {}
+      }
+      let name = base.replace(/\.[a-z0-9]{2,5}$/i, '');
+      name = name.replace(/^\s*\d{1,3}\s*[.\-_)]+\s*/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+      return name || base;
+    } catch (e) {
+      return '';
+    }
+  }
+
   function libBrowseMakeRow(t, fallbackIndex, plInfo) {
     const path = t.path || t.absolutePath || '';
-    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : libBrowseParentFolder(t.absolutePath || path);
-    const folder = typeof decodeDisplayText === 'function' ? decodeDisplayText(rawFolder) : rawFolder;
-    let title = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.title || '') : (t.title || '');
-    if (!title) title = typeof fileTitle === 'function' ? fileTitle(t.absolutePath || path) : String(path).split(/[\\/]/).pop() || '';
-    let artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.artist || t.albumArtist || '') : (t.artist || t.albumArtist || '');
-    const albumArtist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.albumArtist || '') : (t.albumArtist || '');
-    let album = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.album || '') : (t.album || '');
-    const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
+    const absPath = t.absolutePath || '';
+    const origUrl = libBrowseOriginalUrl(path);
+    const cached = libBrowseCacheish(path, origUrl) || (absPath && libBrowseCacheish(absPath, origUrl));
+    const external = cached || /^https?:\/\//i.test(String(origUrl || '')) || /^https?:\/\//i.test(path);
+    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : libBrowseParentFolder(absPath || path);
+    let folder = libBrowseDecodeText(rawFolder);
+    if (libBrowseIsCacheName(folder) || libBrowseIsHashName(folder)) folder = '';
+    let title = libBrowseCleanField(t.title || '');
+    let artist = libBrowseCleanField(t.artist || t.albumArtist || '');
+    const albumArtist = libBrowseCleanField(t.albumArtist || '');
+    let album = libBrowseCleanField(t.album || '');
+    const shown = libBrowseTrackDisplay(path, title, artist, album);
+    let coverUrl = '';
+    let identifier = '';
+    let metaFormat = '';
     if (shown) {
-      if (shown.title) title = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.title) : shown.title;
-      if (!artist && shown.artist) artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.artist) : shown.artist;
-      if (!album && shown.album) album = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.album) : shown.album;
+      if (shown.title) { const st = libBrowseCleanField(shown.title); if (st) title = st; }
+      if (!artist && shown.artist) { const sa = libBrowseCleanField(shown.artist); if (sa) artist = sa; }
+      if (!album && shown.album) { const sal = libBrowseCleanField(shown.album); if (sal) album = sal; }
+      if (shown.coverUrl) coverUrl = String(shown.coverUrl).trim();
+      if (shown.identifier) identifier = String(shown.identifier);
+      if (shown.format) metaFormat = String(shown.format);
     }
-    if (!artist) artist = folder || '';
+    if (cached) {
+      if (!title || libBrowseIsHashName(title)) {
+        const fn = libBrowseUrlFileName(origUrl);
+        if (fn) title = fn;
+      }
+    }
+    if (!title) title = libBrowseFileTitle(absPath || path);
+    if (!artist) artist = external ? '' : (folder || '');
+    let format = t.codec || t.format || metaFormat || '';
+    const remoteUrl = /^https?:\/\//i.test(String(origUrl || '')) ? String(origUrl) : '';
     return {
       guid: plInfo.guid,
       playlistName: plInfo.name,
       index: typeof t.index === 'number' ? t.index : fallbackIndex,
       path,
-      absolutePath: t.absolutePath || '',
+      absolutePath: absPath,
       subsong: t.subsong || 0,
       title,
       artist,
@@ -112,9 +230,12 @@
       album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
       codec: t.codec || '',
-      format: t.codec || t.format || '',
+      format,
       duration: typeof t.duration === 'number' ? t.duration : 0,
       trackNumber: typeof t.trackNumber === 'number' ? t.trackNumber : parseInt(t.trackNumber, 10) || 0,
+      coverUrl,
+      identifier,
+      url: external ? remoteUrl : '',
       _folder: folder,
     };
   }
@@ -128,15 +249,18 @@
   }
 
   function libBrowseAlbumLabel(row) {
-    const alb = String(row.album || '').trim();
+    const rawAlb = String(row.album || '').trim();
+    const alb = (libBrowseIsCacheName(rawAlb) || libBrowseIsHashName(rawAlb)) ? '' : rawAlb;
     if (alb) return alb;
-    const folder = row._folder || libBrowseParentFolder(row.absolutePath || row.path);
+    const rawFolder = row._folder || libBrowseParentFolder(row.absolutePath || row.path);
+    const folder = (libBrowseIsCacheName(rawFolder) || libBrowseIsHashName(rawFolder)) ? '' : String(rawFolder || '').trim();
     if (folder) return folder;
     return libBrowseUnknownAlbum();
   }
 
   function libBrowseArtistLabel(row) {
-    const ar = String(row.artist || '').trim();
+    const raw = String(row.artist || '').trim();
+    const ar = (libBrowseIsCacheName(raw) || libBrowseIsHashName(raw)) ? '' : raw;
     if (ar) return ar;
     return libBrowseUnknownArtist();
   }

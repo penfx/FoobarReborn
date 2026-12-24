@@ -946,7 +946,21 @@
   window.addEventListener('blur', closeRowCtxMenu);
   favList.addEventListener('scroll', closeRowCtxMenu);
 
+  window.__amvRowActions = {
+    makeFavBtn,
+    makeAddBtn,
+    paintFavBtn,
+    favKeyOf,
+    favEntryFromLibRow,
+    showToast,
+    addItemFromPlaylistRow,
+    openAddToPlaylist,
+  };
+
   function refreshFavUI() {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.refreshFavMarks === 'function') window.__amvLibraryBrowse.refreshFavMarks();
+    } catch (e) {}
     if (favMode) renderFavList();
     else applyFilter();
     updateIaFavMarks();

@@ -5972,10 +5972,11 @@ if __name__ == '__main__':
     s = decodeDisplayText(String(s || '').trim());
     if (!s) return true;
     if (/^https?:\/\//i.test(s)) return true;
-    if (/^[0-9a-f]{16}$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}$/i.test(s)) return true;
+    if (/^[0-9a-f]{16}(?:\.[a-z0-9]{2,5})?$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}(?:\.[a-z0-9]{2,5})?$/i.test(s)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) {
-      const cb = iaStripExt(bufBase(p)).toLowerCase();
-      if (cb && s.toLowerCase() === cb) return true;
+      const rawBase = bufBase(p).toLowerCase();
+      const cb = iaStripExt(rawBase).toLowerCase();
+      if (cb && (s.toLowerCase() === cb || s.toLowerCase() === rawBase || iaStripExt(s).toLowerCase() === cb)) return true;
     }
     const k = iaKey(p);
     if (k) {

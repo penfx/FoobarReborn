@@ -2999,7 +2999,7 @@
     font: inherit;
     text-align: left;
   }
-  .libBrowseMiniCard .libBrowseCover { border-radius: 10px; }
+  .libBrowseMiniCard .libBrowseCover { display: block; border-radius: 10px; }
   .libBrowseMiniTitle {
     display: block;
     font-size: 11px;
@@ -3010,38 +3010,116 @@
   }
   .libBrowseTrackList { display: flex; flex-direction: column; gap: 2px; }
   .libBrowseTrackRow {
-    display: grid;
-    grid-template-columns: 36px 1fr auto;
-    gap: 10px;
+    display: flex;
     align-items: center;
-    width: 100%;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 10px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
+    gap: 10px;
+    height: 50px;
+    padding: 0 8px 0 6px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background .14s ease;
+  }
+  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .09); }
+  .libBrowseTrackRow.playing {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
+    border-color: rgba(255, 255, 255, .26);
+    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255, 255, 255, .30);
+  }
+  .libBrowseTrackRow .idx {
+    width: 26px;
+    flex: none;
+    text-align: center;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .48);
+    font-variant-numeric: tabular-nums;
+    position: relative;
+    height: 26px;
+    line-height: 26px;
+  }
+  .libBrowseTrackRow .idx .playMini {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .20);
+    color: #fff;
     cursor: pointer;
   }
-  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .08); }
-  .libBrowseTrackIdx {
-    font-size: 12px;
-    color: rgba(255, 255, 255, .45);
+  .libBrowseTrackRow .idx .playMini svg { width: 11px; height: 11px; }
+  .libBrowseTrackRow:hover .idx .num { visibility: hidden; }
+  .libBrowseTrackRow:hover .idx .playMini { display: flex; }
+  .libBrowseTrackRow.playing .idx .num { visibility: hidden; }
+  .libBrowseTrackRow.playing .eq { display: flex; }
+  .libBrowseTrackRow.playing:hover .eq { display: none; }
+  .libBrowseTrackRow.playing.run .eq i { animation: eqb .9s ease-in-out infinite alternate; }
+  .libBrowseTrackRow .thumb {
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: 7px;
+    overflow: hidden;
+    position: relative;
+    background: rgba(255, 255, 255, .08);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .12);
+  }
+  .libBrowseTrackRow .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .libBrowseTrackRow .thumb .ph {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, .30);
+    font-size: 16px;
+  }
+  .libBrowseTrackRow .meta { flex: 1; min-width: 0; }
+  .libBrowseTrackRow .tt {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libBrowseTrackRow .ar {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .60);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .libBrowseTrackRow.playing .ar { color: rgba(255, 255, 255, .82); }
+  .libBrowseTrackRow .iaFmt {
+    width: 54px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    padding: 2px 5px;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    line-height: 1.2;
   }
-  .libBrowseTrackTitle { font-size: 13px; font-weight: 600; }
-  .libBrowseTrackSub {
-    display: block;
-    font-size: 11px;
-    color: rgba(255, 255, 255, .45);
-    margin-top: 2px;
-  }
-  .libBrowseTrackDur {
-    font-size: 12px;
-    color: rgba(255, 255, 255, .45);
+  .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: 10px; font-weight: 700; letter-spacing: -0.02em; }
+  .libBrowseTrackRow .ln {
+    width: 42px;
+    flex: none;
+    text-align: right;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .66);
     font-variant-numeric: tabular-nums;
   }
+  .libBrowseTrackRow .rowAct { opacity: .55; }
+  .libBrowseTrackRow:hover .rowAct { opacity: 1; }
+  .libBrowseTrackRow .rowAct.favBtn:not(.on) { opacity: .38; }
+  .libBrowseTrackRow:hover .rowAct.favBtn, .libBrowseTrackRow .rowAct.favBtn.on { opacity: 1; }
   @media (max-width: 640px) {
     .libBrowseDetailHead { flex-direction: column; }
     .libBrowseDetailArt { width: 120px; height: 120px; }
@@ -18141,10 +18219,11 @@ if __name__ == '__main__':
     s = decodeDisplayText(String(s || '').trim());
     if (!s) return true;
     if (/^https?:\/\//i.test(s)) return true;
-    if (/^[0-9a-f]{16}$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}$/i.test(s)) return true;
+    if (/^[0-9a-f]{16}(?:\.[a-z0-9]{2,5})?$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}(?:\.[a-z0-9]{2,5})?$/i.test(s)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) {
-      const cb = iaStripExt(bufBase(p)).toLowerCase();
-      if (cb && s.toLowerCase() === cb) return true;
+      const rawBase = bufBase(p).toLowerCase();
+      const cb = iaStripExt(rawBase).toLowerCase();
+      if (cb && (s.toLowerCase() === cb || s.toLowerCase() === rawBase || iaStripExt(s).toLowerCase() === cb)) return true;
     }
     const k = iaKey(p);
     if (k) {
@@ -19209,7 +19288,21 @@ if __name__ == '__main__':
   window.addEventListener('blur', closeRowCtxMenu);
   favList.addEventListener('scroll', closeRowCtxMenu);
 
+  window.__amvRowActions = {
+    makeFavBtn,
+    makeAddBtn,
+    paintFavBtn,
+    favKeyOf,
+    favEntryFromLibRow,
+    showToast,
+    addItemFromPlaylistRow,
+    openAddToPlaylist,
+  };
+
   function refreshFavUI() {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.refreshFavMarks === 'function') window.__amvLibraryBrowse.refreshFavMarks();
+    } catch (e) {}
     if (favMode) renderFavList();
     else applyFilter();
     updateIaFavMarks();
@@ -26593,28 +26686,146 @@ except Exception:
     return '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=256';
   }
 
+  const LIB_BROWSE_CACHE_DIR_RE = /(?:^|[\\/])(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)(?:[\\/]|$)/i;
+
+  function libBrowseDecodeText(v) {
+    let s = String(v == null ? '' : v);
+    if (typeof decodeDisplayText === 'function') {
+      try { return decodeDisplayText(s); } catch (e) {}
+    }
+    if (s.indexOf('%') < 0) return s;
+    try { return decodeURIComponent(s); } catch (e) {
+      return s.replace(/%([0-9a-f]{2})/gi, (m) => { try { return decodeURIComponent(m); } catch (e2) { return m; } });
+    }
+  }
+
+  function libBrowseOriginalUrl(p) {
+    const s = String(p || '');
+    try {
+      if (window.__amvBuf && typeof window.__amvBuf.orig === 'function') {
+        const u = window.__amvBuf.orig(s);
+        if (u) return String(u);
+      }
+    } catch (e) {}
+    try {
+      const map = window.__amvBuf && typeof window.__amvBuf.getMap === 'function' ? window.__amvBuf.getMap() : null;
+      if (map && map.byCache) {
+        const norm = s.replace(/^\/private\/tmp\//, '/tmp/').replace(/^file:\/\//i, '');
+        if (norm.indexOf('/tmp/amv-buffer-cache/') === 0) {
+          const base = norm.split('/').pop();
+          if (base && map.byCache[base]) return String(map.byCache[base]);
+        }
+      }
+    } catch (e) {}
+    return s;
+  }
+
+  function libBrowseFileTitle(p) {
+    let s = libBrowseDecodeText(p).split(/[?#]/)[0];
+    const base = s.split(/[\\/]/).pop() || '';
+    return base.replace(/\.[a-z0-9]{2,5}$/i, '');
+  }
+
+  function libBrowseTrackDisplay(path, title, artist, album) {
+    try {
+      if (typeof window.__amvTrackDisplay === 'function') {
+        const d = window.__amvTrackDisplay(path, title, artist, album);
+        if (d) return d;
+      }
+    } catch (e) {}
+    try {
+      if (typeof iaDisplayFor === 'function') return iaDisplayFor(path, title, artist, album);
+    } catch (e) {}
+    return null;
+  }
+
+  function libBrowseIsCacheName(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return false;
+    return /^(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)$/i.test(s) || LIB_BROWSE_CACHE_DIR_RE.test(s);
+  }
+
+  function libBrowseIsHashName(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return false;
+    return /^[0-9a-f]{16}(?:\.[a-z0-9]{2,5})?$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}(?:\.[a-z0-9]{2,5})?$/i.test(s);
+  }
+
+  function libBrowseCacheish(p, orig) {
+    const s = String(p || '');
+    if (LIB_BROWSE_CACHE_DIR_RE.test(s)) return true;
+    try { if (typeof isBufPath === 'function' && (isBufPath(s) || (orig && isBufPath(orig)))) return true; } catch (e) {}
+    const o = String(orig || '');
+    return !!(o && o !== s && /^https?:\/\//i.test(o));
+  }
+
+  function libBrowseCleanField(v) {
+    const s = libBrowseDecodeText(v || '');
+    if (!s) return '';
+    if (libBrowseIsCacheName(s) || libBrowseIsHashName(s)) return '';
+    return s;
+  }
+
+  function libBrowseUrlFileName(u) {
+    try {
+      const s = libBrowseDecodeText(String(u || '').split(/[?#]/)[0]);
+      if (!/^https?:\/\//i.test(s)) return '';
+      let base = s.split('/').pop() || '';
+      try { base = decodeURIComponent(base); } catch (e) {}
+      base = libBrowseDecodeText(base).replace(/\+/g, ' ').trim();
+      if (!base || libBrowseIsHashName(base)) return '';
+      if (typeof iaCleanTrackTitle === 'function') {
+        try { const c = String(iaCleanTrackTitle(base) || '').trim(); if (c) return c; } catch (e) {}
+      }
+      let name = base.replace(/\.[a-z0-9]{2,5}$/i, '');
+      name = name.replace(/^\s*\d{1,3}\s*[.\-_)]+\s*/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+      return name || base;
+    } catch (e) {
+      return '';
+    }
+  }
+
   function libBrowseMakeRow(t, fallbackIndex, plInfo) {
     const path = t.path || t.absolutePath || '';
-    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : libBrowseParentFolder(t.absolutePath || path);
-    const folder = typeof decodeDisplayText === 'function' ? decodeDisplayText(rawFolder) : rawFolder;
-    let title = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.title || '') : (t.title || '');
-    if (!title) title = typeof fileTitle === 'function' ? fileTitle(t.absolutePath || path) : String(path).split(/[\\/]/).pop() || '';
-    let artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.artist || t.albumArtist || '') : (t.artist || t.albumArtist || '');
-    const albumArtist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.albumArtist || '') : (t.albumArtist || '');
-    let album = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.album || '') : (t.album || '');
-    const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
+    const absPath = t.absolutePath || '';
+    const origUrl = libBrowseOriginalUrl(path);
+    const cached = libBrowseCacheish(path, origUrl) || (absPath && libBrowseCacheish(absPath, origUrl));
+    const external = cached || /^https?:\/\//i.test(String(origUrl || '')) || /^https?:\/\//i.test(path);
+    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : libBrowseParentFolder(absPath || path);
+    let folder = libBrowseDecodeText(rawFolder);
+    if (libBrowseIsCacheName(folder) || libBrowseIsHashName(folder)) folder = '';
+    let title = libBrowseCleanField(t.title || '');
+    let artist = libBrowseCleanField(t.artist || t.albumArtist || '');
+    const albumArtist = libBrowseCleanField(t.albumArtist || '');
+    let album = libBrowseCleanField(t.album || '');
+    const shown = libBrowseTrackDisplay(path, title, artist, album);
+    let coverUrl = '';
+    let identifier = '';
+    let metaFormat = '';
     if (shown) {
-      if (shown.title) title = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.title) : shown.title;
-      if (!artist && shown.artist) artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.artist) : shown.artist;
-      if (!album && shown.album) album = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.album) : shown.album;
+      if (shown.title) { const st = libBrowseCleanField(shown.title); if (st) title = st; }
+      if (!artist && shown.artist) { const sa = libBrowseCleanField(shown.artist); if (sa) artist = sa; }
+      if (!album && shown.album) { const sal = libBrowseCleanField(shown.album); if (sal) album = sal; }
+      if (shown.coverUrl) coverUrl = String(shown.coverUrl).trim();
+      if (shown.identifier) identifier = String(shown.identifier);
+      if (shown.format) metaFormat = String(shown.format);
     }
-    if (!artist) artist = folder || '';
+    if (cached) {
+      if (!title || libBrowseIsHashName(title)) {
+        const fn = libBrowseUrlFileName(origUrl);
+        if (fn) title = fn;
+      }
+    }
+    if (!title) title = libBrowseFileTitle(absPath || path);
+    if (!artist) artist = external ? '' : (folder || '');
+    let format = t.codec || t.format || metaFormat || '';
+    const remoteUrl = /^https?:\/\//i.test(String(origUrl || '')) ? String(origUrl) : '';
     return {
       guid: plInfo.guid,
       playlistName: plInfo.name,
       index: typeof t.index === 'number' ? t.index : fallbackIndex,
       path,
-      absolutePath: t.absolutePath || '',
+      absolutePath: absPath,
       subsong: t.subsong || 0,
       title,
       artist,
@@ -26622,9 +26833,12 @@ except Exception:
       album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
       codec: t.codec || '',
-      format: t.codec || t.format || '',
+      format,
       duration: typeof t.duration === 'number' ? t.duration : 0,
       trackNumber: typeof t.trackNumber === 'number' ? t.trackNumber : parseInt(t.trackNumber, 10) || 0,
+      coverUrl,
+      identifier,
+      url: external ? remoteUrl : '',
       _folder: folder,
     };
   }
@@ -26638,15 +26852,18 @@ except Exception:
   }
 
   function libBrowseAlbumLabel(row) {
-    const alb = String(row.album || '').trim();
+    const rawAlb = String(row.album || '').trim();
+    const alb = (libBrowseIsCacheName(rawAlb) || libBrowseIsHashName(rawAlb)) ? '' : rawAlb;
     if (alb) return alb;
-    const folder = row._folder || libBrowseParentFolder(row.absolutePath || row.path);
+    const rawFolder = row._folder || libBrowseParentFolder(row.absolutePath || row.path);
+    const folder = (libBrowseIsCacheName(rawFolder) || libBrowseIsHashName(rawFolder)) ? '' : String(rawFolder || '').trim();
     if (folder) return folder;
     return libBrowseUnknownAlbum();
   }
 
   function libBrowseArtistLabel(row) {
-    const ar = String(row.artist || '').trim();
+    const raw = String(row.artist || '').trim();
+    const ar = (libBrowseIsCacheName(raw) || libBrowseIsHashName(raw)) ? '' : raw;
     if (ar) return ar;
     return libBrowseUnknownArtist();
   }
@@ -26925,6 +27142,7 @@ except Exception:
     let refreshTimer = 0;
     let lastGridSig = '';
     let lastDetailSig = '';
+    let detailRows = [];
     let browseSearchBound = false;
 
     function T(k, v) {
@@ -27067,6 +27285,204 @@ except Exception:
       hydrateCoverArt(host);
     }
 
+    function detailOriginalUrl(p) {
+      try {
+        if (window.__amvBuf && typeof window.__amvBuf.orig === 'function') {
+          const u = window.__amvBuf.orig(String(p || ''));
+          if (u) return String(u);
+        }
+      } catch (e) {}
+      return String(p || '');
+    }
+
+    function detailStatusSubject(tr) {
+      const p = tr.absolutePath || tr.path || '';
+      const orig = detailOriginalUrl(p);
+      const remote = /^https?:\/\//i.test(String(orig || ''));
+      const subj = Object.assign({}, tr, {
+        url: remote ? orig : '',
+        remoteUrl: remote ? orig : '',
+        localPath: p,
+        path: remote ? orig : (tr.path || p),
+      });
+      if (!subj.format) subj.format = tr.format || tr.codec || '';
+      if (!subj.codec) subj.codec = tr.codec || tr.format || '';
+      return subj;
+    }
+
+    function paintDetailRowStatus(el) {
+      if (!el || !el._row) return;
+      const pill = el.querySelector('.iaFmt');
+      if (!pill) return;
+      const subj = detailStatusSubject(el._row);
+      try {
+        if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+          window.__amvSongRow.paintStatus(pill, subj);
+        } else if (window.__amvSyncStatus && typeof window.__amvSyncStatus.paintPill === 'function') {
+          window.__amvSyncStatus.paintPill(pill, subj);
+        } else if (typeof syncStatusPaintPill === 'function') {
+          syncStatusPaintPill(pill, subj);
+        }
+      } catch (e) {}
+    }
+
+    function paintAllDetailStatus() {
+      for (const el of detailRows) paintDetailRowStatus(el);
+    }
+
+    function paintDetailRowThumb(thumb, tr) {
+      if (!thumb) return;
+      try {
+        if (window.__amvSongRow && typeof window.__amvSongRow.paintThumb === 'function') {
+          window.__amvSongRow.paintThumb(thumb, tr, 'ph');
+          return;
+        }
+      } catch (e) {}
+      const ph = document.createElement('span');
+      ph.className = 'ph';
+      ph.textContent = '♪';
+      thumb.appendChild(ph);
+    }
+
+    function libBrowseNormPlayingPath(p) {
+      let s = String(p || '').trim();
+      if (!s) return '';
+      if (/^file:\/\//i.test(s)) {
+        try { s = decodeURIComponent(s.replace(/^file:\/\//i, '')); } catch (e) { s = s.replace(/^file:\/\//i, ''); }
+      }
+      s = s.replace(/^\/private\/tmp\//, '/tmp/').replace(/\\/g, '/');
+      return s;
+    }
+
+    function detailRowMatchesTrack(row, tr) {
+      if (!row || !tr) return false;
+      const rowPaths = [row.absolutePath, row.path].filter(Boolean);
+      const trPaths = [tr.absolutePath, tr.path, tr.handle].filter(Boolean);
+      for (const a of rowPaths) {
+        const na = libBrowseNormPlayingPath(a);
+        const oa = libBrowseNormPlayingPath(detailOriginalUrl(a));
+        for (const b of trPaths) {
+          const nb = libBrowseNormPlayingPath(b);
+          if (na && nb && na === nb) return true;
+          const ob = libBrowseNormPlayingPath(detailOriginalUrl(b));
+          if (oa && ob && /^https?:\/\//i.test(oa) && oa === ob) return true;
+        }
+      }
+      return false;
+    }
+
+    function currentPlayback() {
+      const live = window.__amvLive;
+      if (live && live.track) return { state: live.state || 'stopped', track: live.track };
+      return { state: 'stopped', track: null };
+    }
+
+    function syncDetailPlaying() {
+      const live = currentPlayback();
+      const active = !!(live.track && live.state !== 'stopped');
+      for (const el of detailRows) {
+        const playing = active && detailRowMatchesTrack(el._row, live.track);
+        el.classList.toggle('playing', playing);
+        el.classList.toggle('run', playing && live.state === 'playing');
+      }
+    }
+
+    function refreshFavMarks() {
+      const RA = window.__amvRowActions || {};
+      for (const el of detailRows) {
+        const btn = el._favBtn;
+        const row = el._row;
+        if (!btn || !row) continue;
+        try {
+          if (typeof RA.favEntryFromLibRow === 'function') btn._entry = RA.favEntryFromLibRow(row);
+          if (typeof RA.paintFavBtn === 'function' && typeof RA.favKeyOf === 'function') {
+            RA.paintFavBtn(btn, RA.favKeyOf(row.path, row.absolutePath, row.subsong));
+          }
+        } catch (e) {}
+      }
+    }
+
+    function buildDetailRow(tr, shownIndex) {
+      const el = document.createElement('div');
+      el.className = 'libBrowseTrackRow';
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      el.dataset.trackGuid = tr.guid || '';
+      el.dataset.trackIndex = String(tr.index != null ? tr.index : 0);
+      el._row = tr;
+      const idx = document.createElement('div');
+      idx.className = 'idx';
+      const num = document.createElement('span');
+      num.className = 'num';
+      num.textContent = String(shownIndex);
+      const eq = document.createElement('span');
+      eq.className = 'eq';
+      eq.innerHTML = '<i></i><i></i><i></i>';
+      const mini = document.createElement('span');
+      mini.className = 'playMini';
+      mini.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg>';
+      idx.appendChild(num);
+      idx.appendChild(eq);
+      idx.appendChild(mini);
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb';
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const tt = document.createElement('div');
+      tt.className = 'tt';
+      tt.textContent = tr.title || '';
+      const ar = document.createElement('div');
+      ar.className = 'ar';
+      ar.textContent = tr.artist || tr.albumArtist || '';
+      meta.appendChild(tt);
+      meta.appendChild(ar);
+      const pill = document.createElement('span');
+      pill.className = 'iaFmt';
+      const fill = document.createElement('i');
+      fill.className = 'bufFill';
+      pill.appendChild(fill);
+      const lbl = document.createElement('span');
+      lbl.className = 'iaFmtLbl';
+      pill.appendChild(lbl);
+      pill.style.display = 'none';
+      const ln = document.createElement('div');
+      ln.className = 'ln';
+      ln.textContent = fmtDur(tr.duration);
+      el.appendChild(idx);
+      el.appendChild(thumb);
+      el.appendChild(meta);
+      const RA = window.__amvRowActions || {};
+      if (typeof RA.makeAddBtn === 'function') {
+        const addBtn = RA.makeAddBtn();
+        addBtn._onAdd = () => {
+          const item = typeof RA.addItemFromPlaylistRow === 'function' ? RA.addItemFromPlaylistRow(tr) : null;
+          if (!item) {
+            if (typeof RA.showToast === 'function') RA.showToast(T('pl.toast.noItems'), { err: true, ms: 2400 });
+            return null;
+          }
+          return typeof RA.openAddToPlaylist === 'function' ? RA.openAddToPlaylist([item], addBtn) : null;
+        };
+        el.appendChild(addBtn);
+      }
+      if (typeof RA.makeFavBtn === 'function') {
+        const favBtn = RA.makeFavBtn();
+        el._favBtn = favBtn;
+        try {
+          if (typeof RA.favEntryFromLibRow === 'function') favBtn._entry = RA.favEntryFromLibRow(tr);
+          if (typeof RA.paintFavBtn === 'function' && typeof RA.favKeyOf === 'function') {
+            RA.paintFavBtn(favBtn, RA.favKeyOf(tr.path, tr.absolutePath, tr.subsong));
+          }
+        } catch (e) {}
+        el.appendChild(favBtn);
+      }
+      el.appendChild(pill);
+      el.appendChild(ln);
+      el.title = (tr.title || '') + (tr.artist ? ' — ' + tr.artist : '');
+      paintDetailRowThumb(thumb, tr);
+      paintDetailRowStatus(el);
+      return el;
+    }
+
     function renderDetail() {
       const panel = libBrowse.querySelector('[data-browse-detail]');
       const grid = libBrowse.querySelector('[data-browse-grid]');
@@ -27078,6 +27494,7 @@ except Exception:
         if (grid) grid.hidden = false;
         if (toolbar) toolbar.hidden = false;
         lastDetailSig = '';
+        detailRows = [];
         return;
       }
       const ent = detail.kind === 'album' ? findAlbum(detail.key) : findArtist(detail.key);
@@ -27094,7 +27511,7 @@ except Exception:
       panel.hidden = false;
       panel.setAttribute('aria-hidden', 'false');
       let head = '';
-      let rows = '';
+      let headHtml = '';
       if (detail.kind === 'album') {
         const a = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="albums">' + esc(T('browse.backAlbums')) + '</a></p>'
@@ -27104,14 +27521,7 @@ except Exception:
           + '<p class="libBrowseDetailMeta">' + esc(T('browse.trackCount', { n: a.trackCount })) + ' · ' + esc(fmtDur(a.totalDuration)) + '</p>'
           + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-album="' + esc(a.key) + '">' + esc(T('browse.playAlbum')) + '</button>'
           + '</div></header>';
-        for (let i = 0; i < a.tracks.length; i++) {
-          const tr = a.tracks[i];
-          rows += '<button type="button" class="libBrowseTrackRow" data-track-guid="' + esc(tr.guid) + '" data-track-index="' + String(tr.index) + '">'
-            + '<span class="libBrowseTrackIdx">' + String(tr.trackNumber || (i + 1)) + '</span>'
-            + '<span class="libBrowseTrackTitle">' + esc(tr.title) + '</span>'
-            + '<span class="libBrowseTrackDur">' + esc(fmtDur(tr.duration)) + '</span>'
-            + '</button>';
-        }
+        headHtml = head;
       } else {
         const ar = ent;
         head = '<p><a href="#" class="libBrowseBack" data-browse-back="artists">' + esc(T('browse.backArtists')) + '</a></p>'
@@ -27130,19 +27540,23 @@ except Exception:
           }
           head += '</div><h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionTracks')) + '</h3>';
         }
-        for (let i = 0; i < ar.tracks.length; i++) {
-          const tr = ar.tracks[i];
-          const alb = tr.album || tr._folder || '';
-          rows += '<button type="button" class="libBrowseTrackRow" data-track-guid="' + esc(tr.guid) + '" data-track-index="' + String(tr.index) + '">'
-            + '<span class="libBrowseTrackIdx">' + String(i + 1) + '</span>'
-            + '<span class="libBrowseTrackMeta"><span class="libBrowseTrackTitle">' + esc(tr.title) + '</span>'
-            + (alb ? '<span class="libBrowseTrackSub">' + esc(alb) + '</span>' : '') + '</span>'
-            + '<span class="libBrowseTrackDur">' + esc(fmtDur(tr.duration)) + '</span>'
-            + '</button>';
+        headHtml = head;
+      }
+      panel.innerHTML = headHtml + '<div class="libBrowseTrackList" data-browse-tracks></div>';
+      hydrateCoverArt(panel);
+      const list = panel.querySelector('[data-browse-tracks]');
+      detailRows = [];
+      const tracks = (ent.tracks || []).slice();
+      if (list) {
+        for (let i = 0; i < tracks.length; i++) {
+          const tr = tracks[i];
+          const shownIndex = detail.kind === 'album' ? (tr.trackNumber || (i + 1)) : (i + 1);
+          const rowEl = buildDetailRow(tr, shownIndex);
+          list.appendChild(rowEl);
+          detailRows.push(rowEl);
         }
       }
-      panel.innerHTML = head + '<div class="libBrowseTrackList">' + rows + '</div>';
-      hydrateCoverArt(panel);
+      syncDetailPlaying();
     }
 
     function updateMeta() {
@@ -27301,6 +27715,7 @@ except Exception:
         setDetail({ kind: 'artist', key: art.dataset.artistKey });
         return;
       }
+      if (ev.target.closest('.rowAct')) return;
       const playTr = ev.target.closest('[data-track-guid]');
       if (playTr && playTr.dataset.trackGuid) {
         ev.preventDefault();
@@ -27352,8 +27767,20 @@ except Exception:
       try {
         if (window.__amvBus && typeof window.__amvBus.on === 'function') {
           window.__amvBus.on('sync:complete', bump);
+          window.__amvBus.on('sync:status', () => { try { paintAllDetailStatus(); } catch (e) {} });
+          window.__amvBus.on('sync:complete', () => { try { paintAllDetailStatus(); } catch (e) {} });
+          window.__amvBus.on('sync:error', () => { try { paintAllDetailStatus(); } catch (e) {} });
+          window.__amvBus.on('np:synced', () => { try { syncDetailPlaying(); } catch (e) {} });
         }
       } catch (e) {}
+      const repaintPlaying = () => {
+        try { syncDetailPlaying(); } catch (e) {}
+        setTimeout(() => { try { syncDetailPlaying(); } catch (e) {} }, 80);
+      };
+      on('playback:trackChanged', repaintPlaying);
+      on('playback:stateChanged', repaintPlaying);
+      on('playback:paused', repaintPlaying);
+      on('playback:stopped', repaintPlaying);
     }
 
     document.addEventListener('amv-lang-change', () => {
@@ -27369,6 +27796,7 @@ except Exception:
       markDirty,
       getMode: () => mode,
       isOpen: () => isVisible(),
+      refreshFavMarks,
       refresh: () => refresh().catch((e) => console.error(e)),
     };
 

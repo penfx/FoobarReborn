@@ -213,7 +213,7 @@
     font: inherit;
     text-align: left;
   }
-  .libBrowseMiniCard .libBrowseCover { border-radius: 10px; }
+  .libBrowseMiniCard .libBrowseCover { display: block; border-radius: 10px; }
   .libBrowseMiniTitle {
     display: block;
     font-size: 11px;
@@ -224,38 +224,116 @@
   }
   .libBrowseTrackList { display: flex; flex-direction: column; gap: 2px; }
   .libBrowseTrackRow {
-    display: grid;
-    grid-template-columns: 36px 1fr auto;
-    gap: 10px;
+    display: flex;
     align-items: center;
-    width: 100%;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 10px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
+    gap: 10px;
+    height: 50px;
+    padding: 0 8px 0 6px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background .14s ease;
+  }
+  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .09); }
+  .libBrowseTrackRow.playing {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
+    border-color: rgba(255, 255, 255, .26);
+    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255, 255, 255, .30);
+  }
+  .libBrowseTrackRow .idx {
+    width: 26px;
+    flex: none;
+    text-align: center;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .48);
+    font-variant-numeric: tabular-nums;
+    position: relative;
+    height: 26px;
+    line-height: 26px;
+  }
+  .libBrowseTrackRow .idx .playMini {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .20);
+    color: #fff;
     cursor: pointer;
   }
-  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .08); }
-  .libBrowseTrackIdx {
-    font-size: 12px;
-    color: rgba(255, 255, 255, .45);
+  .libBrowseTrackRow .idx .playMini svg { width: 11px; height: 11px; }
+  .libBrowseTrackRow:hover .idx .num { visibility: hidden; }
+  .libBrowseTrackRow:hover .idx .playMini { display: flex; }
+  .libBrowseTrackRow.playing .idx .num { visibility: hidden; }
+  .libBrowseTrackRow.playing .eq { display: flex; }
+  .libBrowseTrackRow.playing:hover .eq { display: none; }
+  .libBrowseTrackRow.playing.run .eq i { animation: eqb .9s ease-in-out infinite alternate; }
+  .libBrowseTrackRow .thumb {
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: 7px;
+    overflow: hidden;
+    position: relative;
+    background: rgba(255, 255, 255, .08);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .12);
+  }
+  .libBrowseTrackRow .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .libBrowseTrackRow .thumb .ph {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, .30);
+    font-size: 16px;
+  }
+  .libBrowseTrackRow .meta { flex: 1; min-width: 0; }
+  .libBrowseTrackRow .tt {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libBrowseTrackRow .ar {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .60);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .libBrowseTrackRow.playing .ar { color: rgba(255, 255, 255, .82); }
+  .libBrowseTrackRow .iaFmt {
+    width: 54px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    padding: 2px 5px;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    line-height: 1.2;
   }
-  .libBrowseTrackTitle { font-size: 13px; font-weight: 600; }
-  .libBrowseTrackSub {
-    display: block;
-    font-size: 11px;
-    color: rgba(255, 255, 255, .45);
-    margin-top: 2px;
-  }
-  .libBrowseTrackDur {
-    font-size: 12px;
-    color: rgba(255, 255, 255, .45);
+  .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: 10px; font-weight: 700; letter-spacing: -0.02em; }
+  .libBrowseTrackRow .ln {
+    width: 42px;
+    flex: none;
+    text-align: right;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, .66);
     font-variant-numeric: tabular-nums;
   }
+  .libBrowseTrackRow .rowAct { opacity: .55; }
+  .libBrowseTrackRow:hover .rowAct { opacity: 1; }
+  .libBrowseTrackRow .rowAct.favBtn:not(.on) { opacity: .38; }
+  .libBrowseTrackRow:hover .rowAct.favBtn, .libBrowseTrackRow .rowAct.favBtn.on { opacity: 1; }
   @media (max-width: 640px) {
     .libBrowseDetailHead { flex-direction: column; }
     .libBrowseDetailArt { width: 120px; height: 120px; }

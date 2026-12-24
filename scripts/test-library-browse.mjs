@@ -64,12 +64,47 @@ function mockBrowseInit() {
       ...cmTracks,
     ],
   };
+  // NB-102: cached Archive.org buffer-cache tracks (polluted/empty tags) must resolve via bufMap/archiveMeta.
+  const cachedCover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#0ea5e9"/></svg>');
+  const cachedUrl = 'https://archive.org/download/real-album-id/Real%20Song%20Name.flac';
+  const cachedUrlDecoded = 'https://archive.org/download/real-album-id/Real Song Name.flac';
+  const unknownUrl = 'https://archive.org/download/ghost-item/Unreleased%20Demo%20Track.wav';
+  const unknownUrlDecoded = 'https://archive.org/download/ghost-item/Unreleased Demo Track.wav';
+  try {
+    localStorage.setItem('appleMusicCD_bufMap_v1', JSON.stringify({
+      byCache: {
+        '1299d9f02db651b8.flac': cachedUrl,
+        '0f1e2d3c4b5a6978.wav': unknownUrl,
+      },
+      byUrl: {},
+    }));
+    localStorage.setItem('amv.archiveMetaByUrl', JSON.stringify({
+      [cachedUrl]: { title: 'Real Song Name', artist: 'Real Artist', album: 'Real Album', coverUrl: cachedCover, identifier: 'real-album-id', format: 'FLAC' },
+      [cachedUrlDecoded]: { title: 'Real Song Name', artist: 'Real Artist', album: 'Real Album', coverUrl: cachedCover, identifier: 'real-album-id', format: 'FLAC' },
+    }));
+  } catch (e) {}
+  const mp3Track = mk('/music/alb1/03.mp3', 'Gamma', 'Artist A', 'Album One', 150);
+  mp3Track.codec = 'MP3'; mp3Track.format = 'MP3';
+  const cachedMapped = {
+    path: '/tmp/amv-buffer-cache/1299d9f02db651b8.flac', absolutePath: '/tmp/amv-buffer-cache/1299d9f02db651b8.flac', subsong: 0,
+    title: '1299d9f02db651b8.flac', artist: 'amv-buffer-cache', album: 'amv-buffer-cache',
+    duration: 211, trackNumber: 1, totalTracks: 2, bitrate: 0, codec: 'FLAC', format: 'FLAC',
+  };
+  const cachedNoMeta = {
+    path: '/tmp/amv-buffer-cache/0f1e2d3c4b5a6978.wav', absolutePath: '/tmp/amv-buffer-cache/0f1e2d3c4b5a6978.wav', subsong: 0,
+    title: '', artist: '', album: 'amv-buffer-cache',
+    duration: 187, trackNumber: 1, totalTracks: 1, bitrate: 0, codec: 'WAV', format: 'WAV',
+  };
+  window.__nb102Urls = { cachedUrl, unknownUrl, cachedUrlDecoded, unknownUrlDecoded };
   const pl2 = {
     guid: 'pl-b',
     name: 'Extra',
     tracks: [
       Object.assign({}, dupTrack, { index: 0 }),
       mk('/music/alb2/01.flac', 'Beta', 'Artist B', '', 220),
+      mp3Track,
+      cachedMapped,
+      cachedNoMeta,
     ],
   };
   const playlists = [pl1, pl2];
@@ -193,6 +228,23 @@ async function runPlaywright() {
     const keys = new Set(rows.map((r) => L.trackKey(r)));
     const idx = await L.buildIndex();
     const deduped = idx.tracks.length;
+    const cachedMappedRow = L.makeRow({
+      path: '/tmp/amv-buffer-cache/1299d9f02db651b8.flac', absolutePath: '/tmp/amv-buffer-cache/1299d9f02db651b8.flac',
+      title: '1299d9f02db651b8.flac', artist: 'amv-buffer-cache', album: 'amv-buffer-cache',
+      duration: 211, codec: 'FLAC', formats: { folder: 'amv-buffer-cache' },
+    }, 0, { guid: 'gc', name: 'Cached' });
+    const cachedNoMetaRow = L.makeRow({
+      path: '/tmp/amv-buffer-cache/0f1e2d3c4b5a6978.wav', absolutePath: '/tmp/amv-buffer-cache/0f1e2d3c4b5a6978.wav',
+      title: '', artist: '', album: 'amv-buffer-cache',
+      duration: 187, codec: 'WAV', formats: { folder: 'amv-buffer-cache' },
+    }, 1, { guid: 'gc', name: 'Cached' });
+    const cachedAlbums = L.groupAlbums([cachedMappedRow, cachedNoMetaRow]);
+    const cachedArtists = L.groupArtists([cachedMappedRow, cachedNoMetaRow], cachedAlbums);
+    const cachedRealAlbum = cachedAlbums.find((a) => a.album === 'Real Album');
+    const unknownAlbum = window.__amvLang.t('browse.unknownAlbum');
+    const unknownArtist = window.__amvLang.t('browse.unknownArtist');
+    const pollutedAlbumLbl = L.albumLabel({ album: 'amv-buffer-cache', _folder: 'amv-buffer-cache' });
+    const pollutedArtistLbl = L.artistLabel({ artist: 'amv-buffer-cache' });
     return {
       albumCount: albums.length,
       folderFallback: !!folderAlb,
@@ -203,16 +255,54 @@ async function runPlaywright() {
       cmAlbumCount: cmAlbums.length,
       cmTrackCount: cmAlbums[0] ? cmAlbums[0].trackCount : 0,
       cmArtist: cmAlbums[0] ? cmAlbums[0].artist : '',
+      cachedMappedRow,
+      cachedNoMetaRow,
+      cachedAlbumLabels: cachedAlbums.map((a) => a.album),
+      cachedArtistLabels: cachedArtists.map((a) => a.artist),
+      cachedMappedAlbumArtist: cachedRealAlbum ? cachedRealAlbum.artist : '',
+      unknownAlbum,
+      unknownArtist,
+      pollutedAlbumLbl,
+      pollutedArtistLbl,
+      idxAlbums: idx.albums.map((a) => ({ album: a.album, artist: a.artist, trackCount: a.trackCount, tracks: a.tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album })) })),
+      idxArtists: idx.artists.map((a) => ({ artist: a.artist, trackCount: a.trackCount })),
     };
   });
   ok(unit.albumCount === 2, 'unit: albums grouped by album title');
   ok(unit.folderFallback, 'unit: folder name album fallback');
-  ok(unit.deduped === 19, 'unit: dedupe across playlists (' + unit.deduped + ' unique, want 19)');
+  ok(unit.deduped === 22, 'unit: dedupe across playlists (' + unit.deduped + ' unique, want 22)');
   ok(unit.artistCount >= 2, 'unit: artists grouped (' + unit.artistCount + ')');
   ok(unit.hasSharedAlbum, 'unit: shared album present');
   ok(unit.cmAlbumCount === 1, 'unit: multi-artist featuring tracks group into 1 album (' + unit.cmAlbumCount + ')');
   ok(unit.cmTrackCount === 14, 'unit: grouped album has 14 tracks (' + unit.cmTrackCount + ')');
   ok(unit.cmArtist === 'Ness Remix', 'unit: album subtitle uses primary artist (' + unit.cmArtist + ')');
+
+  // ---- NB-102: cached amv-buffer-cache tracks resolve real metadata, never cache dir / hash names ----
+  ok(unit.cachedMappedRow.title === 'Real Song Name', 'NB102 unit: cached mapped title resolved (' + unit.cachedMappedRow.title + ')');
+  ok(unit.cachedMappedRow.artist === 'Real Artist', 'NB102 unit: cached mapped artist resolved (' + unit.cachedMappedRow.artist + ')');
+  ok(unit.cachedMappedRow.album === 'Real Album', 'NB102 unit: cached mapped album resolved (' + unit.cachedMappedRow.album + ')');
+  ok(/^data:image\//.test(String(unit.cachedMappedRow.coverUrl || '')), 'NB102 unit: cached mapped cover resolved');
+  ok(!/amv-buffer-cache|1299d9f02db651b8/.test(JSON.stringify({
+    title: unit.cachedMappedRow.title, artist: unit.cachedMappedRow.artist, album: unit.cachedMappedRow.album,
+    albumArtist: unit.cachedMappedRow.albumArtist, folder: unit.cachedMappedRow._folder, coverUrl: unit.cachedMappedRow.coverUrl,
+  })), 'NB102 unit: cached mapped row never leaks cache dir or hash');
+  ok(unit.cachedNoMetaRow.title === 'Unreleased Demo Track', 'NB102 unit: metadata-less cached title prefers original URL file name (' + unit.cachedNoMetaRow.title + ')');
+  ok(unit.cachedNoMetaRow.album === '', 'NB102 unit: metadata-less cached album tag cleared (' + unit.cachedNoMetaRow.album + ')');
+  ok(unit.cachedNoMetaRow.artist === '', 'NB102 unit: metadata-less cached artist tag cleared (' + unit.cachedNoMetaRow.artist + ')');
+  ok(unit.cachedAlbumLabels.includes('Real Album'), 'NB102 unit: cached track grouped under real album (' + unit.cachedAlbumLabels.join(' | ') + ')');
+  ok(unit.cachedAlbumLabels.includes(unit.unknownAlbum), 'NB102 unit: metadata-less cached track grouped under localized unknown album (' + unit.cachedAlbumLabels.join(' | ') + ')');
+  ok(!unit.cachedAlbumLabels.some((x) => /amv-buffer-cache/i.test(x)), 'NB102 unit: grouped album labels never amv-buffer-cache');
+  ok(unit.cachedArtistLabels.includes('Real Artist'), 'NB102 unit: cached track grouped under real artist (' + unit.cachedArtistLabels.join(' | ') + ')');
+  ok(unit.cachedArtistLabels.includes(unit.unknownArtist), 'NB102 unit: metadata-less cached track grouped under unknown artist (' + unit.cachedArtistLabels.join(' | ') + ')');
+  ok(!unit.cachedArtistLabels.some((x) => /amv-buffer-cache/i.test(x)), 'NB102 unit: grouped artist labels never amv-buffer-cache');
+  ok(unit.cachedMappedAlbumArtist === 'Real Artist', 'NB102 unit: cached album display artist resolved (' + unit.cachedMappedAlbumArtist + ')');
+  ok(unit.pollutedAlbumLbl === unit.unknownAlbum, 'NB102 unit: albumLabel rejects amv-buffer-cache (' + unit.pollutedAlbumLbl + ')');
+  ok(unit.pollutedArtistLbl === unit.unknownArtist, 'NB102 unit: artistLabel rejects amv-buffer-cache (' + unit.pollutedArtistLbl + ')');
+  ok(unit.idxAlbums.some((a) => a.album === 'Real Album' && a.tracks.some((t) => t.title === 'Real Song Name' && t.artist === 'Real Artist')), 'NB102 unit: buildIndex groups cached track under Real Album');
+  ok(unit.idxAlbums.some((a) => a.album === unit.unknownAlbum && a.tracks.some((t) => t.title === 'Unreleased Demo Track')), 'NB102 unit: buildIndex groups metadata-less cached track under localized Unknown Album');
+  ok(!JSON.stringify(unit.idxAlbums).includes('amv-buffer-cache'), 'NB102 unit: index albums never expose amv-buffer-cache');
+  ok(unit.idxArtists.some((a) => a.artist === 'Real Artist' && a.trackCount >= 1), 'NB102 unit: buildIndex groups cached track under Real Artist');
+  ok(!JSON.stringify(unit.idxArtists).includes('amv-buffer-cache'), 'NB102 unit: index artists never expose amv-buffer-cache');
 
   await page.click('[data-lib-nav="lib-albums"]');
   await page.waitForFunction(() => document.getElementById('app').classList.contains('amv-browse-mode'), null, { timeout: 10000 });
@@ -428,6 +518,238 @@ async function runPlaywright() {
     const seg = document.querySelector('#sideTabs .seg[data-tab="lib"]');
     if (seg) seg.click();
   });
+
+  // ---- NB-102: shared SongRow component in Album & Artist detail + live status/playing sync ----
+  const fillBrowseSearch = async (q) => {
+    await page.locator('[data-browse-search]').fill(q);
+    await sleep(150);
+  };
+  await page.click('[data-lib-nav="lib-albums"]');
+  await page.waitForFunction(() => document.getElementById('app').classList.contains('amv-browse-mode'), null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardAlbum').length >= 2, null, { timeout: 10000 });
+  await fillBrowseSearch('');
+  const albumGridCache = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.libBrowseCardAlbum')].map((c) => c.textContent || '');
+    return {
+      count: cards.length,
+      hasCache: cards.some((t) => /amv-buffer-cache/i.test(t)),
+      hasUnknown: cards.some((t) => t.includes(window.__amvLang.t('browse.unknownAlbum'))),
+      unknown: window.__amvLang.t('browse.unknownAlbum'),
+    };
+  });
+  ok(!albumGridCache.hasCache, 'NB102 UI: album grid never shows amv-buffer-cache');
+  ok(albumGridCache.hasUnknown, 'NB102 UI: album grid shows localized Unknown Album (' + albumGridCache.unknown + ')');
+
+  // Album One detail: shared SongRow structure, FLAC/MP3 pills, actions, row play + playing highlight.
+  await fillBrowseSearch('Album One');
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardAlbum').length === 1, null, { timeout: 10000 });
+  await page.locator('.libBrowseCardAlbum').first().click();
+  await page.waitForSelector('.libBrowseDetail .libBrowseTrackList .libBrowseTrackRow .iaFmt', { timeout: 10000 });
+  await sleep(150);
+  const albumOneRows = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.libBrowseDetail .libBrowseTrackRow')];
+    return rows.map((r) => ({
+      hasIdx: !!r.querySelector('.idx .num'),
+      hasEq: !!r.querySelector('.idx .eq'),
+      hasThumb: !!r.querySelector('.thumb'),
+      hasMeta: !!r.querySelector('.meta .tt') && !!r.querySelector('.meta .ar'),
+      title: (r.querySelector('.meta .tt') || {}).textContent || '',
+      artist: (r.querySelector('.meta .ar') || {}).textContent || '',
+      pill: (r.querySelector('.iaFmt') || {}).textContent || '',
+      hasFmtLbl: !!r.querySelector('.iaFmt .iaFmtLbl'),
+      dur: (r.querySelector('.ln') || {}).textContent || '',
+      hasFav: !!r.querySelector('.rowAct.favBtn'),
+      hasAdd: !!r.querySelector('.rowAct.addBtn'),
+      trackGuid: r.dataset.trackGuid || '',
+      trackIndex: r.dataset.trackIndex || '',
+    }));
+  });
+  ok(albumOneRows.length >= 3, 'NB102 UI: album detail renders tracks (got ' + albumOneRows.length + ')');
+  ok(albumOneRows.every((r) => r.hasIdx && r.hasEq && r.hasThumb && r.hasMeta && r.hasFmtLbl), 'NB102 UI: album rows use shared SongRow DOM (idx/eq/thumb/meta/iaFmt)');
+  ok(albumOneRows.every((r) => r.hasFav && r.hasAdd), 'NB102 UI: album rows have favorite + add-to-playlist buttons');
+  ok(albumOneRows.every((r) => /^\d+:\d{2}$/.test(r.dur.trim())), 'NB102 UI: album rows show duration (' + albumOneRows.map((r) => r.dur).join(',') + ')');
+  const albumPills = albumOneRows.map((r) => r.pill.trim());
+  ok(albumPills.includes('FLAC') && albumPills.includes('MP3'), 'NB102 UI: album rows show FLAC + MP3 format pills (' + albumPills.join(',') + ')');
+  ok(albumOneRows.every((r) => r.trackGuid && r.trackIndex !== ''), 'NB102 UI: album rows keep data-track-guid/data-track-index');
+
+  const playsBeforeActions = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  await page.locator('.libBrowseDetail .libBrowseTrackRow .rowAct.favBtn').first().click();
+  await sleep(200);
+  const favBtnOn = await page.locator('.libBrowseDetail .libBrowseTrackRow .rowAct.favBtn').first().evaluate((el) => el.classList.contains('on'));
+  ok(favBtnOn, 'NB102 UI: favorite heart toggles on');
+  await page.locator('.libBrowseDetail .libBrowseTrackRow .rowAct.addBtn').first().click();
+  await sleep(200);
+  const addPickerOpen = await page.evaluate(() => !!document.querySelector('#addPlPicker.open'));
+  ok(addPickerOpen, 'NB102 UI: add-to-playlist opens shared picker');
+  await page.keyboard.press('Escape');
+  await sleep(120);
+  const playsAfterActions = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  ok(playsAfterActions === playsBeforeActions, 'NB102 UI: action buttons do not start playback (' + playsBeforeActions + ' -> ' + playsAfterActions + ')');
+
+  await page.locator('.libBrowseDetail .libBrowseTrackRow .meta .tt').first().click();
+  await sleep(250);
+  const playsAfterRowClick = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  ok(playsAfterRowClick > playsAfterActions, 'NB102 UI: row click plays track (' + playsAfterActions + ' -> ' + playsAfterRowClick + ')');
+  const playsBeforeDbl = playsAfterRowClick;
+  await page.locator('.libBrowseDetail .libBrowseTrackRow .meta .tt').nth(1).dblclick();
+  await sleep(250);
+  const playsAfterDbl = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  ok(playsAfterDbl > playsBeforeDbl, 'NB102 UI: row double-click plays track (' + playsBeforeDbl + ' -> ' + playsAfterDbl + ')');
+
+  await page.evaluate(() => {
+    const st = window.__lb;
+    st.playState = 'playing';
+    if (st.playlists[0] && st.playlists[0].tracks[0]) st.current = Object.assign({}, st.playlists[0].tracks[0]);
+    window.fb2k.emit('playback:trackChanged', st.current);
+    window.fb2k.emit('playback:stateChanged');
+  });
+  await page.waitForFunction(() => !!document.querySelector('.libBrowseDetail .libBrowseTrackRow.playing'), null, { timeout: 5000 });
+  const playingInfo = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.libBrowseDetail .libBrowseTrackRow')];
+    const row = rows.find((r) => r.classList.contains('playing'));
+    return { text: row ? ((row.querySelector('.meta .tt') || {}).textContent || '') : '', run: !!(row && row.classList.contains('run')), idxText: row ? ((row.querySelector('.idx .num') || {}).textContent || '') : '' };
+  });
+  ok(playingInfo.text === 'One', 'NB102 UI: playing row highlight synced on playback:trackChanged (' + playingInfo.text + ')');
+  ok(playingInfo.run, 'NB102 UI: playing row gets running equalizer state');
+
+  // Real Album detail (cached track resolved + live pill sync in place + actions).
+  await page.click('.libBrowseBack');
+  await sleep(150);
+  await fillBrowseSearch('Real Album');
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardAlbum').length === 1, null, { timeout: 10000 });
+  const realCard = await page.locator('.libBrowseCardAlbum').first().textContent();
+  ok(realCard.includes('Real Album') && !/amv-buffer-cache|1299d9f02db651b8/.test(realCard || ''), 'NB102 UI: cached album card shows real album');
+  await page.locator('.libBrowseCardAlbum').first().click();
+  await page.waitForSelector('.libBrowseDetail .libBrowseTrackList .libBrowseTrackRow .iaFmt', { timeout: 10000 });
+  await sleep(200);
+  const realDetail = await page.evaluate(() => {
+    const panel = document.querySelector('[data-browse-detail]');
+    const row = panel.querySelector('.libBrowseTrackRow');
+    return {
+      headTitle: (panel.querySelector('.libBrowseDetailHead h2') || {}).textContent || '',
+      headSub: (panel.querySelector('.libBrowseDetailSub') || {}).textContent || '',
+      title: row ? ((row.querySelector('.meta .tt') || {}).textContent || '') : '',
+      artist: row ? ((row.querySelector('.meta .ar') || {}).textContent || '') : '',
+      pill: row ? ((row.querySelector('.iaFmt') || {}).textContent || '') : '',
+      thumbImg: !!(row && row.querySelector('.thumb img')),
+      thumbArt: !!(row && row.querySelector('.thumb') && row.querySelector('.thumb').classList.contains('hasArt')),
+      dur: row ? ((row.querySelector('.ln') || {}).textContent || '') : '',
+      hasFav: !!(row && row.querySelector('.rowAct.favBtn')),
+      hasAdd: !!(row && row.querySelector('.rowAct.addBtn')),
+      panelText: panel.textContent || '',
+    };
+  });
+  ok(realDetail.headTitle === 'Real Album', 'NB102 UI: cached album detail header resolves real album (' + realDetail.headTitle + ')');
+  ok(realDetail.headSub === 'Real Artist', 'NB102 UI: cached album detail header resolves real artist (' + realDetail.headSub + ')');
+  ok(realDetail.title === 'Real Song Name', 'NB102 UI: cached track row resolves real title (' + realDetail.title + ')');
+  ok(realDetail.artist === 'Real Artist', 'NB102 UI: cached track row resolves real artist (' + realDetail.artist + ')');
+  ok(realDetail.pill.trim() === 'FLAC', 'NB102 UI: cached track row shows FLAC pill (' + realDetail.pill + ')');
+  ok(realDetail.hasFav && realDetail.hasAdd && /^\d+:\d{2}$/.test(realDetail.dur.trim()), 'NB102 UI: cached track row has actions + duration');
+  ok(!/amv-buffer-cache|1299d9f02db651b8/.test(realDetail.panelText), 'NB102 UI: cached album detail never shows amv-buffer-cache or hash filename');
+
+  // Live sync:status / sync:complete pill updates in place with zero DOM rebuild.
+  await page.evaluate(() => {
+    const row = document.querySelector('.libBrowseDetail .libBrowseTrackRow');
+    window.__nb102Row = row;
+    window.__nb102Pill = row && row.querySelector('.iaFmt');
+  });
+  const liveUrl = await page.evaluate(() => window.__nb102Urls.cachedUrl);
+  await page.evaluate((u) => window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'archive', loaded: 40000, total: 100000 }), liveUrl);
+  await sleep(100);
+  const liveMid = await page.evaluate(() => {
+    const row = document.querySelector('.libBrowseDetail .libBrowseTrackRow');
+    const pill = row && row.querySelector('.iaFmt');
+    return { text: pill ? pill.textContent.trim() : '', sameRow: row === window.__nb102Row, samePill: pill === window.__nb102Pill, node: pill && pill.firstChild ? pill.firstChild.nodeType : 0 };
+  });
+  ok(/40%/.test(liveMid.text), 'NB102 UI: sync:status updates pill text in place (' + liveMid.text + ')');
+  ok(liveMid.sameRow && liveMid.samePill, 'NB102 UI: sync:status does not rebuild detail rows');
+  await page.evaluate((u) => window.__amvSyncStatus.report({ url: u }, { state: 'cached', channel: 'archive', loaded: 100000, total: 100000 }), liveUrl);
+  await sleep(500);
+  const liveDone = await page.evaluate(() => {
+    const row = document.querySelector('.libBrowseDetail .libBrowseTrackRow');
+    const pill = row && row.querySelector('.iaFmt');
+    return { text: pill ? pill.textContent.trim() : '', sameRow: row === window.__nb102Row, samePill: pill === window.__nb102Pill };
+  });
+  ok(liveDone.text === 'FLAC', 'NB102 UI: sync:complete updates pill back to format in place (' + liveDone.text + ')');
+  ok(liveDone.sameRow && liveDone.samePill, 'NB102 UI: sync:complete does not rebuild detail rows');
+  await page.waitForFunction(() => !document.getElementById('amvToast').classList.contains('show'), null, { timeout: 6000 }).catch(() => {});
+  await page.mouse.move(4, 4);
+  await page.screenshot({ path: '/tmp/nb102-album-detail.png' });
+
+  // Metadata-less cached file -> localized Unknown Album, WAV pill, original URL file name title.
+  await page.click('.libBrowseBack');
+  await sleep(150);
+  const unknownAlbumLabel = await page.evaluate(() => window.__amvLang.t('browse.unknownAlbum'));
+  await fillBrowseSearch(unknownAlbumLabel);
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardAlbum').length === 1, null, { timeout: 10000 });
+  await page.locator('.libBrowseCardAlbum').first().click();
+  await page.waitForSelector('.libBrowseDetail .libBrowseTrackList .libBrowseTrackRow .iaFmt', { timeout: 10000 });
+  await sleep(150);
+  const unknownDetail = await page.evaluate(() => {
+    const panel = document.querySelector('[data-browse-detail]');
+    const row = panel.querySelector('.libBrowseTrackRow');
+    return {
+      headTitle: (panel.querySelector('.libBrowseDetailHead h2') || {}).textContent || '',
+      title: row ? ((row.querySelector('.meta .tt') || {}).textContent || '') : '',
+      artist: row ? ((row.querySelector('.meta .ar') || {}).textContent || '') : '',
+      pill: row ? ((row.querySelector('.iaFmt') || {}).textContent || '') : '',
+      panelText: panel.textContent || '',
+    };
+  });
+  ok(unknownDetail.headTitle === unknownAlbumLabel && !/amv-buffer-cache/i.test(unknownDetail.headTitle), 'NB102 UI: metadata-less cached album header uses localized Unknown Album (' + unknownDetail.headTitle + ')');
+  ok(unknownDetail.title === 'Unreleased Demo Track', 'NB102 UI: metadata-less cached title uses original URL file name (' + unknownDetail.title + ')');
+  ok(unknownDetail.pill.trim() === 'WAV', 'NB102 UI: metadata-less cached row shows WAV pill (' + unknownDetail.pill + ')');
+  ok(!/amv-buffer-cache|0f1e2d3c4b5a6978/.test(unknownDetail.panelText), 'NB102 UI: metadata-less cached detail never shows cache dir or hash');
+
+  // Artist detail: shared SongRow + actions (no playback) + cached artist resolution.
+  await page.click('.libBrowseBack');
+  await sleep(150);
+  await page.click('[data-lib-nav="lib-artists"]');
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardArtist').length >= 2, null, { timeout: 10000 });
+  await fillBrowseSearch('');
+  const artistGridCache = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('.libBrowseCardArtist')].map((c) => c.textContent || '');
+    return { hasCache: cards.some((t) => /amv-buffer-cache|1299d9f02db651b8/.test(t)), texts: cards };
+  });
+  ok(!artistGridCache.hasCache, 'NB102 UI: artist grid never shows amv-buffer-cache or hash');
+  await fillBrowseSearch('Real Artist');
+  await page.waitForFunction(() => document.querySelectorAll('.libBrowseCardArtist').length === 1, null, { timeout: 10000 });
+  await page.locator('.libBrowseCardArtist').first().click();
+  await page.waitForSelector('.libBrowseDetail .libBrowseTrackList .libBrowseTrackRow .iaFmt', { timeout: 10000 });
+  await sleep(200);
+  const artistDetail = await page.evaluate(() => {
+    const panel = document.querySelector('[data-browse-detail]');
+    const rows = [...panel.querySelectorAll('.libBrowseTrackRow')];
+    return {
+      headTitle: (panel.querySelector('.libBrowseDetailHead h2') || {}).textContent || '',
+      rows: rows.map((r) => ({
+        hasIdx: !!r.querySelector('.idx .num'), hasEq: !!r.querySelector('.idx .eq'), hasThumb: !!r.querySelector('.thumb'),
+        hasMeta: !!r.querySelector('.meta .tt') && !!r.querySelector('.meta .ar'),
+        title: (r.querySelector('.meta .tt') || {}).textContent || '',
+        artist: (r.querySelector('.meta .ar') || {}).textContent || '',
+        pill: (r.querySelector('.iaFmt') || {}).textContent || '',
+        dur: (r.querySelector('.ln') || {}).textContent || '',
+        hasFav: !!r.querySelector('.rowAct.favBtn'), hasAdd: !!r.querySelector('.rowAct.addBtn'),
+      })),
+      panelText: panel.textContent || '',
+    };
+  });
+  ok(artistDetail.headTitle === 'Real Artist', 'NB102 UI: cached artist detail header resolves real artist (' + artistDetail.headTitle + ')');
+  ok(artistDetail.rows.length >= 1 && artistDetail.rows.every((r) => r.hasIdx && r.hasEq && r.hasThumb && r.hasMeta && r.hasFav && r.hasAdd), 'NB102 UI: artist rows use shared SongRow DOM + actions');
+  ok(artistDetail.rows.every((r) => r.title === 'Real Song Name' && r.artist === 'Real Artist' && r.pill.trim() === 'FLAC' && /^\d+:\d{2}$/.test(r.dur.trim())), 'NB102 UI: artist rows resolve cached title/artist/format/duration');
+  ok(!/amv-buffer-cache|1299d9f02db651b8/.test(artistDetail.panelText), 'NB102 UI: artist detail never shows amv-buffer-cache or hash');
+  const playsBeforeArtistFav = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  await page.locator('.libBrowseDetail .libBrowseTrackRow .rowAct.addBtn').first().click();
+  await sleep(200);
+  const artistPickerOpen = await page.evaluate(() => !!document.querySelector('#addPlPicker.open'));
+  await page.keyboard.press('Escape');
+  await sleep(120);
+  const playsAfterArtistAdd = await page.evaluate(() => window.__lb.calls.filter((c) => c.method === 'playlist.playTrack').length);
+  ok(artistPickerOpen && playsAfterArtistAdd === playsBeforeArtistFav, 'NB102 UI: artist detail add action opens picker without playing');
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  await page.mouse.move(4, 4);
+  await sleep(120);
+  await page.screenshot({ path: '/tmp/nb102-artist-detail.png' });
 
   ok(errors.length === 0, 'no pageerror/console.error (' + errors.length + ')');
   if (errors.length) console.log(errors.join('\n'));
