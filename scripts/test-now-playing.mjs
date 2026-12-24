@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Now Playing phase: popups, playback queue, panel, tabs. Mock foobar2000 with a native-like playback queue.
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const html = readFileSync(new URL('../webview-ui/AppleMusicVinyl/index.html', import.meta.url), 'utf8');
+let pass = 0, fail = 0;
+const ok = (c, m, d = '') => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function mockInit() {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  const mk = (i) => ({ path: '/m/t' + i + '.flac', absolutePath: '/m/t' + i + '.flac', subsong: 0, title: 'Track ' + i, artist: 'Artist', album: 'Al', duration: 200 });
+  const L = {};
+  const M = { tracks: [1, 2, 3, 4, 5].map(mk), cur: 0, live: null, st: 'playing', order: 'default', queue: [], calls: [] };
+  const fire = (ev, a) => (L[ev] || []).forEach((f) => f(a));
+  const now = () => M.live || M.tracks[M.cur];
+  const find = (p) => M.tracks.find((t) => t.path === p) || Object.assign(mk(0), { path: p, absolutePath: p, title: p });
+  const changed = (origin) => fire('playback:queueChanged', { origin });
+  window.__m = M;
+  window.__fire = fire;
+  window.fb2k = {
+    async invoke(m, p = {}) {
+      M.calls.push({ m, p });
+      const done = { success: true };
+      if (m === 'queue.get') return { success: true, count: M.queue.length, items: M.queue.map((t, i) => Object.assign({ queueIndex: i }, t)) };
+      if (m === 'gf/queue.add') { for (const r of p.tracks) M.queue.push(find(r.path)); changed('user_added'); return done; }
+      if (m === 'gf/queue.remove') { M.queue = M.queue.filter((t, i) => !p.indexes.includes(i)); changed('user_removed'); return done; }
+      if (m === 'gf/queue.reorder') { M.queue = p.order.map((i) => M.queue[i]); changed('user_added'); return done; }
+      if (m === 'queue.clear') { M.queue = []; changed('user_removed'); return done; }
+      if (m === 'playback.next') {
+        if (M.queue.length) { M.live = M.queue.shift(); changed('playback_advance'); }
+        else { M.live = null; M.cur = Math.min(M.cur + 1, M.tracks.length - 1); }
+        M.st = 'playing'; fire('playback:trackChanged', now()); return done;
+      }
+      if (m === 'playlist.playTrack') { M.live = null; M.cur = p.index; M.st = 'playing'; fire('playback:trackChanged', now()); return done; }
+      if (m === 'playback.getState') return { success: true, state: M.st };
+      if (m === 'playback.getCurrentTrack') return M.st === 'stopped' ? { success: true, found: false } : { success: true, found: true, track: now() };
+      if (m === 'playback.getCurrentTrackIndex') return M.st === 'stopped' || M.live ? { success: true, found: false } : { success: true, found: true, playlistGuid: 'g1', index: M.cur };
+      if (m === 'playback.getPlaybackOrder') return { success: true, orderName: M.order, orderIndex: 0 };
+      if (m === 'playback.getPosition') return { success: true, position: 0, duration: 200 };
+      if (m === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -6, muted: false };
+      if (m === 'playlist.getAll') return { success: true, playlists: [{ guid: 'g1', name: 'Main', trackCount: M.tracks.length }] };
+      if (m === 'playlist.getActive') return { success: true, guid: 'g1' };
+      if (m === 'playlist.getTracks') return { success: true, tracks: M.tracks.slice(p.start || 0), total: M.tracks.length };
+      if (m === 'titleformat.eval') return { success: true, result: '' };
+      return done;
+    },
+    on(ev, fn) { (L[ev] = L[ev] || []).push(fn); },
+  };
+}
+
+const srv = createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); r.end(html); });
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+const url = 'http://127.0.0.1:' + srv.address().port + '/';
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true });
+const errors = [];
+async function open(width = 1280, height = 800) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  await ctx.addInitScript(mockInit);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__amvShell && window.__amvNowPlaying && window.__amvNowPlaying.adoptQueue);
+  await sleep(2400);
+  return page;
+}
+const close = (page) => page.context().close();
+
+// ---- popups are visible in library mode ----
+{
+  const p = await open();
+  await p.click('#plList .plRow:nth-child(3)', { button: 'right' });
+  const r = await p.evaluate(() => { const b = document.getElementById('rowCtxMenu').getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: innerHeight }; });
+  ok(r.top >= 0 && r.bottom <= r.h && r.bottom > r.top, 'popups: row menu visible in library', JSON.stringify(r));
+  await close(p);
+}
+
+ok(errors.length === 0, 'no page errors', errors.join(' | '));
+await browser.close();
+srv.close();
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
