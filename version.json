@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.19",
-  "sha256": "854e28c9cd9b4c0e05a6b4020da5765ca3d627fdb0e3d4bd233642d7179029ed",
+  "version": "2026.12.24.20",
+  "sha256": "0394b480ce0c81d7699477200ca5f714a4310549a0a0bc7398bd0cd78964d83f",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Đổi tên thương hiệu góc trái sang UT NINH - AUDIO"
+  "notes": "Sidebar: thêm dialog tạo playlist (+), đổi tên và xóa playlist"
 }
