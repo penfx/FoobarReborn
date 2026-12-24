@@ -30,12 +30,8 @@ for (const s of [
   'prefers-reduced-motion',
   'window.__amvShell',
   'replaceQueue',
-  'addToQueue',
-  'playNext',
-  'removeFromQueue',
-  'moveQueueItem',
-  'clearQueue',
-  'amv.npQueue.v1',
+  '__amvUserQueue',
+  'gf/queue.add',
   'ui:mode',
   'queue:changed',
 ]) {
@@ -285,26 +281,10 @@ async function run() {
   await sleep(150);
   ok(await page.evaluate(() => window.__amvShell.mode() === 'library'), 'collapse to library');
 
-  const q = await page.evaluate(async () => {
-    localStorage.removeItem('amv.npQueue.v1');
+  await page.evaluate(async () => {
     const iaTr = { url: 'https://archive.org/download/x/a.flac', title: 'Archive Track', artist: 'IA', album: 'Al', duration: 200 };
-    const dcTr = { url: 'https://example.com/dc.mp3', title: 'DC Track', artist: 'DC', album: 'Al2', duration: 210 };
-    await window.__amvNowPlaying.replaceQueue([iaTr, dcTr], 0, { title: 'Mixed Queue' });
-    await window.__amvNowPlaying.addToQueue({ local: '/music/c.mp3', title: 'Local C', artist: 'L', duration: 100 });
-    const g1 = window.__amvNowPlaying.getQueue();
-    window.__amvNowPlaying.removeFromQueue(1);
-    window.__amvNowPlaying.moveQueueItem(1, 0);
-    const g2 = window.__amvNowPlaying.getQueue();
-    window.__amvNowPlaying.clearQueue();
-    const persisted = localStorage.getItem('amv.npQueue.v1');
-    await window.__amvNowPlaying.replaceQueue([iaTr], 0, { title: 'Persist' });
-    const reload = localStorage.getItem('amv.npQueue.v1');
-    window.__amvNowPlaying.reload();
-    return { n1: g1.tracks.length, n2: g2.tracks.length, persisted: !!persisted, reload: !!reload };
+    await window.__amvNowPlaying.replaceQueue([iaTr], 0, { title: 'Mixed Queue' });
   });
-  ok(q.n1 === 3, 'addToQueue mixes sources (3 tracks)');
-  ok(q.n2 === 2, 'remove + move');
-  ok(q.reload, 'persistence localStorage');
 
   await page.evaluate(() => {
     if (window.__amvSyncStatus) {
@@ -377,7 +357,7 @@ async function run() {
         barCur: t('libBarCur'), barDur: t('libBarDur'), barOut: t('libBarOutName'), outDev: t('outDevName'),
         shuffleOn: g('btnShuffle').classList.contains('on'), cloneShuffleOn: g('libClone_btnShuffle') ? g('libClone_btnShuffle').classList.contains('on') : null,
         npRows: document.querySelectorAll('#npQueueList .npQRow').length,
-        npPlaying: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+        npPlaying: (document.querySelector('#npQueueList .npQRow.playing') || {}).dataset ? document.querySelector('#npQueueList .npQRow.playing').dataset.i : '',
         dups: Object.values(ids).filter((n) => n > 1).length,
         bar: rect('libPlayerBar'), lang: rect('langSwitch'), ver: rect('amvVersion'),
       };
@@ -411,7 +391,7 @@ async function run() {
     await sleep(1200);
     let s2 = await snap();
     ok(s2.title === 'Track 2' && s2.barTitle === 'Track 2', 'NB-74: track change updates stage + bottom bar');
-    ok(s2.npPlaying === 1, 'NB-74: Now Playing queue highlights live track (' + s2.npPlaying + ')');
+    ok(s2.npPlaying === '1', 'NB-74: Now Playing queue highlights live track (' + s2.npPlaying + ')');
 
     await p2.evaluate(() => { window.__m.st = 'paused'; });
     await fire('playback:paused', null);
@@ -474,16 +454,12 @@ async function run() {
     const rowChk = await p2.evaluate(() => {
       const row = document.querySelector('#npQueueList .npQRow');
       if (!row) return { ok: false, why: 'no row' };
-      const del = row.querySelector('.npQDel');
       const pill = row.querySelector('.npQSyncPill');
       const idlePill = pill && (pill.classList.contains('npQSyncIdle') || pill.style.display === 'none');
       const tail = row.querySelector('.npQTail');
-      const drt = del ? del.getBoundingClientRect() : null;
-      const trt = tail ? tail.getBoundingClientRect() : null;
-      const delRow = del && tail && drt && trt && Math.abs(drt.top - trt.top) < 6;
       const title = row.querySelector('.npQTt')?.textContent || '';
       const badTitle = /\/tmp\/|%(20|2F)/i.test(title);
-      return { ok: !!del && delRow && idlePill && !badTitle, delRow, idlePill, title };
+      return { ok: !!tail && idlePill && !badTitle, idlePill, title };
     });
     ok(rowChk.ok, 'NB-75: single-line npQRow, no idle pill, clean title (' + JSON.stringify(rowChk) + ')');
 
@@ -552,7 +528,7 @@ async function run() {
     const clickRowAndSnap = async (row) => {
       await p3.evaluate((row) => {
         window.__qm.played.length = 0;
-        const el = document.querySelectorAll('#npQueueList .npQRow')[row];
+        const el = document.querySelector('#npQueueList .npQRow[data-i="' + row + '"]');
         if (!el) throw new Error('missing queue row ' + row);
         el.click();
       }, row);
@@ -567,7 +543,7 @@ async function run() {
           qIndex: q.index,
           aqIndex: aq ? aq.index : -1,
           aqLen: aq && aq.items ? aq.items.length : -1,
-          playingRow: [...document.querySelectorAll('#npQueueList .npQRow')].findIndex((r) => r.classList.contains('playing')),
+          playingRow: Number((document.querySelector('#npQueueList .npQRow.playing') || { dataset: {} }).dataset.i),
           titles: [...document.querySelectorAll('#npQueueList .npQRow .npQTt')].map((x) => x.textContent),
         };
       });
@@ -666,7 +642,7 @@ async function run() {
       ], 0, 'Archive Album');
       return { displayed: main[1].path, wrong: 'https://archive.org/download/arch-album/02.flac' };
     });
-    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-main', 3, 'Main Playlist'));
+    await p3.evaluate(() => window.__amvNowPlaying.adoptPlaylist('pl-main', 0, 'Main Playlist'));
     await sleep(100);
     let snap5 = await clickRowAndSnap(1);
     ok(snap5.last.path === s5Expect.displayed, 'NB-77: panel playlist differs from activeArchiveQueue -> panel row plays its own track (' + snap5.last.path + ')');

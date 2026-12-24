@@ -1,8 +1,8 @@
   // Independent Now Playing queue (persisted; decoupled from user playlists).
   (function () {
     'use strict';
-    const LS_KEY = 'amv.npQueue.v1';
     const store = { tracks: [], index: 0, sourceMeta: { title: 'Now Playing' } };
+    try { localStorage.removeItem('amv.npQueue.v1'); } catch (e) {}
 
     function T(k, v) {
       try {
@@ -87,24 +87,6 @@
       };
     }
 
-    function persist() {
-      try {
-        localStorage.setItem(LS_KEY, JSON.stringify({ tracks: store.tracks, index: store.index, sourceMeta: store.sourceMeta }));
-      } catch (e) {}
-    }
-
-    function loadPersisted() {
-      try {
-        const raw = localStorage.getItem(LS_KEY);
-        if (!raw) return;
-        const j = JSON.parse(raw);
-        if (!j || !Array.isArray(j.tracks)) return;
-        store.tracks = j.tracks.map(normTrack).filter(Boolean);
-        store.index = Math.max(0, Math.min(j.index || 0, Math.max(0, store.tracks.length - 1)));
-        store.sourceMeta = j.sourceMeta || store.sourceMeta;
-      } catch (e) {}
-    }
-
     function queueName() {
       const t = store.sourceMeta && store.sourceMeta.title;
       return t ? String(t) : T('shell.nowPlayingQueue');
@@ -118,7 +100,6 @@
         window.__amvNb65.setQueue(items, store.index, queueName());
       }
       emit('queue:changed', { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) });
-      persist();
     }
 
     async function playActiveIndex() {
@@ -154,7 +135,6 @@
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(startIndex, list.length) : 0;
-      userCleared = false;
       store.sourceMeta = Object.assign({ title: queueName() }, sourceMeta || {});
       applyToActiveQueue(store.index);
       emit('queue:active', { tracks: store.tracks.slice(), index: store.index, sourceMeta: store.sourceMeta });
@@ -168,81 +148,18 @@
       return Math.max(0, Math.min(i == null ? 0 : i, len - 1));
     }
 
-    function asArray(trackOrTracks) {
-      return Array.isArray(trackOrTracks) ? trackOrTracks : trackOrTracks ? [trackOrTracks] : [];
-    }
-
-    async function playNext(trackOrTracks) {
-      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
-      const ins = store.index + 1;
-      if (add.length) store.tracks.splice(ins, 0, ...add);
-      else if (store.index < store.tracks.length - 1) {
-        store.index += 1;
-        applyToActiveQueue(store.index);
-        return playActiveIndex();
-      }
-      applyToActiveQueue(store.index);
-      if (add.length === 1 && ins === store.index + 1) {
-        store.index = ins;
-        applyToActiveQueue(store.index);
-        return playActiveIndex();
-      }
-      return { ok: true };
-    }
-
-    async function addToQueue(trackOrTracks) {
-      const add = asArray(trackOrTracks).map(normTrack).filter(Boolean);
-      if (!add.length) return { ok: false };
-      store.tracks.push(...add);
-      if (store.tracks.length === add.length) store.index = 0;
-      applyToActiveQueue(store.index);
-      return { ok: true };
-    }
-
-    function removeFromQueue(index) {
-      if (index < 0 || index >= store.tracks.length) return false;
-      store.tracks.splice(index, 1);
-      if (store.index >= store.tracks.length) store.index = Math.max(0, store.tracks.length - 1);
-      else if (index < store.index) store.index -= 1;
-      applyToActiveQueue(store.index);
-      return true;
-    }
-
-    function moveQueueItem(fromIndex, toIndex) {
-      if (fromIndex < 0 || fromIndex >= store.tracks.length) return false;
-      const t = toIndex == null ? fromIndex : Math.max(0, Math.min(toIndex, store.tracks.length - 1));
-      const item = store.tracks.splice(fromIndex, 1)[0];
-      store.tracks.splice(t, 0, item);
-      if (fromIndex === store.index) store.index = t;
-      else if (fromIndex < store.index && t >= store.index) store.index -= 1;
-      else if (fromIndex > store.index && t <= store.index) store.index += 1;
-      applyToActiveQueue(store.index);
-      return true;
-    }
-
-    function clearQueue() {
-      userCleared = true;
-      store.tracks = [];
-      store.index = 0;
-      applyToActiveQueue(0);
-      emit('queue:active', { tracks: [], index: 0, sourceMeta: store.sourceMeta });
-    }
-
     function getQueue() {
       return { tracks: store.tracks.slice(), index: store.index, sourceMeta: Object.assign({}, store.sourceMeta) };
     }
 
 
     // ---- NB-74: adopt queues without restarting playback + follow the live track ----
-    let userCleared = false;
     function adoptQueue(tracks, index, sourceMeta) {
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(index, list.length) : 0;
       const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
       store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
-      if (list.length) userCleared = false;
-      persist();
       emit('queue:changed', getQueue());
       return getQueue();
     }
@@ -346,7 +263,7 @@
       if (seq !== followSeq || !paths.length) return;
       const hit = findInQueue(paths);
       if (hit >= 0) {
-        if (hit !== store.index) { store.index = hit; persist(); emit('queue:changed', getQueue()); }
+        if (hit !== store.index) { store.index = hit; emit('queue:changed', getQueue()); }
         return;
       }
       // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
@@ -357,7 +274,7 @@
 
     // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
     async function startupPopulate() {
-      if (store.tracks.length || userCleared) return;
+      if (store.tracks.length) return;
       const loc = await currentLocation();
       if (store.tracks.length) return;
       if (loc && loc.playlistGuid) {
@@ -370,18 +287,10 @@
       if (guid && !store.tracks.length) await adoptPlaylist(guid, 0);
     }
 
-    loadPersisted();
-
     const api = {
       playQueueIndex,
       replaceQueue,
-      playNext,
-      addToQueue,
-      removeFromQueue,
-      moveQueueItem,
-      clearQueue,
       getQueue,
-      reload: loadPersisted,
       adoptQueue,
       adoptPlaylist,
       followLiveTrack,

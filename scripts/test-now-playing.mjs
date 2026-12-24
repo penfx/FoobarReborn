@@ -142,6 +142,58 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- three-section panel ----
+{
+  const p = await open();
+  const snap = () => p.evaluate(() => ({
+    secs: [...document.querySelectorAll('#npQueueList .npQSec > span:first-child')].map((e) => e.textContent),
+    rows: [...document.querySelectorAll('#npQueueList .npQRow')].map((r) => (r.classList.contains('playing') ? '*' : r.classList.contains('npQUser') ? '+' : '') + r.querySelector('.npQTt').textContent),
+    empty: [...document.querySelectorAll('#npQueueList .npQEmpty')].map((e) => e.textContent),
+    badge: document.getElementById('npQueueBadge').dataset.empty === '1' ? '' : document.getElementById('npQueueBadge').textContent,
+    live: window.__m.live && window.__m.live.title,
+  }));
+  await p.evaluate(() => window.__amvShell.openNowPlaying());
+  await sleep(700);
+  let s = await snap();
+  ok(s.secs.join('|') === 'Đang phát|Phát tiếp theo|Sau đó, từ: Main', 'panel: three sections', s.secs.join('|'));
+  ok(s.rows.join() === '*Track 1,Track 2,Track 3,Track 4,Track 5' && s.badge === '', 'panel: current and later rows', s.rows.join());
+  ok(s.empty.includes('Chuột phải một bài để thêm'), 'panel: empty hint', s.empty.join('|'));
+
+  await p.evaluate(async () => { const q = window.__amvUserQueue; await q.addLast([{ path: '/m/t4.flac' }]); await q.addLast([{ path: '/m/t5.flac' }]); });
+  await sleep(300);
+  s = await snap();
+  ok(s.rows.slice(1, 3).join() === '+Track 4,+Track 5' && s.badge === '2', 'panel: user rows and badge', s.rows.join() + ' badge=' + s.badge);
+
+  const a = await p.locator('#npQueueList .npQUser').nth(0).boundingBox({ timeout: 2000 }).catch(() => null);
+  const b = await p.locator('#npQueueList .npQUser').nth(1).boundingBox({ timeout: 2000 }).catch(() => null);
+  if (a && b) {
+    await p.mouse.move(a.x + 60, a.y + a.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(a.x + 60, b.y + b.height - 3, { steps: 6 });
+    await p.mouse.up();
+    await sleep(500);
+  }
+  s = await snap();
+  ok(s.rows.slice(1, 3).join() === '+Track 5,+Track 4' && !s.live, 'panel: drag reorders without playing', s.rows.join());
+
+  await p.click('#npQueueList .npQUser >> nth=1', { timeout: 2000 }).catch(() => {});
+  await sleep(900);
+  s = await snap();
+  ok(s.live === 'Track 4' && s.rows[0] === '*Track 4' && s.rows[1] === '+Track 5' && s.rows[2] === 'Track 2', 'panel: click plays a queued row, later list unchanged', s.rows.join());
+
+  await p.hover('#npQueueList .npQUser', { timeout: 2000 }).catch(() => {});
+  await p.click('#npQueueList .npQUser .npQDel', { timeout: 2000 }).catch(() => {});
+  await sleep(400);
+  s = await snap();
+  ok(!s.rows.some((r) => r.startsWith('+')) && s.badge === '', 'panel: remove', s.rows.join());
+
+  await p.evaluate(() => { window.__m.order = 'shuffle'; window.__fire('playback:orderChanged'); });
+  await sleep(500);
+  s = await snap();
+  ok(s.secs.includes('Trong danh sách: Main'), 'panel: shuffle heading', s.secs.join('|'));
+  await close(p);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();

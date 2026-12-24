@@ -652,7 +652,7 @@ async function run() {
         };
       });
       ok(before.count === 3 && before.activePlaylistTracks === 10, 'NB-77 E2E: 10-track multi-album playlist, 3-row offset queue rendered', JSON.stringify(before));
-      ok(before.titles[0] === 'Track 06' && before.titles[1] === 'Track 07' && before.titles[2] === 'Track 08', 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
+      ok(before.titles.includes('Track 06') && before.titles.includes('Track 07') && before.titles.includes('Track 08'), 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
 
       await pq.evaluate(() => { window.__qmock.played.length = 0; });
       await pq.click('#npQueueList .npQRow[data-i="1"]');
@@ -666,7 +666,7 @@ async function run() {
           last,
           qIndex: window.__amvNowPlaying.getQueue().index,
           aqIndex: window.__amvQueue.queue() ? window.__amvQueue.queue().index : -1,
-          playingRow: rows.findIndex((r) => r.classList.contains('playing')),
+          playingRow: Number(document.querySelector('#npQueueList .npQRow.playing')?.dataset.i),
           currentPath: window.__qmock.current ? window.__qmock.current.path : '',
           titles: rows.map((r) => (r.querySelector('.npQTt')?.textContent || '').trim()),
         };
@@ -676,7 +676,8 @@ async function run() {
       ok(e2e.last.index === 1 && e2e.currentPath === expectTrack.expected, 'NB-77 E2E: playback request index 1 carries displayed track', JSON.stringify(e2e.last));
       ok(e2e.qIndex === 1 && e2e.aqIndex === 1, 'NB-77 E2E: panel + playback queue index move to row 1 (' + e2e.qIndex + '/' + e2e.aqIndex + ')');
       ok(e2e.playingRow === 1, 'NB-77 E2E: .playing highlight moves to clicked row 1 (' + e2e.playingRow + ')');
-      ok(e2e.titles.join('|') === before.titles.join('|'), 'NB-77 E2E: queue contents stay intact (not re-seeded to a wrong song)', JSON.stringify(e2e.titles));
+      const queueTitles = await pq.evaluate(() => window.__amvNowPlaying.getQueue().tracks.map((t) => t.title).join('|'));
+      ok(queueTitles === 'Track 06|Track 07|Track 08', 'NB-77 E2E: queue contents stay intact (not re-seeded to a wrong song)', queueTitles);
 
       await ctxQ.close();
     }

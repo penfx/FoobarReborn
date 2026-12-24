@@ -249,14 +249,9 @@
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
-    <aside id="npQueuePanel" class="glass npQueuePanel open">
+    <aside id="npQueuePanel" class="glass npQueuePanel open" aria-label="Hàng đợi" data-i18n-aria-label="shell.queueToggle">
       <div class="npQHead">
-        <button type="button" id="npQueueToggle" class="npQueueToggle" title="Toggle queue" data-i18n-title="shell.queueToggle">&#9776;</button>
-        <div class="npQTitles">
-          <div class="npQTitle" data-i18n="shell.nowPlayingQueue">Now Playing</div>
-          <div id="npQMeta" class="npQMeta"></div>
-        </div>
-        <button type="button" id="npQueueClear" class="npQueueClear" data-i18n="common.clear">Clear</button>
+        <div class="npQTitle" data-i18n="shell.queueToggle">Hàng đợi</div>
       </div>
       <div id="npQueueList" class="npQueueList" role="list"></div>
     </aside>

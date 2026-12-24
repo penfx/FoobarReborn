@@ -1063,6 +1063,8 @@
     updateCardActs();
     if (favMode) renderFavList();
     layout();
+    window.__amvLive = { state, track };
+    if (window.__amvBus) window.__amvBus.emit('np:synced');
   }
 
   on('playback:trackChanged', (t) => {
