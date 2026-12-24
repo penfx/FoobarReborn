@@ -425,7 +425,7 @@
     if (q && q.items && q.items.length) {
       const overrides = {};
       overrides[idx] = streamUrl;
-      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides);
+      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides, idx);
       if (!paths[idx]) paths[idx] = streamUrl;
       return nowPlayingActivate(aqAlbumSig(q), paths, idx);
     }

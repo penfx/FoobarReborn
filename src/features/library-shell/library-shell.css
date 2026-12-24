@@ -89,7 +89,7 @@
   }
   .libNavBtn.on .libNavLblTxt { color: #fff; }
   .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
-  .libNavPlList { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+  .libNavPlList { display: flex; flex-direction: column; gap: 2px; height: auto; max-height: none; overflow: visible; }
   #libNav { position: relative; }
   #libMain {
     grid-area: main;
@@ -411,12 +411,21 @@
     gap: 6px;
     align-items: center;
     padding: 6px 8px;
-    border-radius: 10px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    box-sizing: border-box;
     cursor: pointer;
     min-height: 44px;
+    transition: background .14s ease;
   }
   .npQRow:hover { background: rgba(255, 255, 255, .08); }
-  .npQRow.playing { background: rgba(var(--accent-rgb), .18); }
+  .npQRow.selected { background: rgba(255, 255, 255, .12); }
+  .npQRow.playing {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
+    border-color: rgba(255,255,255,.26);
+    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255,255,255,.30);
+  }
+  .npQRow.playing .npQAr { color: rgba(255,255,255,.82); }
   .npQRow .npQThumb {
     width: 36px; height: 36px; border-radius: 8px; overflow: hidden; flex: none;
     position: relative; display: flex; align-items: center; justify-content: center;

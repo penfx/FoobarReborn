@@ -193,7 +193,16 @@
     if (!amvUpgradeOn() && iaKey(start) !== iaKey(url)) start = url;
     return start;
   }
-  async function aqResolveItemPath(item, reqId, overridePath) {
+  async function aqLocalPlayPath(path, recoverMissing) {
+    const lp = bufNormPath(path);
+    if (typeof dcIsDowncodeCachePath === 'function' && dcIsDowncodeCachePath(lp)) {
+      if (recoverMissing !== false && typeof dcEnsurePlayablePath === 'function') return await dcEnsurePlayablePath(lp);
+      if (typeof dcFileReady === 'function') return (await dcFileReady(lp)) ? lp : '';
+      return '';
+    }
+    return lp;
+  }
+  async function aqResolveItemPath(item, reqId, overridePath, recoverMissing) {
     if (!amvStreamProxyOn()) {
       if (item && item.local) {
         const lp = bufNormPath(item.local);
@@ -203,7 +212,7 @@
           if (isRemotePath(ou)) return await aqBestPathNoProxy(ou);
           return '';
         }
-        return lp;
+        return await aqLocalPlayPath(lp, recoverMissing);
       }
       if (overridePath) {
         const ov = String(overridePath);
@@ -215,7 +224,7 @@
           return fb;
         }
         if (isStrPath(ov)) return amvDirectFallbackPath(ov);
-        return ov;
+        return await aqLocalPlayPath(ov, recoverMissing);
       }
       if (!item || !item.url) return '';
       if (!amvCacheOn()) return amvDirectFallbackPath(item.url);
@@ -224,12 +233,12 @@
       return await aqBestPathNoProxy(u);
     }
     if (!amvStreamBufferOn()) {
-      if (item && item.local) return bufNormPath(item.local);
+      if (item && item.local) return await aqLocalPlayPath(item.local, recoverMissing);
       const d = amvDirectFallbackPath(overridePath || (item && item.url) || '');
       return d;
     }
-    if (overridePath) return overridePath;
-    if (item.local) return bufNormPath(item.local);
+    if (overridePath) return await aqLocalPlayPath(overridePath, recoverMissing);
+    if (item.local) return await aqLocalPlayPath(item.local, recoverMissing);
     const url = item.url;
     if (!url) return '';
     if (await bufIsReady(url)) return bufNormPath(bufCachePathFor(url));
@@ -243,11 +252,12 @@
     }
     return url;
   }
-  async function aqBuildNowPlayingPaths(q, reqId, overrides) {
+  async function aqBuildNowPlayingPaths(q, reqId, overrides, recoverIndex) {
     const ov = overrides || {};
     const paths = [];
     for (let i = 0; i < (q.items || []).length; i++) {
-      paths.push(await aqResolveItemPath(q.items[i], reqId, ov[i]));
+      const recover = recoverIndex == null || i === recoverIndex;
+      paths.push(await aqResolveItemPath(q.items[i], reqId, ov[i], recover));
     }
     return paths;
   }
@@ -259,7 +269,7 @@
     if (q && q.items && q.items.length) {
       const overrides = {};
       overrides[idx] = path;
-      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides);
+      const paths = await aqBuildNowPlayingPaths(q, playRequestId, overrides, idx);
       if (paths.filter(Boolean).length) return nowPlayingActivate(aqAlbumSig(q), paths, idx);
     }
     return nowPlayingActivate('aq:single:' + path, [path], 0);
@@ -312,6 +322,8 @@
   async function aqPlayIndex(index, opts) {
     const q = activeArchiveQueue;
     if (!q || index < 0 || index >= q.items.length) return false;
+    const itemSoon = q.items[index];
+    if (itemSoon && itemSoon.local && typeof previewTrackArt === 'function') previewTrackArt(itemSoon);
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     const item = q.items[index];
@@ -326,7 +338,11 @@
         miniHide();
         const overrides = {};
         overrides[index] = bufNormPath(item.local);
-        const paths = await aqBuildNowPlayingPaths(q, reqId, overrides);
+        const paths = await aqBuildNowPlayingPaths(q, reqId, overrides, index);
+        if (!paths[index]) {
+          if (typeof showToast === 'function') showToast(T('dc.cacheMissing'), { err: true, ms: 3200 });
+          return false;
+        }
         return nowPlayingActivate(aqAlbumSig(q), paths, index);
       }
       let url = item.url;
@@ -398,7 +414,7 @@
         if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
         const nov = {};
         nov[index] = playPath;
-        const npaths = await aqBuildNowPlayingPaths(q, reqId, nov);
+        const npaths = await aqBuildNowPlayingPaths(q, reqId, nov, index);
         if (reqId !== playRequestId) return true;
         if (!npaths[index] || (isBufPath(npaths[index]) && !(await bufFileOk(bufNormPath(npaths[index]))))) npaths[index] = playPath;
         if (isStrPath(npaths[index])) npaths[index] = amvDirectFallbackPath(npaths[index]) || playPath;
@@ -430,7 +446,7 @@
         if (isSameAlbumTarget(targetAlbumKey)) holdSameAlbum(targetAlbumKey);
         const dov = {};
         dov[index] = url;
-        const dpaths = await aqBuildNowPlayingPaths(q, reqId, dov);
+        const dpaths = await aqBuildNowPlayingPaths(q, reqId, dov, index);
         if (reqId !== playRequestId) return true;
         if (!dpaths[index]) dpaths[index] = url;
         const dok = await nowPlayingActivate(aqAlbumSig(q), dpaths, index);
@@ -562,7 +578,7 @@
     if (q && q.items && q.items.length) {
       const overrides = {};
       overrides[q.index] = item.url;
-      const paths = await aqBuildNowPlayingPaths(q, reqId, overrides);
+      const paths = await aqBuildNowPlayingPaths(q, reqId, overrides, q.index);
       if (!paths[q.index]) paths[q.index] = item.url;
       return nowPlayingActivate(aqAlbumSig(q), paths, q.index);
     }

@@ -38,6 +38,9 @@ check(
   readFileSync(join(__dirname, '..', 'AppleMusicCD', 'webview-ui', 'AppleMusicVinyl', 'index.html'), 'utf8') === html,
   'AppleMusicCD index.html byte-identical to webview-ui',
 );
+check(html.includes('async function ensureDownloadedPlaylistItems'), 'add to playlist waits for local files');
+check(html.includes('items = await ensureDownloadedPlaylistItems(items)'), 'playlist add downloads before insert');
+check(!/addIaAlbumToPlaylist[\s\S]{0,900}path: t\.url/.test(html), 'archive album add does not insert remote urls');
 async function tryPlaywright() {
   let chromium;
   try {

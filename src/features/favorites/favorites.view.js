@@ -330,6 +330,10 @@
       el._bufFmt.style.display = '';
       if (br) br.classList.add('hasBufFmt');
       paintBufPill(el._bufFmt, u);
+    } else if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      el._bufUrl = u;
+      window.__amvSongRow.paintStatus(el._bufFmt, r);
+      if (br) br.classList.toggle('hasBufFmt', el._bufFmt.style.display !== 'none');
     } else {
       el._bufUrl = '';
       el._bufFmt.style.display = 'none';
@@ -470,6 +474,7 @@
       if (!guid) return '';
       await call('playlist.clear', { playlistGuid: guid });
       const items = [];
+      if (typeof pruneMissingFavorites === 'function') await pruneMissingFavorites();
       for (const f of favorites) {
         const pth = favPlayablePath(f);
         if (!pth) continue;
@@ -567,6 +572,13 @@
     return terms.every((t) => s.indexOf(t) >= 0);
   }
   function favThumb(thumbEl, f) {
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintThumb === 'function') {
+      window.__amvSongRow.paintThumb(thumbEl, f, 'ph');
+      const eq = document.createElement('span'); eq.className = 'eq'; eq.innerHTML = '<i></i><i></i><i></i>';
+      thumbEl.appendChild(eq);
+      thumbEl._k = f.key;
+      return;
+    }
     const key = f.key;
     thumbEl.innerHTML = '';
     const ph = document.createElement('span'); ph.className = 'ph'; ph.innerHTML = '&#9835;';
@@ -619,7 +631,8 @@
       ar.appendChild(badge); ar.appendChild(arTxt);
       meta.appendChild(tt); meta.appendChild(ar);
       const fm = document.createElement('div'); fm.className = 'fm';
-      fm.textContent = [f.format, fmtLen(f.duration)].filter(Boolean).join(' · ');
+      const fmt = f.format || (window.__amvSongRow ? window.__amvSongRow.formatOf(f) : '');
+      fm.textContent = [fmt, fmtLen(f.duration)].filter(Boolean).join(' · ');
       el.appendChild(th); el.appendChild(meta); el.appendChild(fm);
       const addb = makeAddBtn();
       addb._onAdd = () => {

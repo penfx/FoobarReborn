@@ -293,12 +293,51 @@
     }
     chooseAddPickerTarget(guid, v.name);
   }
+  async function localPlaylistPath(item) {
+    let p = String((item && item.path) || '');
+    if (!p) return '';
+    if (typeof isBufPath === 'function' && isBufPath(p)) {
+      if (typeof bufFileOk === 'function' && await bufFileOk(p)) return bufNormPath(p);
+      p = typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : p;
+    }
+    const remote = typeof isRemotePath === 'function' ? isRemotePath(p) : /^https?:\/\//i.test(p);
+    if (!remote) return p;
+    let url = typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : p;
+    try {
+      const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(url) : null;
+      if (plan && plan.target && plan.target.url) url = plan.target.url;
+    } catch (e) {}
+    if (typeof bufIsReady === 'function' && await bufIsReady(url)) return bufNormPath(bufCachePathFor(url));
+    if (typeof aqDownload !== 'function') return '';
+    const cp = await aqDownload(url, (item && item.size) || 0, null, null);
+    if (!cp) return '';
+    if (typeof bufFileOk === 'function' && !(await bufFileOk(cp))) return '';
+    return bufNormPath(cp);
+  }
+  async function ensureDownloadedPlaylistItems(items) {
+    const list = (items || []).filter((x) => x && x.path);
+    const needs = list.some((x) => {
+      const p = String(x.path || '');
+      return (typeof isRemotePath === 'function' && isRemotePath(p)) || (typeof isBufPath === 'function' && isBufPath(p) && /^https?:\/\//i.test(typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : ''));
+    });
+    if (needs) showToast(T('pl.toast.downloading', { n: list.length }), { ms: 2400 });
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (needs) showToast(T('pl.toast.downloadProgress', { done: i, total: list.length }), { ms: 2400 });
+      const local = await localPlaylistPath(list[i]);
+      if (!local || /^https?:\/\//i.test(local)) continue;
+      out.push({ path: local, title: list[i].title || '', duration: list[i].duration || 0, size: list[i].size || 0 });
+    }
+    return out;
+  }
   async function runAddToPlaylist(guid, name, source, opts) {
     try {
       let items = typeof source === 'function' ? await source() : source;
       if (!Array.isArray(items)) items = items && items.path ? [items] : [];
       items = items.filter((x) => x && x.path);
       if (!items.length) { showToast(T('pl.toast.noItems'), { err: true, ms: 2600 }); return false; }
+      items = await ensureDownloadedPlaylistItems(items);
+      if (!items.length) { showToast(T('pl.toast.downloadFail'), { err: true, ms: 3600 }); return false; }
       const res = await addTracksSmart(guid, items, true);
       const added = res ? (typeof res.addedCount === 'number' ? res.addedCount : items.length) : 0;
       if (!res || added <= 0) { showToast(T('pl.toast.addFail'), { err: true, ms: 3600 }); return false; }
@@ -678,20 +717,20 @@
     let title = decodeDisplayText(t.title || fileTitle(t.absolutePath || path));
     let artist = decodeDisplayText(t.artist || t.albumArtist || '');
     let album = decodeDisplayText(t.album || '');
-    const am = isRemotePath(path) ? archiveMetaFor(path) : null;
-    const tag = isRemotePath(path) && typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(path) : null;
-    if (iaLooksRaw(title, path)) {
-      if (tag && tag.title) title = decodeDisplayText(tag.title);
-      else if (am && am.title) title = decodeDisplayText(am.title);
+    const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
+    if (shown) {
+      if (shown.title) title = decodeDisplayText(shown.title);
+      if (!artist && shown.artist) artist = decodeDisplayText(shown.artist);
+      if (!album && shown.album) album = decodeDisplayText(shown.album);
     }
-    if (!artist) artist = decodeDisplayText((tag && tag.artist) || (am && am.artist) || folder || '');
-    if (!album) album = decodeDisplayText((tag && tag.album) || (am && am.album) || '');
+    if (!artist) artist = folder || '';
     const row = {
       guid: plInfo.guid, playlistName: plInfo.name,
       index: typeof t.index === 'number' ? t.index : fallbackIndex,
       path, absolutePath: t.absolutePath || '', subsong: t.subsong || 0,
       title, artist, album,
       bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
+      codec: t.codec || '', format: t.codec || t.format || '',
       duration: typeof t.duration === 'number' ? t.duration : 0,
       _folder: folder,
     };
@@ -713,7 +752,7 @@
         for (let guard = 0; guard < 200; guard++) {
           const r = await call('playlist.getTracks', {
             playlistGuid: info.guid, start, count: 500,
-            fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'duration', 'trackNumber', 'totalTracks'],
+            fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'codec', 'duration', 'trackNumber', 'totalTracks'],
             formats: { folder: '[$directory(%path%,1)]' },
           });
           if (seq !== pl.loadSeq) return;
@@ -744,7 +783,7 @@
     for (let guard = 0; guard < 200; guard++) {
       const r = await call('playlist.getTracks', {
         playlistGuid: guid, start, count: 500,
-        fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'duration', 'trackNumber', 'totalTracks'],
+        fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'codec', 'duration', 'trackNumber', 'totalTracks'],
         formats: { folder: '[$directory(%path%,1)]' },
       });
       if (seq !== pl.loadSeq) return;
@@ -795,6 +834,10 @@
   const thumbCache = new Map(); // key -> url | null (no art)
   function thumbKey(r) { return r.path + '|' + r.subsong; }
   function attachThumb(thumbEl, r) {
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintThumb === 'function') {
+      window.__amvSongRow.paintThumb(thumbEl, r, 'ph');
+      return;
+    }
     const key = thumbKey(r);
     thumbEl.innerHTML = '';
     const ph = document.createElement('span'); ph.className = 'ph'; ph.innerHTML = '&#9835;';
@@ -802,7 +845,6 @@
     if (!r.path) return;
     if (thumbCache.get(key) === null) return;
     let url = thumbCache.get(key);
-    let amThumb = !url && isRemotePath(r.path) ? archiveMetaFor(r.path) : null;
     if (!url) {
       url = '/~art/track?path=' + encodeURIComponent(r.path) + '&type=front&maxSize=96';
       if (r.subsong) url += '&subsong=' + encodeURIComponent(r.subsong);
@@ -810,19 +852,7 @@
     const img = document.createElement('img');
     img.alt = ''; img.decoding = 'async';
     img.onload = () => { thumbCache.set(key, img.src); if (ph.parentNode) ph.remove(); };
-    img.onerror = () => {
-      if (amThumb && amThumb.coverUrl) {
-        const am = amThumb; amThumb = null;
-        iaCoverDataUrl(am.coverUrl).then((d) => {
-          if (!d && am.identifier) return iaCoverDataUrl(iaThumbUrl(am.identifier));
-          return d;
-        }).then((d) => {
-          if (d && img.parentNode) img.src = d; else { thumbCache.set(key, null); img.remove(); }
-        });
-        return;
-      }
-      thumbCache.set(key, null); img.remove();
-    };
+    img.onerror = () => { thumbCache.set(key, null); img.remove(); };
     img.src = url;
     thumbEl.appendChild(img);
   }
@@ -1334,6 +1364,7 @@
     if (!guid || idx < 0) return;
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     const rp = String(row.absolutePath || row.path || '');
+    if (rp && !isBufPath(rp) && !/^https?:\/\//i.test(rp) && typeof previewTrackArt === 'function') previewTrackArt(row);
     if (isBufPath(rp) || /^https?:\/\//i.test(rp)) {
       const items = pl.rows.map((r) => {
         const p = String(r.absolutePath || r.path || '');

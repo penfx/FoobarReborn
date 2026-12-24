@@ -114,6 +114,31 @@
     // NB-77: play the queue row the user clicked. The panel queue can differ from the
     // activeArchiveQueue (adopted playlists / album-scoped queues), so sync the exact
     // panel queue into the playback queue first, then play this row's index/path.
+    let pruningQueue = false;
+    async function pruneNowPlayingQueue() {
+      const canLoad = window.__amvNowPlaying && window.__amvNowPlaying.canLoad;
+      if (pruningQueue || typeof canLoad !== 'function' || !store.tracks.length) return;
+      pruningQueue = true;
+      try {
+        const current = store.tracks[store.index];
+        const kept = [];
+        for (let i = 0; i < store.tracks.length; i++) {
+          const t = store.tracks[i];
+          if (await canLoad(t.local || t.path, t.url)) kept.push(t);
+        }
+        if (kept.length === store.tracks.length) return;
+        store.tracks = kept;
+        const hit = current ? findInQueue(trackPaths(current)) : -1;
+        store.index = hit >= 0 ? hit : clampIndex(store.index, kept.length);
+        if (window.__amvNb65 && typeof window.__amvNb65.setQueue === 'function') {
+          window.__amvNb65.setQueue(kept.map(toAqItem), store.index, queueName());
+        }
+        emit('queue:changed', getQueue());
+      } finally {
+        pruningQueue = false;
+      }
+    }
+
     async function playQueueIndex(i, track) {
       if (!store.tracks.length) return false;
       let idx = clampIndex(i, store.tracks.length);
@@ -127,7 +152,16 @@
           if (hit >= 0) idx = hit;
         }
       }
+      await pruneNowPlayingQueue();
+      if (track) {
+        const hit = findInQueue(trackPaths(track));
+        if (hit < 0) return false;
+        idx = hit;
+      } else idx = clampIndex(idx, store.tracks.length);
+      if (!store.tracks.length) return false;
       store.index = idx;
+      const chosen = store.tracks[idx];
+      if (chosen && typeof window.__amvPreviewTrackArt === 'function') window.__amvPreviewTrackArt(chosen);
       return playActiveIndex();
     }
 
@@ -161,6 +195,7 @@
       const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
       store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
       emit('queue:changed', getQueue());
+      if (!pruningQueue) pruneNowPlayingQueue().catch(() => {});
       return getQueue();
     }
 
@@ -208,7 +243,7 @@
       for (let guard = 0; guard < 100; guard++) {
         const r = await fbInvoke('playlist.getTracks', {
           playlistGuid: guid, start, count: 500,
-          fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'duration'],
+          fields: ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'duration', 'codec', 'bitrate'],
         });
         if (!r || !Array.isArray(r.tracks)) break;
         for (let j = 0; j < r.tracks.length; j++) {
@@ -217,6 +252,7 @@
           out.push({
             path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
             duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
+            codec: t.codec || '', format: t.codec || t.format || '', bitrate: t.bitrate || 0,
             playlistGuid: guid, index: start + j,
           });
         }
@@ -236,6 +272,9 @@
     // Adopt a foobar2000 playlist as the Now Playing queue (does not start playback).
     async function adoptPlaylist(guid, index, name) {
       if (!guid) return false;
+      try {
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.prunePlaylist === 'function') await window.__amvNowPlaying.prunePlaylist(guid);
+      } catch (e) {}
       const tracks = await readPlaylistTracks(guid);
       if (!tracks.length) return false;
       let idx = typeof index === 'number' && index >= 0 ? index : 0;
@@ -274,6 +313,12 @@
 
     // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
     async function startupPopulate() {
+      try {
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.pruneAll === 'function') await window.__amvNowPlaying.pruneAll();
+        else if (window.__amvNowPlaying && typeof window.__amvNowPlaying.dropMissing === 'function') await window.__amvNowPlaying.dropMissing();
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.pruneFavorites === 'function') await window.__amvNowPlaying.pruneFavorites();
+        await pruneNowPlayingQueue();
+      } catch (e) {}
       if (store.tracks.length) return;
       const loc = await currentLocation();
       if (store.tracks.length) return;

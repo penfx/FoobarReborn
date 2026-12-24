@@ -2924,15 +2924,66 @@ if __name__ == '__main__':
     if (dcAddAll) dcAddAll.disabled = !has || dc.busy;
     if (dcSaveAll) dcSaveAll.disabled = !has || dc.busy;
   }
-  function dcUpdateTrackRow(t) {
-    if (!t || !t.el) return;
-    if (typeof syncStatusReportDowncodeTrack === 'function') {
-      let alb = dc.album;
-      if (!alb || !alb.tracks || !alb.tracks.includes(t)) {
-        for (const j of dc.jobs.values()) { if (j && j.item === t) { alb = j.album; break; } }
-      }
-      if (alb) syncStatusReportDowncodeTrack(alb, t);
+  function dcFindAlbumForTrack(t) {
+    if (!t) return null;
+    if (dc.album && dc.album.tracks && dc.album.tracks.includes(t)) return dc.album;
+    if (dc.queue && dc.queue.album && dc.queue.album.tracks && dc.queue.album.tracks.includes(t)) return dc.queue.album;
+    for (const j of dc.jobs.values()) {
+      if (j && j.item === t && j.album) return j.album;
     }
+    return null;
+  }
+  function dcReportTrackStatus(t) {
+    if (!t || t.kind === 'cover' || typeof syncStatusReportDowncodeTrack !== 'function') return;
+    const alb = dcFindAlbumForTrack(t);
+    if (!alb) return;
+    if (!t.state || t.state === 'idle') {
+      const waiting = (alb === dc.album && dc.autoCache)
+        || (dc.queue && dc.queue.album === alb)
+        || dc.jobs.has(String(alb.xh || '') + ':' + String(t.h || ''));
+      if (waiting) syncStatusReportDowncodeTrack(alb, Object.assign({}, t, { state: 'queued' }));
+      else syncStatusReportDowncodeTrack(alb, t);
+      return;
+    }
+    syncStatusReportDowncodeTrack(alb, t);
+  }
+  function dcPublishAlbumQueueStatus(album) {
+    if (!album || !album.tracks) return;
+    for (const t of album.tracks) dcReportTrackStatus(t);
+  }
+  function dcCachePathKey(path) {
+    const raw = typeof dcNormCachePath === 'function' ? dcNormCachePath(path) : String(path || '');
+    return raw.replace(/\|subsong:\d+$/i, '').replace(/\\/g, '/').toLowerCase();
+  }
+  function dcCachePathPending(path) {
+    if (!path || !dcIsDowncodeCachePath(path)) return false;
+    const want = dcCachePathKey(path);
+    if (!want) return false;
+    const albums = [];
+    if (dc.album) albums.push(dc.album);
+    if (dc.queue && dc.queue.album && dc.queue.album !== dc.album) albums.push(dc.queue.album);
+    for (const j of dc.jobs.values()) {
+      if (j && j.album && albums.indexOf(j.album) < 0) albums.push(j.album);
+    }
+    for (const album of albums) {
+      for (const t of (album && album.tracks) || []) {
+        if (!t || t.kind === 'cover') continue;
+        if (dcCachePathKey(t.localPath) !== want) continue;
+        const st = t.state || 'idle';
+        if (st === 'error' || st === 'ready') return false;
+        if (st === 'downloading' || st === 'queued') return true;
+        if (dc.jobs.has(String(album.xh || '') + ':' + String(t.h || ''))) return true;
+        if (album === dc.album && dc.autoCache) return true;
+        if (dc.queue && dc.queue.album === album) return true;
+        return false;
+      }
+    }
+    return false;
+  }
+  function dcUpdateTrackRow(t) {
+    if (!t) return;
+    dcReportTrackStatus(t);
+    if (!t.el) return;
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
@@ -3003,6 +3054,7 @@ if __name__ == '__main__':
       fm._bufLabel = fmtLabel; fm.dataset.bufLabel = fmtLabel;
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
       const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = fmtLabel; fm.appendChild(lbl);
+      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url || '', path: t.name || t.title || '', format: fmtLabel, name: t.name || '' });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();
@@ -3296,6 +3348,7 @@ if __name__ == '__main__':
               if (data.state === 'running') {
                 const total = Number(data.total || item.size || 0);
                 item.progress = total > 0 ? Math.min(0.99, Number(data.got || 0) / total) : 0;
+                dcReportTrackStatus(item);
                 if (album === dc.album) {
                   dcUpdateTrackRow(item);
                   if (item.kind === 'cover') dcRenderCover();
@@ -3518,6 +3571,7 @@ if __name__ == '__main__':
     }
     if (!dc.queue || dc.queue.album !== album) dc.queue = { album, tracks: album.tracks, index };
     dc.queue.index = index;
+    dcPublishAlbumQueueStatus(album);
     // NB-74: Downcode album becomes the Now Playing queue (panel only).
     try {
       if ((!opts || !opts.fromQueue) && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
@@ -4066,6 +4120,7 @@ if __name__ == '__main__':
     s = decodeDisplayText(String(s || '').trim());
     if (!s) return true;
     if (/^https?:\/\//i.test(s)) return true;
+    if (/^[0-9a-f]{16}$/i.test(s) || /^[0-9a-f]{8}-[0-9a-f]{6,8}$/i.test(s)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) {
       const cb = iaStripExt(bufBase(p)).toLowerCase();
       if (cb && s.toLowerCase() === cb) return true;
@@ -4077,23 +4132,111 @@ if __name__ == '__main__':
     }
     return false;
   }
+  function bufMetaForPath(p) {
+    try {
+      const k = typeof iaKey === 'function' ? iaKey(p) : '';
+      if (k && typeof bufMap === 'object' && bufMap.byUrl && bufMap.byUrl[k]) return bufMap.byUrl[k];
+    } catch (e) {}
+    return null;
+  }
   function iaDisplayFor(p, title, artist, album) {
     const am = archiveMetaFor(p);
     const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
-    if (!am && !tag) return null;
+    const buf = bufMetaForPath(p);
+    if (!am && !tag && !buf) return null;
     const t = decodeDisplayText(title);
     const rawArtist = decodeDisplayText(artist);
     let outTitle = t;
     if (iaLooksRaw(t, p)) {
-      if (tag && tag.title) outTitle = decodeDisplayText(tag.title);
-      else if (am && am.title) outTitle = decodeDisplayText(am.title);
+      const picks = [tag && tag.title, am && am.title, buf && buf.title];
+      for (let i = 0; i < picks.length; i++) {
+        const cand = decodeDisplayText(picks[i] || '');
+        if (cand && !iaLooksRaw(cand, p)) { outTitle = cand; break; }
+      }
     }
+    const pickArtist = (rawArtist && !/^https?:\/\//i.test(rawArtist) && !iaLooksRaw(rawArtist, p)) ? rawArtist : '';
     return {
       title: outTitle,
-      artist: (rawArtist && !/^https?:\/\//i.test(rawArtist)) ? rawArtist : decodeDisplayText((tag && tag.artist) || (am && am.artist) || ''),
-      album: decodeDisplayText(album || (tag && tag.album) || (am && am.album) || ''),
+      artist: pickArtist || decodeDisplayText((tag && tag.artist) || (am && am.artist) || (buf && buf.artist) || ''),
+      album: decodeDisplayText(album || (tag && tag.album) || (am && am.album) || (buf && buf.album) || ''),
       year: am ? decodeDisplayText(am.year || '') : '',
-      meta: am || null,
+      meta: am || buf || null,
     };
+  }
+  function dcNormCachePath(path) {
+    return typeof bufNormPath === 'function' ? bufNormPath(path) : String(path || '').replace(/^file:\/\//i, '');
+  }
+  function dcIsDowncodeCachePath(path) {
+    return /(?:^|[\\/])amv-downcode-cache[\\/]/i.test(String(path || ''));
+  }
+  function dcCacheRef(path) {
+    const p = dcNormCachePath(path).replace(/\\/g, '/');
+    const m = /\/amv-downcode-cache\/(gdrive-folder-|gdrive-)([^/]+)\/([^/]+)$/i.exec(p);
+    if (!m) return null;
+    let name = m[3];
+    try { name = decodeURIComponent(name); } catch (e) {}
+    return { key: m[1] + m[2], folder: /folder-/i.test(m[1]), id: m[2], name };
+  }
+  function dcSourceForCache(ref) {
+    const hit = (blob) => String(blob || '').indexOf(ref.id) >= 0;
+    try {
+      const hist = JSON.parse(localStorage.getItem('amv.searchHistory.v1') || '[]');
+      for (const h of hist || []) {
+        if (hit([h && h.input, h && h.url, h && h.cover].join(' '))) return String((h && (h.input || h.url)) || '');
+      }
+    } catch (e) {}
+    try {
+      const labels = JSON.parse(localStorage.getItem(DC_RECENT_LABEL_KEY) || '{}');
+      for (const k of Object.keys(labels || {})) if (hit(k)) return k;
+    } catch (e) {}
+    try {
+      const recent = JSON.parse(localStorage.getItem(DC_RECENT_KEY) || '[]');
+      for (const c of recent || []) if (hit(c)) return String(c);
+    } catch (e) {}
+    if (ref.folder) return 'https://drive.google.com/drive/folders/' + ref.id;
+    return 'https://drive.google.com/file/d/' + ref.id + '/view';
+  }
+  const dcRecoverAlbums = new Map();
+  async function dcAlbumForCache(ref) {
+    if (dcRecoverAlbums.has(ref.key)) return dcRecoverAlbums.get(ref.key);
+    const job = (async () => {
+      const source = dcSourceForCache(ref);
+      if (!source) return null;
+      const res = await dcRunJson('resolve_input', [source]);
+      if (!res || !res.ok || res.kind !== 'gdrive') return null;
+      let lx = await dcRunJson('gdlist', [res.gdriveId || ref.id, res.gdriveType || (ref.folder ? 'folder' : 'file'), res.resourceKey || '-']);
+      if (lx && lx.ok && lx.pending) lx = await dcPrepGdriveArchive(dc.seq, res, lx);
+      if (!lx || !lx.ok) return null;
+      const album = dcBuildAlbum(res, lx);
+      album.code = source;
+      return album;
+    })();
+    dcRecoverAlbums.set(ref.key, job);
+    const album = await job;
+    if (!album) dcRecoverAlbums.delete(ref.key);
+    return album;
+  }
+  async function dcEnsurePlayablePath(path) {
+    const lp = dcNormCachePath(path);
+    if (!dcIsDowncodeCachePath(lp)) return lp;
+    if (await dcFileReady(lp)) return lp;
+    const ref = dcCacheRef(lp);
+    if (!ref) return '';
+    try {
+      const album = await dcAlbumForCache(ref);
+      if (!album) return '';
+      const want = ref.name.toLowerCase();
+      const track = (album.tracks || []).find((t) => {
+        const base = String((t && t.localPath) || '').replace(/\\/g, '/').split('/').pop().toLowerCase();
+        const name = String((t && t.name) || '').toLowerCase();
+        return base === want || name === want;
+      });
+      if (!track) return '';
+      if (track.localPath && await dcFileReady(track.localPath)) return dcNormCachePath(track.localPath);
+      const cp = await dcDownloadFile(album, track);
+      if (cp && await dcFileReady(cp)) return dcNormCachePath(cp);
+      if (await dcFileReady(lp)) return lp;
+    } catch (e) {}
+    return '';
   }
 

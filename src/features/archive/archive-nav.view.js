@@ -38,6 +38,7 @@
   async function openCurrentArchiveAlbum() {
     const ref = currentArchiveRef();
     if (!ref) return;
+    if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying();
     setSideTab('ia');
     await openIaItem(ref.id, ref.file || '');
   }

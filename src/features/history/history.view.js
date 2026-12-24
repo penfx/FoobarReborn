@@ -506,7 +506,7 @@
       repaintDlButtons();
       updateCardActs();
       if (state === 'stopped' && !(typeof lsRestoredShowing === 'function' && lsRestoredShowing())) titleEl.textContent = T('player.notPlaying');
-      if (state === 'paused') stateEl.textContent = T('player.paused');
+      stateEl.textContent = '';
       if (typeof paintUpgBadge === 'function') paintUpgBadge();
       if (typeof updateBufBadge === 'function') updateBufBadge();
 
@@ -770,6 +770,25 @@
   // expose for tests
   window.__amvUpg = { store: () => iaVarStore, plan: iaQualityPlan, pending: () => upg, check: upgCheckReady };
   window.__amvBuf = { order: BUF_ORDER, getMap: () => bufMap, window: () => [...bufWindowKeys], queue: () => bufQueued.map((q) => q.key), running: () => [...bufRunning.keys()], orig: getOriginalUrl, update: bufUpdateWindow };
+  window.__amvTrackDisplay = function (path, title, artist, album) {
+    const p = String(path || '');
+    const d = typeof iaDisplayFor === 'function' ? iaDisplayFor(p, title, artist, album) : null;
+    const am = (d && d.meta) || (typeof archiveMetaFor === 'function' ? archiveMetaFor(p) : null) || {};
+    let buf = null;
+    try {
+      const k = typeof iaKey === 'function' ? iaKey(p) : '';
+      if (k && bufMap.byUrl[k]) buf = bufMap.byUrl[k];
+    } catch (e) {}
+    const src = am.title || am.coverUrl || am.identifier ? am : (buf || {});
+    return {
+      title: (d && d.title) || title || '',
+      artist: (d && d.artist) || artist || '',
+      album: (d && d.album) || album || '',
+      coverUrl: src.coverUrl || (buf && buf.coverUrl) || '',
+      identifier: src.identifier || (buf && buf.identifier) || '',
+      format: src.format || (buf && buf.format) || '',
+    };
+  };
 
   renderChips();
   for (const host of [document.getElementById('iaQRowTop'), document.querySelector('#iaItemView .iaItemTop')]) if (host) host.appendChild(iaMakeQualitySel());

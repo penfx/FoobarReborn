@@ -100,6 +100,8 @@
     if (next.state === 'downloading') {
       const p = syncStatusPct(next.loaded, next.total);
       next.pct = p === null ? (next.pct || 0) : p;
+    } else if (next.state === 'queued') {
+      next.pct = 0;
     } else if (next.state === 'cached') next.pct = 100;
     else if (next.state === 'idle') {
       next.pct = 0; next.loaded = 0; next.total = 0; next.localPath = ''; next.message = '';

@@ -1,7 +1,12 @@
   // Cross-screen UI: format pills (.iaFmt / .bufFill) driven by the unified sync-status store.
   function syncStatusDisplayForUrl(url) {
-    const u = url ? (typeof getOriginalUrl === 'function' ? getOriginalUrl(url) : url) : '';
+    const raw = url ? String(url) : '';
+    const u = raw ? (typeof getOriginalUrl === 'function' ? getOriginalUrl(raw) : raw) : '';
     let rec = typeof syncStatusGet === 'function' ? syncStatusGet({ url: u }) : null;
+    if ((!rec || !rec.state || rec.state === 'idle') && typeof syncStatusGet === 'function') {
+      const local = [raw, u].find((x) => x && !/^https?:\/\//i.test(x));
+      if (local) rec = syncStatusGet({ path: local, localPath: local, url: local });
+    }
     if (rec && rec.state && rec.state !== 'idle') return rec;
     if (typeof bufStateForUrl === 'function') {
       const st = bufStateForUrl(u);
@@ -44,13 +49,14 @@
         pct = typeof syncStatusPct === 'function' ? syncStatusPct(st.loaded, st.total) : null;
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
       }
-      const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? '…' : txt;
+      const waiting = state === 'queued' && !(Number(st.loaded) > 0);
+      const txt = waiting || pct === null ? '…' : pct + '%';
+      const label = txt;
       if (lbl && lbl.textContent !== label) lbl.textContent = label;
       const pctVal = (pct === null ? 0 : pct) + '%';
       if (pill.style.getPropertyValue('--buf-pct') !== pctVal) pill.style.setProperty('--buf-pct', pctVal);
-      pill.classList.toggle('buf-indet', pct === null);
-      const title = pct === null
+      pill.classList.toggle('buf-indet', waiting || pct === null);
+      const title = waiting || pct === null
         ? T('buf.loadingEllipsis')
         : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + txt);
       if (pill.title !== title) pill.title = title;
@@ -113,7 +119,11 @@
     }
     if (typeof dc !== 'undefined' && dc && dc.album && Array.isArray(dc.album.tracks)) {
       for (const t of dc.album.tracks) {
-        if (t.fmEl) syncStatusPaintPill(t.fmEl, t.key || t.localPath || '');
+        if (!t.fmEl) continue;
+        syncStatusPaintPill(t.fmEl, t.key || t.localPath || '');
+        const fmt = t.fmEl._bufLabel || t.fmt || '';
+        const lbl = t.fmEl.querySelector('.iaFmtLbl');
+        if (lbl && fmt && lbl.textContent !== fmt) lbl.textContent = fmt;
       }
     }
     if (typeof updateBufBadge === 'function') updateBufBadge();

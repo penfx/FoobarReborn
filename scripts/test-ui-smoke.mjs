@@ -309,7 +309,11 @@ function queueClickMockInit() {
       if (method === 'file.write') { if (params.path) state.vfs[params.path] = params.content; return { success: true }; }
       if (method === 'file.read') return state.vfs[params.path] !== undefined ? { success: true, content: state.vfs[params.path] } : { success: false, error: 'not found' };
       if (method === 'file.exists') return { success: true, exists: params.path === '/usr/bin/curl' || params.path === '/usr/bin/python3' || !!state.vfs[params.path] || /^\/music\//.test(String(params.path || '')) };
-      if (method === 'file.getInfo') return { success: true, exists: false };
+      if (method === 'file.getInfo') {
+        const path = String(params.path || '');
+        const exists = path === '/usr/bin/curl' || path === '/usr/bin/python3' || !!state.vfs[path] || /^\/music\//.test(path);
+        return { success: true, exists, size: exists ? 4096 : 0 };
+      }
       if (method === 'shell.spawn') return { success: false, exitCode: 1 };
       if (method === 'http.get') return { success: false, error: 'mock' };
       return { success: true };
@@ -752,7 +756,7 @@ async function run() {
       ok(before.titles.includes('Track 06') && before.titles.includes('Track 07') && before.titles.includes('Track 08'), 'NB-77 E2E: queue rows display the offset subset tracks', JSON.stringify(before.titles));
 
       await pq.evaluate(() => { window.__qmock.played.length = 0; });
-      await pq.click('#npQueueList .npQRow[data-i="1"]');
+      await pq.dblclick('#npQueueList .npQRow[data-i="1"]');
       await pq.waitForFunction(() => window.__qmock.played.length > 0, null, { timeout: 6000 });
       await sleep(150);
       const e2e = await pq.evaluate(() => {
@@ -858,7 +862,7 @@ async function run() {
       await sleep(350);
       await p78.evaluate(() => {
         window.__qmock.played.length = 0;
-        document.querySelector('#npQueueList .npQRow[data-i="3"]').click();
+        document.querySelector('#npQueueList .npQRow[data-i="3"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       });
       await p78.waitForFunction(() => window.__qmock.played.length > 0, null, { timeout: 6000 });
       await sleep(900);

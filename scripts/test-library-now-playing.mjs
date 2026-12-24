@@ -214,7 +214,11 @@ function mockQueueInit() {
       if (method === 'file.exists') {
         return { success: true, exists: params.path === '/usr/bin/curl' || params.path === '/usr/bin/python3' || !!state.vfs[params.path] || /^\/music\//.test(String(params.path || '')) };
       }
-      if (method === 'file.getInfo') return { success: true, exists: false };
+      if (method === 'file.getInfo') {
+        const path = String(params.path || '');
+        const exists = path === '/usr/bin/curl' || path === '/usr/bin/python3' || !!state.vfs[path] || /^\/music\//.test(path);
+        return { success: true, exists, size: exists ? 4096 : 0 };
+      }
       if (method === 'shell.spawn') return { success: false, exitCode: 1 };
       if (method === 'http.get') return { success: false, error: 'mock' };
       return { success: true };
@@ -560,13 +564,14 @@ async function run() {
       const row = document.querySelector('#npQueueList .npQRow');
       if (!row) return { ok: false, why: 'no row' };
       const pill = row.querySelector('.npQSyncPill');
-      const idlePill = pill && (pill.classList.contains('npQSyncIdle') || pill.style.display === 'none');
+      const fmt = pill ? String(pill.textContent || '').trim() : '';
+      const fmtPill = !!(pill && pill.style.display !== 'none' && fmt && !pill.classList.contains('npQSyncIdle'));
       const tail = row.querySelector('.npQTail');
       const title = row.querySelector('.npQTt')?.textContent || '';
       const badTitle = /\/tmp\/|%(20|2F)/i.test(title);
-      return { ok: !!tail && idlePill && !badTitle, idlePill, title };
+      return { ok: !!tail && fmtPill && !badTitle, fmt, title };
     });
-    ok(rowChk.ok, 'NB-75: single-line npQRow, no idle pill, clean title (' + JSON.stringify(rowChk) + ')');
+    ok(rowChk.ok, 'NB-75: single-line npQRow, format pill, clean title (' + JSON.stringify(rowChk) + ')');
 
     ok(await p2.evaluate(() => {
       const sh = document.getElementById('npShell');
@@ -635,7 +640,7 @@ async function run() {
         window.__qm.played.length = 0;
         const el = document.querySelector('#npQueueList .npQRow[data-i="' + row + '"]');
         if (!el) throw new Error('missing queue row ' + row);
-        el.click();
+        el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       }, row);
       await p3.waitForFunction(() => window.__qm.played.length > 0, null, { timeout: 6000 });
       await sleep(80);
@@ -793,7 +798,7 @@ async function run() {
     await sleep(350);
     await p4.evaluate(() => {
       window.__qm.played.length = 0;
-      document.querySelector('#npQueueList .npQRow[data-i="3"]').click();
+      document.querySelector('#npQueueList .npQRow[data-i="3"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     });
     await p4.waitForFunction(() => window.__qm.played.length > 0, null, { timeout: 6000 });
     await p4.evaluate(() => {

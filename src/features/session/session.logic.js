@@ -121,6 +121,14 @@
     if (data) iaApplyArt(key, data); else showFallback();
   }
 
+  async function lsLocalPathReady(path) {
+    const p = bufNormPath(path);
+    if (typeof dcIsDowncodeCachePath === 'function' && dcIsDowncodeCachePath(p)) {
+      return typeof dcFileReady === 'function' ? await dcFileReady(p) : false;
+    }
+    return true;
+  }
+
   // ---- smart Play ----
   async function lsResumeRestored() {
     const lt = restoredLastTrack;
@@ -142,7 +150,7 @@
       if (lt.playlistGuid && lt.trackIndex >= 0) {
         const rows = await readPlaylistPaths(lt.playlistGuid);
         const p = rows[lt.trackIndex];
-        if (p && bufNormPath(p).replace(/^file:\/\//, '') === bufNormPath(lt.path).replace(/^file:\/\//, '')) {
+        if (p && bufNormPath(p).replace(/^file:\/\//, '') === bufNormPath(lt.path).replace(/^file:\/\//, '') && await lsLocalPathReady(p)) {
           await call('playlist.playTrack', { playlistGuid: lt.playlistGuid, index: lt.trackIndex });
           done = true;
         }
@@ -153,12 +161,12 @@
         for (const l of lists) {
           const rows = await readPlaylistPaths(l.guid);
           const j = rows.findIndex((p) => bufNormPath(p).replace(/^file:\/\//, '') === bufNormPath(lt.path).replace(/^file:\/\//, ''));
-          if (j >= 0) { await call('playlist.playTrack', { playlistGuid: l.guid, index: j }); done = true; break; }
+          if (j >= 0 && await lsLocalPathReady(rows[j])) { await call('playlist.playTrack', { playlistGuid: l.guid, index: j }); done = true; break; }
         }
       }
       if (!done) {
         const guid = pl.guid || (lt.playlistGuid || '');
-        if (guid) {
+        if (guid && await lsLocalPathReady(lt.path)) {
           const before = (await readPlaylistPaths(guid)).length;
           await call('playlist.addPaths', { playlistGuid: guid, paths: [lt.path] });
           const after = await readPlaylistPaths(guid);

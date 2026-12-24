@@ -103,6 +103,7 @@
     if (/^track[\s._-]*\d+$/i.test(t)) return true;
     if (/^\d{1,3}$/.test(t)) return true;
     if (/^\d{1,3}\s*[-–—]\s*(?:track[\s._-]*\d+)?$/i.test(t)) return true;
+    if (/^[0-9a-f]{16}$/i.test(t) || /^[0-9a-f]{8}-[0-9a-f]{6,8}$/i.test(t)) return true;
     return false;
   }
   function iaTagKeysForTrack(t, id) {
@@ -239,7 +240,7 @@
       const key = iaKey(orig);
       if (!key) return;
       const title = decodeDisplayText(String(t.title || '').trim());
-      if (!title || iaIsGenericTitle(title, orig)) return;
+      if (!title || iaIsGenericTitle(title, orig) || iaIsGenericTitle(title, raw) || (typeof iaLooksRaw === 'function' && iaLooksRaw(title, raw))) return;
       const tag = { title, artist: decodeDisplayText(String(t.artist || '').trim()), album: decodeDisplayText(String(t.album || '').trim()) };
       iaTagStore(key, tag);
       iaApplyResolvedTag(key, tag);
@@ -1238,6 +1239,7 @@ if __name__ == '__main__':
       const fmFill = document.createElement('i'); fmFill.className = 'bufFill'; fm.appendChild(fmFill);
       const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = t.fmt; fm.appendChild(fmLbl);
       fm._bufLabel = t.fmt; fm._size = t.size || 0;
+      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url, path: t.url, format: t.fmt, name: t.name });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln'; ln.textContent = fmtLen(t.duration);
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);
@@ -1430,13 +1432,142 @@ if __name__ == '__main__':
     nowPlayingLoaded.sig = '';
     nowPlayingLoaded.pathsKey = '';
   }
+  async function nowPlayingPathOk(path) {
+    const raw = String(path || '');
+    const p = (typeof bufNormPath === 'function' ? bufNormPath(raw) : raw).replace(/\|subsong:\d+$/i, '');
+    if (!p) return false;
+    if (/^https?:\/\//i.test(p) || (typeof isStrPath === 'function' && isStrPath(p))) return true;
+    if (typeof dcIsDowncodeCachePath === 'function' && dcIsDowncodeCachePath(p)) {
+      return typeof dcFileReady === 'function' ? await dcFileReady(p) : false;
+    }
+    try {
+      const r = await call('file.getInfo', { path: p });
+      if (!r) return true;
+      return r.exists !== false;
+    } catch (e) { return true; }
+  }
+  function pathDownloadPending(path, url) {
+    const keys = [url, path].map((x) => String(x || '')).filter(Boolean);
+    if (typeof syncStatusGet === 'function') {
+      for (const k of keys) {
+        const rec = /^https?:\/\//i.test(k) ? syncStatusGet({ url: k }) : syncStatusGet({ path: k, localPath: k, url: k });
+        if (rec && (rec.state === 'downloading' || rec.state === 'queued')) return true;
+      }
+    }
+    const local = keys.find((k) => !/^https?:\/\//i.test(k)) || '';
+    return typeof dcCachePathPending === 'function' && !!local && dcCachePathPending(local);
+  }
+  async function pathCanStillLoad(path, url) {
+    const remoteUrl = [url, path].map((x) => String(x || '')).find((x) => /^https?:\/\//i.test(x));
+    if (remoteUrl) return true;
+    const raw = String(path || url || '');
+    const p = (typeof bufNormPath === 'function' ? bufNormPath(raw) : raw).replace(/\|subsong:\d+$/i, '');
+    if (!p) return false;
+    if (/^https?:\/\//i.test(p) || (typeof isStrPath === 'function' && isStrPath(p))) return true;
+    if (pathDownloadPending(p, url)) return true;
+    if (typeof isBufPath === 'function' && isBufPath(p)) {
+      try {
+        const info = await call('file.getInfo', { path: p });
+        if (info && info.exists !== false) return true;
+      } catch (e) {}
+      try {
+        const ou = typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : '';
+        if (ou && /^https?:\/\//i.test(ou)) return true;
+      } catch (e) {}
+      return false;
+    }
+    try {
+      const r = await call('file.getInfo', { path: p });
+      if (!r) return true;
+      return r.exists !== false;
+    } catch (e) { return true; }
+  }
+  async function prunePlaylistUnloadable(guid) {
+    if (!guid) return 0;
+    const paths = await readPlaylistPaths(guid);
+    const drop = [];
+    for (let i = 0; i < paths.length; i++) {
+      if (!(await pathCanStillLoad(paths[i], ''))) drop.push(i);
+    }
+    if (!drop.length) return 0;
+    await call('playlist.removeTracks', { playlistGuid: guid, items: drop });
+    nowPlayingInvalidate();
+    return drop.length;
+  }
+  async function pruneAllUnloadablePlaylists() {
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    let n = 0;
+    for (let i = 0; i < lists.length; i++) {
+      const pl = lists[i];
+      if (!pl || !pl.guid || pl.isAutoplaylist || pl.isLocked) continue;
+      n += await prunePlaylistUnloadable(pl.guid);
+    }
+    return n;
+  }
+  async function pruneMissingFavorites() {
+    if (typeof favorites === 'undefined' || !Array.isArray(favorites)) return 0;
+    const keep = [];
+    for (let i = 0; i < favorites.length; i++) {
+      const f = favorites[i];
+      const p = typeof favPlayablePath === 'function' ? favPlayablePath(f) : String((f && f.path) || '');
+      const remote = f && (f.source === 'archive' || /^https?:\/\//i.test(String(f.path || '')));
+      if (await pathCanStillLoad(p, remote ? (f.path || p) : '')) keep.push(f);
+    }
+    if (keep.length === favorites.length) return 0;
+    const removed = favorites.length - keep.length;
+    favorites = keep;
+    if (typeof favKeys !== 'undefined') favKeys = new Set(favorites.map((f) => f.key));
+    if (typeof saveFavorites === 'function') saveFavorites();
+    if (typeof scheduleFavPlaylistSync === 'function') scheduleFavPlaylistSync();
+    return removed;
+  }
+  async function nowPlayingDropMissing() {
+    const all = await call('playlist.getAll');
+    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+    const found = lists.find((x) => x && x.name === NOW_PLAYING_PL_NAME && !x.isAutoplaylist && !x.isLocked)
+      || lists.find((x) => x && plNameNorm(x.name) === plNameNorm(NOW_PLAYING_PL_NAME) && !x.isAutoplaylist && !x.isLocked);
+    const guid = found && found.guid ? found.guid : '';
+    if (!guid) return false;
+    const rows = await readPlaylistPaths(guid);
+    const drop = [];
+    for (let i = 0; i < rows.length; i++) {
+      const p = typeof bufNormPath === 'function' ? bufNormPath(rows[i]) : String(rows[i] || '');
+      if (typeof dcIsDowncodeCachePath === 'function' && dcIsDowncodeCachePath(p) && !(await nowPlayingPathOk(p))) drop.push(i);
+    }
+    if (!drop.length) return false;
+    await call('playlist.removeTracks', { playlistGuid: guid, items: drop });
+    nowPlayingInvalidate();
+    return true;
+  }
   async function nowPlayingActivate(albumSig, paths, playIndex) {
-    const list = (paths || []).filter(Boolean);
+    const raw = paths || [];
+    if (playIndex >= 0 && playIndex < raw.length && !raw[playIndex]) return false;
+    const list = [];
+    let idxWanted = -1;
+    for (let i = 0; i < raw.length; i++) {
+      if (!raw[i]) continue;
+      if (!(await nowPlayingPathOk(raw[i]))) {
+        if (i === playIndex) return false;
+        continue;
+      }
+      if (i === playIndex) idxWanted = list.length;
+      list.push(raw[i]);
+    }
     if (!list.length) return false;
+    if (idxWanted < 0) idxWanted = Math.max(0, Math.min(playIndex, list.length - 1));
     const guid = await ensureNowPlayingPlaylist();
     if (!guid) return false;
     const pk = nowPlayingPathsKey(list);
-    const same = nowPlayingLoaded.sig === albumSig && nowPlayingLoaded.pathsKey === pk;
+    const live = await readPlaylistPaths(guid);
+    let liveOk = live.length === list.length;
+    if (liveOk) {
+      for (let i = 0; i < live.length; i++) {
+        const samePath = (typeof bufNormPath === 'function' ? bufNormPath(live[i]) : String(live[i] || '')) === (typeof bufNormPath === 'function' ? bufNormPath(list[i]) : String(list[i] || ''));
+        if (!samePath || !(await nowPlayingPathOk(live[i]))) { liveOk = false; break; }
+      }
+    }
+    const same = nowPlayingLoaded.sig === albumSig && nowPlayingLoaded.pathsKey === pk && liveOk;
     if (!same) {
       await call('playlist.clear', { playlistGuid: guid });
       const hasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
@@ -1461,7 +1592,14 @@ if __name__ == '__main__':
       nowPlayingLoaded.pathsKey = nowPlayingPathsKey(finalRows.length ? finalRows : list);
     }
     const rows = await readPlaylistPaths(guid);
-    const idx = Math.max(0, Math.min(playIndex, Math.max(0, rows.length - 1)));
+    const want = typeof bufNormPath === 'function' ? bufNormPath(list[idxWanted]) : String(list[idxWanted] || '');
+    let idx = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const got = typeof bufNormPath === 'function' ? bufNormPath(rows[i]) : String(rows[i] || '');
+      if (got === want) { idx = i; break; }
+    }
+    if (idx < 0) idx = Math.max(0, Math.min(idxWanted, Math.max(0, rows.length - 1)));
+    if (!rows.length || !(await nowPlayingPathOk(rows[idx]))) return false;
     await call('playlist.setActive', { playlistGuid: guid });
     await call('playlist.playTrack', { playlistGuid: guid, index: idx });
     return true;
@@ -1484,10 +1622,17 @@ if __name__ == '__main__':
         if (typeof showToast === 'function') showToast(T('ia.createPlFail', { name: IA_ADD_PL_NAME }), { err: true });
         return false;
       }
-      // Append to the end of the dedicated persistent playlist through the local .m3u8 helper
-      // (sequential order, no Processing Files probing; existing tracks are kept).
+      // Download every track first. The playlist only receives verified local files.
       const before = (await readPlaylistPaths(guid)).length;
-      const r = await addTracksSmart(guid, tracks.map((t) => ({ path: t.url, duration: t.duration, title: t.title })), true);
+      const ready = typeof ensureDownloadedPlaylistItems === 'function'
+        ? await ensureDownloadedPlaylistItems(tracks.map((t) => ({ path: t.url, duration: t.duration, title: t.title, size: t.size || 0 })))
+        : [];
+      if (!ready.length) {
+        iaSetFoot(T('pl.toast.downloadFail'), true);
+        if (typeof showToast === 'function') showToast(T('pl.toast.downloadFail'), { err: true });
+        return false;
+      }
+      const r = await addTracksSmart(guid, ready, true);
       const after = (await readPlaylistPaths(guid)).length;
       // Trust the real playlist growth (the bridge may omit addedCount on fallback paths).
       const added = after > before ? after - before : (r && r.addedCount ? r.addedCount : 0);

@@ -798,7 +798,7 @@
     const who = artist || albumArtist || folder;
     const alb = album ? album + (date ? ' (' + date + ')' : '') : '';
     subEl.textContent = who + (who && alb ? '  —  ' : '') + alb;
-    stateEl.textContent = state === 'paused' ? T('player.paused') : '';
+    stateEl.textContent = '';
     badgesEl.innerHTML = '';
     if (iaD) badge('ARCHIVE.ORG');
     badge((codec || '').toUpperCase());
@@ -1035,6 +1035,29 @@
     };
     img.src = url + (force ? '&t=' + Date.now() : '');
   }
+  // Show the chosen song's cover on the disc immediately. Playback can still be opening the file.
+  function previewTrackArt(t) {
+    if (!t || artHold.on) return;
+    const raw = String(t.absolutePath || t.path || t.local || t.handle || '');
+    const p = raw.replace(/\|subsong:\d+$/i, '');
+    if (!p || /^https?:\/\//i.test(p)) return;
+    const sub = t.subsong || 0;
+    const key = p + '|' + sub;
+    if (key === artKey) return;
+    const albumKey = albumKeyForCurrentTrack({ album: t.album, path: p, absolutePath: p });
+    if (isSameAlbumTarget(albumKey) || (sameAlbumHoldActive() && sameAlbumHoldKey === albumKey)) return;
+    artKey = key;
+    let url = '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=1400';
+    if (sub) url += '&subsong=' + encodeURIComponent(sub);
+    const img = new Image();
+    img.onload = () => {
+      if (key !== artKey) return;
+      discArtSet(img.src);
+      extractPalette(img);
+    };
+    img.src = url;
+  }
+  window.__amvPreviewTrackArt = previewTrackArt;
 
   async function syncAll(forceArt) {
     const st = await call('playback.getState');
