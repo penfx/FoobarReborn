@@ -10963,6 +10963,9 @@ if __name__ == '__main__':
       if (bridge && typeof bridge.invoke === 'function') {
         const got = await bridgeGet();
         if (got) return got;
+        // Host bridge answered but returned no valid image: don't retry via browser
+        // fetch (CORS-blocked on archive.org and logs a console error); fall back to URL.
+        return null;
       }
       try {
         if (typeof fetch === 'function') {
