@@ -8,6 +8,8 @@
  */
 import { createServer } from 'node:http';
 import { spawn, spawnSync, execFile } from 'node:child_process';
+import { createHash, createHmac, createCipheriv, randomBytes, pbkdf2Sync } from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +22,8 @@ const SHOT_PATH = process.env.NB85_SHOT || '/tmp/nb85-gdrive-zip-pass.png';
 const PY_BIN = process.env.PYTHON || '/usr/bin/python3';
 const PASS_GOOD = 'secret123';
 const PASS_WRONG = 'wrongpass';
+const PASS_CP437 = 'café';
+const PASS_CP437_BYTES = Buffer.from([0x63, 0x61, 0x66, 0x82]); // cp437 bytes for 'café'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let passed = 0, failed = 0;
@@ -52,15 +56,109 @@ function walkFiles(dir) {
   return out;
 }
 
-function find7z() {
-  for (const nm of ['7zz', '7z', '7za']) {
-    const r = spawnSync('sh', ['-c', 'command -v ' + nm], { encoding: 'utf8' });
-    if (r.status === 0 && String(r.stdout || '').trim()) return String(r.stdout).trim();
+// Tiny valid FLAC / MP3 fixtures (generated with ffmpeg; embedded so tests need no audio tools).
+const AES_FLAC_B64 = 'ZkxhQwAAACICQAJAAAC5AAC5AfQA8AAAAZDc4wSniVrUdsvJq5fhZrQqBAAADgYAAABmZm1wZWcAAAAAgQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//h0CAABjyRCASIFP+a8NMAEIoAAAHAEo6MyZqq5ytqlihihiiiiikiCTKU0JISQydhpKBkJIZTUswISZM28kwJIYTSJKSEwJM+wOTITCW6ckJAkh6XQpAwkJMglKZkgYGcr0CGEkw8QjkoSQwDOaUKEhJDJpQ6SFCSSF6lmAYTCk28kkkDCFMTKSGEJMyJSCZhMkyunJCQJIdLdCSQhhMrBDBBFBBFBFJFJBRLdn8vIjkbArAFAyG8=';
+const AES_MP3_B64 = 'SUQzBAAAAAAACgAAAAAAAAAAAAD/40jAAAAAAAAAAAAASW5mbwAAAA8AAAADAAAEgACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD///////////////////////////////////////////8AAAAATGF2ZiBsYW1lAAAAAAAAAAAAAAAAJALwAAAAAAAABIBgBZ/yAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/40jEADFqnmQfWTABAZmAAf923Lcty3/f+H43GIYfx/H8fx/IxLI3G3/f9/3/h+N09JGH8chyH8hykwryt22ds7gdmAEINJI55ztvPHM8bzrjNtEFFsn77KAAACEMsgh7vfEE07/93ZBCIiIiCd3d3d2hEREREXd3d3dxEREREXd3d3dxERBAgQIEyZMmTJkyZMgQIECBAgQQJkyZOw8PAAAAAAMPDw8PAAAAAEYeHh4eAAAAAAYeHh4eAAAAI/oeHv/B3///gHh4eHhgAAAAAHh6CACY44WkisCQKUsslL9loEbS0qDsqQCgQqNxZYsgnw47IIJBgwuAwgMahAEyHN22CGkpjCrGXy0mkaeAkJGHQkZvQhna7niyIY5Hzpj/40jETUwjumjRmOABNEavDeVWPHjEwuATAAbMSCcxIKzJ6sNVnYyKNAYCzBgJMDAlNIvEXeZCqVw0E6a4GBCYECOQ1gABEwYAV6K2oSSzq0l1KAukzph0RclyYk/z/MkRTZffa+1t+2WRTkTdJhywz6w7JIZclyYi/r+zUajVWMy2tTUzOGcPw1+fwa+5cXhy9nKp6OxJ/n+q3pVKYzGasZltamtbpcdZf+3IfyWS/Kw78Pz+G7b+RjLOUyqNU36lVWls/jr/3r8t41dZVscausrH1LEPy+3nXtxik5hSWI3TymtTZaylVWl5vGlrWujadJQJIpg0/DL+y3VLjNOEu51nhLqlmW+UpQdYLKGtO9bhmNX3RS9QCrVUOMrDe5L/40jELzq7QfwB2HgBRL7GVBpMCjOOCDnDJ4yClMbLYlxWSvEXWMZjOItAJ4AVDqJCDlMUM4ATElGEDmDCMp+X0W0XF2cpcXFiQ6OX0elVH6aJ0suGJDkOmYmbb1lonjScWJDldGy9evdwYuHz7KdQ2Mwq1l1a1re28wYuGJXRYTM+3Wtf/7WtlhVu4L2Lq1v/81rrD59qE+t669v7WtvL17usWvtvNd5rWusQn2gps2EwFHRRYKwcCtgroRwV00KYCnxTZveCtgtMQU1FNC4wVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=';
+
+function crc32(buf) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
   }
-  for (const p of ['/opt/homebrew/bin/7zz', '/opt/homebrew/bin/7z', '/usr/local/bin/7z', '/usr/local/bin/7zz']) {
-    if (fs.existsSync(p)) return p;
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function aesEcbEncryptBlocks(key, data) {
+  const cipher = createCipheriv('aes-' + (key.length * 8) + '-ecb', key, null);
+  cipher.setAutoPadding(false);
+  return Buffer.concat([cipher.update(data), cipher.final()]);
+}
+
+function winzipAesCtrXor(data, key) {
+  const blocks = Math.ceil(data.length / 16);
+  const ctrBuf = Buffer.alloc(blocks * 16);
+  for (let i = 0; i < blocks; i++) ctrBuf.writeBigUInt64LE(BigInt(i + 1), i * 16);
+  const ks = aesEcbEncryptBlocks(key, ctrBuf);
+  const out = Buffer.alloc(data.length);
+  for (let i = 0; i < data.length; i++) out[i] = data[i] ^ ks[i];
+  return out;
+}
+
+function winzipAesEncode(plain, passwordBytes, strength, aeVer, method, label) {
+  const keyLen = strength === 1 ? 16 : strength === 2 ? 24 : 32;
+  const saltLen = keyLen / 2;
+  const salt = createHash('sha256').update('nb85-salt-' + label).digest().subarray(0, saltLen);
+  const dk = pbkdf2Sync(passwordBytes, salt, 1000, 2 * keyLen + 2, 'sha1');
+  const encKey = dk.subarray(0, keyLen);
+  const hmacKey = dk.subarray(keyLen, 2 * keyLen);
+  const pwVerify = dk.subarray(2 * keyLen, 2 * keyLen + 2);
+  const compressed = method === 8 ? zlib.deflateRawSync(plain) : Buffer.from(plain);
+  const ciphertext = winzipAesCtrXor(compressed, encKey);
+  const auth = createHmac('sha1', hmacKey).update(ciphertext).digest().subarray(0, 10);
+  return {
+    payload: Buffer.concat([salt, pwVerify, ciphertext, auth]),
+    crc: aeVer === 1 ? crc32(plain) : 0,
+  };
+}
+
+/** Build a real WinZip AES (AE-1/AE-2, strength 1/2/3) ZIP archive. */
+function buildWinZipAesZip(entries, passwordBytes) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const ent of entries) {
+    const nameBuf = Buffer.from(ent.name, 'utf8');
+    const method = ent.method === 8 ? 8 : 0;
+    const encoded = winzipAesEncode(Buffer.from(ent.data), passwordBytes, ent.strength || 3, ent.aeVer || 2, method, ent.name);
+    const aeData = Buffer.alloc(7);
+    aeData.writeUInt16LE(ent.aeVer || 2, 0);
+    aeData.write('AE', 2, 'ascii');
+    aeData.writeUInt8(ent.strength || 3, 4);
+    aeData.writeUInt16LE(method, 5);
+    const extra = Buffer.alloc(4 + aeData.length);
+    extra.writeUInt16LE(0x9901, 0);
+    extra.writeUInt16LE(aeData.length, 2);
+    aeData.copy(extra, 4);
+    const flags = 0x0001 | 0x0800;
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(51, 4);
+    lh.writeUInt16LE(flags, 6);
+    lh.writeUInt16LE(99, 8);
+    lh.writeUInt32LE(encoded.crc, 14);
+    lh.writeUInt32LE(encoded.payload.length, 18);
+    lh.writeUInt32LE(ent.data.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    lh.writeUInt16LE(extra.length, 28);
+    const local = Buffer.concat([lh, nameBuf, extra, encoded.payload]);
+    const centralExtra = ent.omitCentralExtra ? Buffer.alloc(0) : extra;
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(51, 4);
+    ch.writeUInt16LE(51, 6);
+    ch.writeUInt16LE(flags, 8);
+    ch.writeUInt16LE(99, 10);
+    ch.writeUInt32LE(encoded.crc, 16);
+    ch.writeUInt32LE(encoded.payload.length, 20);
+    ch.writeUInt32LE(ent.data.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt16LE(centralExtra.length, 30);
+    ch.writeUInt32LE(offset, 42);
+    const central = Buffer.concat([ch, nameBuf, centralExtra]);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
   }
-  return '';
+  const localBlob = Buffer.concat(locals);
+  const cdBlob = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBlob.length, 12);
+  eocd.writeUInt32LE(localBlob.length, 16);
+  return Buffer.concat([localBlob, cdBlob, eocd]);
 }
 
 function makeFixtures(root) {
@@ -126,6 +224,25 @@ with open(os.path.join(root, 'aes_fake.zip'), 'wb') as f:
   if (zr.status !== 0 || !fs.existsSync(outZip)) {
     throw new Error('could not create encrypted zip via zip -e -P: ' + (zr.stderr || zr.stdout || zr.error));
   }
+  // Real WinZip AES fixtures (pure Node crypto; no 7z required).
+  const flacData = Buffer.from(AES_FLAC_B64, 'base64');
+  const mp3Data = Buffer.from(AES_MP3_B64, 'base64');
+  const coverData = Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Buffer.alloc(300, 0x4a)]);
+  const aes256 = buildWinZipAesZip([
+    { name: 'Album/01 - Hello.flac', data: flacData, strength: 3, aeVer: 2, method: 0 },
+    { name: 'Album/02 - Song.mp3', data: mp3Data, strength: 3, aeVer: 2, method: 8, omitCentralExtra: true },
+    { name: 'Album/cover.jpg', data: coverData, strength: 3, aeVer: 2, method: 0 },
+  ], Buffer.from(PASS_GOOD, 'utf8'));
+  fs.writeFileSync(path.join(root, 'aes256.zip'), aes256);
+  const aes128 = buildWinZipAesZip([
+    { name: 'Album/01 - A128.flac', data: flacData, strength: 1, aeVer: 1, method: 8 },
+  ], Buffer.from(PASS_GOOD, 'utf8'));
+  fs.writeFileSync(path.join(root, 'aes128.zip'), aes128);
+  const aes192 = buildWinZipAesZip([
+    { name: 'Album/01 - A192.mp3', data: mp3Data, strength: 2, aeVer: 1, method: 0 },
+  ], PASS_CP437_BYTES);
+  fs.writeFileSync(path.join(root, 'aes192.zip'), aes192);
+  return { flacData, mp3Data, coverData };
 }
 
 function folderHtml(title, entries) {
@@ -137,12 +254,12 @@ function folderHtml(title, entries) {
     + '</body></html>';
 }
 
-function launchPython(wrapperPath, scriptPath, args, cfg, cacheRoot) {
+function launchPython(wrapperPath, scriptPath, args, cfg, cacheRoot, extraEnv) {
   return new Promise((resolve) => {
     execFile(PY_BIN, ['-S', wrapperPath, scriptPath, ...args], {
       encoding: 'utf8',
       timeout: 60000,
-      env: { ...process.env, AMV_DC_CACHE: cacheRoot, NB85_ZIP_CFG: JSON.stringify(cfg) },
+      env: { ...process.env, AMV_DC_CACHE: cacheRoot, NB85_ZIP_CFG: JSON.stringify(cfg), ...(extraEnv || {}) },
       maxBuffer: 1024 * 1024 * 16,
     }, (err, stdout, stderr) => {
       resolve({
@@ -153,6 +270,10 @@ function launchPython(wrapperPath, scriptPath, args, cfg, cacheRoot) {
       });
     });
   });
+}
+
+function sha256File(p) {
+  return createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
 
 function parseJsonOut(res) {
@@ -250,7 +371,7 @@ async function run() {
   const fxRoot = path.join(tmpRoot, 'fixtures');
   const cacheRoot = path.join(tmpRoot, 'cache');
   fs.mkdirSync(fxRoot, { recursive: true });
-  makeFixtures(fxRoot);
+  const originals = makeFixtures(fxRoot);
 
   const embeddedPath = path.join(tmpRoot, 'embedded_dc.py');
   fs.writeFileSync(embeddedPath, extractDowncodePython(html), 'utf8');
@@ -289,18 +410,28 @@ mod.main()
   const plainZip = path.join(fxRoot, 'plain.zip');
   const encZip = path.join(fxRoot, 'encrypted.zip');
   const travZip = path.join(fxRoot, 'traversal.zip');
-  const aesZip = path.join(fxRoot, 'aes_fake.zip');
+  const aesFakeZip = path.join(fxRoot, 'aes_fake.zip');
+  const aesZip = path.join(fxRoot, 'aes256.zip');
+  const aes128Zip = path.join(fxRoot, 'aes128.zip');
+  const aes192Zip = path.join(fxRoot, 'aes192.zip');
   const plainSize = fs.statSync(plainZip).size;
   const encSize = fs.statSync(encZip).size;
   const travSize = fs.statSync(travZip).size;
   const aesSize = fs.statSync(aesZip).size;
-  const has7z = !!find7z();
+  const aesFakeSize = fs.statSync(aesFakeZip).size;
+  const aes128Size = fs.statSync(aes128Zip).size;
+  const aes192Size = fs.statSync(aes192Zip).size;
+  const flacSha = createHash('sha256').update(originals.flacData).digest('hex');
+  const mp3Sha = createHash('sha256').update(originals.mp3Data).digest('hex');
 
   const plainId = 'nb85PlainZipFixture01';
   const encId = 'nb85EncZipFixture0001';
   const folderEncId = 'nb85FolderEncZip0001';
   const travId = 'nb85TravZipFixture001';
   const aesId = 'nb85AesZipFixture0001';
+  const aes128Id = 'nb85Aes128ZipFixture1';
+  const aes192Id = 'nb85Aes192ZipFixture1';
+  const aesFakeId = 'nb85AesFakeFixture001';
   const folderMultiId = 'nb85FolderMultiZip01';
   const folderSingleId = 'nb85FolderSingleZip1';
   const fixtures = {
@@ -309,6 +440,9 @@ mod.main()
     [folderEncId]: { path: encZip, size: encSize, filename: 'Secret Album.zip', title: 'Secret Album.zip' },
     [travId]: { path: travZip, size: travSize, filename: 'Traversal.zip', title: 'Traversal.zip' },
     [aesId]: { path: aesZip, size: aesSize, filename: 'AES Album.zip', title: 'AES Album.zip' },
+    [aes128Id]: { path: aes128Zip, size: aes128Size, filename: 'AES128 Album.zip', title: 'AES128 Album.zip' },
+    [aes192Id]: { path: aes192Zip, size: aes192Size, filename: 'AES192 Album.zip', title: 'AES192 Album.zip' },
+    [aesFakeId]: { path: aesFakeZip, size: aesFakeSize, filename: 'AES Fake.zip', title: 'AES Fake.zip' },
   };
   const folders = {
     [folderMultiId]: folderHtml('Multi ZIP Folder', [
@@ -367,7 +501,7 @@ mod.main()
     folders,
   };
 
-  const pyRun = (args) => launchPython(wrapperPath, embeddedPath, args, cfg, cacheRoot);
+  const pyRun = (args, extraEnv) => launchPython(wrapperPath, embeddedPath, args, cfg, cacheRoot, extraEnv);
 
   let browser = null;
   try {
@@ -467,29 +601,118 @@ mod.main()
       });
       ok(leaked.length === 0, 'direct: no plaintext password persisted in status/temp files', JSON.stringify(leaked));
     }
-    // AES fixture detection / unsupported tool message.
+    // Real WinZip AES-256 (AE-2, Stored + Deflate) + corrupted/unsupported fixtures.
     {
-      const dir = path.join(tmpRoot, 'direct-aes');
+      const dir = path.join(tmpRoot, 'direct-aes256');
       const archivePath = path.join(dir, 'archive.zip');
       const extractDir = path.join(dir, 'extracted');
       const statusPath = path.join(dir, 'status.json');
+      const outPath = path.join(dir, 'gdlist.json');
+      await pyRun(['gdlist', aesId, 'file', '-', outPath]);
+      const gl = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+      ok(gl.ok === true && gl.pending === true && gl.archiveExt === 'zip', 'direct: AES zip gdlist routes to password prompt path', JSON.stringify({ ok: gl.ok, pending: gl.pending, ext: gl.archiveExt }));
       const r1 = await pyRun(['gdprepare', aesId, '-', archivePath, extractDir, 'zip', String(aesSize), statusPath]);
       const j1 = parseJsonOut(r1);
-      ok(!!j1 && j1.needPassword === true, 'direct: AES zip requests password via needPassword', r1.stderr || r1.stdout);
+      const s1 = fs.readFileSync(statusPath, 'utf8');
+      ok(!!j1 && j1.ok === false && j1.needPassword === true && j1.encrypted === true && !!j1.fileName, 'direct: AES zip without password returns needPassword', r1.stderr || r1.stdout);
+      ok(!/7-Zip|requires 7-Zip/i.test(JSON.stringify(j1) + ' ' + s1), 'direct: AES zip prompt/status does not mention 7-Zip');
       ok(fs.existsSync(archivePath) && !fs.existsSync(path.join(extractDir, '.amv-gd-complete')), 'direct: AES zip archive kept before password');
-      if (!has7z) {
-        const passPath = path.join(tmpRoot, 'direct-aes.pass');
-        fs.writeFileSync(passPath, PASS_GOOD, 'utf8');
-        const r2 = await pyRun(['gdprepare', aesId, '-', archivePath, extractDir, 'zip', String(aesSize), statusPath, passPath]);
-        const j2 = parseJsonOut(r2);
-        ok(!!j2 && j2.ok === false && j2.code === 'zip_aes' && /AES-256/.test(j2.error || '') && /7-Zip/.test(j2.error || ''), 'direct: AES zip without 7z returns clear AES-256/7-Zip message', JSON.stringify(j2) + ' ' + r2.stderr);
-        ok(!fs.existsSync(passPath), 'direct: AES fallback deletes password temp file');
-        ok(fs.existsSync(archivePath) && !fs.existsSync(path.join(extractDir, '.amv-gd-complete')), 'direct: AES failure keeps archive, no marker');
-        const st = fs.readFileSync(statusPath, 'utf8');
-        ok(JSON.parse(st).code === 'zip_aes' && !st.includes(PASS_GOOD), 'direct: AES error status code present without password');
-      } else {
-        console.log('  SKIP direct: 7z is installed (' + find7z() + '), AES unsupported-message branch not asserted');
-      }
+      ok((fullGets[aesId] || 0) === 1, 'direct: AES archive downloaded once before prompt', String(fullGets[aesId]));
+
+      const wrongPassPath = path.join(tmpRoot, 'direct-aes-wrong.pass');
+      fs.writeFileSync(wrongPassPath, PASS_WRONG, 'utf8');
+      const r2 = await pyRun(['gdprepare', aesId, '-', archivePath, extractDir, 'zip', String(aesSize), statusPath, wrongPassPath]);
+      const j2 = parseJsonOut(r2);
+      ok(!!j2 && j2.ok === false && j2.needPassword === true && j2.badPassword === true, 'direct: AES-256 wrong password returns badPassword', JSON.stringify(j2) + ' ' + r2.stderr);
+      ok(!fs.existsSync(wrongPassPath), 'direct: AES wrong-password temp file deleted');
+      ok(!/7-Zip/i.test(JSON.stringify(j2) + ' ' + fs.readFileSync(statusPath, 'utf8')), 'direct: AES wrong-password status mentions no 7-Zip');
+      ok(fs.existsSync(archivePath) && fs.statSync(archivePath).size === aesSize && !fs.existsSync(path.join(extractDir, '.amv-gd-complete')), 'direct: AES wrong password keeps archive, no marker');
+      ok((fullGets[aesId] || 0) === 1, 'direct: AES wrong password did not re-download', String(fullGets[aesId]));
+
+      const goodPassPath = path.join(tmpRoot, 'direct-aes-good.pass');
+      fs.writeFileSync(goodPassPath, PASS_GOOD, 'utf8');
+      const r3 = await pyRun(['gdprepare', aesId, '-', archivePath, extractDir, 'zip', String(aesSize), statusPath, goodPassPath]);
+      const j3 = parseJsonOut(r3);
+      ok(!!j3 && j3.ok === true, 'direct: AES-256 correct password extracts (Stored + Deflate)', JSON.stringify(j3) + ' ' + r3.stderr);
+      ok(!fs.existsSync(goodPassPath), 'direct: AES success temp password file deleted');
+      const aesFlacPath = path.join(extractDir, 'Album', '01 - Hello.flac');
+      const aesMp3Path = path.join(extractDir, 'Album', '02 - Song.mp3');
+      ok(fs.existsSync(path.join(extractDir, '.amv-gd-complete')) && fs.existsSync(aesFlacPath) && fs.existsSync(aesMp3Path) && fs.existsSync(path.join(extractDir, 'Album', 'cover.jpg')), 'direct: AES-256 extracts audio + cover');
+      ok(sha256File(aesFlacPath) === flacSha && sha256File(aesMp3Path) === mp3Sha, 'direct: AES-256 stored + deflated outputs are byte-identical (SHA-256)', JSON.stringify({ flac: sha256File(aesFlacPath), expFlac: flacSha, mp3: sha256File(aesMp3Path), expMp3: mp3Sha }));
+      ok((fullGets[aesId] || 0) === 1, 'direct: AES success reused the one downloaded archive', String(fullGets[aesId]));
+      const s3 = fs.readFileSync(statusPath, 'utf8');
+      ok(JSON.parse(s3).state === 'done' && !s3.includes(PASS_GOOD) && !/7-Zip/i.test(s3), 'direct: AES final status done, no password, no 7-Zip');
+
+      // Forced pure-Python backend on the same AES-256 archive.
+      const pureDir = path.join(tmpRoot, 'direct-aes256-pure');
+      const pureExtract = path.join(pureDir, 'extracted');
+      const pureStatus = path.join(pureDir, 'status.json');
+      const purePass = path.join(pureDir, 'good.pass');
+      fs.mkdirSync(pureDir, { recursive: true });
+      fs.writeFileSync(purePass, PASS_GOOD, 'utf8');
+      const rp = await pyRun(['gdprepare', aesId, '-', archivePath, pureExtract, 'zip', String(aesSize), pureStatus, purePass], { AMV_DC_AES_BACKEND: 'pure' });
+      const jp = parseJsonOut(rp);
+      ok(!!jp && jp.ok === true, 'direct: AES-256 extracts with forced pure-Python backend', JSON.stringify(jp) + ' ' + rp.stderr);
+      ok(sha256File(path.join(pureExtract, 'Album', '01 - Hello.flac')) === flacSha && sha256File(path.join(pureExtract, 'Album', '02 - Song.mp3')) === mp3Sha, 'direct: forced pure-Python AES-256 output matches SHA-256');
+      ok(!fs.existsSync(purePass), 'direct: forced pure-Python temp password file deleted');
+    }
+    // AES-128 AE-1 (Deflate) and AES-192 AE-1 (Stored, cp437 password) fixtures.
+    {
+      const dir = path.join(tmpRoot, 'direct-aes128');
+      const archivePath = path.join(dir, 'archive.zip');
+      const extractDir = path.join(dir, 'extracted');
+      const statusPath = path.join(dir, 'status.json');
+      const r1 = await pyRun(['gdprepare', aes128Id, '-', archivePath, extractDir, 'zip', String(aes128Size), statusPath]);
+      const j1 = parseJsonOut(r1);
+      ok(!!j1 && j1.needPassword === true, 'direct: AES-128 AE-1 zip requests password');
+      const passPath = path.join(dir, 'good.pass');
+      fs.writeFileSync(passPath, PASS_GOOD, 'utf8');
+      const r2 = await pyRun(['gdprepare', aes128Id, '-', archivePath, extractDir, 'zip', String(aes128Size), statusPath, passPath]);
+      const j2 = parseJsonOut(r2);
+      ok(!!j2 && j2.ok === true, 'direct: AES-128 AE-1 Deflate extracts', JSON.stringify(j2) + ' ' + r2.stderr);
+      ok(sha256File(path.join(extractDir, 'Album', '01 - A128.flac')) === flacSha, 'direct: AES-128 AE-1 output matches SHA-256');
+      // Forced pure backend for AES-128 too.
+      const pureDir = path.join(tmpRoot, 'direct-aes128-pure');
+      fs.mkdirSync(pureDir, { recursive: true });
+      const purePass = path.join(pureDir, 'good.pass');
+      fs.writeFileSync(purePass, PASS_GOOD, 'utf8');
+      const rp = await pyRun(['gdprepare', aes128Id, '-', archivePath, path.join(pureDir, 'extracted'), 'zip', String(aes128Size), path.join(pureDir, 'status.json'), purePass], { AMV_DC_AES_BACKEND: 'pure' });
+      const jp = parseJsonOut(rp);
+      ok(!!jp && jp.ok === true && sha256File(path.join(pureDir, 'extracted', 'Album', '01 - A128.flac')) === flacSha, 'direct: AES-128 AE-1 extracts with forced pure-Python backend (SHA-256 match)', JSON.stringify(jp) + ' ' + rp.stderr);
+    }
+    {
+      const dir = path.join(tmpRoot, 'direct-aes192');
+      const archivePath = path.join(dir, 'archive.zip');
+      const extractDir = path.join(dir, 'extracted');
+      const statusPath = path.join(dir, 'status.json');
+      const r1 = await pyRun(['gdprepare', aes192Id, '-', archivePath, extractDir, 'zip', String(aes192Size), statusPath]);
+      const j1 = parseJsonOut(r1);
+      ok(!!j1 && j1.needPassword === true, 'direct: AES-192 AE-1 zip requests password');
+      const passPath = path.join(dir, 'good.pass');
+      fs.writeFileSync(passPath, PASS_CP437, 'utf8');
+      const r2 = await pyRun(['gdprepare', aes192Id, '-', archivePath, extractDir, 'zip', String(aes192Size), statusPath, passPath], { AMV_DC_AES_BACKEND: 'pure' });
+      const j2 = parseJsonOut(r2);
+      ok(!!j2 && j2.ok === true, 'direct: AES-192 AE-1 extracts with cp437 password fallback + pure backend', JSON.stringify(j2) + ' ' + r2.stderr);
+      ok(sha256File(path.join(extractDir, 'Album', '01 - A192.mp3')) === mp3Sha, 'direct: AES-192 AE-1 output matches SHA-256');
+    }
+    // Unsupported AES variant (fake method 99, no 0x9901 extra): clear error, never 7-Zip requirement.
+    {
+      const dir = path.join(tmpRoot, 'direct-aes-fake');
+      const archivePath = path.join(dir, 'archive.zip');
+      const extractDir = path.join(dir, 'extracted');
+      const statusPath = path.join(dir, 'status.json');
+      const r1 = await pyRun(['gdprepare', aesFakeId, '-', archivePath, extractDir, 'zip', String(aesFakeSize), statusPath]);
+      const j1 = parseJsonOut(r1);
+      ok(!!j1 && j1.needPassword === true, 'direct: fake AES method-99 zip still prompts for password first');
+      const passPath = path.join(tmpRoot, 'direct-aes-fake.pass');
+      fs.writeFileSync(passPath, PASS_GOOD, 'utf8');
+      const r2 = await pyRun(['gdprepare', aesFakeId, '-', archivePath, extractDir, 'zip', String(aesFakeSize), statusPath, passPath]);
+      const j2 = parseJsonOut(r2);
+      ok(!!j2 && j2.ok === false && j2.code === 'zip_aes_unsupported' && !/7-Zip/i.test(j2.error || ''), 'direct: unsupported AES variant returns clear non-7-Zip error', JSON.stringify(j2) + ' ' + r2.stderr);
+      ok(!fs.existsSync(passPath), 'direct: unsupported AES fallback deletes password temp file');
+      ok(fs.existsSync(archivePath) && !fs.existsSync(path.join(extractDir, '.amv-gd-complete')), 'direct: unsupported AES keeps archive, no marker');
+      const st = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+      ok(st.code === 'zip_aes_unsupported' && !/7-Zip/i.test(JSON.stringify(st)), 'direct: unsupported AES status code present without 7-Zip');
     }
 
     // ------------------------------------------------------------------
@@ -769,29 +992,57 @@ mod.main()
     }));
     ok(singleUi.labels.join('|') === 'FLAC|WAV|MP3' && singleUi.zipRows === 0 && singleUi.passHidden, 'UI folder: single ZIP folder auto-opens seamlessly into track list', JSON.stringify(singleUi));
 
-    // Flow 5 — AES fixture: prompts for password (encrypted), then clear AES-256 / 7-Zip message when 7z absent.
+    // Flow 5 — real WinZip AES-256 (AE-2, Stored + Deflate): prompt, wrong password, correct password.
     await openLink('https://drive.google.com/file/d/' + aesId + '/view');
     await waitVisible('#dcPassBox');
+    await sleep(180);
+    const aesPrompt = await page.evaluate(() => ({
+      hidden: document.getElementById('dcPassBox').hidden,
+      msg: document.getElementById('dcMsg')?.textContent.trim() || '',
+      file: document.getElementById('dcPassFile')?.textContent.trim() || '',
+    }));
+    ok(!aesPrompt.hidden && /mật khẩu/i.test(aesPrompt.msg) && !/7-Zip/i.test(aesPrompt.msg), 'UI AES: password prompt appears without any 7-Zip requirement message', JSON.stringify(aesPrompt));
+    const aesArchive = path.join(cacheRoot, 'gdrive-' + aesId, 'archive.zip');
+    const aesExtract = path.join(cacheRoot, 'gdrive-' + aesId, 'extracted');
+    ok(fs.existsSync(aesArchive) && fs.statSync(aesArchive).size === aesSize && !fs.existsSync(path.join(aesExtract, '.amv-gd-complete')), 'UI AES: archive downloaded and kept before password');
+    ok((fullGets[aesId] || 0) === 1, 'UI AES: archive downloaded once before prompt', String(fullGets[aesId]));
+
+    await page.fill('#dcPassInput', PASS_WRONG);
+    await page.press('#dcPassInput', 'Enter');
+    await page.waitForFunction(() => /Sai mật khẩu/.test(document.getElementById('dcPassErr')?.textContent || ''), null, { timeout: 40000 });
+    await sleep(160);
+    const aesWrong = await page.evaluate(() => ({
+      hidden: document.getElementById('dcPassBox').hidden,
+      err: document.getElementById('dcPassErr')?.textContent.trim() || '',
+      focused: document.activeElement === document.getElementById('dcPassInput'),
+      panelText: document.getElementById('dcPanel')?.innerText || '',
+    }));
+    ok(!aesWrong.hidden && aesWrong.err === 'Sai mật khẩu giải nén, vui lòng thử lại' && aesWrong.focused, 'UI AES: wrong password shows bad-password error and keeps prompt open/focused', JSON.stringify(aesWrong));
+    ok(!/7-Zip/i.test(aesWrong.panelText), 'UI AES: wrong password never shows a 7-Zip requirement');
+    ok(fs.existsSync(aesArchive) && !fs.existsSync(path.join(aesExtract, '.amv-gd-complete')), 'UI AES: wrong password keeps archive, no marker');
+    ok((fullGets[aesId] || 0) === 1, 'UI AES: wrong password did not re-download archive', String(fullGets[aesId]));
+
     await page.fill('#dcPassInput', PASS_GOOD);
     await page.press('#dcPassInput', 'Enter');
-    await sleep(500);
-    if (!has7z) {
-      await page.waitForFunction(() => /AES-256/.test(document.getElementById('dcMsg')?.textContent || ''), null, { timeout: 40000 });
-      await sleep(200);
-      const aesUi = await page.evaluate(() => ({
-        msg: document.getElementById('dcMsg')?.textContent.trim() || '',
-        foot: document.getElementById('dcFootMsg')?.textContent.trim() || '',
-        passHidden: document.getElementById('dcPassBox')?.hidden === true,
-      }));
-      ok(/AES-256/.test(aesUi.msg) && /7-Zip/.test(aesUi.msg) && aesUi.passHidden, 'UI AES: clear VI message says AES-256 requires 7-Zip', JSON.stringify(aesUi));
-      const aesArchive = path.join(cacheRoot, 'gdrive-' + aesId, 'archive.zip');
-      ok(fs.existsSync(aesArchive) && !fs.existsSync(path.join(cacheRoot, 'gdrive-' + aesId, 'extracted', '.amv-gd-complete')), 'UI AES: archive kept, no completion marker');
-      ok((fullGets[aesId] || 0) === 1, 'UI AES: archive downloaded once', String(fullGets[aesId]));
-      ok(!(await localStorageDump()).includes(PASS_GOOD), 'UI AES: password not persisted');
-      ok(!spawnArgLog.join(' ').includes(PASS_GOOD), 'UI AES: password never on command line');
-    } else {
-      console.log('  SKIP UI AES: 7z installed (' + find7z() + '), unsupported-message branch not asserted');
-    }
+    await waitTracks(2);
+    await page.waitForFunction(() => document.getElementById('dcPassBox')?.hidden === true, null, { timeout: 30000 });
+    await sleep(200);
+    const aesUi = await page.evaluate(() => ({
+      hidden: document.getElementById('dcPassBox').hidden,
+      rows: document.querySelectorAll('#dcTracks .dcTrk').length,
+      labels: [...document.querySelectorAll('#dcTracks .dcTrk .iaFmtLbl')].map((e) => e.textContent.trim()),
+      titles: [...document.querySelectorAll('#dcTracks .dcTrk .tt')].map((e) => e.textContent.trim()),
+      ready: document.querySelectorAll('#dcTracks .dcTrk .iaFmt.buf-ready').length,
+      panelText: document.getElementById('dcPanel')?.innerText || '',
+    }));
+    ok(aesUi.hidden && aesUi.rows === 2 && aesUi.labels.join('|') === 'FLAC|MP3' && aesUi.ready === 2, 'UI AES: correct password extracts and lists FLAC + MP3 tracks', JSON.stringify(aesUi));
+    ok(!/7-Zip/i.test(aesUi.panelText), 'UI AES: no 7-Zip requirement shown after successful extraction');
+    ok(fs.existsSync(path.join(aesExtract, '.amv-gd-complete'))
+      && sha256File(path.join(aesExtract, 'Album', '01 - Hello.flac')) === flacSha
+      && sha256File(path.join(aesExtract, 'Album', '02 - Song.mp3')) === mp3Sha, 'UI AES: extracted audio bytes match original SHA-256');
+    ok((fullGets[aesId] || 0) === 1, 'UI AES: success reused the one downloaded archive', String(fullGets[aesId]));
+    ok(!(await localStorageDump()).includes(PASS_GOOD), 'UI AES: password not persisted');
+    ok(!spawnArgLog.join(' ').includes(PASS_GOOD), 'UI AES: password never on command line');
 
     ok(pageErrors.length === 0, 'UI: zero uncaught page errors', pageErrors.join(' | '));
     ok(browserPythonCalls > 0, 'UI: real embedded Python helper was executed by the bridge', String(browserPythonCalls));

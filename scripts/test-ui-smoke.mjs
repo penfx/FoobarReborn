@@ -453,8 +453,9 @@ async function run() {
   ok(html.includes('id="dcPassBox"') && html.includes('id="dcPassInput"') && /\bid="dcPassInput"[^>]*\btype="password"/.test(html), 'NB-85 static: inline ZIP password prompt markup (#dcPassBox + password input)');
   ok(html.includes('id="dcPassEye"') && html.includes('id="dcPassSubmit"') && html.includes('id="dcPassCancel"') && html.includes('id="dcPassErr"'), 'NB-85 static: ZIP prompt eye toggle, Unlock, Cancel and error slot present');
   ok(html.includes('id="dcArchives"') && html.includes('dcZipRow') && html.includes('dcOpenGdriveZip'), 'NB-85 static: Drive folder ZIP rows + opener present');
-  ok(html.includes("'dc.zipWrongPassword'") && html.includes("'dc.zipAesNeed7z'") && html.includes("'dc.zipPasswordTitle'") && html.includes("'dc.zipUnlock'"), 'NB-85 static: VI/EN ZIP password i18n keys present');
-  ok(html.includes('needPassword') && html.includes('badPassword') && html.includes('zip_aes'), 'NB-85 static: ZIP password status protocol wired in helper + UI');
+  ok(html.includes("'dc.zipWrongPassword'") && html.includes("'dc.zipAesUnsupported'") && html.includes("'dc.zipPasswordTitle'") && html.includes("'dc.zipUnlock'"), 'NB-85 static: VI/EN ZIP password i18n keys present');
+  ok(!html.includes('requires 7-Zip') && !html.includes('cần cài 7-Zip (7z) để giải nén'), 'NB-85 static: no 7-Zip requirement message for ZIP AES');
+  ok(html.includes('needPassword') && html.includes('badPassword') && html.includes('zip_aes_unsupported'), 'NB-85 static: ZIP password status protocol wired in helper + UI');
   ok(html.includes('position: fixed;'), 'static: #npShell fixed full-viewport sheet');
 
   const srv = createServer((req, res) => {

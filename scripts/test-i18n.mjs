@@ -462,10 +462,10 @@ async function run() {
     cancel: document.getElementById('dcPassCancel')?.textContent.trim() || '',
     eye: document.getElementById('dcPassEye')?.title || '',
     wrong: window.__amvLang.t('dc.zipWrongPassword'),
-    aes: window.__amvLang.t('dc.zipAesNeed7z'),
+    aes: window.__amvLang.t('dc.zipAesUnsupported'),
   }));
   ok(dcZipEn.title === 'Unlock password-protected ZIP' && dcZipEn.placeholder === 'Enter ZIP password...' && dcZipEn.unlock === 'Unlock' && dcZipEn.cancel === 'Cancel' && dcZipEn.eye === 'Show password', 'DC ZIP password prompt labels English', JSON.stringify(dcZipEn));
-  ok(dcZipEn.wrong === 'Wrong ZIP password, please try again' && /AES-256/.test(dcZipEn.aes) && /7-Zip/.test(dcZipEn.aes), 'DC ZIP error messages English', JSON.stringify(dcZipEn));
+  ok(dcZipEn.wrong === 'Wrong ZIP password, please try again' && dcZipEn.aes === 'This ZIP uses an unsupported AES format.' && !/7-Zip/.test(dcZipEn.aes), 'DC ZIP error messages English', JSON.stringify(dcZipEn));
   await page.evaluate(() => document.querySelector('#dcSubTabs .subSeg[data-dc-sub="hist"]')?.click());
   await sleep(200);
   const dcHist = await page.evaluate(() => ({
@@ -575,10 +575,10 @@ async function run() {
     cancel: document.getElementById('dcPassCancel')?.textContent.trim() || '',
     eye: document.getElementById('dcPassEye')?.title || '',
     wrong: window.__amvLang.t('dc.zipWrongPassword'),
-    aes: window.__amvLang.t('dc.zipAesNeed7z'),
+    aes: window.__amvLang.t('dc.zipAesUnsupported'),
   }));
   ok(dcZipVi.title === 'Giải nén ZIP có mật khẩu' && dcZipVi.placeholder === 'Nhập mật khẩu ZIP...' && dcZipVi.unlock === 'Giải nén' && dcZipVi.cancel === 'Hủy' && dcZipVi.eye === 'Hiện mật khẩu', 'DC ZIP password prompt labels back to Vietnamese', JSON.stringify(dcZipVi));
-  ok(dcZipVi.wrong === 'Sai mật khẩu giải nén, vui lòng thử lại' && /AES-256/.test(dcZipVi.aes) && /7-Zip/.test(dcZipVi.aes), 'DC ZIP error messages Vietnamese', JSON.stringify(dcZipVi));
+  ok(dcZipVi.wrong === 'Sai mật khẩu giải nén, vui lòng thử lại' && dcZipVi.aes === 'File ZIP dùng định dạng AES không được hỗ trợ.' && !/7-Zip/.test(dcZipVi.aes), 'DC ZIP error messages Vietnamese', JSON.stringify(dcZipVi));
   ok((await attr('#btnPlay', 'title')) === 'Phát / tạm dừng', 'tooltip back to Vietnamese');
   ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Yêu thích'), 'favorites header back to Vietnamese');
   ok((await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.textContent.trim()))).join('|') === 'Lossless|Cao|Nhẹ', 'IA quality labels back to Vietnamese');

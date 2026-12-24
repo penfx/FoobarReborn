@@ -9,7 +9,7 @@
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
   const DC_MAX_PARALLEL = 10;
-  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile
+  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
 
 s_box = (
@@ -1545,66 +1545,447 @@ def _gd_zip_prune_extracted(extract_dir):
             except Exception:
                 pass
 
+_AES_T0 = None
+_AES_T1 = None
+_AES_T2 = None
+_AES_T3 = None
+_AES_KEY_CACHE = {}
+_AES_BACKEND_VERIFIED = {}
+_AES_CTR_STRUCT = struct.Struct('<QQ')
+_CC_LIB = 'unset'
+_BCRYPT_LIB = 'unset'
+_BCRYPT_ALG = None
+_BCRYPT_KEYS = {}
+
+def _aes_tables():
+    global _AES_T0, _AES_T1, _AES_T2, _AES_T3
+    if _AES_T0 is not None:
+        return _AES_T0, _AES_T1, _AES_T2, _AES_T3
+    t0 = [0] * 256
+    t1 = [0] * 256
+    t2 = [0] * 256
+    t3 = [0] * 256
+    for i in range(256):
+        s = s_box[i]
+        s2 = ((s << 1) ^ 0x1B) & 0xFF if (s & 0x80) else (s << 1)
+        s3 = s2 ^ s
+        t0[i] = (s2 << 24) | (s << 16) | (s << 8) | s3
+        t1[i] = (s3 << 24) | (s2 << 16) | (s << 8) | s
+        t2[i] = (s << 24) | (s3 << 16) | (s2 << 8) | s
+        t3[i] = (s << 24) | (s << 16) | (s3 << 8) | s2
+    _AES_T0, _AES_T1, _AES_T2, _AES_T3 = t0, t1, t2, t3
+    return _AES_T0, _AES_T1, _AES_T2, _AES_T3
+
+def _aes_expand_key(key):
+    nk = len(key) // 4
+    if nk == 4:
+        nr = 10
+    elif nk == 6:
+        nr = 12
+    elif nk == 8:
+        nr = 14
+    else:
+        raise ValueError('bad aes key length')
+    w = list(struct.unpack('>' + str(nk) + 'I', key))
+    rcon = 1
+    total = 4 * (nr + 1)
+    sb = s_box
+    for i in range(nk, total):
+        temp = w[i - 1]
+        if i % nk == 0:
+            temp = ((temp << 8) & 0xFFFFFFFF) | (temp >> 24)
+            temp = ((sb[(temp >> 24) & 255] << 24) | (sb[(temp >> 16) & 255] << 16) | (sb[(temp >> 8) & 255] << 8) | sb[temp & 255])
+            temp ^= (rcon << 24)
+            rcon = ((rcon << 1) ^ 0x1B) & 0xFF if (rcon & 0x80) else (rcon << 1)
+        elif nk > 6 and i % nk == 4:
+            temp = ((sb[(temp >> 24) & 255] << 24) | (sb[(temp >> 16) & 255] << 16) | (sb[(temp >> 8) & 255] << 8) | sb[temp & 255])
+        w.append(w[i - nk] ^ temp)
+    return nr, w
+
+def _aes_encrypt_block_sched(sched, block):
+    nr, w = sched
+    t0, t1, t2, t3 = _aes_tables()
+    s0, s1, s2, s3 = struct.unpack('>4I', block)
+    s0 ^= w[0]
+    s1 ^= w[1]
+    s2 ^= w[2]
+    s3 ^= w[3]
+    for r in range(1, nr):
+        b = 4 * r
+        n0 = t0[(s0 >> 24) & 255] ^ t1[(s1 >> 16) & 255] ^ t2[(s2 >> 8) & 255] ^ t3[s3 & 255] ^ w[b]
+        n1 = t0[(s1 >> 24) & 255] ^ t1[(s2 >> 16) & 255] ^ t2[(s3 >> 8) & 255] ^ t3[s0 & 255] ^ w[b + 1]
+        n2 = t0[(s2 >> 24) & 255] ^ t1[(s3 >> 16) & 255] ^ t2[(s0 >> 8) & 255] ^ t3[s1 & 255] ^ w[b + 2]
+        n3 = t0[(s3 >> 24) & 255] ^ t1[(s0 >> 16) & 255] ^ t2[(s1 >> 8) & 255] ^ t3[s2 & 255] ^ w[b + 3]
+        s0, s1, s2, s3 = n0, n1, n2, n3
+    sb = s_box
+    b = 4 * nr
+    o0 = ((sb[(s0 >> 24) & 255] << 24) | (sb[(s1 >> 16) & 255] << 16) | (sb[(s2 >> 8) & 255] << 8) | sb[s3 & 255]) ^ w[b]
+    o1 = ((sb[(s1 >> 24) & 255] << 24) | (sb[(s2 >> 16) & 255] << 16) | (sb[(s3 >> 8) & 255] << 8) | sb[s0 & 255]) ^ w[b + 1]
+    o2 = ((sb[(s2 >> 24) & 255] << 24) | (sb[(s3 >> 16) & 255] << 16) | (sb[(s0 >> 8) & 255] << 8) | sb[s1 & 255]) ^ w[b + 2]
+    o3 = ((sb[(s3 >> 24) & 255] << 24) | (sb[(s0 >> 16) & 255] << 16) | (sb[(s1 >> 8) & 255] << 8) | sb[s2 & 255]) ^ w[b + 3]
+    return struct.pack('>4I', o0, o1, o2, o3)
+
+def _aes_pure_encrypt_blocks(key, data):
+    if not data:
+        return b''
+    if len(data) % 16:
+        raise ValueError('aes blocks not aligned')
+    sched = _AES_KEY_CACHE.get(key)
+    if sched is None:
+        sched = _aes_expand_key(key)
+        _AES_KEY_CACHE[key] = sched
+    out = bytearray(len(data))
+    for off in range(0, len(data), 16):
+        out[off:off + 16] = _aes_encrypt_block_sched(sched, data[off:off + 16])
+    return bytes(out)
+
+def _cc_lib():
+    global _CC_LIB
+    if _CC_LIB != 'unset':
+        return _CC_LIB
+    try:
+        lib = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+        lib.CCCrypt.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+        lib.CCCrypt.restype = ctypes.c_int32
+        _CC_LIB = lib
+    except Exception:
+        _CC_LIB = None
+    return _CC_LIB
+
+def _aes_cc_encrypt_blocks(key, data):
+    lib = _cc_lib()
+    if lib is None:
+        raise RuntimeError('commoncrypto unavailable')
+    n = len(data)
+    src = (ctypes.c_char * n).from_buffer_copy(data)
+    dst = ctypes.create_string_buffer(n)
+    key_buf = (ctypes.c_char * len(key)).from_buffer_copy(key)
+    moved = ctypes.c_size_t(0)
+    rc = lib.CCCrypt(0, 0, 2, ctypes.cast(key_buf, ctypes.c_void_p), len(key), None, ctypes.cast(src, ctypes.c_void_p), n, ctypes.cast(dst, ctypes.c_void_p), n, ctypes.byref(moved))
+    if rc != 0 or moved.value != n:
+        raise RuntimeError('commoncrypto failed')
+    return dst.raw
+
+def _bcrypt_lib():
+    global _BCRYPT_LIB
+    if _BCRYPT_LIB != 'unset':
+        return _BCRYPT_LIB
+    if os.name != 'nt':
+        _BCRYPT_LIB = None
+        return None
+    try:
+        lib = ctypes.WinDLL('bcrypt.dll')
+        c_ulong = ctypes.c_ulong
+        lib.BCryptOpenAlgorithmProvider.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_wchar_p, ctypes.c_wchar_p, c_ulong]
+        lib.BCryptOpenAlgorithmProvider.restype = ctypes.c_long
+        lib.BCryptSetProperty.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p, c_ulong, c_ulong]
+        lib.BCryptSetProperty.restype = ctypes.c_long
+        lib.BCryptGetProperty.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p, c_ulong, ctypes.POINTER(c_ulong), c_ulong]
+        lib.BCryptGetProperty.restype = ctypes.c_long
+        lib.BCryptGenerateSymmetricKey.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, c_ulong, ctypes.c_void_p, c_ulong, c_ulong]
+        lib.BCryptGenerateSymmetricKey.restype = ctypes.c_long
+        lib.BCryptEncrypt.argtypes = [ctypes.c_void_p, ctypes.c_void_p, c_ulong, ctypes.c_void_p, ctypes.c_void_p, c_ulong, ctypes.c_void_p, c_ulong, ctypes.POINTER(c_ulong), c_ulong]
+        lib.BCryptEncrypt.restype = ctypes.c_long
+        _BCRYPT_LIB = lib
+    except Exception:
+        _BCRYPT_LIB = None
+    return _BCRYPT_LIB
+
+def _bcrypt_key_handle(key):
+    lib = _bcrypt_lib()
+    if lib is None:
+        raise RuntimeError('bcrypt unavailable')
+    global _BCRYPT_ALG
+    if _BCRYPT_ALG is None:
+        h = ctypes.c_void_p()
+        if lib.BCryptOpenAlgorithmProvider(ctypes.byref(h), 'AES', None, 0) != 0:
+            raise RuntimeError('bcrypt open failed')
+        mode = ctypes.create_unicode_buffer('ChainingModeECB')
+        if lib.BCryptSetProperty(h, 'ChainingMode', ctypes.cast(mode, ctypes.c_void_p), ctypes.sizeof(mode), 0) != 0:
+            raise RuntimeError('bcrypt chaining failed')
+        _BCRYPT_ALG = h
+    hit = _BCRYPT_KEYS.get(key)
+    if hit is not None:
+        return hit
+    obj_len = ctypes.c_ulong(0)
+    prop_result = ctypes.c_ulong(0)
+    if lib.BCryptGetProperty(_BCRYPT_ALG, 'ObjectLength', ctypes.byref(obj_len), ctypes.sizeof(obj_len), ctypes.byref(prop_result), 0) != 0:
+        raise RuntimeError('bcrypt object length failed')
+    obj_buf = ctypes.create_string_buffer(int(obj_len.value))
+    sec_buf = (ctypes.c_char * len(key)).from_buffer_copy(key)
+    hkey = ctypes.c_void_p()
+    if lib.BCryptGenerateSymmetricKey(_BCRYPT_ALG, ctypes.byref(hkey), ctypes.cast(obj_buf, ctypes.c_void_p), int(obj_len.value), ctypes.cast(sec_buf, ctypes.c_void_p), len(key), 0) != 0:
+        raise RuntimeError('bcrypt key failed')
+    hit = (hkey, obj_buf)
+    _BCRYPT_KEYS[key] = hit
+    return hit
+
+def _aes_bcrypt_encrypt_blocks(key, data):
+    lib = _bcrypt_lib()
+    if lib is None:
+        raise RuntimeError('bcrypt unavailable')
+    hkey, _obj = _bcrypt_key_handle(key)
+    n = len(data)
+    src = (ctypes.c_char * n).from_buffer_copy(data)
+    dst = ctypes.create_string_buffer(n)
+    result = ctypes.c_ulong(0)
+    rc = lib.BCryptEncrypt(hkey, ctypes.cast(src, ctypes.c_void_p), n, None, None, 0, ctypes.cast(dst, ctypes.c_void_p), n, ctypes.byref(result), 0)
+    if rc != 0 or result.value != n:
+        raise RuntimeError('bcrypt encrypt failed')
+    return dst.raw
+
+def _aes_native_encrypt_blocks(name, key, data):
+    if name == 'commoncrypto':
+        return _aes_cc_encrypt_blocks(key, data)
+    if name == 'bcrypt':
+        return _aes_bcrypt_encrypt_blocks(key, data)
+    raise RuntimeError('unknown aes backend')
+
+def _aes_backend_name():
+    force = str(os.environ.get('AMV_DC_AES_BACKEND') or '').strip().lower()
+    if force in ('pure', 'python'):
+        return 'pure'
+    if force in ('commoncrypto', 'cc', 'native'):
+        return 'commoncrypto' if sys.platform == 'darwin' else ('bcrypt' if os.name == 'nt' else 'pure')
+    if force == 'bcrypt':
+        return 'bcrypt' if os.name == 'nt' else 'pure'
+    if sys.platform == 'darwin':
+        return 'commoncrypto'
+    if os.name == 'nt':
+        return 'bcrypt'
+    return 'pure'
+
+def _aes_verify_backend(name, key):
+    if name == 'pure':
+        return True
+    ck = (name, len(key))
+    if ck in _AES_BACKEND_VERIFIED:
+        return _AES_BACKEND_VERIFIED[ck]
+    ok = False
+    try:
+        tk = bytes(((i * 29 + len(key) * 3 + 7) & 0xFF) for i in range(len(key)))
+        td = b''.join(struct.pack('<QQ', i, 0) for i in range(1, 5))
+        exp = _aes_pure_encrypt_blocks(tk, td)
+        got = _aes_native_encrypt_blocks(name, tk, td)
+        ok = (len(got) == len(exp) and got == exp)
+    except Exception:
+        ok = False
+    _AES_BACKEND_VERIFIED[ck] = ok
+    return ok
+
+def _aes_encrypt_blocks(key, data):
+    if not data:
+        return b''
+    name = _aes_backend_name()
+    if name != 'pure' and _aes_verify_backend(name, key):
+        try:
+            return _aes_native_encrypt_blocks(name, key, data)
+        except Exception:
+            _AES_BACKEND_VERIFIED[(name, len(key))] = False
+    return _aes_pure_encrypt_blocks(key, data)
+
+def _winzip_aes_ctr_blocks(start_ctr, count):
+    buf = bytearray(count * 16)
+    if sys.byteorder == 'little':
+        mv = memoryview(buf).cast('Q')
+        mv[0::2] = array.array('Q', range(start_ctr, start_ctr + count))
+        return buf
+    pack_into = _AES_CTR_STRUCT.pack_into
+    for i in range(count):
+        pack_into(buf, i * 16, start_ctr + i, 0)
+    return buf
+
+def _winzip_aes_ctr_xor(cipher, key, ctr):
+    n = len(cipher)
+    if n == 0:
+        return b'', ctr
+    blocks = (n + 15) // 16
+    ctr_buf = _winzip_aes_ctr_blocks(ctr, blocks)
+    keystream = _aes_encrypt_blocks(key, ctr_buf)
+    if n % 16:
+        keystream = keystream[:n]
+    plain = (int.from_bytes(cipher, 'big') ^ int.from_bytes(keystream, 'big')).to_bytes(n, 'big')
+    return plain, ctr + blocks
+
+def _gd_zip_aes_info(extra):
+    p = 0
+    n = len(extra or b'')
+    while p + 4 <= n:
+        eid, esz = struct.unpack('<HH', extra[p:p + 4])
+        if eid == 0x9901:
+            data = extra[p + 4:p + 4 + esz]
+            if len(data) < 7:
+                return None
+            ver, vendor, strength, method = struct.unpack('<H2sBH', data[:7])
+            return {'version': int(ver), 'vendor': vendor, 'strength': int(strength), 'method': int(method)}
+        p += 4 + esz
+    return None
+
+def _gd_zip_local_entry(raw_f, info):
+    try:
+        off = int(info.header_offset)
+        raw_f.seek(off)
+        lh = raw_f.read(30)
+        if len(lh) < 30 or lh[:4] != b'PK\x03\x04':
+            return None
+        nl, el = struct.unpack('<HH', lh[26:30])
+        raw_f.seek(off + 30)
+        raw_f.read(nl)
+        extra = raw_f.read(el)
+        return {'extra': extra, 'data_offset': off + 30 + nl + el}
+    except Exception:
+        return None
+
+def _gd_winzip_aes_keys(password, salt, pw_verify, key_len):
+    cands = []
+    try:
+        cands.append(password.encode('utf-8'))
+    except Exception:
+        pass
+    try:
+        alt = password.encode('cp437')
+        if alt not in cands:
+            cands.append(alt)
+    except Exception:
+        pass
+    for pb in cands:
+        dk = hashlib.pbkdf2_hmac('sha1', pb, salt, 1000, dklen=2 * key_len + 2)
+        if dk[2 * key_len:2 * key_len + 2] == pw_verify:
+            return dk[:key_len], dk[key_len:2 * key_len]
+    return None, None
+
+def _gd_zip_aes_unsupported():
+    return {'ok': False, 'code': 'zip_aes_unsupported', 'error': 'File ZIP dùng định dạng AES không được hỗ trợ.'}
+
+def _gd_zip_aes_extract_entry(raw_f, local, info, parts, extract_dir, abort_path, password, fname, ae):
+    if ae is None:
+        return _gd_zip_aes_unsupported()
+    ver = ae.get('version')
+    vendor = ae.get('vendor')
+    strength = ae.get('strength')
+    method = ae.get('method')
+    if ver not in (1, 2) or vendor != b'AE' or strength not in (1, 2, 3) or method not in (0, 8):
+        return _gd_zip_aes_unsupported()
+    if strength == 1:
+        key_len = 16
+    elif strength == 2:
+        key_len = 24
+    else:
+        key_len = 32
+    salt_len = key_len // 2
+    comp_size = int(info.compress_size or 0)
+    if comp_size < salt_len + 2 + 10:
+        return _gd_err('extract', 'File AES trong ZIP không hợp lệ')
+    data_offset = int(local.get('data_offset') or 0)
+    try:
+        raw_f.seek(data_offset)
+        head = raw_f.read(salt_len + 2)
+        if len(head) < salt_len + 2:
+            return _gd_err('extract', 'File AES trong ZIP không hợp lệ')
+        salt = head[:salt_len]
+        pw_verify = head[salt_len:salt_len + 2]
+        enc_key, hmac_key = _gd_winzip_aes_keys(password, salt, pw_verify, key_len)
+        if enc_key is None:
+            return {'ok': False, 'needPassword': True, 'badPassword': True, 'encrypted': True, 'fileName': fname}
+        ct_len = comp_size - salt_len - 2 - 10
+        ct_off = data_offset + salt_len + 2
+        raw_f.seek(ct_off + ct_len)
+        auth_code = raw_f.read(10)
+        if len(auth_code) < 10:
+            return _gd_err('extract', 'File AES trong ZIP không hợp lệ')
+        raw_f.seek(ct_off)
+        h = hmac.new(hmac_key, digestmod=hashlib.sha1)
+        remaining = ct_len
+        while remaining > 0:
+            if _gd_check_abort(abort_path):
+                return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+            chunk = raw_f.read(min(262144, remaining))
+            if not chunk:
+                return _gd_err('extract', 'File AES trong ZIP không hợp lệ')
+            remaining -= len(chunk)
+            h.update(chunk)
+        if h.digest()[:10] != auth_code:
+            return {'ok': False, 'needPassword': True, 'badPassword': True, 'encrypted': True, 'fileName': fname}
+        dest = _gd_zip_dest(extract_dir, parts)
+        if not dest:
+            return {'ok': True}
+        os.makedirs(os.path.dirname(dest) or extract_dir, exist_ok=True)
+        raw_f.seek(ct_off)
+        remaining = ct_len
+        ctr = 1
+        crc = 0
+        dec = zlib.decompressobj(-15) if method == 8 else None
+        with open(dest, 'wb') as out:
+            while remaining > 0:
+                if _gd_check_abort(abort_path):
+                    return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                chunk = raw_f.read(min(262144, remaining))
+                if not chunk:
+                    return _gd_err('extract', 'File AES trong ZIP không hợp lệ')
+                remaining -= len(chunk)
+                plain, ctr = _winzip_aes_ctr_xor(chunk, enc_key, ctr)
+                if dec is not None:
+                    data = dec.decompress(plain)
+                else:
+                    data = plain
+                if data:
+                    if ver == 1:
+                        crc = zlib.crc32(data, crc) & 0xFFFFFFFF
+                    out.write(data)
+            if dec is not None:
+                tail = dec.flush()
+                if tail:
+                    if ver == 1:
+                        crc = zlib.crc32(tail, crc) & 0xFFFFFFFF
+                    out.write(tail)
+                if not dec.eof:
+                    return _gd_err('extract', 'Giải nén file trong ZIP thất bại')
+        if ver == 1 and (crc & 0xFFFFFFFF) != (int(info.CRC) & 0xFFFFFFFF):
+            try:
+                os.remove(dest)
+            except Exception:
+                pass
+            return _gd_err('extract', 'CRC file trong ZIP không khớp')
+        return {'ok': True}
+    except Exception:
+        return _gd_err('extract', 'Giải nén file trong ZIP thất bại')
+
 def _gd_extract_zip_aes(archive_path, extract_dir, abort_path, password, entries, fname, status_path=None):
     if not password:
         return {'ok': False, 'needPassword': True, 'encrypted': True, 'fileName': fname}
+    os.makedirs(extract_dir, exist_ok=True)
+    non_aes = []
+    total_m = len(entries)
     try:
-        import pyzipper as _pyzipper
-    except Exception:
-        _pyzipper = None
-    if _pyzipper is not None:
-        try:
-            with _pyzipper.AESZipFile(archive_path, 'r') as azf:
-                try:
-                    r = _gd_zip_extract_entries(azf, entries, extract_dir, abort_path, password.encode('utf-8'), status_path)
-                except Exception as e:
-                    if _gd_zip_bad_password(e):
+        with open(archive_path, 'rb') as raw_f:
+            for idx, (info, parts) in enumerate(entries):
+                if status_path and (idx == 0 or idx == total_m - 1 or idx % 4 == 0):
+                    _status_job(status_path, {'state': 'running', 'phase': 'extract', 'stage': 'extracting', 'got': idx, 'total': max(1, total_m)})
+                if _gd_check_abort(abort_path):
+                    return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
+                local = _gd_zip_local_entry(raw_f, info)
+                if not local:
+                    return _gd_err('extract', 'Không đọc được header ZIP')
+                ae = _gd_zip_aes_info(info.extra)
+                if ae is None:
+                    ae = _gd_zip_aes_info(local.get('extra') or b'')
+                if ae is None and int(info.compress_type or 0) != 99:
+                    non_aes.append((info, parts))
+                    continue
+                r = _gd_zip_aes_extract_entry(raw_f, local, info, parts, extract_dir, abort_path, password, fname, ae)
+                if not r.get('ok'):
+                    if r.get('badPassword'):
                         shutil.rmtree(extract_dir, ignore_errors=True)
                         os.makedirs(extract_dir, exist_ok=True)
-                        return {'ok': False, 'needPassword': True, 'badPassword': True, 'encrypted': True, 'fileName': fname}
-                    raise
+                    return r
+        if non_aes:
+            with zipfile.ZipFile(archive_path, 'r') as zf:
+                pwd_bytes = password.encode('utf-8') if password else None
+                r = _gd_zip_extract_entries(zf, non_aes, extract_dir, abort_path, pwd_bytes, status_path)
                 if not r.get('ok'):
                     return r
-                return {'ok': True}
-        except Exception:
-            pass
-    tool = _gd_find_tool('zip')
-    if not tool:
-        return {'ok': False, 'code': 'zip_aes', 'error': 'File ZIP dùng mã hoá AES-256, cần cài 7-Zip (7z) để giải nén.'}
-    os.makedirs(extract_dir, exist_ok=True)
-    cmd = [tool, 'x', '-y', '-bsp0', '-p' + password, '-o' + extract_dir, archive_path]
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     except Exception:
-        return _gd_err('extract', 'Không chạy được công cụ giải nén')
-    while proc.poll() is None:
-        if _gd_check_abort(abort_path):
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=5)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy giải nén'}
-        time.sleep(0.2)
-    err_txt = ''
-    try:
-        if proc.stderr is not None:
-            err_txt = _decode_text(proc.stderr.read() or b'', '')
-    except Exception:
-        err_txt = ''
-    if proc.returncode != 0:
-        low = err_txt.lower()
-        if 'wrong password' in low or ('password' in low and ('incorrect' in low or 'invalid' in low)):
-            shutil.rmtree(extract_dir, ignore_errors=True)
-            os.makedirs(extract_dir, exist_ok=True)
-            return {'ok': False, 'needPassword': True, 'badPassword': True, 'encrypted': True, 'fileName': fname}
-        return _gd_err('extract', 'Giải nén file thất bại (mã ' + str(proc.returncode) + ')')
+        return _gd_err('extract', 'Giải nén file zip thất bại')
     try:
         _gd_zip_prune_extracted(extract_dir)
     except Exception:
@@ -3186,7 +3567,7 @@ if __name__ == '__main__':
     if (res.code === 'invalid') return T('dc.codeInvalid');
     if (res.code === 'not_found') return T('dc.linkExpired');
     if (res.code === 'password') return T('dc.linkPassword');
-    if (res.code === 'zip_aes') return T('dc.zipAesNeed7z');
+    if (res.code === 'zip_aes' || res.code === 'zip_aes_unsupported') return T('dc.zipAesUnsupported');
     return fallback || T('dc.unknownErr');
   }
   function dcSubmitCode() {
@@ -3550,7 +3931,7 @@ if __name__ == '__main__':
             await dcCleanupStatus(statusPath, abortPath);
             await dropPass();
             let errMsg = data.error || T('dc.unzipFail');
-            if (data.code === 'zip_aes') errMsg = T('dc.zipAesNeed7z');
+            if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
             errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
             dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg });
             dcSetFoot(errMsg, true);
