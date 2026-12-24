@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.25",
-  "sha256": "d3bfb32022c63b938d9607fc97d00510d4a4865c1bb7b8c985d71e001055a745",
+  "version": "2026.12.24.26",
+  "sha256": "8ad8140b8973862804cdcfaa18e8b96a3a95c6631a5eba72e1fcfbd927d77f64",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows: thêm dòng mã lỗi chẩn đoán dò Python 3 + fallback qua %profile%"
+  "notes": "Downcode & G-Drive: hỗ trợ file nén .rar/.7z (kể cả có mật khẩu) từ transfer.it và Google Drive"
 }
