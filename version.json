@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.23",
-  "sha256": "6d692d0825ca083d459f91602bde27057a161b57a74c3defef6091efdff3b079",
+  "version": "2026.12.24.24",
+  "sha256": "c7d7fdc55289a3eaaa3496c6eaf9b0f46e31fbf966a8eba25ca5ffbbaaaebc9c",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Thêm hỗ trợ DSD (.dsf/.dff/.dsd) và SACD .iso"
+  "notes": "Windows: sửa lỗi không tự giải biến %TEMP% khi dò Python 3 và chạy Downcode"
 }
