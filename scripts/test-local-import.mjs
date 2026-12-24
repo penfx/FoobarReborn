@@ -629,7 +629,7 @@ async function runBrowser() {
     await clickMenuOption(wpage, 'files');
     await wpage.waitForFunction(() => window.__mock.addPathsCalls.length >= 1, null, { timeout: 6000 }).catch(() => {});
     await sleep(700);
-    const REAL_ROOT = 'C:\\Users\\Test\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status';
+    const REAL_ROOT = 'C:\\Users\\Public\\amv-downcode-status';
     res = await wpage.evaluate(() => {
       const sps = window.__mock.spawns.filter((s) => /powershell/i.test(s.executable));
       const sp = sps[0] || null;

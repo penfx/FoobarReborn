@@ -133,6 +133,8 @@ function createWindowsPlatformHarness(opts = {}) {
   const dirs = new Set([profileDir]);
   const fileOps = [];
   const spawnLog = [];
+  const fileAllowRoots = (opts.fileAllowRoots || []).map(normWin);
+  const failWriteRoots = (opts.failWriteRoots || []).map(normWin);
   const existingPaths = new Set((opts.existingPaths || []).map(normWin));
   if (opts.files) {
     for (const [k, v] of Object.entries(opts.files)) files.set(normWin(k), String(v));
@@ -144,6 +146,20 @@ function createWindowsPlatformHarness(opts = {}) {
     s = s.replace(/%profile%/gi, profileDir);
     if (/%[A-Za-z_]+%/.test(s)) throw new Error('file API only expands %profile%: ' + s);
     return normWin(s);
+  };
+  const isUnderRoots = (p, roots) => {
+    const lower = normWin(p).toLowerCase();
+    return roots.some((r) => {
+      const rl = normWin(r).toLowerCase();
+      return lower === rl || lower.startsWith(rl + '\\');
+    });
+  };
+  const isFileAllowed = (p) => isUnderRoots(p, [profileDir].concat(fileAllowRoots));
+  const recordFileOp = (method, args, p) => {
+    let allowed = isFileAllowed(p);
+    if (allowed && method === 'file.write' && isUnderRoots(p, failWriteRoots)) allowed = false;
+    fileOps.push({ method, path: args.path, resolved: p, allowed });
+    return allowed;
   };
   const ensureParents = (p) => {
     let d = wp.dirname(p);
@@ -168,32 +184,34 @@ function createWindowsPlatformHarness(opts = {}) {
   const call = async (method, args) => {
     if (method === 'file.mkdir') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) throw new Error('file API sandboxed to profile: ' + p);
       dirs.add(p);
       ensureParents(p);
       return {};
     }
     if (method === 'file.write') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) throw new Error('file API sandboxed to profile: ' + p);
       ensureParents(p);
       files.set(p, String(args.content ?? ''));
       return {};
     }
     if (method === 'file.read') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) return { content: '' };
       return { content: files.has(p) ? files.get(p) : '' };
     }
     if (method === 'file.delete') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) throw new Error('file API sandboxed to profile: ' + p);
       files.delete(p);
       return {};
     }
     if (method === 'file.getInfo') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) {
+        return { exists: false, size: 0, extension: '', isDirectory: false, isFile: false, modified: 0 };
+      }
       const isFile = files.has(p);
       const isDirectory = !isFile && isDirPath(p);
       const exists = isFile || isDirectory;
@@ -204,7 +222,7 @@ function createWindowsPlatformHarness(opts = {}) {
     }
     if (method === 'file.list') {
       const p = expandFileEnv(args.path);
-      fileOps.push({ method, path: args.path, resolved: p });
+      if (!recordFileOp(method, args, p)) return { items: [] };
       const prefix = normWin(p).replace(/\\+$/, '') + '\\';
       const names = new Set();
       for (const k of files.keys()) {
@@ -399,7 +417,9 @@ function createWindowsPlatformHarness(opts = {}) {
     callResult,
     document: { documentElement: { className: 'platform-windows' } },
     navigator: { platform: 'Win32', userAgent: 'Windows' },
+    window: { location: { href: opts.locationHref || '' } },
     localStorage: { getItem: () => null, setItem: () => {} },
+    btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
     DC_SCRIPT: 'x'.repeat(60000),
     DC_SCRIPT_HASH_KEY: 'amv-dc-hash',
     T: (k) => k,
@@ -407,7 +427,7 @@ function createWindowsPlatformHarness(opts = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, amvDcStatusRoot, amvDcCacheRoot, amvWinResolveTempStatusRoot, dcBuildPyArgs, dcEnsurePythonScript, amvPythonMissingText, getPyPromise: () => _amvPy3Promise, getWinStatusRoot: () => _amvWinStatusRoot, getPy3Diag: () => _amvPy3Diag };',
+    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, amvDcStatusRoot, amvDcCacheRoot, amvWinResolveTempStatusRoot, amvUtf16LeBase64, dcBuildPyArgs, dcEnsurePythonScript, amvPythonMissingText, getPyPromise: () => _amvPy3Promise, getWinStatusRoot: () => _amvWinStatusRoot, getPy3Diag: () => _amvPy3Diag, getDirDiag: () => _amvWinDirDiag, getPubState: () => _amvWinPubState, getLocState: () => _amvWinLocState, getPsState: () => _amvWinPsState };',
     sandbox,
   );
   return { sandbox, spawnLog, fileOps, files, dirs, PYTHON315, PYTHON315_DIR, WINDOWS_APPS_STUB, PROFILE_DIR };
@@ -693,6 +713,192 @@ async function testFailedResolveDoesNotCacheNullPromise() {
   if (spawnCalls <= before) fail('second resolve should retry after null cache reset');
 }
 
+async function testPortablePublicRoot() {
+  const PORTABLE_PROFILE = 'D:\\PortableApps\\fb2k\\profile';
+  const PUBLIC_ROOT = 'C:\\Users\\Public\\amv-downcode-status';
+  const PUBLIC_CACHE = 'C:\\Users\\Public\\amv-downcode-cache';
+  const h = createWindowsPlatformHarness({
+    profileDir: PORTABLE_PROFILE,
+    fileAllowRoots: ['C:\\Users\\Public'],
+  });
+  const root = await h.sandbox.__plat.amvWinResolveTempStatusRoot();
+  if (root !== PUBLIC_ROOT) fail('portable Public root not resolved: ' + root);
+  if (/%TEMP%|%profile%/i.test(root)) fail('Public root contains literal env: ' + root);
+  if (h.sandbox.__plat.getPubState() !== 'ok') fail('pub state should be ok: ' + h.sandbox.__plat.getPubState());
+  if (h.sandbox.__plat.getLocState() !== 'none') fail('loc state should be none: ' + h.sandbox.__plat.getLocState());
+  if (h.sandbox.__plat.amvDcCacheRoot() !== PUBLIC_CACHE) {
+    fail('Public cache root wrong: ' + h.sandbox.__plat.amvDcCacheRoot());
+  }
+  if (!h.files.has(PUBLIC_ROOT + '\\amv-rw-test.txt')) fail('Public rw marker missing');
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== PYTHON315) fail('Public root python resolve failed: ' + JSON.stringify(py));
+  if (!h.files.has(PUBLIC_ROOT + '\\amv-py-find.cmd')) fail('find cmd not written into Public root');
+  if (!h.files.has(PUBLIC_ROOT + '\\amv-py-probe.py')) fail('probe py not written into Public root');
+  const findSpawns = h.spawnLog.filter((s) => {
+    const exe = String(s.executable || '').toLowerCase();
+    const arg = String((s.args || [])[1] || '');
+    return exe === 'cmd.exe' && arg.includes(PUBLIC_ROOT + '\\amv-py-find.cmd');
+  });
+  if (!findSpawns.length) fail('cmd.exe /c call find cmd not spawned for Public root');
+  for (const s of h.spawnLog) {
+    const argsJson = JSON.stringify(s.args || []);
+    if (/%TEMP%|%profile%/i.test(argsJson)) fail('Public spawn arg contains literal env: ' + argsJson);
+  }
+  assertNoBadPythonSpawn(h.spawnLog);
+
+  vm.runInContext(
+    plLocalIsWinFn + '\n' + plLocalStatusRootFn + '\n;globalThis.__plLocal = { plLocalStatusRoot };',
+    h.sandbox,
+  );
+  const importRoot = await h.sandbox.__plLocal.plLocalStatusRoot();
+  if (importRoot !== PUBLIC_ROOT) fail('local-import Public root wrong: ' + importRoot);
+  const ps1 = importRoot + '\\amv-local-pick.ps1';
+  if (ps1 !== PUBLIC_ROOT + '\\amv-local-pick.ps1') fail('local-import ps1 path wrong: ' + ps1);
+  if (/%TEMP%|%profile%|%[A-Za-z_]+%/i.test(ps1)) fail('local-import ps1 path contains literal placeholder: ' + ps1);
+}
+
+async function testLocationHrefFallback() {
+  const PORTABLE_BASE = 'D:\\PortableApps\\fb2k';
+  const LOC_ROOT = PORTABLE_BASE + '\\amv-downcode-status';
+  const h = createWindowsPlatformHarness({
+    profileDir: PORTABLE_BASE + '\\profile',
+    fileAllowRoots: [PORTABLE_BASE],
+    locationHref: 'file:///D:/PortableApps/fb2k/webview-ui/AppleMusicVinyl/index.html',
+  });
+  const root = await h.sandbox.__plat.amvWinResolveTempStatusRoot();
+  if (root !== LOC_ROOT) fail('location.href root not resolved: ' + root);
+  if (/%TEMP%|%profile%/i.test(root)) fail('location root contains literal env: ' + root);
+  if (h.sandbox.__plat.getPubState() !== 'fail') fail('pub state should be fail: ' + h.sandbox.__plat.getPubState());
+  if (h.sandbox.__plat.getLocState() !== 'ok') fail('loc state should be ok: ' + h.sandbox.__plat.getLocState());
+  if (h.sandbox.__plat.amvDcCacheRoot() !== PORTABLE_BASE + '\\amv-downcode-cache') {
+    fail('location cache root wrong: ' + h.sandbox.__plat.amvDcCacheRoot());
+  }
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== PYTHON315) fail('location root python resolve failed: ' + JSON.stringify(py));
+  for (const s of h.spawnLog) {
+    const argsJson = JSON.stringify(s.args || []);
+    if (/%TEMP%|%profile%/i.test(argsJson)) fail('location spawn arg contains literal env: ' + argsJson);
+  }
+  assertNoBadPythonSpawn(h.spawnLog);
+}
+
+async function testPublicFailLocationNoneFallsBackToProfile() {
+  const h = createWindowsPlatformHarness({
+    locationHref: 'http://127.0.0.1:8080/index.html',
+    fileAllowRoots: ['C:\\Users\\Public'],
+    failWriteRoots: ['C:\\Users\\Public'],
+  });
+  const root = await h.sandbox.__plat.amvWinResolveTempStatusRoot();
+  if (root !== REAL_STATUS) fail('profile fallback root wrong: ' + root);
+  if (h.sandbox.__plat.getPubState() !== 'fail') fail('pub state should be fail: ' + h.sandbox.__plat.getPubState());
+  if (h.sandbox.__plat.getLocState() !== 'none') fail('loc state should be none: ' + h.sandbox.__plat.getLocState());
+  const pubWrite = h.fileOps.find((op) => op.method === 'file.write' && op.resolved.toLowerCase().startsWith('c:\\users\\public\\'));
+  if (!pubWrite || pubWrite.allowed) fail('expected denied Public file.write attempt: ' + JSON.stringify(pubWrite));
+  const diag = h.sandbox.__plat.getDirDiag() || '';
+  if (!diag.includes('pub=fail')) fail('dir diag missing pub=fail: ' + diag);
+  if (!diag.includes('loc=none')) fail('dir diag missing loc=none: ' + diag);
+  if (!diag.includes('ps=fail')) fail('dir diag missing ps=fail: ' + diag);
+  if (!diag.includes('boot=')) fail('dir diag missing boot=: ' + diag);
+  const cmdSpawns = h.spawnLog.filter((s) => String(s.executable).toLowerCase() === 'cmd.exe');
+  if (!cmdSpawns.length) fail('profile bootstrap cmd not spawned');
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== PYTHON315) fail('profile fallback python failed: ' + JSON.stringify(py));
+}
+
+async function testUtf16LeBase64() {
+  const h = createWindowsPlatformHarness();
+  const fn = h.sandbox.__plat.amvUtf16LeBase64;
+  if (typeof fn !== 'function') fail('amvUtf16LeBase64 not exported');
+  const samples = [
+    '',
+    'abc',
+    'amv-token-123',
+    'C:\\Users\\Public\\amv-downcode-status',
+    "$t='x' & test",
+    'Xin chào 😀',
+  ];
+  for (const s of samples) {
+    const got = fn(s);
+    const want = Buffer.from(s, 'utf16le').toString('base64');
+    if (got !== want) fail('amvUtf16LeBase64 mismatch for ' + JSON.stringify(s) + ': got=' + got + ' want=' + want);
+  }
+}
+
+async function testEncodedPowerShellFallback() {
+  const PROFILE = 'E:\\CustomAudio\\fb2k\\profile';
+  const STATUS = PROFILE + '\\amv-downcode-status';
+  const REG_PY = PYTHON315;
+  let psInvocations = 0;
+  let decodedScript = '';
+  let psArgs = null;
+  const h = createWindowsPlatformHarness({
+    profileDir: PROFILE,
+    locationHref: 'http://127.0.0.1:8080/index.html',
+    installed: { py: false, python: false, python3: false },
+    pythonDirs: [],
+    spawnHandler: (args, ctx) => {
+      const exe = String(args.executable || '').toLowerCase();
+      if (exe === 'powershell.exe' || exe === 'powershell') {
+        const a = (args.args || []).map(String);
+        const ei = a.indexOf('-EncodedCommand');
+        if (ei < 0 || ei + 1 >= a.length) return ctx.spawnError('missing -EncodedCommand', 1);
+        psInvocations++;
+        psArgs = a;
+        for (const arg of a) {
+          if (/["'\s]/.test(arg)) fail('powershell arg contains quotes/spaces: ' + JSON.stringify(arg));
+        }
+        decodedScript = Buffer.from(a[ei + 1], 'base64').toString('utf16le');
+        if (/[^\x00-\x7F]/.test(decodedScript)) fail('decoded powershell script is not ASCII');
+        const markerPath = STATUS + '\\amv-findme.tmp';
+        const token = String(ctx.files.get(markerPath) || '');
+        if (!token) fail('marker token file missing at %profile% status dir: ' + markerPath);
+        if (!decodedScript.includes(token)) fail('decoded script missing marker token: ' + token);
+        for (const needle of ['amv-dir.out', 'amv-py-probe.out', 'PythonCore', 'Wow6432Node', 'foobar2000', 'WindowsApps']) {
+          if (!decodedScript.includes(needle)) fail('decoded script missing: ' + needle);
+        }
+        const probePy = String(ctx.files.get(STATUS + '\\amv-py-probe.py') || '');
+        if (!probePy.includes('amv-py-probe.out')) fail('probe script missing in %profile% status dir');
+        if (String(ctx.files.get(STATUS + '\\amv-py-probe.out') || '') !== '') fail('probe out was not cleared before PS spawn');
+        if (String(ctx.files.get(STATUS + '\\amv-dir.out') || '') !== '') fail('dir out was not cleared before PS spawn');
+        // Simulate the script locating the token under E:\...\profile\amv-downcode-status and registry Python.
+        ctx.files.set(STATUS + '\\amv-dir.out', STATUS);
+        ctx.files.set(STATUS + '\\amv-py-probe.out', REG_PY + '\n' + STATUS);
+        return ctx.spawnSuccess(0);
+      }
+      fail('unexpected spawn in encoded PowerShell test: ' + JSON.stringify(args));
+      return ctx.spawnError('unexpected', 1);
+    },
+  });
+  const root = await h.sandbox.__plat.amvWinResolveTempStatusRoot();
+  if (root !== STATUS) fail('encoded PowerShell root wrong: ' + root);
+  if (/%TEMP%|%profile%/i.test(root)) fail('encoded PowerShell root contains literal env: ' + root);
+  if (psInvocations !== 1) fail('expected exactly one powershell spawn, got ' + psInvocations);
+  if (!decodedScript || !psArgs) fail('powershell script was not captured');
+  const diag = h.sandbox.__plat.getDirDiag() || '';
+  if (!diag.includes('pub=fail')) fail('ps diag missing pub=fail: ' + diag);
+  if (!diag.includes('loc=none')) fail('ps diag missing loc=none: ' + diag);
+  if (!diag.includes('ps=ok')) fail('ps diag missing ps=ok: ' + diag);
+  if (h.sandbox.__plat.getPsState() !== 'ok') fail('ps state should be ok: ' + h.sandbox.__plat.getPsState());
+  if (h.sandbox.__plat.getPubState() !== 'fail') fail('pub state should be fail');
+  if (h.sandbox.__plat.amvDcCacheRoot() !== PROFILE + '\\amv-downcode-cache') {
+    fail('ps cache root wrong: ' + h.sandbox.__plat.amvDcCacheRoot());
+  }
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== REG_PY) fail('encoded PowerShell registry python resolve failed: ' + JSON.stringify(py));
+  if (h.spawnLog.length !== 1) fail('expected only powershell spawn, got ' + h.spawnLog.length + ': ' + JSON.stringify(h.spawnLog));
+
+  // Optional syntax check with pwsh when available.
+  const whichPwsh = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8' });
+  if (whichPwsh.status === 0) {
+    const tmpPs = path.join(path.resolve(import.meta.dirname, '..'), 'scripts', '.tmp-amv-ps-find.ps1');
+    fs.writeFileSync(tmpPs, decodedScript, 'utf8');
+    const parseCmd = "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('" + tmpPs.replace(/'/g, "''") + "',[ref]$t,[ref]$e);if($e.Count -gt 0){$e|ForEach-Object{$_.Message};exit 1}";
+    const pr = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', parseCmd], { encoding: 'utf8' });
+    fs.rmSync(tmpPs, { force: true });
+    if (pr.status !== 0) fail('decoded powershell script syntax error: ' + (pr.stdout || '') + (pr.stderr || ''));
+  }
+}
+
 async function testMacBehaviorUnchanged() {
   const src = fs.readFileSync(platPath, 'utf8');
   const sandbox = {
@@ -723,6 +929,11 @@ await testResolveDirBeforePython();
 await testBootstrapCannotFindProfileDir();
 await testPythonMissingDiagOnSpawnFailure();
 await testFailedResolveDoesNotCacheNullPromise();
+await testPortablePublicRoot();
+await testLocationHrefFallback();
+await testPublicFailLocationNoneFallsBackToProfile();
+await testUtf16LeBase64();
+await testEncodedPowerShellFallback();
 await testMacBehaviorUnchanged();
 
 console.log('OK: test-windows-python-downcode.mjs');

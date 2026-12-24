@@ -11446,6 +11446,9 @@ if __name__ == '__main__':
   }
   let _amvWinStatusRoot = null;
   let _amvWinBootstrapPyExe = null;
+  let _amvWinPubState = 'none';
+  let _amvWinLocState = 'none';
+  let _amvWinPsState = 'none';
   function amvDcCacheRoot() {
     if (!amvIsWindowsPlatform()) return '/tmp/amv-downcode-cache';
     if (_amvWinStatusRoot) {
@@ -11550,6 +11553,61 @@ if __name__ == '__main__':
       '',
     ].join('\r\n');
   }
+  function amvUtf16LeBase64(str) {
+    const s = String(str ?? '');
+    let bin = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      bin += String.fromCharCode(c & 0xff, (c >> 8) & 0xff);
+    }
+    if (typeof btoa === 'function') return btoa(bin);
+    if (typeof Buffer !== 'undefined') return Buffer.from(bin, 'binary').toString('base64');
+    return '';
+  }
+  function amvWinEncodedFindScript(token) {
+    const t = String(token || '').replace(/'/g, "''");
+    return [
+      "$ErrorActionPreference='SilentlyContinue'",
+      "$t='" + t + "'",
+      '$d=@()',
+      "try{Get-Process foobar2000 -ErrorAction SilentlyContinue|ForEach-Object{$q=$_.Path;if($q){$e=Split-Path -Parent $q;if($e){$d+=$e;$d+=(Join-Path $e 'profile')}}}}catch{}",
+      "if($env:APPDATA){$d+=(Join-Path $env:APPDATA 'foobar2000-v2');$d+=(Join-Path $env:APPDATA 'foobar2000')}",
+      "if($env:LOCALAPPDATA){$d+=(Join-Path $env:LOCALAPPDATA 'foobar2000-v2')}",
+      "if($PWD){$d+=$PWD.Path;$d+=(Join-Path $PWD.Path 'profile')}",
+      "$fd=''",
+      "foreach($x in $d){if(-not $x){continue};$s=Join-Path $x 'amv-downcode-status';$m=Join-Path $s 'amv-findme.tmp';if(Test-Path -LiteralPath $m){try{$v=[System.IO.File]::ReadAllText($m);if($v.Trim() -eq $t){$fd=$s;break}}catch{}}}",
+      'if($fd){',
+      "  [System.IO.File]::WriteAllText((Join-Path $fd 'amv-dir.out'),$fd,(New-Object System.Text.UTF8Encoding($false)))",
+      "  $po=Join-Path $fd 'amv-py-probe.out'",
+      "  $probe=Join-Path $fd 'amv-py-probe.py'",
+      '  $c=@()',
+      "  foreach($n in @('python','python3')){$g=Get-Command $n -ErrorAction SilentlyContinue;if($g){$sp=$g.Source;if(-not $sp){$sp=$g.Path};if($sp){$c+=$sp}}}",
+      "  foreach($r in @((Join-Path $env:LOCALAPPDATA 'Programs\\Python'),$env:ProgramFiles,'C:\\')){if(-not $r){continue};Get-ChildItem -LiteralPath $r -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue|Sort-Object Name -Descending|ForEach-Object{$e=Join-Path $_.FullName 'python.exe';if(Test-Path -LiteralPath $e){$c+=$e}}}",
+      "  foreach($k in @('HKCU:\\Software\\Python\\PythonCore\\*\\InstallPath','HKCU:\\Software\\Wow6432Node\\Python\\PythonCore\\*\\InstallPath','HKLM:\\Software\\Python\\PythonCore\\*\\InstallPath','HKLM:\\Software\\Wow6432Node\\Python\\PythonCore\\*\\InstallPath')){Get-Item -Path $k -ErrorAction SilentlyContinue|Sort-Object PSChildName -Descending|ForEach-Object{try{$v=(Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction Stop).'(default)';if($v){$v=$v.TrimEnd([char]'\\');$e=Join-Path $v 'python.exe';if(Test-Path -LiteralPath $e){$c+=$e}}}catch{}}}",
+      '  $ok=$false',
+      '  if(Test-Path -LiteralPath $probe){',
+      '    $py=Get-Command py -ErrorAction SilentlyContinue',
+      '    $pys=$null',
+      '    if($py){$pys=$py.Source;if(-not $pys){$pys=$py.Path}}',
+      "    if($pys -and ($pys -notmatch 'WindowsApps')){",
+      '      Remove-Item -LiteralPath $po -Force -ErrorAction SilentlyContinue',
+      '      & $pys -3 -S $probe 2>$null|Out-Null',
+      '      if((Test-Path -LiteralPath $po) -and ((Get-Item -LiteralPath $po).Length -gt 0)){$ok=$true}',
+      '    }',
+      '    if(-not $ok){',
+      '      foreach($e in $c){',
+      "        if(-not $e -or ($e -match 'WindowsApps')){continue}",
+      '        if(-not (Test-Path -LiteralPath $e)){continue}',
+      '        Remove-Item -LiteralPath $po -Force -ErrorAction SilentlyContinue',
+      '        & $e -S $probe 2>$null|Out-Null',
+      '        if((Test-Path -LiteralPath $po) -and ((Get-Item -LiteralPath $po).Length -gt 0)){$ok=$true;break}',
+      '      }',
+      '    }',
+      '  }',
+      '}',
+      '',
+    ].join('\r\n');
+  }
   function amvWinProbeBootstrapCommand() {
     const dirs = [
       '%APPDATA%\\foobar2000-v2\\amv-downcode-status',
@@ -11608,6 +11666,101 @@ if __name__ == '__main__':
       localDiag.push(s);
     };
     _amvWinBootstrapPyExe = null;
+    _amvWinPubState = 'fail';
+    _amvWinLocState = 'none';
+    _amvWinPsState = 'none';
+    // Priority 1: C:\Users\Public\amv-downcode-status (absolute, no spaces, writable by every Windows user).
+    try {
+      const pubRoot = 'C:\\Users\\Public\\amv-downcode-status';
+      const marker = amvJoinPath(pubRoot, 'amv-rw-test.txt');
+      await call('file.mkdir', { path: pubRoot });
+      await call('file.write', { path: marker, content: 'ok' });
+      const check = await amvReadFileText(marker);
+      if (check === 'ok') {
+        _amvWinStatusRoot = pubRoot;
+        _amvWinPubState = 'ok';
+        pushDiag('pub=ok loc=none');
+        _amvWinDirDiag = localDiag.join(' ');
+        return _amvWinStatusRoot;
+      }
+    } catch (e) {}
+    _amvWinPubState = 'fail';
+    // Priority 2: derive install base from file:///.../webview-ui/... location.
+    let href = '';
+    try {
+      if (typeof window !== 'undefined' && window && window.location) href = String(window.location.href || '');
+      else if (typeof location !== 'undefined' && location) href = String(location.href || '');
+    } catch (e) {}
+    if (/^file:\/\/\//i.test(href)) {
+      _amvWinLocState = 'fail';
+      let locPath = href;
+      try { locPath = decodeURI(href); } catch (e) {}
+      locPath = locPath.replace(/^file:\/\/\//i, '').replace(/\//g, '\\');
+      const lm = locPath.match(/^([A-Za-z]:\\.+?)\\webview-ui\\/i);
+      if (lm) {
+        const locRoot = amvJoinPath(lm[1], 'amv-downcode-status');
+        const marker = amvJoinPath(locRoot, 'amv-rw-test.txt');
+        try {
+          await call('file.mkdir', { path: locRoot });
+          await call('file.write', { path: marker, content: 'ok' });
+          const check = await amvReadFileText(marker);
+          if (check === 'ok') {
+            _amvWinStatusRoot = locRoot;
+            _amvWinLocState = 'ok';
+            pushDiag('pub=fail loc=ok');
+            _amvWinDirDiag = localDiag.join(' ');
+            return _amvWinStatusRoot;
+          }
+        } catch (e) {}
+      }
+    }
+    // Priority 3: PowerShell -EncodedCommand bootstrap (UTF-16LE Base64, no quotes/spaces, profile-only file.*).
+    _amvWinPsState = 'fail';
+    let psCode = '-';
+    try {
+      const psDir = amvJoinPath('%profile%', 'amv-downcode-status');
+      const token = 'amv-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+      const marker = amvJoinPath(psDir, 'amv-findme.tmp');
+      const dirOut = amvJoinPath(psDir, 'amv-dir.out');
+      const probePy = amvJoinPath(psDir, 'amv-py-probe.py');
+      const probeOut = amvJoinPath(psDir, 'amv-py-probe.out');
+      try { await call('file.mkdir', { path: psDir }); } catch (e) {}
+      try { await call('file.write', { path: marker, content: token }); } catch (e) {}
+      try { await call('file.write', { path: dirOut, content: '' }); } catch (e) {}
+      try { await call('file.write', { path: probePy, content: AMV_WIN_PROBE_PY }); } catch (e) {}
+      try { await call('file.write', { path: probeOut, content: '' }); } catch (e) {}
+      const psScript = amvWinEncodedFindScript(token);
+      const psB64 = amvUtf16LeBase64(psScript);
+      const psr = await callResult('shell.spawn', {
+        executable: 'powershell.exe',
+        args: ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', psB64],
+        waitForExitMs: 15000,
+      });
+      psCode = amvSpawnErrLabel(psr);
+      const dirText = String(await amvReadFileText(dirOut) || '').trim().replace(/[/\\]+$/, '');
+      let psRootSet = false;
+      if (dirText && !/%[A-Za-z_]+%/.test(dirText)) {
+        amvWinSetStatusRootFromPath(dirText);
+        psRootSet = !!_amvWinStatusRoot;
+      }
+      if (psRootSet) {
+        _amvWinPsState = 'ok';
+        // Read via %profile% (same folder) in case file.read rejects absolute paths outside the sandbox.
+        let outText = await amvReadFileText(probeOut);
+        if (!outText) outText = await amvReadFileText(amvJoinPath(_amvWinStatusRoot, 'amv-py-probe.out'));
+        const lines = String(outText || '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+        const exe = amvPickPythonExeLine(lines[0] || '');
+        if (exe && /\.exe$/i.test(exe) && !amvIsWindowsAppsPath(exe)) _amvWinBootstrapPyExe = exe;
+      }
+    } catch (e) {
+      psCode = amvDiagTrunc(e && e.message, 20);
+    }
+    pushDiag('pub=fail loc=' + _amvWinLocState + ' ps=' + _amvWinPsState + ' code=' + psCode);
+    if (_amvWinPsState === 'ok' && _amvWinStatusRoot) {
+      _amvWinDirDiag = localDiag.join(' ');
+      return _amvWinStatusRoot;
+    }
+    // Priority 4: %profile% + cmd.exe bootstrap (final fallback).
     try {
       const boot = await amvWinPrepareProbeBootstrap();
       const sr = await callResult('shell.spawn', {
@@ -11920,6 +12073,32 @@ if __name__ == '__main__':
       }
       const tries = [['py', ['-3']], ['python', []], ['python3', []]];
       const rootKnown = !!_amvWinStatusRoot;
+      if (rootKnown) {
+        const probeRoot = _amvWinStatusRoot;
+        const probePy = amvJoinPath(probeRoot, 'amv-py-probe.py');
+        const findCmd = amvJoinPath(probeRoot, 'amv-py-find.cmd');
+        const probeOut = amvJoinPath(probeRoot, 'amv-py-probe.out');
+        try { await call('file.mkdir', { path: probeRoot }); } catch (e) {}
+        try { await call('file.write', { path: probePy, content: AMV_WIN_PROBE_PY }); } catch (e) {}
+        try { await call('file.write', { path: findCmd, content: amvWinProbeFindCmdText() }); } catch (e) {}
+        try { await call('file.write', { path: probeOut, content: '' }); } catch (e) {}
+        const fsr = await callResult('shell.spawn', {
+          executable: 'cmd.exe',
+          args: ['/c', 'call "' + findCmd + '"'],
+          waitForExitMs: 20000,
+        });
+        const outText = await amvReadFileText(probeOut);
+        const outLines = String(outText || '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+        const foundExe = amvPickPythonExeLine(outLines[0] || '');
+        if (foundExe && /\.exe$/i.test(foundExe) && !amvIsWindowsAppsPath(foundExe)) {
+          _amvWinBootstrapPyExe = foundExe;
+          const hit = { exe: foundExe, args: [] };
+          _amvPy3Diag = null;
+          _amvPy3 = hit;
+          return hit;
+        }
+        diagParts.push('find=' + (amvSpawnOk(fsr) ? 'ok1' : 'ok0') + ' code=' + amvSpawnErrLabel(fsr) + ' out=' + String(outText || '').length);
+      }
       if (rootKnown) {
         try {
           const cmdPaths = await amvCollectCmdPythonCandidates();
