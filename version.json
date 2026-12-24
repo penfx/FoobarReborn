@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.28",
-  "sha256": "a545b37c794226d7338ee20f634268644c5a31c94baa8f48b618af34b9199561",
+  "version": "2026.12.24.29",
+  "sha256": "0f81b357e6378391388a460045037a61fd0d276b05922df57d3d805d957ef576",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Add native + Add files / folder import button (macOS Finder / Windows Explorer)"
+  "notes": "Album/Artist detail uses shared SongRow; resolve cached amv-buffer-cache track names"
 }
