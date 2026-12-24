@@ -424,11 +424,16 @@
     const dur = track && typeof track.duration === 'number' ? track.duration
       : (restored && lt && typeof lt.duration === 'number' ? lt.duration : (time.dur || 0));
     const badgeFmt = (restored && lt && Array.isArray(lt.badges) && lt.badges[0] && lt.badges[0].t && !/^ARCHIVE\.ORG$/i.test(lt.badges[0].t)) ? lt.badges[0].t : '';
+    const rawFmt = String(codec || badgeFmt || '').trim();
+    let favFmt = rawFmt.toUpperCase();
+    if (rawFmt && typeof iaFmtLabel === 'function') {
+      try { favFmt = String(iaFmtLabel({ name: outPath || 'x', format: rawFmt }) || favFmt).toUpperCase(); } catch (e) {}
+    }
     return {
       key: currentKey(), path: outPath, subsong: subOut,
       title: decodeDisplayText(title || rawTrackTitle || ''), artist: decodeDisplayText(artist || albumArtist || ''), album: decodeDisplayText(album || ''),
       duration: dur,
-      format: (codec || badgeFmt || '').toUpperCase(),
+      format: favFmt,
       source: remote ? 'archive' : 'local',
       coverUrl: am ? (am.coverUrl || '') : '', archiveIdentifier: am ? (am.identifier || '') : '',
       addedAt: Date.now(),

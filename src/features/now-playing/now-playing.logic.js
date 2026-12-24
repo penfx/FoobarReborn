@@ -140,12 +140,14 @@
       for (const p of trackPaths(t)) {
         let u = String(p);
         if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (/\.(dsf|dff|dsd|iso)(\?|$)/i.test(u) || /\.(dsf|dff|dsd|iso)(\?|$)/i.test(p)) score += 130;
         if (/\.flac(\?|$)/i.test(u) || /\.flac(\?|$)/i.test(p)) score += 120;
         if (/\.wav(e)?(\?|$)/i.test(u)) score += 110;
         if (/\.mp3(\?|$)/i.test(u)) score -= 15;
         if (typeof isBufPath === 'function' && isBufPath(p)) score += 60;
       }
       const fmt = String(t.targetFormat || t.format || t.codec || '').toUpperCase();
+      if (fmt === 'DSF' || fmt === 'DFF' || fmt === 'DSD' || fmt === 'ISO') score += 130;
       if (fmt === 'FLAC' || fmt === 'WAV' || fmt === 'ALAC') score += 90;
       if (fmt === 'MP3') score -= 8;
       return score;

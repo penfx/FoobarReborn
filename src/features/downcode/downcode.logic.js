@@ -6,7 +6,7 @@
   const DC_ADD_PL_NAME = 'Danh sách Downcode';
   const DC_RECENT_KEY = 'amv.dcRecent';
   const DC_RECENT_LABEL_KEY = 'amv.dcRecentLabels';
-  const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'];
+  const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
   const DC_MAX_PARALLEL = 10;
   const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array
@@ -446,7 +446,7 @@ def _cs(xh, seq, body, with_x=True):
     return {'ok': False, 'code': 'network', 'error': 'Không kết nối được transfer.it'}
 
 GD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'}
+GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'}
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
 GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
 
@@ -2833,6 +2833,18 @@ def _audio_magic_ok(path):
             head = f.read(16)
     except Exception:
         return False
+    base = str(path or '')
+    if base.lower().endswith('.part'):
+        base = base[:-5]
+    ext = _gd_ext(base)
+    if len(head) < 2:
+        return False
+    if head.lstrip()[:1] in (b'<', b'{', b'[') or b'<html' in head.lower():
+        return False
+    if head[:4] == b'DSD ':
+        return True
+    if head[:4] == b'FRM8':
+        return len(head) < 16 or head[12:16] == b'DSD '
     if len(head) >= 12 and head[:4] in (b'RIFF', b'RF64') and head[8:12] == b'WAVE':
         return True
     if head[:4] == b'fLaC':
@@ -2847,6 +2859,8 @@ def _audio_magic_ok(path):
         return True
     if head[:4] == b'FORM':
         return len(head) < 12 or head[8:12] in (b'AIFF', b'AIFC')
+    if ext in ('dsd', 'iso'):
+        return True
     return False
 
 class _RetryableCdnError(Exception):
@@ -3574,7 +3588,7 @@ if __name__ == '__main__':
   function dcFmtFromExt(ext) {
     const e = String(ext || '').toLowerCase().replace(/^\./, '');
     if (!e) return '';
-    const known = { flac: 'FLAC', wav: 'WAV', wave: 'WAV', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF', alac: 'ALAC', ape: 'APE', wv: 'WV', shn: 'SHN', m4a: 'AAC', mp4: 'AAC', mp3: 'MP3', opus: 'OPUS', ogg: 'OGG', oga: 'OGG', wma: 'WMA', dsf: 'DSF', dff: 'DFF', dsd: 'DSD' };
+    const known = { flac: 'FLAC', wav: 'WAV', wave: 'WAV', aif: 'AIFF', aiff: 'AIFF', aifc: 'AIFF', alac: 'ALAC', ape: 'APE', wv: 'WV', shn: 'SHN', m4a: 'AAC', mp4: 'AAC', mp3: 'MP3', opus: 'OPUS', ogg: 'OGG', oga: 'OGG', wma: 'WMA', dsf: 'DSF', dff: 'DFF', dsd: 'DSD', iso: 'ISO' };
     if (known[e]) return known[e];
     if (typeof iaFmtLabel === 'function') {
       const l = String(iaFmtLabel({ name: 'x.' + e }) || '').trim();

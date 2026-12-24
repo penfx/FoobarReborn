@@ -58,7 +58,13 @@
       } catch (e) {}
     }
     const raw = String((t && (t.codec || t.format)) || '').trim().toUpperCase();
-    if (raw) return raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '') || '';
+    if (raw) {
+      const tok = raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+      if (/\bISO\b/.test(raw)) return 'ISO';
+      if (tok === 'DSDIFF' || tok === 'DFF') return 'DFF';
+      if (tok === 'SACD') return 'DSD';
+      return tok || '';
+    }
     const path = libBrowseNormPath(t.absolutePath || t.path || '');
     const m = /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(path);
     return m ? m[1].toUpperCase() : '';

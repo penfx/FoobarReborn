@@ -18,7 +18,7 @@
   }
   function iaRegisterVariants(it) {
     if (!it || !Array.isArray(it.files)) return;
-    const audio = it.files.filter((f) => f && f.name && IA_AUDIO_EXT.includes(iaExt(f.name)) && !/_spectrogram\./i.test(f.name));
+    const audio = it.files.filter((f) => iaAudioFileAllowed(f, it.files, it.meta || it));
     const groups = new Map();
     for (const f of audio) {
       const sk = iaQualityStem(f.original || f.name);

@@ -35,7 +35,7 @@
       if (q >= 0) s = s.slice(0, q);
       const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
       if (slash >= 0) s = s.slice(slash + 1);
-      return s.replace(/\.(flac|mp3|m4a|wav|aac|ogg|opus|aiff?)$/i, '');
+      return s.replace(/\.(flac|mp3|m4a|wav|aac|ogg|opus|aiff?|dsf|dff|dsd|iso)$/i, '');
     }
 
     function isUglyPathLabel(s) {
@@ -238,8 +238,11 @@
       const raw = String((t && (t.format || t.codec)) || '').trim().toUpperCase();
       if (!raw) return '';
       const token = raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+      if (/\bISO\b/.test(raw)) return 'ISO';
       if ((token === 'WAVE' || token === 'WAV')) return 'WAV';
       if (token === 'AIFF' || token === 'AIF') return 'AIFF';
+      if (token === 'DSDIFF' || token === 'DFF') return 'DFF';
+      if (token === 'SACD') return 'DSD';
       return token.length >= 2 && token.length <= 5 ? token : '';
     }
 

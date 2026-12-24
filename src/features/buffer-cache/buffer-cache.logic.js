@@ -76,7 +76,7 @@
     const u = bufMap.byCache[bufBase(s)];
     return u || s;
   }
-  const BUF_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'mp3', 'm4a', 'mp4', 'ogg', 'oga', 'opus', 'wma', 'ape', 'wv'];
+  const BUF_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'mp3', 'm4a', 'mp4', 'ogg', 'oga', 'opus', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   function bufHash(u) {
     const s = iaKey(u) || String(u || '');
     let h1 = 0x811c9dc5, h2 = 0x01000193 ^ s.length;

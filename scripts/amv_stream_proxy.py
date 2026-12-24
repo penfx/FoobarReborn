@@ -35,6 +35,10 @@ AUDIO_CT = {
     "opus": "audio/opus",
     "aif": "audio/aiff",
     "aiff": "audio/aiff",
+    "dsf": "audio/x-dsf",
+    "dff": "audio/x-dff",
+    "dsd": "audio/x-dsd",
+    "iso": "application/x-iso9660-image",
 }
 
 # Minimal pure-Python AES-128 CTR fallback (only used when openssl is not available).
@@ -143,9 +147,16 @@ def _openssl_bin():
     return ""
 
 
-def _audio_magic_ok(head):
+def _audio_magic_ok(head, ext=""):
+    ext = str(ext or "").lower().lstrip(".")
     if not head or len(head) < 2:
         return False
+    if head.lstrip()[:1] in (b"<", b"{", b"[") or b"<html" in head.lower():
+        return False
+    if head[:4] == b"DSD ":
+        return True
+    if head[:4] == b"FRM8":
+        return len(head) < 16 or head[12:16] == b"DSD "
     if len(head) >= 12 and head[:4] in (b"RIFF", b"RF64") and head[8:12] == b"WAVE":
         return True
     if head[:4] == b"fLaC":
@@ -161,13 +172,19 @@ def _audio_magic_ok(head):
     if len(head) >= 4 and head[:4] == b"FORM":
         if len(head) < 12 or head[8:12] in (b"AIFF", b"AIFC"):
             return True
+    if ext in ("dsd", "iso"):
+        return True
     return False
 
 
 def _audio_magic_ok_file(path):
     try:
+        base = str(path or "")
+        if base.lower().endswith(".part"):
+            base = base[:-5]
+        ext = os.path.splitext(base)[1].lower().lstrip(".")
         with open(path, "rb") as f:
-            return _audio_magic_ok(f.read(16))
+            return _audio_magic_ok(f.read(16), ext)
     except Exception:
         return False
 
@@ -1035,7 +1052,7 @@ class _PlainSink(object):
             self.buf += data
             if len(self.buf) < 16:
                 return
-            if not _audio_magic_ok(self.buf):
+            if not _audio_magic_ok(self.buf, getattr(self.job, "ext", "")):
                 self.invalid = True
                 self.job._set_error("invalid audio")
                 return
@@ -1048,7 +1065,7 @@ class _PlainSink(object):
         if self.validated or self.invalid:
             return
         if self.buf:
-            if _audio_magic_ok(self.buf):
+            if _audio_magic_ok(self.buf, getattr(self.job, "ext", "")):
                 self.validated = True
                 data = self.buf
                 self.buf = b""
