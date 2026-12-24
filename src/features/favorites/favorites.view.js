@@ -321,30 +321,43 @@
     if (!isRemotePath(u) && statusUrl && isRemotePath(statusUrl)) u = statusUrl;
     const pill = el._bufFmt;
     if (pill) pill.classList.toggle('plDlPill', !!r._staged);
-    if (isRemotePath(u)) {
+    const remote = isRemotePath(u);
+    let lbl = '';
+    if (remote) {
       el._bufUrl = u;
       let fn = '';
       try { fn = iaDecode(u.split('?')[0].split('/').pop()); } catch (e) { fn = ''; }
       const am = archiveMetaFor(u);
-      const lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || '' });
-      el._bufFmt._bufLabel = lbl;
-      el._bufFmt._size = (am && am.size) || r.size || 0;
-      const fmLbl = el._bufFmt.querySelector('.iaFmtLbl');
-      if (fmLbl && fmLbl.textContent !== lbl && !r._staged) fmLbl.textContent = lbl;
-      el._bufFmt.style.display = '';
-      if (br) br.classList.add('hasBufFmt');
-      if (r._staged && typeof syncStatusPaintPill === 'function') syncStatusPaintPill(el._bufFmt, u);
-      else paintBufPill(el._bufFmt, u);
-    } else if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
-      el._bufUrl = u;
-      window.__amvSongRow.paintStatus(el._bufFmt, r);
-      if (br) br.classList.toggle('hasBufFmt', el._bufFmt.style.display !== 'none');
+      lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || r.format || '' });
+      if (pill) pill._size = (am && am.size) || r.size || 0;
     } else {
-      el._bufUrl = '';
-      el._bufFmt.style.display = 'none';
-      el._bufFmt.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-      if (br) br.classList.remove('hasBufFmt');
+      el._bufUrl = statusUrl || r.absolutePath || r.path || '';
+      lbl = r.format || r.codec || '';
+      if (!lbl && window.__amvSongRow && typeof window.__amvSongRow.formatOf === 'function') {
+        try { lbl = window.__amvSongRow.formatOf(r) || ''; } catch (e) {}
+      }
+      if (pill) pill._size = r.size || 0;
     }
+    if (!pill) return;
+    const subject = Object.assign({}, r, {
+      url: remote ? u : '',
+      remoteUrl: remote ? u : '',
+      localPath: r.absolutePath || r.path || r.localPath || '',
+      format: lbl || r.format || '',
+      dcXh: r.dcXh != null ? r.dcXh : (r._dcAlbum && r._dcAlbum.xh != null ? r._dcAlbum.xh : undefined),
+      dcH: r.dcH != null ? r.dcH : (r._dcTrack && r._dcTrack.h != null ? r._dcTrack.h : undefined),
+      dcKey: r.dcKey != null ? r.dcKey : (r._dcTrack && r._dcTrack.key != null ? r._dcTrack.key : undefined),
+    });
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      window.__amvSongRow.paintStatus(pill, subject);
+    } else if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, subject);
+    } else {
+      pill.style.display = lbl ? '' : 'none';
+      const fmLbl = pill.querySelector('.iaFmtLbl');
+      if (fmLbl && lbl) fmLbl.textContent = lbl;
+    }
+    if (br) br.classList.toggle('hasBufFmt', pill.style.display !== 'none');
   }
   function ensureRowActs(el) {
     if (el._favBtn) return;

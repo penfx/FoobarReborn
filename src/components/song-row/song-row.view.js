@@ -148,7 +148,15 @@
 
   function statusUrl(t) {
     if (!t) return '';
+    if (typeof t === 'string') return String(t);
     if (t._statusUrl) return String(t._statusUrl);
+    if (typeof syncStatusTrackMeta === 'function' && typeof syncStatusRemoteUrlFor === 'function') {
+      const meta = syncStatusTrackMeta(t);
+      const remote = syncStatusRemoteUrlFor(t, meta);
+      if (remote) return remote;
+      if (meta && meta.dcXh != null && meta.dcH != null) return 'dc:' + String(meta.dcXh) + ':' + String(meta.dcH);
+      if (meta && meta.localPath) return String(meta.localPath);
+    }
     const target = targetVariant(t);
     if (target && target.url) return String(target.url);
     const raw = String(t.url || t.local || t.absolutePath || t.path || '');
@@ -160,40 +168,26 @@
 
   function paintStatus(pill, t) {
     if (!pill) return;
+    if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, t);
+      return;
+    }
     const fmt = formatOf(t);
-    const url = statusUrl(t);
     pill._fmt = fmt;
     pill._bufLabel = fmt;
-    pill._bufUrl = url;
-    let state = 'idle';
-    try {
-      if (url && window.__amvSyncStatus && typeof window.__amvSyncStatus.displayForUrl === 'function') {
-        const st = window.__amvSyncStatus.displayForUrl(url);
-        state = (st && st.state) || 'idle';
-      }
-    } catch (e) {}
-    const active = state && state !== 'idle';
-    if (!fmt && !active) {
+    pill._bufUrl = statusUrl(t);
+    if (!fmt) {
       pill.style.display = 'none';
       return;
     }
     pill.style.display = '';
-    if (!pill.querySelector('.iaFmtLbl')) {
-      pill.textContent = '';
-      const fill = document.createElement('span');
-      fill.className = 'bufFill';
-      const lbl = document.createElement('span');
+    let lbl = pill.querySelector('.iaFmtLbl');
+    if (!lbl) {
+      lbl = document.createElement('span');
       lbl.className = 'iaFmtLbl';
-      pill.appendChild(fill);
       pill.appendChild(lbl);
     }
-    const lbl = pill.querySelector('.iaFmtLbl');
-    if (active && typeof syncStatusPaintPill === 'function') {
-      syncStatusPaintPill(pill, url);
-      return;
-    }
-    pill.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-    if (lbl && lbl.textContent !== fmt) lbl.textContent = fmt;
+    if (lbl.textContent !== fmt) lbl.textContent = fmt;
     if (pill.title !== fmt) pill.title = fmt;
   }
 

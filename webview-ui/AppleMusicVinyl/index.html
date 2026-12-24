@@ -6281,7 +6281,15 @@
 
   function statusUrl(t) {
     if (!t) return '';
+    if (typeof t === 'string') return String(t);
     if (t._statusUrl) return String(t._statusUrl);
+    if (typeof syncStatusTrackMeta === 'function' && typeof syncStatusRemoteUrlFor === 'function') {
+      const meta = syncStatusTrackMeta(t);
+      const remote = syncStatusRemoteUrlFor(t, meta);
+      if (remote) return remote;
+      if (meta && meta.dcXh != null && meta.dcH != null) return 'dc:' + String(meta.dcXh) + ':' + String(meta.dcH);
+      if (meta && meta.localPath) return String(meta.localPath);
+    }
     const target = targetVariant(t);
     if (target && target.url) return String(target.url);
     const raw = String(t.url || t.local || t.absolutePath || t.path || '');
@@ -6293,40 +6301,26 @@
 
   function paintStatus(pill, t) {
     if (!pill) return;
+    if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, t);
+      return;
+    }
     const fmt = formatOf(t);
-    const url = statusUrl(t);
     pill._fmt = fmt;
     pill._bufLabel = fmt;
-    pill._bufUrl = url;
-    let state = 'idle';
-    try {
-      if (url && window.__amvSyncStatus && typeof window.__amvSyncStatus.displayForUrl === 'function') {
-        const st = window.__amvSyncStatus.displayForUrl(url);
-        state = (st && st.state) || 'idle';
-      }
-    } catch (e) {}
-    const active = state && state !== 'idle';
-    if (!fmt && !active) {
+    pill._bufUrl = statusUrl(t);
+    if (!fmt) {
       pill.style.display = 'none';
       return;
     }
     pill.style.display = '';
-    if (!pill.querySelector('.iaFmtLbl')) {
-      pill.textContent = '';
-      const fill = document.createElement('span');
-      fill.className = 'bufFill';
-      const lbl = document.createElement('span');
+    let lbl = pill.querySelector('.iaFmtLbl');
+    if (!lbl) {
+      lbl = document.createElement('span');
       lbl.className = 'iaFmtLbl';
-      pill.appendChild(fill);
       pill.appendChild(lbl);
     }
-    const lbl = pill.querySelector('.iaFmtLbl');
-    if (active && typeof syncStatusPaintPill === 'function') {
-      syncStatusPaintPill(pill, url);
-      return;
-    }
-    pill.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-    if (lbl && lbl.textContent !== fmt) lbl.textContent = fmt;
+    if (lbl.textContent !== fmt) lbl.textContent = fmt;
     if (pill.title !== fmt) pill.title = fmt;
   }
 
@@ -6850,6 +6844,7 @@
         album, bitrate: 0, codec: fmt, format: fmt, duration: item.duration || 0, size: item.size || 0,
         _folder: decodeDisplayText(folder || ''),
         _staged: true, _statusUrl: statusUrl || remoteUrl || displayPath,
+        _dcAlbum: item._dcAlbum || null, _dcTrack: item._dcTrack || null,
       };
       row.src = classifyTrackSource({ path: displayPath, absolutePath: displayPath, playlistName: name || '' });
       row.search = foldText(title + ' ' + row.artist + ' ' + album + ' ' + row._folder);
@@ -15482,7 +15477,7 @@ if __name__ == '__main__':
         localPath: isLocal ? String(n.localPath) : '',
       });
       return {
-        kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
+        kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '', dcXh: xh,
         name: n.name, path: n.path || n.name,
         title: trackTitle, size: n.size || 0,
         ext: tExt, fmt: tFmt,
@@ -15521,7 +15516,7 @@ if __name__ == '__main__':
       const cgMode = cn.gdrive ? cn.gdrive.mode : '';
       const cLocal = cgMode === 'local' && !!cn.localPath;
       cover = {
-        kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '',
+        kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '', dcXh: xh,
         name: cn.name, path: cn.path || cn.name, size: cn.size || 0,
         gdrive: isGd ? (cn.gdrive || { mode: 'file', id: cn.id || res.gdriveId || '', resourceKey: cn.resourceKey || '' }) : null,
         localPath: cLocal ? String(cn.localPath) : amvJoinPath(DC_CACHE, xh, dcSafeName(cn.name, 'cover.jpg')),
@@ -16383,6 +16378,27 @@ if __name__ == '__main__':
     }
     return false;
   }
+  function dcPaintTrackPill(t) {
+    if (!t || !t.fmEl) return;
+    const album = dcFindAlbumForTrack(t);
+    const fmtLabel = dcTrackFmt(t) || t.fmt || '';
+    if (fmtLabel && t.fmt !== fmtLabel) t.fmt = fmtLabel;
+    const subject = Object.assign({}, t, {
+      dcXh: t.dcXh != null ? t.dcXh : (album && album.xh != null ? album.xh : undefined),
+      dcH: t.h,
+      dcKey: t.key || '',
+      localPath: t.localPath || '',
+      url: t.url || '',
+      path: t.name || t.title || t.path || '',
+      name: t.name || '',
+      format: fmtLabel,
+    });
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      window.__amvSongRow.paintStatus(t.fmEl, subject);
+    } else if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(t.fmEl, subject);
+    }
+  }
   function dcUpdateTrackRow(t) {
     if (!t) return;
     dcReportTrackStatus(t);
@@ -16390,21 +16406,7 @@ if __name__ == '__main__':
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
-    if (fm) {
-      const fmtLabel = dcTrackFmt(t);
-      if (fmtLabel) {
-        fm._bufLabel = fmtLabel;
-        fm.dataset.bufLabel = fmtLabel;
-        if (t.fmt !== fmtLabel) t.fmt = fmtLabel;
-        const lbl = fm.querySelector('.iaFmtLbl');
-        if (lbl && !lbl.textContent) lbl.textContent = fmtLabel;
-      }
-      fm.classList.toggle('buf-ready', t.state === 'ready');
-      fm.classList.toggle('buf-loading', t.state === 'downloading');
-      const pct = t.state === 'ready' ? 100 : Math.max(0, Math.min(99, Math.round((t.progress || 0) * 100)));
-      fm.style.setProperty('--buf-pct', pct + '%');
-      fm.classList.toggle('buf-indet', t.state === 'downloading' && !(t.progress > 0));
-    }
+    if (fm) dcPaintTrackPill(t);
     if (ln) {
       ln.textContent = t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
     }
@@ -16516,7 +16518,6 @@ if __name__ == '__main__':
       fm._bufLabel = fmtLabel; fm.dataset.bufLabel = fmtLabel;
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
       const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = fmtLabel; fm.appendChild(lbl);
-      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url || '', path: t.name || t.title || '', format: fmtLabel, name: t.name || '' });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();
@@ -17064,9 +17065,10 @@ if __name__ == '__main__':
     try {
       if ((!opts || !opts.fromQueue) && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
         const npItems = (album.tracks || []).map((x) => ({
-          path: x.localPath || x.path || '', local: x.localPath || '', url: '',
+          path: x.localPath || x.path || '', local: x.localPath || '', localPath: x.localPath || '', url: '',
           title: x.title || x.name || '', artist: x.artist || album.artist || '', album: album.title || album.name || '',
-          duration: x.duration || 0,
+          duration: x.duration || 0, format: x.fmt || dcTrackFmt(x) || '',
+          dcXh: album.xh, dcH: x.h, dcKey: x.key || '',
         }));
         window.__amvNowPlaying.adoptQueue(npItems, index, { title: album.title || album.name || 'Downcode' });
       }
@@ -18082,30 +18084,43 @@ if __name__ == '__main__':
     if (!isRemotePath(u) && statusUrl && isRemotePath(statusUrl)) u = statusUrl;
     const pill = el._bufFmt;
     if (pill) pill.classList.toggle('plDlPill', !!r._staged);
-    if (isRemotePath(u)) {
+    const remote = isRemotePath(u);
+    let lbl = '';
+    if (remote) {
       el._bufUrl = u;
       let fn = '';
       try { fn = iaDecode(u.split('?')[0].split('/').pop()); } catch (e) { fn = ''; }
       const am = archiveMetaFor(u);
-      const lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || '' });
-      el._bufFmt._bufLabel = lbl;
-      el._bufFmt._size = (am && am.size) || r.size || 0;
-      const fmLbl = el._bufFmt.querySelector('.iaFmtLbl');
-      if (fmLbl && fmLbl.textContent !== lbl && !r._staged) fmLbl.textContent = lbl;
-      el._bufFmt.style.display = '';
-      if (br) br.classList.add('hasBufFmt');
-      if (r._staged && typeof syncStatusPaintPill === 'function') syncStatusPaintPill(el._bufFmt, u);
-      else paintBufPill(el._bufFmt, u);
-    } else if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
-      el._bufUrl = u;
-      window.__amvSongRow.paintStatus(el._bufFmt, r);
-      if (br) br.classList.toggle('hasBufFmt', el._bufFmt.style.display !== 'none');
+      lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || r.format || '' });
+      if (pill) pill._size = (am && am.size) || r.size || 0;
     } else {
-      el._bufUrl = '';
-      el._bufFmt.style.display = 'none';
-      el._bufFmt.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-      if (br) br.classList.remove('hasBufFmt');
+      el._bufUrl = statusUrl || r.absolutePath || r.path || '';
+      lbl = r.format || r.codec || '';
+      if (!lbl && window.__amvSongRow && typeof window.__amvSongRow.formatOf === 'function') {
+        try { lbl = window.__amvSongRow.formatOf(r) || ''; } catch (e) {}
+      }
+      if (pill) pill._size = r.size || 0;
     }
+    if (!pill) return;
+    const subject = Object.assign({}, r, {
+      url: remote ? u : '',
+      remoteUrl: remote ? u : '',
+      localPath: r.absolutePath || r.path || r.localPath || '',
+      format: lbl || r.format || '',
+      dcXh: r.dcXh != null ? r.dcXh : (r._dcAlbum && r._dcAlbum.xh != null ? r._dcAlbum.xh : undefined),
+      dcH: r.dcH != null ? r.dcH : (r._dcTrack && r._dcTrack.h != null ? r._dcTrack.h : undefined),
+      dcKey: r.dcKey != null ? r.dcKey : (r._dcTrack && r._dcTrack.key != null ? r._dcTrack.key : undefined),
+    });
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      window.__amvSongRow.paintStatus(pill, subject);
+    } else if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, subject);
+    } else {
+      pill.style.display = lbl ? '' : 'none';
+      const fmLbl = pill.querySelector('.iaFmtLbl');
+      if (fmLbl && lbl) fmLbl.textContent = lbl;
+    }
+    if (br) br.classList.toggle('hasBufFmt', pill.style.display !== 'none');
   }
   function ensureRowActs(el) {
     if (el._favBtn) return;
@@ -20964,32 +20979,6 @@ exit 0
     const job = bufRunning.get(rk);
     return job ? job.url : getOriginalUrl(url);
   }
-  // Buffer state is shown on the row's format pill (no separate dot).
-  function paintBufPill(pill, url) {
-    if (!pill) return;
-    const st = url ? bufStateForUrl(url) : '';
-    pill.classList.toggle('buf-ready', st === 'ready');
-    pill.classList.toggle('buf-loading', st === 'loading');
-    const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
-    if (st === 'ready') pill.title = T('buf.bufferedTitle');
-    else if (st === 'loading') {
-      const ru = bufRunningUrlFor(url);
-      const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
-      const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
-      if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
-      pill.classList.toggle('buf-indet', pct === null);
-      pill.title = T('buf.preBuffering', { txt: txt });
-      bufEnsureProgressPoll();
-      return;
-    }
-    else if (pill.dataset.bufTitle !== undefined) { if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle; else pill.removeAttribute('title'); }
-    if (lbl && lbl.textContent !== base) lbl.textContent = base;
-    pill.style.removeProperty('--buf-pct');
-    pill.classList.remove('buf-indet');
-  }
   // ---- live progress of background pre-buffer downloads (.part size / expected size) ----
   const bufProgress = new Map(); // urlKey -> bytes downloaded so far
   function bufExpectedSize(url, hint) {
@@ -21028,26 +21017,6 @@ exit 0
       }
       bufPaintIndicators();
     }, 280);
-  }
-  function bufPaintIndicators() {
-    for (const d of document.querySelectorAll('.bufDot')) d.remove(); // clean up any legacy dots
-    for (const el of iaTracks.querySelectorAll('.iaTrk')) {
-      const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
-      if (!t) continue;
-      paintBufPill(el.querySelector('.iaFmt'), t.url);
-    }
-    for (const el of favList.querySelectorAll('.favRow')) {
-      const pill = el.querySelector('.iaFmt');
-      if (!pill) continue; // no format pill: show nothing
-      paintBufPill(pill, el._bufUrl || '');
-    }
-    for (const el of rowPool) {
-      const pill = el._bufFmt || el.querySelector('.iaFmt');
-      if (!pill) continue;
-      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
-      paintBufPill(pill, u && isRemotePath(u) ? u : '');
-    }
-    updateBufBadge();
   }
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');
@@ -22571,13 +22540,96 @@ except Exception:
     return aliases;
   }
 
+  const SYNC_DIRECT_ALIAS_RE = /^(?:dc|dckey|iastem|path|ia|archive|str|trk|buf|raw):/i;
+
+  function syncStatusAddDirectAlias(set, v) {
+    if (v == null) return;
+    const s = String(v).trim();
+    if (!s) return;
+    if (SYNC_DIRECT_ALIAS_RE.test(s)) set.add(s);
+  }
+
+  // Canonical key resolver: one track-like shape -> one meta accepted by the alias store.
+  // Accepts { url / remoteUrl }, { dcXh + dcH (+ dcKey) }, transfer.it keys (dckey),
+  // localPath / path, iastem:/dc:/dckey: aliases, playlist rows with _dcAlbum/_dcTrack.
+  function syncStatusTrackMeta(subject) {
+    if (subject == null) return null;
+    if (typeof subject === 'string') {
+      const s = subject.trim();
+      if (!s) return null;
+      if (SYNC_DIRECT_ALIAS_RE.test(s)) return { directKey: s };
+      if (/^https?:\/\//i.test(s)) return { url: s };
+      return { localPath: s };
+    }
+    if (typeof subject !== 'object') return null;
+    const t = subject;
+    const meta = {};
+    const dcAlbum = t._dcAlbum || t.dcAlbum || null;
+    const dcTrack = t._dcTrack || t.dcTrack || null;
+    const hasDcFields = t.dcXh != null || dcAlbum != null || t.dcH != null || t.h != null || t.kind === 'track';
+    const dcXh = t.dcXh != null ? t.dcXh : (t.xh != null && (t.dcH != null || t.h != null) ? t.xh : (dcAlbum && dcAlbum.xh != null ? dcAlbum.xh : null));
+    const dcH = t.dcH != null ? t.dcH : (dcTrack && dcTrack.h != null ? dcTrack.h : (dcXh != null && t.h != null ? t.h : null));
+    const rawKey = t.dcKey != null ? t.dcKey : (dcTrack && dcTrack.key != null ? dcTrack.key : (hasDcFields && t.key != null && !/^https?:\/\//i.test(String(t.key)) ? t.key : ''));
+    if (dcXh != null && dcH != null) { meta.dcXh = dcXh; meta.dcH = dcH; }
+    if (rawKey) meta.dcKey = rawKey;
+    if (t.streamId) meta.streamId = t.streamId;
+    if (t.trackKey) meta.trackKey = t.trackKey;
+    if (t.identifier && t.file) { meta.identifier = t.identifier; meta.file = t.file; }
+
+    const directList = [];
+    const pushDirect = (v) => {
+      if (v == null) return;
+      if (Array.isArray(v)) { for (const x of v) pushDirect(x); return; }
+      const s = String(v).trim();
+      if (s && SYNC_DIRECT_ALIAS_RE.test(s)) directList.push(s);
+    };
+    if (t.directKey) pushDirect(t.directKey);
+    if (t.canonicalKey) pushDirect(t.canonicalKey);
+    if (t.canonicalId) pushDirect(t.canonicalId);
+    if (t.statusKey) pushDirect(t.statusKey);
+    if (t.iastem) pushDirect(/^iastem:/i.test(String(t.iastem)) ? t.iastem : 'iastem:' + t.iastem);
+    if (Array.isArray(t.aliases)) for (const a of t.aliases) {
+      if (typeof a === 'string' && SYNC_DIRECT_ALIAS_RE.test(a.trim())) directList.push(a.trim());
+    }
+    if (t.key != null && SYNC_DIRECT_ALIAS_RE.test(String(t.key).trim())) directList.push(String(t.key).trim());
+    if (typeof t.id === 'string' && SYNC_DIRECT_ALIAS_RE.test(t.id.trim())) directList.push(t.id.trim());
+    if (directList.length) meta.aliases = directList;
+
+    const urlCandidates = [t.url, t.remoteUrl, t._remoteUrl, t._statusUrl, t.mp3Url, t.flacUrl, t.upgradeUrl, t.altUrl]
+      .filter((x) => x && /^https?:\/\//i.test(String(x)));
+    if (urlCandidates.length) meta.url = String(urlCandidates[0]);
+    const extra = [];
+    for (const x of urlCandidates.slice(1)) extra.push(String(x));
+    const pathCandidates = [t.localPath, t.absolutePath, t.local].filter(Boolean);
+    let localPath = pathCandidates.length ? String(pathCandidates[0]) : '';
+    if (!localPath && t.path && !/^https?:\/\//i.test(String(t.path))) localPath = String(t.path);
+    if (localPath) meta.localPath = localPath;
+    if (t.path && /^https?:\/\//i.test(String(t.path)) && !meta.url) meta.url = String(t.path);
+    if (extra.length) meta.extraUrls = extra;
+    return meta;
+  }
+
   function syncStatusAliasesFor(meta) {
     const aliases = new Set();
     const m = meta && typeof meta === 'object' ? meta : { url: meta };
-    const url = m.url || m.remoteUrl || '';
-    const path = m.path || m.localPath || m.absolutePath || '';
-    const extraUrls = [m.mp3Url, m.flacUrl, m.upgradeUrl, m.altUrl].filter(Boolean);
+    if (Array.isArray(m.aliases)) {
+      for (const a of m.aliases) {
+        const s = a == null ? '' : String(a).trim();
+        if (!s) continue;
+        if (SYNC_DIRECT_ALIAS_RE.test(s)) aliases.add(s);
+        else if (/^https?:\/\//i.test(s)) aliases.add(s);
+        else { const lp = syncStatusNormPath(s); if (lp) aliases.add('path:' + lp); }
+      }
+    }
+    if (m.directKey) syncStatusAddDirectAlias(aliases, m.directKey);
+    const url = m.url || m.remoteUrl || m._remoteUrl || '';
+    if (url) syncStatusAddDirectAlias(aliases, url);
+    const path = m.path || m.localPath || m._localPath || m.absolutePath || m.local || '';
+    const extraSource = [m.mp3Url, m.flacUrl, m.upgradeUrl, m.altUrl, m._remoteUrl, m._statusUrl]
+      .concat(Array.isArray(m.extraUrls) ? m.extraUrls : []);
+    const extraUrls = extraSource.filter(Boolean);
     for (const eu of extraUrls) {
+      syncStatusAddDirectAlias(aliases, eu);
       if (typeof iaKey === 'function') {
         const ek = iaKey(eu);
         if (ek) aliases.add('ia:' + ek);
@@ -22608,11 +22660,73 @@ except Exception:
       if (lp) aliases.add('path:' + lp);
     }
     if (m.identifier && m.file) aliases.add('archive:' + String(m.identifier) + '/' + String(m.file));
-    if (m.dcXh != null && m.dcH != null) aliases.add('dc:' + String(m.dcXh) + ':' + String(m.dcH));
-    if (m.dcKey) aliases.add('dckey:' + String(m.dcKey));
+    const dcAlbum = m._dcAlbum || m.dcAlbum || null;
+    const dcTrack = m._dcTrack || m.dcTrack || null;
+    const hasDcFields = m.dcXh != null || dcAlbum != null || m.dcH != null || m.h != null;
+    const dcXh = m.dcXh != null ? m.dcXh : (m.xh != null && (m.dcH != null || m.h != null) ? m.xh : (dcAlbum && dcAlbum.xh != null ? dcAlbum.xh : null));
+    const dcH = m.dcH != null ? m.dcH : (dcTrack && dcTrack.h != null ? dcTrack.h : (dcXh != null && m.h != null ? m.h : null));
+    const dcKey = m.dcKey != null ? m.dcKey : (dcTrack && dcTrack.key != null ? dcTrack.key : (hasDcFields && m.key != null && !/^https?:\/\//i.test(String(m.key)) ? m.key : ''));
+    if (dcXh != null && dcH != null) aliases.add('dc:' + String(dcXh) + ':' + String(dcH));
+    if (dcKey) aliases.add('dckey:' + String(dcKey));
     if (m.streamId) aliases.add('str:' + String(m.streamId));
     if (m.trackKey) aliases.add('trk:' + String(m.trackKey));
     return [...aliases];
+  }
+
+  function syncStatusTrackAliases(subject) {
+    return syncStatusAliasesFor(syncStatusTrackMeta(subject));
+  }
+
+  function syncStatusTrackKey(subject) {
+    const aliases = syncStatusTrackAliases(subject);
+    for (const a of aliases) {
+      const id = syncStatusAliasToId.get(a);
+      if (id) return id;
+    }
+    return aliases[0] || '';
+  }
+
+  function syncStatusRemoteUrlFor(subject, meta) {
+    if (meta && meta.url && /^https?:\/\//i.test(String(meta.url))) return String(meta.url);
+    if (typeof subject === 'string' && /^https?:\/\//i.test(subject)) return subject;
+    if (subject && typeof subject === 'object') {
+      for (const k of ['url', 'remoteUrl', '_remoteUrl', '_statusUrl', 'path', 'localPath', 'local', 'absolutePath']) {
+        const v = subject[k];
+        if (!v) continue;
+        const s = String(v);
+        if (/^https?:\/\//i.test(s)) return s;
+        if (typeof getOriginalUrl === 'function') {
+          const ou = getOriginalUrl(s);
+          if (ou && /^https?:\/\//i.test(ou)) return ou;
+        }
+      }
+    }
+    if (meta) {
+      const p = meta.path || meta.localPath || meta.url || '';
+      if (p) {
+        const s = String(p);
+        if (/^https?:\/\//i.test(s)) return s;
+        if (typeof getOriginalUrl === 'function') {
+          const ou = getOriginalUrl(s);
+          if (ou && /^https?:\/\//i.test(ou)) return ou;
+        }
+      }
+    }
+    return '';
+  }
+
+  function syncStatusBatchFromMeta(meta) {
+    const m = meta && typeof meta === 'object' ? meta : {};
+    if (m.batch) return String(m.batch);
+    if (m.dcXh != null) return 'dc:' + String(m.dcXh);
+    for (const u of [m.url, m.remoteUrl, m._remoteUrl, m.mp3Url, m.flacUrl]) {
+      if (!u || !/^https?:\/\//i.test(String(u))) continue;
+      const mm = /archive\.org\/(?:download|details)\/([^/?#]+)/i.exec(String(u));
+      if (mm && mm[1]) {
+        try { return 'archive:' + decodeURIComponent(mm[1]).toLowerCase(); } catch (e) { return 'archive:' + String(mm[1]).toLowerCase(); }
+      }
+    }
+    return '';
   }
 
   function syncStatusLinkAlias(fromMeta, toMeta) {
@@ -22653,11 +22767,20 @@ except Exception:
   }
 
   function syncStatusEmpty() {
-    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [] };
+    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [], batch: '' };
   }
 
   function syncStatusResolveId(meta) {
-    if (typeof meta === 'string') return syncStatusAliasToId.get(meta) || meta;
+    if (typeof meta === 'string') {
+      const direct = syncStatusAliasToId.get(meta);
+      if (direct) return direct;
+      const list = syncStatusAliasesFor(syncStatusTrackMeta(meta));
+      for (const a of list) {
+        const id = syncStatusAliasToId.get(a);
+        if (id) return id;
+      }
+      return list[0] || meta;
+    }
     const aliases = syncStatusAliasesFor(meta);
     for (const a of aliases) {
       const id = syncStatusAliasToId.get(a);
@@ -22687,8 +22810,10 @@ except Exception:
   function syncStatusReport(meta, patch) {
     const id = syncStatusCanonicalId(meta);
     const prev = syncStatusRecords.get(syncStatusAliasToId.get(id) || id) || syncStatusEmpty();
+    const metaObj = meta && typeof meta === 'object' ? meta : { url: meta };
     const aliases = syncStatusRegisterAliases(id, syncStatusAliasesFor(meta), prev);
-    const next = Object.assign({}, prev, patch || {}, { aliases, at: Date.now() });
+    const batch = String((patch && patch.batch) || metaObj.batch || syncStatusBatchFromMeta(metaObj) || prev.batch || '');
+    const next = Object.assign({}, prev, patch || {}, { aliases, at: Date.now(), batch });
     if (next.state === 'downloading') {
       const p = syncStatusPct(next.loaded, next.total);
       next.pct = p === null ? (next.pct || 0) : p;
@@ -22709,7 +22834,14 @@ except Exception:
   function syncStatusReportDowncodeTrack(album, t) {
     if (!t || t.kind === 'cover') return;
     const channel = (album && album.source === 'gdrive') ? 'gdrive' : (album && album.source === 'transfer') ? 'transfer.it' : 'downcode';
-    const meta = { url: t.key || '', localPath: t.localPath, dcXh: album && album.xh, dcH: t.h, dcKey: t.key };
+    const meta = {
+      url: (t.url && /^https?:\/\//i.test(String(t.url))) ? String(t.url) : '',
+      localPath: t.localPath,
+      dcXh: album && album.xh,
+      dcH: t.h,
+      dcKey: t.key,
+      batch: (album && album.xh != null) ? ('dc:' + String(album.xh)) : '',
+    };
     if (t.state === 'ready') {
       syncStatusReport(meta, { state: 'cached', channel, localPath: syncStatusNormPath(t.localPath), loaded: t.size || 0, total: t.size || 0 });
     } else if (t.state === 'queued') {
@@ -22774,6 +22906,8 @@ except Exception:
     if (!activeRows.length) return { active: false, pct: 0, badge: '', done: 0, total: 0 };
     const anchor = Math.max(...activeRows.map((r) => r.at || 0));
     const windowMs = 30 * 60 * 1000;
+    const activeBatches = new Set();
+    for (const r of activeRows) if (r.batch) activeBatches.add(String(r.batch));
     let loaded = 0;
     let total = 0;
     let done = 0;
@@ -22784,7 +22918,11 @@ except Exception:
       if (!chSet.has(rec.channel)) continue;
       if (rec.state === 'idle' || rec.state === 'error') continue;
       if (rec.state !== 'cached' && rec.state !== 'downloading' && rec.state !== 'queued') continue;
-      if (rec.state === 'cached' && (rec.at || 0) < anchor - windowMs) continue;
+      if (rec.state === 'cached') {
+        if (activeBatches.size) {
+          if (!rec.batch || !activeBatches.has(String(rec.batch))) continue;
+        } else if ((rec.at || 0) < anchor - windowMs) continue;
+      }
       const t = Math.max(0, Number(rec.total) || 0);
       n++;
       if (t > 0) {
@@ -22813,11 +22951,15 @@ except Exception:
   window.__amvSyncStatus = {
     get: syncStatusGet,
     report: syncStatusReport,
+    reportDowncodeTrack: syncStatusReportDowncodeTrack,
     linkAlias: syncStatusLinkAlias,
     mirrorBuffer: syncStatusMirrorFromBuffer,
     hydrate: syncStatusHydrate,
     channelAggregate: syncStatusChannelAggregate,
     aliasesFor: syncStatusAliasesFor,
+    trackMeta: syncStatusTrackMeta,
+    trackKey: syncStatusTrackKey,
+    keysFor: syncStatusTrackAliases,
     store: () => {
       const out = {};
       for (const [id, rec] of syncStatusRecords.entries()) out[id] = Object.assign({}, rec);
@@ -22830,17 +22972,24 @@ except Exception:
       } catch (e) {}
       return () => {};
     },
-  };  // Cross-screen UI: format pills (.iaFmt / .bufFill) driven by the unified sync-status store.
-  function syncStatusDisplayForUrl(url) {
-    const raw = url ? String(url) : '';
-    const u = raw ? (typeof getOriginalUrl === 'function' ? getOriginalUrl(raw) : raw) : '';
-    let rec = typeof syncStatusGet === 'function' ? syncStatusGet({ url: u }) : null;
-    if ((!rec || !rec.state || rec.state === 'idle') && typeof syncStatusGet === 'function') {
-      const local = [raw, u].find((x) => x && !/^https?:\/\//i.test(x));
-      if (local) rec = syncStatusGet({ path: local, localPath: local, url: local });
+  };  // Cross-screen UI: shared format/status pill painter (.iaFmt / .bufFill / .iaFmtLbl).
+  // ONE component paints every online track list (Archive.org, Downcode/Transfer.it/G-Drive,
+  // playlist rows, Now Playing queue) from the unified sync-status store.
+  function syncStatusDisplayForTrack(subject) {
+    const meta = typeof syncStatusTrackMeta === 'function' ? syncStatusTrackMeta(subject) : null;
+    const aliases = typeof syncStatusAliasesFor === 'function' ? syncStatusAliasesFor(meta) : [];
+    let rec = null;
+    for (const a of aliases) {
+      if (typeof syncStatusAliasToId === 'undefined') break;
+      const id = syncStatusAliasToId.get(a);
+      if (id && syncStatusRecords.has(id)) {
+        rec = syncStatusRecords.get(id);
+        break;
+      }
     }
-    if (rec && rec.state && rec.state !== 'idle') return rec;
-    if (typeof bufStateForUrl === 'function') {
+    if (rec && rec.state && rec.state !== 'idle') return Object.assign({}, rec);
+    const u = typeof syncStatusRemoteUrlFor === 'function' ? syncStatusRemoteUrlFor(subject, meta) : '';
+    if (u && typeof bufStateForUrl === 'function') {
       const st = bufStateForUrl(u);
       if (st === 'ready') return { state: 'cached', channel: 'buffer-cache', pct: 100 };
       if (st === 'loading') {
@@ -22852,70 +23001,167 @@ except Exception:
         return { state: 'downloading', channel: 'buffer-cache', loaded, total, pct: pct === null ? 0 : pct };
       }
     }
-    return { state: 'idle' };
+    return rec ? Object.assign({}, rec) : { state: 'idle' };
   }
 
-  function syncStatusPaintPill(pill, url) {
-    if (!pill) return;
-    const st = url ? syncStatusDisplayForUrl(url) : { state: 'idle' };
-    const state = st.state || 'idle';
-    const plDl = pill.classList.contains('plDlPill');
-    pill.classList.toggle('buf-ready', state === 'cached');
-    pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
-    pill.classList.toggle('buf-error', state === 'error');
-    const lbl = pill.querySelector('.iaFmtLbl');
-    let base = pill._bufLabel || pill.dataset.bufLabel || '';
-    if (!base) {
-      const cur = lbl ? String(lbl.textContent || '').trim() : '';
-      if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) {
-        base = cur;
-        pill._bufLabel = base;
-        pill.dataset.bufLabel = base;
-      }
-    }
-    if (state === 'error') {
-      const label = T('pl.dl.error');
-      if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      pill.classList.remove('buf-indet');
-      pill.style.setProperty('--buf-pct', '100%');
-      const title = st.message || T('pl.dl.errorTitle');
-      if (pill.title !== title) pill.title = title;
+  function syncStatusDisplayForUrl(url) {
+    return syncStatusDisplayForTrack(url);
+  }
+
+  function syncStatusSetText(node, text) {
+    if (!node) return;
+    const s = String(text == null ? '' : text);
+    const first = node.firstChild;
+    if (first && first.nodeType === 3 && node.childNodes.length === 1) {
+      if (first.nodeValue !== s) first.nodeValue = s;
       return;
     }
-    if (state === 'cached') {
-      const title = plDl ? T('pl.dl.downloadedTitle') : T('buf.bufferedTitle');
-      if (pill.title !== title) pill.title = title;
+    if (!first) {
+      if (s) node.appendChild(document.createTextNode(s));
+      return;
     }
-    else if (state === 'downloading' || state === 'queued') {
+    node.textContent = s;
+  }
+
+  function syncStatusToggleCls(el, cls, on) {
+    if (!el) return;
+    const has = el.classList.contains(cls);
+    if (has !== !!on) el.classList.toggle(cls, !!on);
+  }
+
+  function syncStatusEnsurePillParts(pill) {
+    let fill = pill.querySelector('.bufFill');
+    let lbl = pill.querySelector('.iaFmtLbl');
+    if (!lbl) {
+      if (!fill) {
+        for (const n of [...pill.childNodes]) {
+          if (n.nodeType === 3) pill.removeChild(n);
+        }
+        fill = document.createElement('i');
+        fill.className = 'bufFill';
+        pill.insertBefore(fill, pill.firstChild || null);
+      }
+      lbl = document.createElement('span');
+      lbl.className = 'iaFmtLbl';
+      pill.appendChild(lbl);
+    } else if (!fill) {
+      fill = document.createElement('i');
+      fill.className = 'bufFill';
+      pill.insertBefore(fill, lbl);
+    }
+    return { fill, lbl };
+  }
+
+  function syncStatusPillBaseFmt(pill, subject, opts) {
+    let fmt = opts && opts.fmt != null ? String(opts.fmt || '').trim() : '';
+    if (!fmt && subject && typeof subject === 'object') {
+      if (typeof window !== 'undefined' && window.__amvSongRow && typeof window.__amvSongRow.formatOf === 'function') {
+        try { fmt = String(window.__amvSongRow.formatOf(subject) || '').trim(); } catch (e) {}
+      }
+      if (!fmt) fmt = String(subject.format || subject.fmt || '').trim();
+    }
+    if (!fmt) {
+      fmt = String(pill._bufLabel || pill.dataset.bufLabel || '').trim();
+      if (!fmt) {
+        const lbl = pill.querySelector('.iaFmtLbl');
+        const cur = lbl ? String(lbl.textContent || '').trim() : '';
+        if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) fmt = cur;
+      }
+    }
+    return fmt;
+  }
+
+  // Shared paint: ONLY updates text/classes/styles/title when changed; never rebuilds innerHTML.
+  function syncStatusPaintPill(pill, subject, opts) {
+    if (!pill) return 'idle';
+    let subj = subject;
+    if (subj == null) subj = pill._bufUrl || '';
+    const fmt = syncStatusPillBaseFmt(pill, subj, opts);
+    if (fmt) {
+      pill._bufLabel = fmt;
+      if (pill.dataset.bufLabel !== fmt) pill.dataset.bufLabel = fmt;
+    }
+    pill._fmt = fmt;
+    const meta = typeof syncStatusTrackMeta === 'function' ? syncStatusTrackMeta(subj) : null;
+    const remote = typeof syncStatusRemoteUrlFor === 'function' ? syncStatusRemoteUrlFor(subj, meta) : '';
+    const lookupUrl = remote || (meta && (meta.localPath || meta.url)) || (typeof subj === 'string' ? subj : '') || '';
+    pill._bufUrl = lookupUrl;
+
+    const st = (remote || (meta && (meta.localPath || meta.url || (meta.aliases && meta.aliases.length) || meta.directKey || meta.dcXh != null)))
+      ? syncStatusDisplayForTrack(subj)
+      : { state: 'idle' };
+    const state = (st && st.state) || 'idle';
+    const active = state !== 'idle';
+    const show = !!fmt || active;
+    const wantDisplay = show ? '' : 'none';
+    if (pill.style.display !== wantDisplay) pill.style.display = wantDisplay;
+
+    const parts = syncStatusEnsurePillParts(pill);
+    const lbl = parts.lbl;
+    const plDl = pill.classList.contains('plDlPill');
+
+    let label = '';
+    let title = '';
+    let pctStr = '';
+    let indet = false;
+    let ready = false;
+    let loading = false;
+    let error = false;
+
+    if (state === 'error') {
+      error = true;
+      label = T('pl.dl.error');
+      pctStr = '100%';
+      title = st.message || T('pl.dl.errorTitle');
+    } else if (state === 'cached') {
+      ready = true;
+      title = plDl ? T('pl.dl.downloadedTitle') : T('buf.bufferedTitle');
+      label = fmt || (plDl ? T('pl.dl.downloaded') : '');
+      pctStr = '';
+    } else if (state === 'downloading' || state === 'queued') {
+      loading = true;
       let pct = st.pct;
       if (pct === undefined || pct === null) {
         pct = typeof syncStatusPct === 'function' ? syncStatusPct(st.loaded, st.total) : null;
-        if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
+        if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
       const waitLabel = plDl ? T('pl.dl.queued') : '…';
-      const label = waiting || pct === null ? waitLabel : pct + '%';
-      if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      const pctVal = (pct === null ? 0 : pct) + '%';
-      if (pill.style.getPropertyValue('--buf-pct') !== pctVal) pill.style.setProperty('--buf-pct', pctVal);
-      pill.classList.toggle('buf-indet', waiting || pct === null);
-      const title = waiting || pct === null
+      label = waiting || pct === null ? waitLabel : pct + '%';
+      pctStr = (pct === null ? 0 : pct) + '%';
+      indet = waiting || pct === null;
+      title = waiting || pct === null
         ? T('buf.loadingEllipsis')
         : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + label);
-      if (pill.title !== title) pill.title = title;
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
-      return;
+    } else {
+      label = fmt;
+      title = label;
+      pctStr = '';
     }
-    else if (pill.dataset.bufTitle !== undefined) {
-      if (pill.dataset.bufTitle) {
-        if (pill.title !== pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle;
-      }
-      else if (pill.hasAttribute('title')) pill.removeAttribute('title');
+
+    syncStatusToggleCls(pill, 'buf-ready', ready);
+    syncStatusToggleCls(pill, 'buf-loading', loading);
+    syncStatusToggleCls(pill, 'buf-error', error);
+    syncStatusToggleCls(pill, 'buf-indet', indet);
+    syncStatusSetText(lbl, label);
+    if (pctStr) {
+      if (pill.style.getPropertyValue('--buf-pct') !== pctStr) pill.style.setProperty('--buf-pct', pctStr);
+    } else if (pill.style.getPropertyValue('--buf-pct')) {
+      pill.style.removeProperty('--buf-pct');
     }
-    const displayBase = base || (plDl ? T('pl.dl.downloaded') : '');
-    if (lbl && lbl.textContent !== displayBase) lbl.textContent = displayBase;
-    if (pill.style.getPropertyValue('--buf-pct')) pill.style.removeProperty('--buf-pct');
-    if (pill.classList.contains('buf-indet')) pill.classList.remove('buf-indet');
+    if (title) {
+      if (pill.title !== title) pill.title = title;
+    } else if (pill.hasAttribute && pill.hasAttribute('title')) {
+      pill.removeAttribute('title');
+    }
+
+    if (pill.classList.contains('npQSyncPill')) {
+      syncStatusToggleCls(pill, 'npQSyncIdle', !show);
+      syncStatusToggleCls(pill, 'npQSyncFmt', show && !active);
+    }
+    pill._bufState = state;
+    return state;
   }
 
   function syncStatusMarkAqLoading(url, on) {
@@ -22945,33 +23191,37 @@ except Exception:
       for (const el of iaTracks.querySelectorAll('.iaTrk')) {
         const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
         if (!t) continue;
-        syncStatusPaintPill(el.querySelector('.iaFmt'), t.url);
+        syncStatusPaintPill(el.querySelector('.iaFmt'), {
+          url: t.url, path: t.url, format: t.fmt, name: t.name, size: t.size || 0,
+        });
       }
     }
     if (typeof favList !== 'undefined' && favList) {
       for (const el of favList.querySelectorAll('.favRow')) {
         const pill = el.querySelector('.iaFmt');
         if (!pill) continue;
-        syncStatusPaintPill(pill, el._bufUrl || '');
+        syncStatusPaintPill(pill, el._fav || el._bufUrl || '');
       }
     }
     for (const el of rowPool) {
-      const pill = el._bufFmt || el.querySelector('.iaFmt');
-      if (!pill) continue;
       const r = el._row;
-      const u = (r && (r._statusUrl || r._remoteUrl)) || el._bufUrl || (r ? getOriginalUrl(r.absolutePath || r.path || '') : '');
-      const st = u ? syncStatusDisplayForUrl(u) : { state: 'idle' };
-      const active = st && st.state && st.state !== 'idle';
-      if (!active && !(r && r._staged) && !pill.classList.contains('plDlPill')) continue;
-      syncStatusPaintPill(pill, u || '');
+      if (!r) continue;
+      if (typeof paintPlRowBufFmt === 'function') paintPlRowBufFmt(el, r);
+      else {
+        const pill = el._bufFmt || el.querySelector('.iaFmt');
+        if (pill) syncStatusPaintPill(pill, r);
+      }
     }
     if (typeof dc !== 'undefined' && dc && dc.album && Array.isArray(dc.album.tracks)) {
       for (const t of dc.album.tracks) {
         if (!t.fmEl) continue;
-        syncStatusPaintPill(t.fmEl, t.key || t.localPath || '');
-        const fmt = t.fmEl._bufLabel || t.fmt || '';
-        const lbl = t.fmEl.querySelector('.iaFmtLbl');
-        if (lbl && fmt && lbl.textContent !== fmt) lbl.textContent = fmt;
+        syncStatusPaintPill(t.fmEl, Object.assign({}, t, {
+          dcXh: t.dcXh != null ? t.dcXh : dc.album.xh,
+          dcH: t.h,
+          dcKey: t.key || '',
+          localPath: t.localPath || '',
+          format: t.fmt || '',
+        }));
       }
     }
     if (typeof updateBufBadge === 'function') updateBufBadge();
@@ -22980,8 +23230,8 @@ except Exception:
   function syncStatusPaintPlRowBufFmt(el, r) {
     if (typeof paintPlRowBufFmt === 'function') paintPlRowBufFmt(el, r);
     else if (el && r) {
-      const u = getOriginalUrl(String(r.absolutePath || r.path || ''));
-      if (el._bufFmt && isRemotePath(u)) syncStatusPaintPill(el._bufFmt, u);
+      const pill = el._bufFmt || el.querySelector('.iaFmt');
+      if (pill) syncStatusPaintPill(pill, r);
     }
   }
 
@@ -23000,8 +23250,14 @@ except Exception:
   function paintBufPill(pill, url) { syncStatusPaintPill(pill, url); }
 
   if (typeof window !== 'undefined' && window.__amvSyncStatus) {
-    Object.assign(window.__amvSyncStatus, { paintAll: syncStatusPaintAll, paintPill: syncStatusPaintPill, displayForUrl: syncStatusDisplayForUrl });
-  }  // ======================= Mini buffering CD (selected track buffering → dock into main CD) =======================
+    Object.assign(window.__amvSyncStatus, {
+      paintAll: syncStatusPaintAll,
+      paintPill: syncStatusPaintPill,
+      displayForUrl: syncStatusDisplayForUrl,
+      displayForTrack: syncStatusDisplayForTrack,
+    });
+  }
+  // ======================= Mini buffering CD (selected track buffering → dock into main CD) =======================
   const miniCdEl = document.getElementById('miniCd');
   const mini = { state: 'hidden', owner: 0, artSeq: 0, artKey: '', hideTimer: 0, dockResolve: null, swapResolve: null, C: 2 * Math.PI * 46.4 };
   function miniPlace() {
@@ -24620,6 +24876,10 @@ except Exception:
         subsong: subsong || 0,
         playlistGuid: t.playlistGuid || '',
         index: typeof t.index === 'number' ? t.index : (typeof t.playlistIndex === 'number' ? t.playlistIndex : -1),
+        dcXh: t.dcXh != null ? t.dcXh : (t._dcAlbum && t._dcAlbum.xh != null ? t._dcAlbum.xh : undefined),
+        dcH: t.dcH != null ? t.dcH : (t._dcTrack && t._dcTrack.h != null ? t._dcTrack.h : undefined),
+        dcKey: t.dcKey != null ? t.dcKey : (t._dcTrack && t._dcTrack.key != null ? t._dcTrack.key : undefined),
+        localPath: t.localPath || rawLocal || '',
       });
     }
 
@@ -25301,49 +25561,17 @@ except Exception:
 
     function paintQueuePill(pill, url, fmt, track) {
       if (!pill) return;
-      if (track && window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
-        window.__amvSongRow.paintStatus(pill, track);
-        const idle = pill.style.display === 'none';
-        pill.classList.toggle('npQSyncIdle', idle);
-        pill.classList.toggle('npQSyncFmt', !idle && !(pill.classList.contains('buf-loading') || pill.classList.contains('buf-ready')));
-        return;
+      let subject = track;
+      if (!subject || typeof subject !== 'object') {
+        subject = { url: url || '', path: url || '', format: fmt || '' };
+      } else if (fmt && !subject.format && !subject.fmt) {
+        subject = Object.assign({}, subject, { format: fmt });
       }
-      if (fmt !== undefined) pill._fmt = fmt || '';
-      const format = pill._fmt || '';
-      pill._bufUrl = url || '';
-      const state = syncStatusState(url);
-      const active = state && state !== 'idle';
-      if (!active) {
-        if (format) {
-          setPillClass(pill, 'iaFmt npQSyncPill npQSyncFmt');
-          if (pill.style.display === 'none') pill.style.display = '';
-          pill._bufLabel = format;
-          let lbl = pill.querySelector('.iaFmtLbl');
-          if (!lbl || pill.children.length !== 1) {
-            pill.textContent = '';
-            lbl = document.createElement('span');
-            lbl.className = 'iaFmtLbl';
-            pill.appendChild(lbl);
-          }
-          if (lbl.textContent !== format) lbl.textContent = format;
-          if (pill.title !== format) pill.title = format;
-          return;
-        }
-        setPillClass(pill, 'iaFmt bufPill npQSyncPill npQSyncIdle');
-        if (pill.style.display !== 'none') pill.style.display = 'none';
-        if (pill.firstChild) pill.textContent = '';
-        if (pill.hasAttribute('title')) pill.removeAttribute('title');
-        return;
+      if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+        window.__amvSongRow.paintStatus(pill, subject);
+      } else if (typeof syncStatusPaintPill === 'function') {
+        syncStatusPaintPill(pill, subject, { fmt: fmt || '' });
       }
-      if (pill.classList.contains('npQSyncIdle')) pill.classList.remove('npQSyncIdle');
-      if (pill.classList.contains('npQSyncFmt')) pill.classList.remove('npQSyncFmt');
-      if (pill.style.display === 'none') pill.style.display = '';
-      if (!pill.querySelector('.iaFmtLbl') || !pill.querySelector('.bufFill')) {
-        setPillClass(pill, 'iaFmt bufPill npQSyncPill');
-        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl"></span>';
-      }
-      pill._bufLabel = format || '✓';
-      if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, url);
     }
 
     function setQueueOpen(open) {
@@ -25701,9 +25929,9 @@ except Exception:
 
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
-        const u = pill._bufUrl || '';
         const row = pill.closest('.npQRow');
-        paintQueuePill(pill, u, pill._fmt, row && row._track);
+        const t = row && row._track;
+        paintQueuePill(pill, t ? rowUrl(t) : (pill._bufUrl || ''), t ? formatLabel(t) : pill._fmt, t || null);
       }
       if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
     }

@@ -106,6 +106,10 @@
         subsong: subsong || 0,
         playlistGuid: t.playlistGuid || '',
         index: typeof t.index === 'number' ? t.index : (typeof t.playlistIndex === 'number' ? t.playlistIndex : -1),
+        dcXh: t.dcXh != null ? t.dcXh : (t._dcAlbum && t._dcAlbum.xh != null ? t._dcAlbum.xh : undefined),
+        dcH: t.dcH != null ? t.dcH : (t._dcTrack && t._dcTrack.h != null ? t._dcTrack.h : undefined),
+        dcKey: t.dcKey != null ? t.dcKey : (t._dcTrack && t._dcTrack.key != null ? t._dcTrack.key : undefined),
+        localPath: t.localPath || rawLocal || '',
       });
     }
 

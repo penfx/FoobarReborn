@@ -582,12 +582,15 @@ async function run() {
     const dcCheck = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#dcTracks .dcTrk')];
       const labels = rows.map((r) => (r.querySelector('.iaFmtLbl')?.textContent || '').trim());
+      const fmts = rows.map((r) => (r.querySelector('.iaFmt')?.dataset.bufLabel || '').trim());
       const title = (document.getElementById('dcTitle')?.textContent || '').trim();
-      return { rowCount: rows.length, labels, title };
+      const dbg = rows.map((r)=>{const p=r.querySelector('.iaFmt'); return {cls:p&&p.className, st:p&&p._bufState, ln:(r.querySelector('.ln')||{}).textContent, url:p&&p._bufUrl};});
+      return { dbg, rowCount: rows.length, labels, fmts, title };
     });
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
-    ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
-    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty status/format badge', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.labels.every((x) => /^(\d+%|…|Chờ|FLAC|WAV|MP3|ALAC|DSF|Lỗi)$/.test(x)), 'Bug8: Downcode row pills show live progress/format states', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.fmts[0] === 'FLAC' && dcCheck.fmts[1] === 'WAV' && dcCheck.fmts[2] === 'MP3' && dcCheck.fmts[3] === 'ALAC' && dcCheck.fmts[4] === 'DSF', 'Bug8: exact format labels FLAC, WAV, MP3, ALAC, DSF (shared pill base)', JSON.stringify(dcCheck.fmts));
     const dcPassUi = await page.evaluate(() => {
       const box = document.getElementById('dcPassBox');
       const inp = document.getElementById('dcPassInput');

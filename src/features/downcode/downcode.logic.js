@@ -3808,7 +3808,7 @@ if __name__ == '__main__':
         localPath: isLocal ? String(n.localPath) : '',
       });
       return {
-        kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '',
+        kind: 'track', h: n.h || n.id || n.path, key: n.key || '', id: n.id || '', dcXh: xh,
         name: n.name, path: n.path || n.name,
         title: trackTitle, size: n.size || 0,
         ext: tExt, fmt: tFmt,
@@ -3847,7 +3847,7 @@ if __name__ == '__main__':
       const cgMode = cn.gdrive ? cn.gdrive.mode : '';
       const cLocal = cgMode === 'local' && !!cn.localPath;
       cover = {
-        kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '',
+        kind: 'cover', h: cn.h || cn.id || cn.path, key: cn.key || '', id: cn.id || '', dcXh: xh,
         name: cn.name, path: cn.path || cn.name, size: cn.size || 0,
         gdrive: isGd ? (cn.gdrive || { mode: 'file', id: cn.id || res.gdriveId || '', resourceKey: cn.resourceKey || '' }) : null,
         localPath: cLocal ? String(cn.localPath) : amvJoinPath(DC_CACHE, xh, dcSafeName(cn.name, 'cover.jpg')),
@@ -4709,6 +4709,27 @@ if __name__ == '__main__':
     }
     return false;
   }
+  function dcPaintTrackPill(t) {
+    if (!t || !t.fmEl) return;
+    const album = dcFindAlbumForTrack(t);
+    const fmtLabel = dcTrackFmt(t) || t.fmt || '';
+    if (fmtLabel && t.fmt !== fmtLabel) t.fmt = fmtLabel;
+    const subject = Object.assign({}, t, {
+      dcXh: t.dcXh != null ? t.dcXh : (album && album.xh != null ? album.xh : undefined),
+      dcH: t.h,
+      dcKey: t.key || '',
+      localPath: t.localPath || '',
+      url: t.url || '',
+      path: t.name || t.title || t.path || '',
+      name: t.name || '',
+      format: fmtLabel,
+    });
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      window.__amvSongRow.paintStatus(t.fmEl, subject);
+    } else if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(t.fmEl, subject);
+    }
+  }
   function dcUpdateTrackRow(t) {
     if (!t) return;
     dcReportTrackStatus(t);
@@ -4716,21 +4737,7 @@ if __name__ == '__main__':
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
     const loading = t.state === 'downloading' || t.state === 'queued';
     el.classList.toggle('aqLoading', loading);
-    if (fm) {
-      const fmtLabel = dcTrackFmt(t);
-      if (fmtLabel) {
-        fm._bufLabel = fmtLabel;
-        fm.dataset.bufLabel = fmtLabel;
-        if (t.fmt !== fmtLabel) t.fmt = fmtLabel;
-        const lbl = fm.querySelector('.iaFmtLbl');
-        if (lbl && !lbl.textContent) lbl.textContent = fmtLabel;
-      }
-      fm.classList.toggle('buf-ready', t.state === 'ready');
-      fm.classList.toggle('buf-loading', t.state === 'downloading');
-      const pct = t.state === 'ready' ? 100 : Math.max(0, Math.min(99, Math.round((t.progress || 0) * 100)));
-      fm.style.setProperty('--buf-pct', pct + '%');
-      fm.classList.toggle('buf-indet', t.state === 'downloading' && !(t.progress > 0));
-    }
+    if (fm) dcPaintTrackPill(t);
     if (ln) {
       ln.textContent = t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
     }
@@ -4842,7 +4849,6 @@ if __name__ == '__main__':
       fm._bufLabel = fmtLabel; fm.dataset.bufLabel = fmtLabel;
       const fill = document.createElement('i'); fill.className = 'bufFill'; fm.appendChild(fill);
       const lbl = document.createElement('span'); lbl.className = 'iaFmtLbl'; lbl.textContent = fmtLabel; fm.appendChild(lbl);
-      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url || '', path: t.name || t.title || '', format: fmtLabel, name: t.name || '' });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();
@@ -5390,9 +5396,10 @@ if __name__ == '__main__':
     try {
       if ((!opts || !opts.fromQueue) && window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
         const npItems = (album.tracks || []).map((x) => ({
-          path: x.localPath || x.path || '', local: x.localPath || '', url: '',
+          path: x.localPath || x.path || '', local: x.localPath || '', localPath: x.localPath || '', url: '',
           title: x.title || x.name || '', artist: x.artist || album.artist || '', album: album.title || album.name || '',
-          duration: x.duration || 0,
+          duration: x.duration || 0, format: x.fmt || dcTrackFmt(x) || '',
+          dcXh: album.xh, dcH: x.h, dcKey: x.key || '',
         }));
         window.__amvNowPlaying.adoptQueue(npItems, index, { title: album.title || album.name || 'Downcode' });
       }

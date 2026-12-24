@@ -573,32 +573,6 @@
     const job = bufRunning.get(rk);
     return job ? job.url : getOriginalUrl(url);
   }
-  // Buffer state is shown on the row's format pill (no separate dot).
-  function paintBufPill(pill, url) {
-    if (!pill) return;
-    const st = url ? bufStateForUrl(url) : '';
-    pill.classList.toggle('buf-ready', st === 'ready');
-    pill.classList.toggle('buf-loading', st === 'loading');
-    const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
-    if (st === 'ready') pill.title = T('buf.bufferedTitle');
-    else if (st === 'loading') {
-      const ru = bufRunningUrlFor(url);
-      const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
-      const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
-      if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
-      pill.classList.toggle('buf-indet', pct === null);
-      pill.title = T('buf.preBuffering', { txt: txt });
-      bufEnsureProgressPoll();
-      return;
-    }
-    else if (pill.dataset.bufTitle !== undefined) { if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle; else pill.removeAttribute('title'); }
-    if (lbl && lbl.textContent !== base) lbl.textContent = base;
-    pill.style.removeProperty('--buf-pct');
-    pill.classList.remove('buf-indet');
-  }
   // ---- live progress of background pre-buffer downloads (.part size / expected size) ----
   const bufProgress = new Map(); // urlKey -> bytes downloaded so far
   function bufExpectedSize(url, hint) {
@@ -637,26 +611,6 @@
       }
       bufPaintIndicators();
     }, 280);
-  }
-  function bufPaintIndicators() {
-    for (const d of document.querySelectorAll('.bufDot')) d.remove(); // clean up any legacy dots
-    for (const el of iaTracks.querySelectorAll('.iaTrk')) {
-      const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
-      if (!t) continue;
-      paintBufPill(el.querySelector('.iaFmt'), t.url);
-    }
-    for (const el of favList.querySelectorAll('.favRow')) {
-      const pill = el.querySelector('.iaFmt');
-      if (!pill) continue; // no format pill: show nothing
-      paintBufPill(pill, el._bufUrl || '');
-    }
-    for (const el of rowPool) {
-      const pill = el._bufFmt || el.querySelector('.iaFmt');
-      if (!pill) continue;
-      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
-      paintBufPill(pill, u && isRemotePath(u) ? u : '');
-    }
-    updateBufBadge();
   }
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');

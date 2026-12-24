@@ -252,49 +252,17 @@
 
     function paintQueuePill(pill, url, fmt, track) {
       if (!pill) return;
-      if (track && window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
-        window.__amvSongRow.paintStatus(pill, track);
-        const idle = pill.style.display === 'none';
-        pill.classList.toggle('npQSyncIdle', idle);
-        pill.classList.toggle('npQSyncFmt', !idle && !(pill.classList.contains('buf-loading') || pill.classList.contains('buf-ready')));
-        return;
+      let subject = track;
+      if (!subject || typeof subject !== 'object') {
+        subject = { url: url || '', path: url || '', format: fmt || '' };
+      } else if (fmt && !subject.format && !subject.fmt) {
+        subject = Object.assign({}, subject, { format: fmt });
       }
-      if (fmt !== undefined) pill._fmt = fmt || '';
-      const format = pill._fmt || '';
-      pill._bufUrl = url || '';
-      const state = syncStatusState(url);
-      const active = state && state !== 'idle';
-      if (!active) {
-        if (format) {
-          setPillClass(pill, 'iaFmt npQSyncPill npQSyncFmt');
-          if (pill.style.display === 'none') pill.style.display = '';
-          pill._bufLabel = format;
-          let lbl = pill.querySelector('.iaFmtLbl');
-          if (!lbl || pill.children.length !== 1) {
-            pill.textContent = '';
-            lbl = document.createElement('span');
-            lbl.className = 'iaFmtLbl';
-            pill.appendChild(lbl);
-          }
-          if (lbl.textContent !== format) lbl.textContent = format;
-          if (pill.title !== format) pill.title = format;
-          return;
-        }
-        setPillClass(pill, 'iaFmt bufPill npQSyncPill npQSyncIdle');
-        if (pill.style.display !== 'none') pill.style.display = 'none';
-        if (pill.firstChild) pill.textContent = '';
-        if (pill.hasAttribute('title')) pill.removeAttribute('title');
-        return;
+      if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+        window.__amvSongRow.paintStatus(pill, subject);
+      } else if (typeof syncStatusPaintPill === 'function') {
+        syncStatusPaintPill(pill, subject, { fmt: fmt || '' });
       }
-      if (pill.classList.contains('npQSyncIdle')) pill.classList.remove('npQSyncIdle');
-      if (pill.classList.contains('npQSyncFmt')) pill.classList.remove('npQSyncFmt');
-      if (pill.style.display === 'none') pill.style.display = '';
-      if (!pill.querySelector('.iaFmtLbl') || !pill.querySelector('.bufFill')) {
-        setPillClass(pill, 'iaFmt bufPill npQSyncPill');
-        pill.innerHTML = '<span class="bufFill"></span><span class="iaFmtLbl"></span>';
-      }
-      pill._bufLabel = format || '✓';
-      if (typeof syncStatusPaintPill === 'function') syncStatusPaintPill(pill, url);
     }
 
     function setQueueOpen(open) {
@@ -652,9 +620,9 @@
 
     function paintAll() {
       for (const pill of listEl.querySelectorAll('.npQSyncPill')) {
-        const u = pill._bufUrl || '';
         const row = pill.closest('.npQRow');
-        paintQueuePill(pill, u, pill._fmt, row && row._track);
+        const t = row && row._track;
+        paintQueuePill(pill, t ? rowUrl(t) : (pill._bufUrl || ''), t ? formatLabel(t) : pill._fmt, t || null);
       }
       if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
     }

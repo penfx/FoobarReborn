@@ -363,6 +363,7 @@
         album, bitrate: 0, codec: fmt, format: fmt, duration: item.duration || 0, size: item.size || 0,
         _folder: decodeDisplayText(folder || ''),
         _staged: true, _statusUrl: statusUrl || remoteUrl || displayPath,
+        _dcAlbum: item._dcAlbum || null, _dcTrack: item._dcTrack || null,
       };
       row.src = classifyTrackSource({ path: displayPath, absolutePath: displayPath, playlistName: name || '' });
       row.search = foldText(title + ' ' + row.artist + ' ' + album + ' ' + row._folder);
