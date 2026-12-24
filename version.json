@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.27",
-  "sha256": "7f39dc6bfbb2ba1ef7ca86ca9b86315baeb24461cabd3a16cee198fb5b6eeeb2",
+  "version": "2026.12.24.28",
+  "sha256": "a545b37c794226d7338ee20f634268644c5a31c94baa8f48b618af34b9199561",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Thống nhất component hiển thị tiến độ tải từng bài trên mọi màn hình (Downcode / Transfer.it / Archive / Playlist / Now Playing)"
+  "notes": "Add native + Add files / folder import button (macOS Finder / Windows Explorer)"
 }
