@@ -1855,6 +1855,49 @@
   }
   .libNavBtn.on .libNavLblTxt { color: #fff; }
   .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
+  .libNavBtn .libNavDlPct {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .02em;
+    color: rgba(56, 189, 248, .96);
+    min-width: 0;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: opacity .22s ease, max-width .22s ease;
+  }
+  .libNavBtn.libNav-dl-active .libNavDlPct {
+    max-width: 44px;
+    opacity: 1;
+    margin-left: 2px;
+  }
+  .libNavBtn .libNavDlBar {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, .1);
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .22s ease;
+  }
+  .libNavBtn.libNav-dl-active .libNavDlBar { opacity: 1; }
+  .libNavBtn .libNavDlBar > i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, rgba(56, 189, 248, .88), rgba(56, 189, 248, .42));
+    transition: width .28s linear;
+  }
+  .libNavBtn.on.libNav-dl-active .libNavDlBar > i {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .92), rgba(56, 189, 248, .5));
+  }
   .libNavPlList { display: flex; flex-direction: column; gap: 2px; height: auto; max-height: none; overflow: visible; }
   #libNav { position: relative; }
   #libMain {
@@ -2462,8 +2505,8 @@
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
-        <button type="button" class="libNavBtn" data-lib-nav="online-ia"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="online-dc"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-lib-dl-ch="archive"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-lib-dl-ch="downcode,gdrive,transfer.it"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
       </section>
       <section class="libNavSec libNavSecPlaylists">
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
@@ -18940,11 +18983,59 @@ except Exception:
     if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
   }
 
+  /** Aggregate byte progress for sidebar / channel pills (matches per-track sync store). */
+  function syncStatusChannelAggregate(channels) {
+    const chSet = new Set((channels || []).map((c) => String(c)));
+    const activeRows = [];
+    for (const rec of syncStatusRecords.values()) {
+      if (!chSet.has(rec.channel)) continue;
+      if (rec.state === 'downloading' || rec.state === 'queued') activeRows.push(rec);
+    }
+    if (!activeRows.length) return { active: false, pct: 0, badge: '', done: 0, total: 0 };
+    const anchor = Math.max(...activeRows.map((r) => r.at || 0));
+    const windowMs = 30 * 60 * 1000;
+    let loaded = 0;
+    let total = 0;
+    let done = 0;
+    let n = 0;
+    let pctSum = 0;
+    let pctCnt = 0;
+    for (const rec of syncStatusRecords.values()) {
+      if (!chSet.has(rec.channel)) continue;
+      if (rec.state === 'idle' || rec.state === 'error') continue;
+      if (rec.state !== 'cached' && rec.state !== 'downloading' && rec.state !== 'queued') continue;
+      if (rec.state === 'cached' && (rec.at || 0) < anchor - windowMs) continue;
+      const t = Math.max(0, Number(rec.total) || 0);
+      n++;
+      if (t > 0) {
+        if (rec.state === 'cached') {
+          loaded += t;
+          total += t;
+          done++;
+        } else if (rec.state === 'downloading') {
+          loaded += Math.max(0, Math.min(Number(rec.loaded) || 0, t));
+          total += t;
+        } else {
+          total += t;
+        }
+      } else if (rec.state === 'downloading') {
+        const p = rec.pct === undefined || rec.pct === null ? syncStatusPct(rec.loaded, rec.total) : Number(rec.pct);
+        if (p !== null && Number.isFinite(p)) { pctSum += p; pctCnt++; }
+      }
+    }
+    let pct = 0;
+    if (total > 0) pct = Math.max(0, Math.min(99, Math.floor((loaded / total) * 100)));
+    else if (pctCnt > 0) pct = Math.max(0, Math.min(99, Math.floor(pctSum / pctCnt)));
+    const badge = n > 1 && done < n ? done + '/' + n : pct + '%';
+    return { active: true, pct, badge, done, total: n };
+  }
+
   window.__amvSyncStatus = {
     get: syncStatusGet,
     report: syncStatusReport,
     mirrorBuffer: syncStatusMirrorFromBuffer,
     hydrate: syncStatusHydrate,
+    channelAggregate: syncStatusChannelAggregate,
     aliasesFor: syncStatusAliasesFor,
     store: () => {
       const out = {};
@@ -21887,6 +21978,53 @@ except Exception:
       playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
     };
 
+    const libNavDlState = new Map();
+
+    function libNavDlChannels(btn) {
+      const raw = btn && btn.dataset.libDlCh ? String(btn.dataset.libDlCh) : '';
+      if (raw) return raw.split(',').map((s) => s.trim()).filter(Boolean);
+      const nav = btn && btn.dataset.libNav;
+      if (nav === 'online-ia') return ['archive'];
+      if (nav === 'online-dc') return ['downcode', 'gdrive', 'transfer.it'];
+      return [];
+    }
+
+    function aggregateForNavBtn(btn) {
+      const ch = libNavDlChannels(btn);
+      if (!ch.length) return { active: false, pct: 0, badge: '' };
+      if (typeof syncStatusChannelAggregate === 'function') return syncStatusChannelAggregate(ch);
+      try {
+        if (window.__amvSyncStatus && typeof window.__amvSyncStatus.channelAggregate === 'function') {
+          return window.__amvSyncStatus.channelAggregate(ch);
+        }
+      } catch (e) {}
+      return { active: false, pct: 0, badge: '' };
+    }
+
+    function paintLibNavDownload(btn, agg) {
+      if (!btn) return;
+      const st = agg && agg.active ? agg : { active: false, pct: 0, badge: '' };
+      const key = btn.dataset.libNav || '';
+      const prev = libNavDlState.get(key);
+      if (prev && prev.active === st.active && prev.pct === st.pct && prev.badge === st.badge) return;
+      libNavDlState.set(key, { active: !!st.active, pct: st.pct || 0, badge: st.badge || '' });
+      btn.classList.toggle('libNav-dl-active', !!st.active);
+      const bar = btn.querySelector('.libNavDlBar > i');
+      const pct = st.active ? Math.max(0, Math.min(100, Number(st.pct) || 0)) : 0;
+      const width = pct + '%';
+      if (bar && bar.style.width !== width) bar.style.width = width;
+      const badge = btn.querySelector('.libNavDlPct');
+      const txt = st.active ? String(st.badge || pct + '%') : '';
+      if (badge && badge.textContent !== txt) badge.textContent = txt;
+    }
+
+    function paintLibNavDownloads() {
+      if (!libNav) return;
+      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"]')) {
+        paintLibNavDownload(btn, aggregateForNavBtn(btn));
+      }
+    }
+
     function decorateNavButtons() {
       if (!libNav) return;
       for (const b of libNav.querySelectorAll('.libNavBtn[data-lib-nav]')) {
@@ -22303,15 +22441,30 @@ except Exception:
       setLibNav: handleNav,
       refreshPlaylists: refreshLibPlaylists,
       syncTopChrome: syncLibTopChrome,
+      paintNavDownloads: paintLibNavDownloads,
     };
 
     if (window.__amvNowPlaying) {
       Object.assign(window.__amvNowPlaying, { openNowPlaying, closeNowPlaying, toggleNowPlaying });
     }
 
+    try {
+      const onSync = () => { try { paintLibNavDownloads(); } catch (e) {} };
+      if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+        window.__amvBus.on('sync:status', onSync);
+        window.__amvBus.on('sync:complete', onSync);
+        window.__amvBus.on('sync:error', onSync);
+      } else if (window.__amvSyncStatus && typeof window.__amvSyncStatus.on === 'function') {
+        window.__amvSyncStatus.on('sync:status', onSync);
+        window.__amvSyncStatus.on('sync:complete', onSync);
+        window.__amvSyncStatus.on('sync:error', onSync);
+      }
+    } catch (e) {}
+
     window.addEventListener('load', () => {
       syncShellAttr();
       decorateNavButtons();
+      paintLibNavDownloads();
       cloneControls();
       wireBarButtons();
       wireBarSeek();

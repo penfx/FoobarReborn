@@ -182,6 +182,53 @@
       playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
     };
 
+    const libNavDlState = new Map();
+
+    function libNavDlChannels(btn) {
+      const raw = btn && btn.dataset.libDlCh ? String(btn.dataset.libDlCh) : '';
+      if (raw) return raw.split(',').map((s) => s.trim()).filter(Boolean);
+      const nav = btn && btn.dataset.libNav;
+      if (nav === 'online-ia') return ['archive'];
+      if (nav === 'online-dc') return ['downcode', 'gdrive', 'transfer.it'];
+      return [];
+    }
+
+    function aggregateForNavBtn(btn) {
+      const ch = libNavDlChannels(btn);
+      if (!ch.length) return { active: false, pct: 0, badge: '' };
+      if (typeof syncStatusChannelAggregate === 'function') return syncStatusChannelAggregate(ch);
+      try {
+        if (window.__amvSyncStatus && typeof window.__amvSyncStatus.channelAggregate === 'function') {
+          return window.__amvSyncStatus.channelAggregate(ch);
+        }
+      } catch (e) {}
+      return { active: false, pct: 0, badge: '' };
+    }
+
+    function paintLibNavDownload(btn, agg) {
+      if (!btn) return;
+      const st = agg && agg.active ? agg : { active: false, pct: 0, badge: '' };
+      const key = btn.dataset.libNav || '';
+      const prev = libNavDlState.get(key);
+      if (prev && prev.active === st.active && prev.pct === st.pct && prev.badge === st.badge) return;
+      libNavDlState.set(key, { active: !!st.active, pct: st.pct || 0, badge: st.badge || '' });
+      btn.classList.toggle('libNav-dl-active', !!st.active);
+      const bar = btn.querySelector('.libNavDlBar > i');
+      const pct = st.active ? Math.max(0, Math.min(100, Number(st.pct) || 0)) : 0;
+      const width = pct + '%';
+      if (bar && bar.style.width !== width) bar.style.width = width;
+      const badge = btn.querySelector('.libNavDlPct');
+      const txt = st.active ? String(st.badge || pct + '%') : '';
+      if (badge && badge.textContent !== txt) badge.textContent = txt;
+    }
+
+    function paintLibNavDownloads() {
+      if (!libNav) return;
+      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"]')) {
+        paintLibNavDownload(btn, aggregateForNavBtn(btn));
+      }
+    }
+
     function decorateNavButtons() {
       if (!libNav) return;
       for (const b of libNav.querySelectorAll('.libNavBtn[data-lib-nav]')) {
@@ -598,15 +645,30 @@
       setLibNav: handleNav,
       refreshPlaylists: refreshLibPlaylists,
       syncTopChrome: syncLibTopChrome,
+      paintNavDownloads: paintLibNavDownloads,
     };
 
     if (window.__amvNowPlaying) {
       Object.assign(window.__amvNowPlaying, { openNowPlaying, closeNowPlaying, toggleNowPlaying });
     }
 
+    try {
+      const onSync = () => { try { paintLibNavDownloads(); } catch (e) {} };
+      if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+        window.__amvBus.on('sync:status', onSync);
+        window.__amvBus.on('sync:complete', onSync);
+        window.__amvBus.on('sync:error', onSync);
+      } else if (window.__amvSyncStatus && typeof window.__amvSyncStatus.on === 'function') {
+        window.__amvSyncStatus.on('sync:status', onSync);
+        window.__amvSyncStatus.on('sync:complete', onSync);
+        window.__amvSyncStatus.on('sync:error', onSync);
+      }
+    } catch (e) {}
+
     window.addEventListener('load', () => {
       syncShellAttr();
       decorateNavButtons();
+      paintLibNavDownloads();
       cloneControls();
       wireBarButtons();
       wireBarSeek();

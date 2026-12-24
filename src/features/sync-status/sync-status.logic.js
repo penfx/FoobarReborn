@@ -171,11 +171,59 @@
     if (typeof syncStatusPaintAll === 'function') syncStatusPaintAll();
   }
 
+  /** Aggregate byte progress for sidebar / channel pills (matches per-track sync store). */
+  function syncStatusChannelAggregate(channels) {
+    const chSet = new Set((channels || []).map((c) => String(c)));
+    const activeRows = [];
+    for (const rec of syncStatusRecords.values()) {
+      if (!chSet.has(rec.channel)) continue;
+      if (rec.state === 'downloading' || rec.state === 'queued') activeRows.push(rec);
+    }
+    if (!activeRows.length) return { active: false, pct: 0, badge: '', done: 0, total: 0 };
+    const anchor = Math.max(...activeRows.map((r) => r.at || 0));
+    const windowMs = 30 * 60 * 1000;
+    let loaded = 0;
+    let total = 0;
+    let done = 0;
+    let n = 0;
+    let pctSum = 0;
+    let pctCnt = 0;
+    for (const rec of syncStatusRecords.values()) {
+      if (!chSet.has(rec.channel)) continue;
+      if (rec.state === 'idle' || rec.state === 'error') continue;
+      if (rec.state !== 'cached' && rec.state !== 'downloading' && rec.state !== 'queued') continue;
+      if (rec.state === 'cached' && (rec.at || 0) < anchor - windowMs) continue;
+      const t = Math.max(0, Number(rec.total) || 0);
+      n++;
+      if (t > 0) {
+        if (rec.state === 'cached') {
+          loaded += t;
+          total += t;
+          done++;
+        } else if (rec.state === 'downloading') {
+          loaded += Math.max(0, Math.min(Number(rec.loaded) || 0, t));
+          total += t;
+        } else {
+          total += t;
+        }
+      } else if (rec.state === 'downloading') {
+        const p = rec.pct === undefined || rec.pct === null ? syncStatusPct(rec.loaded, rec.total) : Number(rec.pct);
+        if (p !== null && Number.isFinite(p)) { pctSum += p; pctCnt++; }
+      }
+    }
+    let pct = 0;
+    if (total > 0) pct = Math.max(0, Math.min(99, Math.floor((loaded / total) * 100)));
+    else if (pctCnt > 0) pct = Math.max(0, Math.min(99, Math.floor(pctSum / pctCnt)));
+    const badge = n > 1 && done < n ? done + '/' + n : pct + '%';
+    return { active: true, pct, badge, done, total: n };
+  }
+
   window.__amvSyncStatus = {
     get: syncStatusGet,
     report: syncStatusReport,
     mirrorBuffer: syncStatusMirrorFromBuffer,
     hydrate: syncStatusHydrate,
+    channelAggregate: syncStatusChannelAggregate,
     aliasesFor: syncStatusAliasesFor,
     store: () => {
       const out = {};

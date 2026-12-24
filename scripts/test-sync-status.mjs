@@ -28,6 +28,10 @@ for (const s of [
   'function syncStatusPaintAll',
   'function syncStatusMirrorFromBuffer',
   'function syncStatusOnQueueSourceChange',
+  'function syncStatusChannelAggregate',
+  'libNav-dl-active',
+  'libNavDlBar',
+  'paintNavDownloads',
   'sync:status',
   'sync:complete',
   'sync:error',
@@ -214,7 +218,21 @@ async function tryPlaywright() {
     window.__syncBusLog = [];
     window.__amvSyncStatus.on('sync:status', (d) => window.__syncBusLog.push({ type: 'sync:status', channel: d && d.record && d.record.channel, state: d && d.record && d.record.state }));
     window.__amvSyncStatus.on('sync:complete', () => window.__syncBusLog.push({ type: 'sync:complete' }));
+    if (window.__amvShell && window.__amvShell.paintNavDownloads) window.__amvShell.paintNavDownloads();
   });
+
+  const iaIdle0 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    return b && !b.classList.contains('libNav-dl-active') && (!fill || !fill.style.width || fill.style.width === '0%');
+  });
+  check(iaIdle0, 'sidebar Archive.org progress hidden when idle');
+
+  const dcIdle0 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(dcIdle0, 'sidebar Downcode progress hidden when idle');
 
   const ID = 'sync-album';
   const flac = (n) => `https://archive.org/download/${ID}/${n}.flac`;
@@ -238,6 +256,82 @@ async function tryPlaywright() {
 
   const rec = await page.evaluate((u) => window.__amvSyncStatus.get({ url: u }), flac('01-a'));
   check(rec && rec.state === 'downloading' && rec.channel === 'archive', 'sync store retains archive downloading state');
+
+  await page.evaluate(() => {
+    const agg = window.__amvSyncStatus.channelAggregate(['archive']);
+    if (!agg.active || agg.pct !== 2) throw new Error('bad aggregate ' + JSON.stringify(agg));
+    window.__amvShell.paintNavDownloads();
+  });
+  const iaOn = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const dc = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+  const fill = b && b.querySelector('.libNavDlBar > i');
+  const pct = b && b.querySelector('.libNavDlPct');
+    return {
+      iaActive: !!(b && b.classList.contains('libNav-dl-active')),
+      iaWidth: fill ? fill.style.width : '',
+      iaBadge: pct ? pct.textContent : '',
+      dcActive: !!(dc && dc.classList.contains('libNav-dl-active')),
+    };
+  });
+  check(iaOn.iaActive && iaOn.iaWidth === '2%', 'sidebar Archive.org bar shows synced 2% width');
+  check(iaOn.iaBadge === '2%', 'sidebar Archive.org badge shows 2%');
+  check(!iaOn.dcActive, 'sidebar Downcode stays idle during Archive download');
+
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'archive', loaded: 25000, total: 50000, pct: 50 });
+    window.__amvShell.paintNavDownloads();
+  }, flac('01-a'));
+  const ia50 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    const pct = b && b.querySelector('.libNavDlPct');
+    return { w: fill ? fill.style.width : '', badge: pct ? pct.textContent : '' };
+  });
+  check(ia50.w === '50%', 'sidebar Archive.org bar updates to 50%');
+  check(ia50.badge === '50%', 'sidebar Archive.org badge updates to 50%');
+
+  await page.evaluate((urls) => {
+    for (const u of urls) {
+      window.__amvSyncStatus.report({ url: u }, { state: 'cached', channel: 'archive', loaded: 50000, total: 50000, pct: 100 });
+    }
+    window.__amvShell.paintNavDownloads();
+  }, [flac('01-a'), flac('02-b')]);
+  const iaOff = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(iaOff, 'sidebar Archive.org progress hides when downloads complete');
+
+  await page.evaluate(() => {
+    window.__amvSyncStatus.report({ url: 'https://x.test/dc-a.flac', dcKey: 'k1' }, { state: 'downloading', channel: 'downcode', loaded: 40000, total: 100000, pct: 40 });
+    window.__amvShell.paintNavDownloads();
+  });
+  const dcOn = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    const ia = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    const pct = b && b.querySelector('.libNavDlPct');
+    return {
+      dcActive: !!(b && b.classList.contains('libNav-dl-active')),
+      w: fill ? fill.style.width : '',
+      badge: pct ? pct.textContent : '',
+      iaActive: !!(ia && ia.classList.contains('libNav-dl-active')),
+    };
+  });
+  check(dcOn.dcActive && dcOn.w === '40%', 'sidebar Downcode bar shows synced 40%');
+  check(dcOn.badge === '40%', 'sidebar Downcode badge shows 40%');
+  check(!dcOn.iaActive, 'sidebar Archive.org idle after Downcode activity');
+
+  await page.evaluate(() => {
+    window.__amvSyncStatus.report({ url: 'https://x.test/dc-a.flac', dcKey: 'k1' }, { state: 'cached', channel: 'downcode', loaded: 100000, total: 100000 });
+    window.__amvShell.paintNavDownloads();
+  });
+  const dcOff = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(dcOff, 'sidebar Downcode progress hides when complete');
 
   await new Promise((r) => setTimeout(r, 300));
   const busAfter = await page.evaluate(() => window.__syncBusLog || []);
