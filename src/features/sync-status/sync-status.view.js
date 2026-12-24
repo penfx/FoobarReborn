@@ -153,8 +153,8 @@
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
       const waitLabel = plDl ? T('pl.dl.queued') : '…';
-      // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%".
-      const notStarted = state === 'downloading' && !!fmt && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
+      // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
+      const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
       label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';
       pctStr = (pct === null ? 0 : pct) + '%';
       indet = waiting || pct === null || notStarted;
