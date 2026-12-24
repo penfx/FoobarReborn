@@ -8,7 +8,7 @@
   const DC_RECENT_LABEL_KEY = 'amv.dcRecentLabels';
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
-  const DC_MAX_PARALLEL = 3;
+  const DC_MAX_PARALLEL = 10;
   const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
 
@@ -2218,7 +2218,7 @@ if __name__ == '__main__':
   }
   const dc = {
     view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
-    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, recent: [], recentMeta: {}, prepare: null,
+    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null,
     streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
   };
   try {
@@ -3023,6 +3023,34 @@ if __name__ == '__main__':
       dcSetFoot(T('dc.downloadingPct', { pct: Math.round((t.progress || 0) * 100), title: t.title }));
     }
   }
+  function dcPlaylistItem(album, t) {
+    if (!album || !t) return null;
+    const fmt = dcTrackFmt(t) || '';
+    return {
+      path: t.localPath || '',
+      _displayPath: t.localPath || '',
+      _statusUrl: t.localPath || '',
+      _remoteUrl: t.key || '',
+      title: t.title || t.name || '',
+      artist: t.artist || '',
+      album: album.title || '',
+      duration: t.duration || 0,
+      size: t.size || 0,
+      format: fmt,
+      _source: 'downcode',
+      _dcAlbum: album,
+      _dcTrack: t,
+      _initialReady: t.state === 'ready' && !!t.localPath,
+      _downloadLocal: async () => {
+        if (t.state === 'ready' && t.localPath) return bufNormPath(t.localPath);
+        if (album === dc.album) dc.autoCache = true;
+        try { dcReportTrackStatus(t); } catch (e) {}
+        const cp = await dcDownloadFile(album, t);
+        if (!cp) throw new Error(t.err || T('dc.dlTrackFail'));
+        return bufNormPath(cp);
+      },
+    };
+  }
   function dcRenderAlbum() {
     const album = dc.album;
     if (!album) return;
@@ -3059,12 +3087,9 @@ if __name__ == '__main__':
       const ln = document.createElement('div'); ln.className = 'ln';
       const addb = makeAddBtn();
       addb._onAdd = () => {
-        const curAlbum = album, curT = t;
-        return openAddToPlaylist(async () => {
-          const cp = await dcDownloadFile(curAlbum, curT);
-          if (!cp) throw new Error(T('dc.dlTrackFail'));
-          return [{ path: bufNormPath(cp), title: curT.title || '', duration: curT.duration || 0 }];
-        }, addb);
+        const item = dcPlaylistItem(album, t);
+        if (!item) { showToast(T('pl.toast.noItems'), { err: true, ms: 2400 }); return null; }
+        return openAddToPlaylist([item], addb);
       };
       const favb = makeFavBtn();
       const favEntry = favEntryFromDcTrack(album, t);
@@ -3268,11 +3293,35 @@ if __name__ == '__main__':
       }
       return existing.promise;
     }
+    if (dc.jobs.size >= DC_MAX_PARALLEL) {
+      const wa = dc.slotWait && dc.slotWait.get(jk);
+      if (wa) return wa;
+      const pending = new Promise((resolve) => {
+        if (item.state !== 'downloading' && item.state !== 'ready') {
+          item.state = 'queued';
+          dcReportTrackStatus(item);
+          if (album === dc.album) {
+            dcUpdateTrackRow(item);
+            if (item.kind === 'cover') dcRenderCover();
+          }
+        }
+        const iv = setInterval(() => {
+          if (dc.jobs.size >= DC_MAX_PARALLEL) return;
+          clearInterval(iv);
+          if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
+          resolve(dcDownloadFileDirect(album, item, opts));
+        }, 60);
+      });
+      if (!dc.slotWait) dc.slotWait = new Map();
+      dc.slotWait.set(jk, pending);
+      return pending;
+    }
     const tok = album.xh + '-' + item.h + '-' + (++dc.jobSeq) + '-' + Date.now().toString(36);
     const statusPath = DC_STATUS_DIR + '/' + tok + '.status';
     const abortPath = statusPath + '.abort';
     const job = { album, item, key: jk, statusPath, abortPath, outPath: item.localPath, cancelled: false, promise: null };
     item.state = 'downloading'; item.progress = 0; item.err = '';
+    dcReportTrackStatus(item);
     if (album === dc.album) {
       dcUpdateTrackRow(item);
       if (item.kind === 'cover') dcRenderCover();
@@ -3285,6 +3334,7 @@ if __name__ == '__main__':
           item.state = 'ready'; item.progress = 1; item.err = '';
           if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
           await dcCleanupStatus(statusPath, abortPath);
+          dcReportTrackStatus(item);
           dcAfterItemReady(album, item);
           return item.localPath;
         }
@@ -3360,6 +3410,7 @@ if __name__ == '__main__':
                   item.state = 'ready'; item.progress = 1; item.err = '';
                   if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
                   await dcCleanupStatus(statusPath, abortPath);
+                  dcReportTrackStatus(item);
                   dcAfterItemReady(album, item);
                   return item.localPath;
                 }
@@ -3394,6 +3445,7 @@ if __name__ == '__main__':
       }
       if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
       await dcCleanupStatus(statusPath, abortPath);
+      dcReportTrackStatus(item);
       if (album === dc.album) {
         dcUpdateTrackRow(item);
         if (item.kind === 'cover') dcRenderCover();
@@ -3435,6 +3487,7 @@ if __name__ == '__main__':
   }
   function dcPump() {
     const album = dc.album;
+    if (dc.poolDepth) return;
     if (!album || !dc.autoCache) return;
     let active = 0;
     for (const job of dc.jobs.values()) {
@@ -3699,6 +3752,15 @@ if __name__ == '__main__':
       const results = new Map();
       const total = list.length;
       if (!total) { resolve(results); return; }
+      dc.poolDepth = (dc.poolDepth || 0) + 1;
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        dc.poolDepth = Math.max(0, (dc.poolDepth || 1) - 1);
+        if (!dc.poolDepth) { try { dcPump(); } catch (e) {} }
+        resolve(results);
+      };
       let idx = 0, done = 0, active = 0;
       const next = () => {
         while (active < DC_MAX_PARALLEL && idx < total) {
@@ -3708,12 +3770,12 @@ if __name__ == '__main__':
             results.set(item, cp);
             active--; done++;
             if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
-            if (done >= total) resolve(results); else next();
+            if (done >= total) finish(); else next();
           }).catch(() => {
             results.set(item, null);
             active--; done++;
             if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
-            if (done >= total) resolve(results); else next();
+            if (done >= total) finish(); else next();
           });
         }
       };
@@ -3857,26 +3919,9 @@ if __name__ == '__main__':
     ev.preventDefault(); ev.stopPropagation();
     const album = dc.album;
     if (!album || dc.busy || !album.tracks.length) return;
-    const tracks = album.tracks.slice();
-    openAddToPlaylist(async () => {
-      dc.autoCache = true;
-      dc.busy = true; dcUpdateButtons();
-      try {
-        dcSetFoot(T('dc.addLoadingTracks', { n: tracks.length }));
-        const res = await dcPoolDownload(album, tracks, (done, total) => {
-          if (album === dc.album) dcSetFoot(T('dc.addProgressFoot', { done: done, total: total }));
-        });
-        const items = [];
-        for (const t of tracks) {
-          const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
-          if (cp) items.push({ path: bufNormPath(cp), title: t.title || '', duration: t.duration || 0 });
-        }
-        if (!items.length) throw new Error(T('dc.dlNoTracks'));
-        return items;
-      } finally {
-        dc.busy = false; dcUpdateButtons();
-      }
-    }, dcAddAll);
+    const items = album.tracks.slice().map((t) => dcPlaylistItem(album, t)).filter(Boolean);
+    if (!items.length) { showToast(T('dc.dlNoTracks'), { err: true }); return; }
+    openAddToPlaylist(items, dcAddAll);
   });
   dcSaveAll.addEventListener('click', () => { dcSaveAllToDisk(); });
 

@@ -137,6 +137,7 @@
 
   function statusUrl(t) {
     if (!t) return '';
+    if (t._statusUrl) return String(t._statusUrl);
     const target = targetVariant(t);
     if (target && target.url) return String(target.url);
     const raw = String(t.url || t.local || t.absolutePath || t.path || '');

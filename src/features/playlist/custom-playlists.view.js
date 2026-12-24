@@ -120,6 +120,10 @@
   // ---- reusable "Thêm vào playlist" picker ----
   const addPlPickerEl = $('addPlPicker');
   let addPlState = null, addPlOpenSeq = 0;
+  const PL_MAX_CONCURRENT = 10;
+  const plStagedBatches = new Map(); // guid -> [{ guid, name, entries }]
+  let plStagedSeq = 0;
+  let plFlushChain = Promise.resolve();
 
   function pickerEligiblePlaylists(lists) {
     return (lists || []).filter((x) => x && x.guid && x.name &&
@@ -127,14 +131,14 @@
       x.name !== 'Archive.org' && x.name !== 'Downcode — Đang phát' && x.name !== 'Now Playing' &&
       !x.isLocked && !x.isAutoplaylist);
   }
-  function addItemFromPath(path, title, duration) {
+  function addItemFromPath(path, title, duration, extra) {
     let p = String(path || '');
     if (!p) return null;
     try {
       if (isBufPath(p)) p = getOriginalUrl(p);
       else if (isRemotePath(p)) p = getOriginalUrl(p);
     } catch (e) {}
-    return { path: p, title: title || '', duration: duration || 0 };
+    return Object.assign({ path: p, title: title || '', duration: duration || 0 }, extra || {});
   }
   function addItemFromPlaylistRow(r) {
     if (!r) return null;
@@ -197,21 +201,23 @@
   }
   function renderAddPicker() {
     if (!addPlPickerEl || !addPlState) return;
+    const state = addPlState;
+    const keepValue = String(state.inputValue || '');
     addPlPickerEl.innerHTML = '';
     const head = document.createElement('div'); head.className = 'apHead';
     const title = document.createElement('div'); title.className = 'apTitle'; title.textContent = T('ap.title');
     const close = document.createElement('button'); close.type = 'button'; close.className = 'apClose'; close.title = T('common.close'); close.setAttribute('aria-label', T('common.close')); close.innerHTML = '&#215;';
-    close.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); closeAddPicker(); });
+    close.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (addPlState && addPlState.busy) return; closeAddPicker(); });
     head.appendChild(title); head.appendChild(close);
     addPlPickerEl.appendChild(head);
 
     const list = document.createElement('div'); list.className = 'apList'; list.id = 'apList';
-    if (addPlState.loading) {
+    if (state.loading) {
       const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = T('ap.loading'); list.appendChild(em);
-    } else if (!addPlState.playlists || !addPlState.playlists.length) {
+    } else if (!state.playlists || !state.playlists.length) {
       const em = document.createElement('div'); em.className = 'apEmpty'; em.textContent = T('ap.empty'); list.appendChild(em);
     } else {
-      for (const p of addPlState.playlists) {
+      for (const p of state.playlists) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'apItem'; b.dataset.guid = p.guid;
         const ic = document.createElement('span'); ic.className = 'apIco'; ic.innerHTML = PL_ADD_SVG;
         const nm = document.createElement('span'); nm.className = 'apNm'; nm.textContent = p.name || 'Playlist';
@@ -230,12 +236,13 @@
     const row = document.createElement('div'); row.className = 'apCreateRow';
     const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'apNewInput'; inp.className = 'apNewInput';
     inp.placeholder = T('ap.newPlaceholder'); inp.spellcheck = false; inp.autocomplete = 'off'; inp.maxLength = 120;
+    inp.value = keepValue;
     const ok = document.createElement('button'); ok.type = 'button'; ok.id = 'apNewOk'; ok.className = 'apNewOk'; ok.textContent = T('common.create');
     inp.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); submitAddPickerCreate(); }
-      else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeAddPicker(); }
+      else if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); if (addPlState && addPlState.busy) return; closeAddPicker(); }
     });
-    inp.addEventListener('input', () => apShowError(''));
+    inp.addEventListener('input', () => { if (addPlState) addPlState.inputValue = inp.value; apShowError(''); });
     ok.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); submitAddPickerCreate(); });
     row.appendChild(inp); row.appendChild(ok);
     addPlPickerEl.appendChild(row);
@@ -244,58 +251,344 @@
   }
   async function openAddToPlaylist(source, anchor, opts) {
     if (!addPlPickerEl) return;
-    const seq = ++addPlOpenSeq;
-    addPlState = { source, anchor, opts: opts || {}, playlists: [], allLists: [], loading: true, busy: false };
+    addPlOpenSeq++;
+    const state = { source, anchor, opts: opts || {}, playlists: [], allLists: [], loading: true, busy: false, inputValue: '' };
+    addPlState = state;
     addPlPickerEl.classList.add('open');
     addPlPickerEl.setAttribute('aria-hidden', 'false');
     renderAddPicker();
     positionAddPicker(anchor);
-    const all = await call('playlist.getAll');
-    if (seq !== addPlOpenSeq || !addPlState) return;
-    const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
-    addPlState.allLists = lists;
-    addPlState.playlists = pickerEligiblePlaylists(lists);
-    addPlState.loading = false;
-    renderAddPicker();
-    positionAddPicker(anchor);
+    state.loadPromise = (async () => {
+      const all = await call('playlist.getAll');
+      if (addPlState !== state) return;
+      const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+      state.allLists = lists;
+      state.playlists = pickerEligiblePlaylists(lists);
+      state.loading = false;
+      if (!state.busy && addPlState === state) {
+        renderAddPicker();
+        positionAddPicker(anchor);
+      }
+    })();
   }
-  function chooseAddPickerTarget(guid, name) {
-    if (!addPlState || !guid) return;
-    addPlState.busy = true;
-    const source = addPlState.source, opts = addPlState.opts || {};
-    closeAddPicker();
+  function plExtractGuid(data) {
+    if (!data) return '';
+    const cand = data.guid || data.playlistGuid ||
+      (data.playlist && (data.playlist.guid || data.playlist.playlistGuid)) ||
+      (data.result && (data.result.guid || data.result.playlistGuid)) || '';
+    return cand ? String(cand) : '';
+  }
+  async function plFindCreatedGuid(name, preferred) {
+    if (preferred) return preferred;
+    try {
+      const all = await call('playlist.getAll');
+      const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+      const hit = findPlaylistByName(name, lists);
+      if (hit && hit.guid) return String(hit.guid);
+    } catch (e) {}
+    return '';
+  }
+  function chooseAddPickerTarget(guid, name, stateOverride) {
+    const state = stateOverride || addPlState;
+    if (!state || !guid) return;
+    state.busy = true;
+    const source = state.source, opts = state.opts || {};
+    if (addPlState === state) closeAddPicker();
     runAddToPlaylist(guid, name, source, opts).catch((e) => console.error(e));
   }
   async function submitAddPickerCreate() {
-    if (!addPlState || addPlState.busy) return;
+    const state = addPlState;
+    if (!state || state.busy) return;
     const inp = document.getElementById('apNewInput');
-    const raw = inp ? inp.value : '';
+    const raw = inp ? inp.value : (state.inputValue || '');
+    state.inputValue = raw;
     const v = validateNewPlaylistName(raw);
     if (!v.ok) { apShowError(v.error); if (inp) inp.focus(); return; }
-    const dup = findPlaylistByName(v.name, addPlState.allLists || []);
+    if (state.loading && state.loadPromise) { try { await state.loadPromise; } catch (e) {} }
+    if (addPlState !== state) return;
+    const dup = findPlaylistByName(v.name, state.allLists || []);
     if (dup) {
-      if (dup.guid && pickerEligiblePlaylists([dup]).length) { chooseAddPickerTarget(dup.guid, dup.name || v.name); return; }
+      if (dup.guid && pickerEligiblePlaylists([dup]).length) { chooseAddPickerTarget(dup.guid, dup.name || v.name, state); return; }
       apShowError(T('plerr.nameExists')); if (inp) inp.focus(); return;
     }
-    addPlState.busy = true;
+    state.busy = true;
     apShowError('');
+    const okBtn = document.getElementById('apNewOk');
+    if (okBtn) okBtn.disabled = true;
     const res = await callResult('playlist.create', { name: v.name });
-    if (!res.ok || !res.data || !res.data.guid) {
-      if (addPlState) addPlState.busy = false;
-      apShowError(T('plerr.createFail'));
+    let guid = res.ok ? plExtractGuid(res.data) : '';
+    if (!guid) {
+      // Bridge contract variants / duplicate responses: resolve the created playlist by name.
+      guid = await plFindCreatedGuid(v.name, '');
+      if (!guid) {
+        if (addPlState === state) {
+          state.busy = false;
+          if (okBtn) okBtn.disabled = false;
+          apShowError(T('plerr.createFail'));
+          if (inp) inp.focus();
+        }
+        return;
+      }
+    }
+    if (addPlState === state) {
+      const created = { guid, name: v.name, index: res.ok && res.data && typeof res.data.index === 'number' ? res.data.index : (state.allLists || []).length, trackCount: 0, isActive: false, isLocked: false, isAutoplaylist: false };
+      state.playlists = (state.playlists || []).concat([created]);
+      state.allLists = (state.allLists || []).concat([created]);
+    }
+    chooseAddPickerTarget(guid, v.name, state);
+  }
+
+  // ---- staged playlist rows + live sync-status badges ----
+  function plPathKey(p) {
+    let s = String(p || '');
+    try { if (typeof bufNormPath === 'function') s = bufNormPath(s); } catch (e) {}
+    return s.replace(/^\/private\/tmp\//, '/tmp/');
+  }
+  function plStagedBatchesFor(guid) {
+    return (guid && plStagedBatches.get(guid)) || [];
+  }
+  function plStagedPendingCount(guid) {
+    let n = 0;
+    for (const b of plStagedBatchesFor(guid)) {
+      for (const e of b.entries) if (!e.flushed && e.adding !== true && e.state !== 'error') n++;
+    }
+    return n;
+  }
+  function plUpdateDownloadSummary() {
+    const el = document.getElementById('plDlSummary');
+    if (!el) return;
+    let batches = [];
+    try {
+      if (typeof favMode !== 'undefined' && !favMode && typeof pl !== 'undefined' && !pl.allMode && pl.guid) {
+        batches = plStagedBatchesFor(pl.guid);
+      }
+    } catch (e) { batches = []; }
+    const entries = [];
+    for (const b of batches) for (const e of b.entries) entries.push(e);
+    if (!entries.length) {
+      el.classList.remove('show', 'err');
+      el.textContent = '';
+      el.style.removeProperty('--pl-dl-pct');
+      el.setAttribute('aria-hidden', 'true');
       return;
     }
-    const guid = res.data.guid;
-    if (addPlState) {
-      const created = { guid, name: v.name, index: res.data.index, trackCount: 0, isActive: false, isLocked: false, isAutoplaylist: false };
-      addPlState.playlists = (addPlState.playlists || []).concat([created]);
-      addPlState.allLists = (addPlState.allLists || []).concat([created]);
-    }
-    chooseAddPickerTarget(guid, v.name);
+    const total = entries.length;
+    const ready = entries.filter((e) => e.state === 'ready').length;
+    const errs = entries.filter((e) => e.state === 'error').length;
+    const active = entries.some((e) => e.state === 'queued' || e.state === 'downloading');
+    let text = (active || ready + errs < total)
+      ? T('pl.dl.summary', { done: Math.min(total, ready + errs), total })
+      : T('pl.dl.summaryDone', { done: ready, total });
+    if (errs) text += ' · ' + T('pl.dl.summaryErr', { n: errs });
+    el.textContent = text;
+    el.classList.add('show');
+    el.classList.toggle('err', errs > 0 && !active && ready === 0);
+    el.style.setProperty('--pl-dl-pct', Math.round(((ready + errs) / total) * 100) + '%');
+    el.setAttribute('aria-hidden', 'false');
   }
+  function plArchiveCachePathFor(url) {
+    let u = String(url || '');
+    try { if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u); } catch (e) {}
+    try {
+      const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(u) : null;
+      if (plan && plan.target && plan.target.url) u = plan.target.url;
+    } catch (e) {}
+    try { if (typeof bufCachePathFor === 'function') return bufCachePathFor(u); } catch (e) {}
+    return u;
+  }
+  function plReportEntryQueued(item, entry) {
+    try {
+      if (item._dcAlbum && item._dcTrack && typeof syncStatusReportDowncodeTrack === 'function') {
+        const state = entry.state === 'ready' ? 'ready' : 'queued';
+        syncStatusReportDowncodeTrack(item._dcAlbum, Object.assign({}, item._dcTrack, { state }));
+      } else if (entry.statusUrl && typeof syncStatusReport === 'function') {
+        syncStatusReport({ url: entry.statusUrl }, { state: entry.state === 'ready' ? 'cached' : 'queued', channel: 'archive', total: item.size || 0 });
+      }
+    } catch (e) {}
+  }
+  function plStageAddItems(guid, name, items) {
+    const entries = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || !item.path) continue;
+      const isDc = !!item._dcAlbum;
+      let displayPath = String(item._displayPath || item.path || '');
+      let statusUrl = String(item._statusUrl || '');
+      let remoteUrl = String(item._remoteUrl || '');
+      if (isDc) {
+        statusUrl = statusUrl || displayPath;
+      } else {
+        let p = String(item.path || '');
+        let u = p;
+        try { if (typeof isBufPath === 'function' && isBufPath(p)) u = getOriginalUrl(p); } catch (e) {}
+        if (typeof isRemotePath === 'function' && isRemotePath(u)) {
+          remoteUrl = remoteUrl || u;
+          statusUrl = statusUrl || u;
+          displayPath = plArchiveCachePathFor(u);
+        }
+      }
+      const am = (!isDc && remoteUrl && typeof archiveMetaFor === 'function') ? archiveMetaFor(remoteUrl) : null;
+      const folder = parentFolder(remoteUrl || displayPath);
+      const title = decodeDisplayText(item.title || (am && am.title) || fileTitle(remoteUrl || displayPath));
+      const artist = decodeDisplayText(item.artist || (am && am.artist) || '');
+      const album = decodeDisplayText(item.album || (am && am.album) || '');
+      let fmt = String(item.format || (am && am.format) || '').trim().toUpperCase();
+      if (!fmt && typeof iaFmtLabel === 'function') {
+        try { fmt = iaFmtLabel({ name: displayPath || remoteUrl || item.path, format: '' }) || ''; } catch (e) {}
+      }
+      const row = {
+        guid, playlistName: name || '', index: 0, path: displayPath, absolutePath: displayPath,
+        subsong: 0, title, artist: artist || decodeDisplayText(folder || ''),
+        album, bitrate: 0, codec: fmt, format: fmt, duration: item.duration || 0, size: item.size || 0,
+        _folder: decodeDisplayText(folder || ''),
+        _staged: true, _statusUrl: statusUrl || remoteUrl || displayPath,
+      };
+      row.src = classifyTrackSource({ path: displayPath, absolutePath: displayPath, playlistName: name || '' });
+      row.search = foldText(title + ' ' + row.artist + ' ' + album + ' ' + row._folder);
+      const entry = {
+        id: ++plStagedSeq, guid, batch: null, item, row,
+        statusUrl: row._statusUrl, remoteUrl, localPath: '',
+        state: item._initialReady ? 'ready' : 'queued',
+        flushed: false, adding: false, error: '',
+      };
+      row._stagedId = entry.id;
+      item._stageEntry = entry;
+      entries.push(entry);
+    }
+    if (!entries.length) return null;
+    const batch = { guid, name: name || '', entries };
+    for (const e of entries) e.batch = batch;
+    const arr = plStagedBatches.get(guid) || [];
+    arr.push(batch);
+    plStagedBatches.set(guid, arr);
+    for (const e of entries) plReportEntryQueued(e.item, e);
+    plUpdateDownloadSummary();
+    return batch;
+  }
+  function plMergeStagedRows(guid, actual) {
+    const batches = plStagedBatchesFor(guid);
+    if (!batches.length) return actual;
+    const present = new Set();
+    for (const r of actual) {
+      if (!r) continue;
+      present.add(plPathKey(r.path));
+      if (r.absolutePath) present.add(plPathKey(r.absolutePath));
+    }
+    const extras = [];
+    for (const b of batches) {
+      for (const e of b.entries) {
+        const key = plPathKey(e.row.path);
+        if (present.has(key)) continue;
+        e.row.guid = guid;
+        e.row.playlistName = b.name || '';
+        e.row.index = actual.length + extras.length;
+        e.row._staged = true;
+        extras.push(e.row);
+      }
+    }
+    return extras.length ? actual.concat(extras) : actual;
+  }
+  function plQueueStagedFlush(guid, skipErrors) {
+    plFlushChain = plFlushChain.then(() => plFlushStaged(guid, skipErrors)).catch((e) => { console.error(e); });
+    return plFlushChain;
+  }
+  async function plFlushStaged(guid, skipErrors) {
+    const batches = plStagedBatchesFor(guid);
+    if (!batches.length) return;
+    let changed = false;
+    for (const batch of batches) {
+      const toAdd = [];
+      for (const e of batch.entries) {
+        if (e.flushed) continue;
+        if (e.state === 'ready') { toAdd.push(e); continue; }
+        if (e.state === 'error') { if (skipErrors) continue; break; }
+        break;
+      }
+      if (!toAdd.length) continue;
+      const items = [];
+      for (const e of toAdd) {
+        const local = e.localPath || e.row.path;
+        if (!local) continue;
+        items.push({ path: local, title: e.row.title || '', duration: e.row.duration || 0 });
+      }
+      if (!items.length) continue;
+      for (const e of toAdd) e.adding = true;
+      let added = 0;
+      try {
+        const res = await addTracksSmart(guid, items, true);
+        added = res ? (typeof res.addedCount === 'number' ? res.addedCount : items.length) : 0;
+      } catch (e) { added = 0; }
+      for (const e of toAdd) {
+        e.adding = false;
+        if (added > 0) e.flushed = true;
+      }
+      changed = true;
+      try {
+        if (typeof favMode !== 'undefined' && !favMode && pl.guid === guid) await loadPlaylistRows();
+      } catch (e) {}
+    }
+    if (changed) {
+      plUpdateDownloadSummary();
+    }
+  }
+  async function plFinalizeStaged(guid, batch) {
+    await plQueueStagedFlush(guid, true);
+    if (!batch) return 0;
+    let added = 0;
+    const remaining = [];
+    for (const e of batch.entries) {
+      if (e.state === 'ready' && e.flushed) { added++; continue; }
+      if (e.state === 'error') remaining.push(e);
+    }
+    batch.entries = remaining;
+    const arr = (plStagedBatches.get(guid) || []).filter((b) => b.entries && b.entries.length);
+    if (arr.length) plStagedBatches.set(guid, arr); else plStagedBatches.delete(guid);
+    try {
+      if (typeof favMode !== 'undefined' && !favMode && pl.guid === guid) await loadPlaylistRows();
+    } catch (e) {}
+    plUpdateDownloadSummary();
+    return added;
+  }
+  function plSelectStagedTarget(guid, name) {
+    try {
+      if (typeof favMode !== 'undefined' && favMode && typeof setFavMode === 'function') setFavMode(false);
+      pl.allMode = false;
+      pl.guid = guid;
+      pl.name = name || pl.name || 'Playlist';
+      pl.index = -1;
+      pl.trackCount = 0;
+      const x = (pl.lists || []).find((p) => p && p.guid === guid);
+      if (x) { pl.index = x.index; pl.name = x.name || pl.name; pl.trackCount = x.trackCount || 0; }
+      pl.selected = null;
+      pl.source = 'all';
+      try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
+      if (typeof searchInput !== 'undefined' && searchInput) { searchInput.value = ''; pl.query = ''; }
+      try { if (typeof searchClear !== 'undefined' && searchClear) searchClear.classList.remove('show'); } catch (e) {}
+      if (typeof plList !== 'undefined' && plList) plList.scrollTop = 0;
+      try { if (typeof plClearCtl !== 'undefined' && plClearCtl) plClearCtl.reset(); } catch (e) {}
+      resetPlMenuFormState();
+      if (typeof setSideTab === 'function') setSideTab('lib');
+    } catch (e) {}
+  }
+
   async function localPlaylistPath(item) {
     let p = String((item && item.path) || '');
     if (!p) return '';
+    if (typeof item._downloadLocal === 'function') {
+      try {
+        const cp = await item._downloadLocal();
+        return cp ? bufNormPath(cp) : '';
+      } catch (e) {
+        try {
+          if (item._dcAlbum && item._dcTrack && typeof syncStatusReportDowncodeTrack === 'function') {
+            syncStatusReportDowncodeTrack(item._dcAlbum, Object.assign({}, item._dcTrack, { state: 'error', err: (e && e.message) || '' }));
+          } else if (typeof syncStatusReport === 'function' && (item._statusUrl || item._remoteUrl || item.path)) {
+            syncStatusReport({ url: item._statusUrl || item._remoteUrl || item.path }, { state: 'error', channel: 'archive', message: (e && e.message) || '' });
+          }
+        } catch (e2) {}
+        return '';
+      }
+    }
     if (typeof isBufPath === 'function' && isBufPath(p)) {
       if (typeof bufFileOk === 'function' && await bufFileOk(p)) return bufNormPath(p);
       p = typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : p;
@@ -303,32 +596,105 @@
     const remote = typeof isRemotePath === 'function' ? isRemotePath(p) : /^https?:\/\//i.test(p);
     if (!remote) return p;
     let url = typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : p;
+    const originalUrl = url;
+    const statusUrl = (item && (item._statusUrl || item._remoteUrl)) || originalUrl;
     try {
       const plan = typeof iaQualityPlan === 'function' ? iaQualityPlan(url) : null;
       if (plan && plan.target && plan.target.url) url = plan.target.url;
     } catch (e) {}
-    if (typeof bufIsReady === 'function' && await bufIsReady(url)) return bufNormPath(bufCachePathFor(url));
+    const expected = Number((item && item.size) || 0) || (typeof bufExpectedSize === 'function' ? (bufExpectedSize(url, 0) || 0) : 0);
+    const reportArchive = (patch) => {
+      try { if (typeof syncStatusReport === 'function') syncStatusReport({ url: statusUrl }, Object.assign({ channel: 'archive' }, patch)); } catch (e) {}
+    };
+    if (typeof bufIsReady === 'function' && await bufIsReady(url)) {
+      const cp = bufNormPath(bufCachePathFor(url));
+      reportArchive({ state: 'cached', localPath: cp, loaded: expected || 0, total: expected || 0 });
+      return cp;
+    }
     if (typeof aqDownload !== 'function') return '';
-    const cp = await aqDownload(url, (item && item.size) || 0, null, null);
-    if (!cp) return '';
-    if (typeof bufFileOk === 'function' && !(await bufFileOk(cp))) return '';
-    return bufNormPath(cp);
+    reportArchive({ state: 'downloading', loaded: 0, total: expected });
+    const cp = await aqDownload(url, expected, (got, total) => {
+      const tot = Number(total) || expected;
+      reportArchive({ state: 'downloading', loaded: got, total: tot, pct: tot > 0 ? Math.max(0, Math.min(99, Math.floor((got / tot) * 100))) : 0 });
+    }, null);
+    if (!cp) {
+      reportArchive({ state: 'error', message: T('pl.toast.downloadFail') });
+      return '';
+    }
+    if (typeof bufFileOk === 'function' && !(await bufFileOk(cp))) {
+      reportArchive({ state: 'error', message: T('pl.toast.downloadFail') });
+      return '';
+    }
+    const local = bufNormPath(cp);
+    reportArchive({ state: 'cached', localPath: local, loaded: expected || 0, total: expected || 0 });
+    return local;
   }
   async function ensureDownloadedPlaylistItems(items) {
     const list = (items || []).filter((x) => x && x.path);
     const needs = list.some((x) => {
+      if (x._downloadLocal || x._dcAlbum) return true;
       const p = String(x.path || '');
       return (typeof isRemotePath === 'function' && isRemotePath(p)) || (typeof isBufPath === 'function' && isBufPath(p) && /^https?:\/\//i.test(typeof getOriginalUrl === 'function' ? getOriginalUrl(p) : ''));
     });
     if (needs) showToast(T('pl.toast.downloading', { n: list.length }), { ms: 2400 });
-    const out = [];
-    for (let i = 0; i < list.length; i++) {
-      if (needs) showToast(T('pl.toast.downloadProgress', { done: i, total: list.length }), { ms: 2400 });
-      const local = await localPlaylistPath(list[i]);
-      if (!local || /^https?:\/\//i.test(local)) continue;
-      out.push({ path: local, title: list[i].title || '', duration: list[i].duration || 0, size: list[i].size || 0 });
+    const out = new Array(list.length);
+    let done = 0;
+    const isDcBatch = list.some((x) => x && x._dcAlbum);
+    if (isDcBatch && typeof dc !== 'undefined') dc.poolDepth = (dc.poolDepth || 0) + 1;
+    let next = 0;
+    let lastProgressAt = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const i = next++;
+        const item = list[i];
+        const e = item._stageEntry;
+        if (e) {
+          if (e.state !== 'ready') e.state = 'downloading';
+          plUpdateDownloadSummary();
+        }
+        let local = '';
+        try { local = await localPlaylistPath(item); } catch (err) { local = ''; }
+        done++;
+        if (needs && list.length > 1) {
+          const now = Date.now();
+          if (now - lastProgressAt > 300 || done >= list.length) {
+            lastProgressAt = now;
+            try { showToast(T('pl.toast.downloadProgress', { done, total: list.length }), { ms: 1400 }); } catch (err) {}
+          }
+        }
+        if (!local || /^https?:\/\//i.test(local)) {
+          if (e) {
+            e.state = 'error';
+            e.error = 'download failed';
+            plUpdateDownloadSummary();
+          }
+          out[i] = null;
+          continue;
+        }
+        const readyItem = { path: local, title: item.title || '', duration: item.duration || 0, size: item.size || 0 };
+        out[i] = readyItem;
+        if (e) {
+          e.localPath = local;
+          e.row.path = local;
+          e.row.absolutePath = local;
+          e.state = 'ready';
+          plUpdateDownloadSummary();
+          plQueueStagedFlush(e.guid, false);
+        }
+      }
+    };
+    try {
+      const workers = [];
+      const n = Math.min(PL_MAX_CONCURRENT, list.length);
+      for (let k = 0; k < n; k++) workers.push(worker());
+      await Promise.all(workers);
+    } finally {
+      if (isDcBatch && typeof dc !== 'undefined') {
+        dc.poolDepth = Math.max(0, (dc.poolDepth || 1) - 1);
+        if (!dc.poolDepth && typeof dcPump === 'function') { try { dcPump(); } catch (e) {} }
+      }
     }
-    return out;
+    return out.filter(Boolean);
   }
   async function runAddToPlaylist(guid, name, source, opts) {
     try {
@@ -336,7 +702,35 @@
       if (!Array.isArray(items)) items = items && items.path ? [items] : [];
       items = items.filter((x) => x && x.path);
       if (!items.length) { showToast(T('pl.toast.noItems'), { err: true, ms: 2600 }); return false; }
+      const online = items.some((x) => x && (x._downloadLocal || x._dcAlbum || (typeof isRemotePath === 'function' && isRemotePath(x.path))));
+      let batch = null;
+      if (online) {
+        batch = plStageAddItems(guid, name, items);
+        if (batch) {
+          plSelectStagedTarget(guid, name);
+          // Playlist album downloads get the 10 slots before background browse prefetch;
+          // playback/priority jobs remain protected by the buffer-cache lane rules.
+          try {
+            if (typeof bufBrowseCancel === 'function' && items.some((x) => !x._dcAlbum)) bufBrowseCancel();
+          } catch (e) {}
+          try { await refreshPlaylistList(); } catch (e) {}
+          try { await loadPlaylistRows(); } catch (e) {}
+          plUpdateDownloadSummary();
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
       items = await ensureDownloadedPlaylistItems(items);
+      if (batch) {
+        await plFinalizeStaged(guid, batch);
+        if (!items.length) { showToast(T('pl.toast.downloadFail'), { err: true, ms: 3600 }); return false; }
+        const added = items.length;
+        showToast(T('pl.toast.added', { n: added, name: name }), { ms: 2600 });
+        try {
+          await refreshPlaylistList();
+          if (typeof favMode !== 'undefined' && !favMode && (pl.allMode || pl.guid === guid)) await loadPlaylistRows();
+        } catch (e) {}
+        return true;
+      }
       if (!items.length) { showToast(T('pl.toast.downloadFail'), { err: true, ms: 3600 }); return false; }
       const res = await addTracksSmart(guid, items, true);
       const added = res ? (typeof res.addedCount === 'number' ? res.addedCount : items.length) : 0;
@@ -344,7 +738,7 @@
       showToast(T('pl.toast.added', { n: added, name: name }), { ms: 2600 });
       try {
         await refreshPlaylistList();
-        if (!favMode && (pl.allMode || pl.guid === guid)) await loadPlaylistRows();
+        if (typeof favMode !== 'undefined' && !favMode && (pl.allMode || pl.guid === guid)) await loadPlaylistRows();
       } catch (e) {}
       return true;
     } catch (e) {
@@ -352,6 +746,7 @@
       return false;
     }
   }
+
   function makeAddBtn() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'rowAct addBtn'; b.innerHTML = PL_ADD_SVG; b.title = T('ap.addButton'); b.setAttribute('data-i18n-title', 'ap.addButton');
@@ -365,12 +760,15 @@
   }
   document.addEventListener('pointerdown', (ev) => {
     if (!addPlState || !addPlPickerEl || !addPlPickerEl.classList.contains('open')) return;
+    if (addPlState.busy) return;
+    if (ev.target && ev.target.isConnected === false) return;
     if (addPlPickerEl.contains(ev.target)) return;
     if (addPlState.anchor && addPlState.anchor.contains && addPlState.anchor.contains(ev.target)) return;
     closeAddPicker();
   }, true);
   document.addEventListener('keydown', (ev) => {
     if (!addPlState || !addPlPickerEl || !addPlPickerEl.classList.contains('open')) return;
+    if (addPlState.busy) return;
     if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeAddPicker(); }
   }, true);
   window.addEventListener('resize', () => { if (addPlState) positionAddPicker(addPlState.anchor); });
@@ -379,6 +777,14 @@
     const all = await call('playlist.getAll');
     const listsOk = !!(all && Array.isArray(all.playlists));
     const lists = listsOk ? all.playlists : [];
+    if (listsOk && pl.guid && plStagedBatches.has(pl.guid) && !lists.some((x) => x && x.guid === pl.guid)) {
+      lists.push({ guid: pl.guid, name: pl.name || 'Playlist', index: lists.length, trackCount: 0, isActive: false, isLocked: false, isAutoplaylist: false });
+    }
+    for (const x of lists) {
+      if (!x || !x.guid) continue;
+      const pending = plStagedPendingCount(x.guid);
+      if (pending) x.trackCount = (typeof x.trackCount === 'number' ? x.trackCount : 0) + pending;
+    }
     pl.lists = lists;
     const activeGuidBefore = pl.guid;
     const activeWasPinned = listsOk && !!activeGuidBefore && isPlaylistPinned(activeGuidBefore);
@@ -413,6 +819,7 @@
     updatePickerLabel();
     renderPlaylistMenu();
     renderPinnedPills();
+    plUpdateDownloadSummary();
     if (fellBackAll) {
       await loadPlaylistRows();
       await syncPlayingLocation(false);
@@ -795,7 +1202,7 @@
       if (!r.tracks.length || start >= (r.total || 0)) break;
     }
     if (seq !== pl.loadSeq) return;
-    pl.rows = out;
+    pl.rows = plMergeStagedRows(guid, out);
     applyFilter();
   }
 
@@ -816,6 +1223,7 @@
     renderRows(true);
     updateFoot();
     updateJump();
+    plUpdateDownloadSummary();
   }
 
   function updateFoot() {
@@ -1080,6 +1488,7 @@
       el.dataset.index = String(r.index);
       el.dataset.src = rowSource(r);
       el.classList.toggle('dragging', plDragActiveFrom === vi);
+      el.classList.toggle('plStaged', !!r._staged);
       const playing = isPlayingRow(r);
       el.classList.toggle('playing', playing);
       el.classList.toggle('run', playing && state === 'playing');
@@ -1281,6 +1690,7 @@
     if (pl.source !== 'all') return false;
     if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode'))) return false;
     if (!pl.guid || pl.rows.length < 2 || pl.reorderBusy) return false;
+    if (pl.rows.some((r) => r && r._staged)) return false;
     if (String(pl.query || '').trim() || pl.view.length !== pl.rows.length) return false;
     if (pl.locked) return false;
     return true;
@@ -1359,6 +1769,7 @@
     let row = (rowOrIndex && typeof rowOrIndex === 'object') ? rowOrIndex : null;
     if (!row && typeof rowOrIndex === 'number') row = pl.rows.find((r) => r.index === rowOrIndex) || null;
     if (!row) return;
+    if (row._staged) { showToast(T('pl.toast.pendingPlay'), { ms: 1800 }); return; }
     const guid = rowGuid(row);
     const idx = typeof row.index === 'number' ? row.index : -1;
     if (!guid || idx < 0) return;
@@ -1399,6 +1810,7 @@
   async function deletePlaylistTrack(rowOrIndex, maybeRow) {
     const row = (rowOrIndex && typeof rowOrIndex === 'object') ? rowOrIndex : maybeRow;
     if (!row) return;
+    if (row._staged) { showToast(T('pl.toast.pendingPlay'), { ms: 1800 }); return; }
     const guid = rowGuid(row);
     const index = typeof row.index === 'number' ? row.index : (typeof rowOrIndex === 'number' ? rowOrIndex : -1);
     if (!guid || index < 0) return;

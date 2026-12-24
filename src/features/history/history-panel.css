@@ -450,6 +450,7 @@
   .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; }
   .iaFmt.buf-ready { color: #d1fae5; border-color: rgba(52,211,153,.8); background: rgba(52,211,153,.18); box-shadow: 0 0 7px rgba(52,211,153,.4); }
   .iaFmt.buf-loading { color: #cffafe; border-color: rgba(103,232,249,.8); background: rgba(103,232,249,.16); animation: bufPillPulse 1.4s ease-in-out infinite; }
+  .iaFmt.buf-error { color: #ffd0d8; border-color: rgba(255,90,115,.75); background: rgba(255,90,115,.18); }
   @keyframes bufPillPulse { 0%, 100% { box-shadow: 0 0 2px rgba(103,232,249,.25); opacity: .8; } 50% { box-shadow: 0 0 9px rgba(103,232,249,.65); opacity: 1; } }
   /* (format/source notes are styled as quiet inline spec text under #badges) */
 

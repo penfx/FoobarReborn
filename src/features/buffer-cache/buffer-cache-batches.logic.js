@@ -1,4 +1,4 @@
-  // ======================= Rolling FLAC batches (whole album, batches of 5) =======================
+  // ======================= Rolling FLAC batches (whole album, batches of 10) =======================
   function bufAlbumKeyOfRow(r, fallback) {
     if (!r) return fallback || '';
     const id = r.identifier || (isRemotePath(r.url) ? archiveIdFromUrl(r.url) : '') || '';

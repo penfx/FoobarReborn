@@ -1,4 +1,4 @@
-  // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 5 through the whole album) =======================
+  // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 10 through the whole album) =======================
   // NB-64 hotfix: stream proxy (127.0.0.1) + progressive /tmp/amv-buffer-cache buffer are DISABLED.
   // Archive.org plays its direct https://archive.org/download/... URL; Downcode/G-Drive plays the
   // fully downloaded file in the Downcode cache. Set to true to re-enable the buffer/proxy.
@@ -50,8 +50,8 @@
   const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
   const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
-  const BUF_MAX_CONCURRENT = 5;
-  const BUF_BATCH_SIZE = 5;
+  const BUF_MAX_CONCURRENT = 10;
+  const BUF_BATCH_SIZE = 10;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
     const v = JSON.parse(localStorage.getItem(BUF_MAP_KEY) || 'null');

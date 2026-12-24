@@ -323,7 +323,7 @@
       }
     }
     bufWindowKeys = win;
-    // plan rolling batches of 5 through the whole current album
+    // plan rolling batches of 10 through the whole current album
     bufUpdateAlbumPlan(seq);
     bufWindowStale = false;
     bufPump();

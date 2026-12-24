@@ -27,8 +27,10 @@
     if (!pill) return;
     const st = url ? syncStatusDisplayForUrl(url) : { state: 'idle' };
     const state = st.state || 'idle';
+    const plDl = pill.classList.contains('plDlPill');
     pill.classList.toggle('buf-ready', state === 'cached');
     pill.classList.toggle('buf-loading', state === 'downloading' || state === 'queued');
+    pill.classList.toggle('buf-error', state === 'error');
     const lbl = pill.querySelector('.iaFmtLbl');
     let base = pill._bufLabel || pill.dataset.bufLabel || '';
     if (!base) {
@@ -39,8 +41,17 @@
         pill.dataset.bufLabel = base;
       }
     }
+    if (state === 'error') {
+      const label = T('pl.dl.error');
+      if (lbl && lbl.textContent !== label) lbl.textContent = label;
+      pill.classList.remove('buf-indet');
+      pill.style.setProperty('--buf-pct', '100%');
+      const title = st.message || T('pl.dl.errorTitle');
+      if (pill.title !== title) pill.title = title;
+      return;
+    }
     if (state === 'cached') {
-      const title = T('buf.bufferedTitle');
+      const title = plDl ? T('pl.dl.downloadedTitle') : T('buf.bufferedTitle');
       if (pill.title !== title) pill.title = title;
     }
     else if (state === 'downloading' || state === 'queued') {
@@ -50,15 +61,15 @@
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(url, pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      const txt = waiting || pct === null ? '…' : pct + '%';
-      const label = txt;
+      const waitLabel = plDl ? T('pl.dl.queued') : '…';
+      const label = waiting || pct === null ? waitLabel : pct + '%';
       if (lbl && lbl.textContent !== label) lbl.textContent = label;
       const pctVal = (pct === null ? 0 : pct) + '%';
       if (pill.style.getPropertyValue('--buf-pct') !== pctVal) pill.style.setProperty('--buf-pct', pctVal);
       pill.classList.toggle('buf-indet', waiting || pct === null);
       const title = waiting || pct === null
         ? T('buf.loadingEllipsis')
-        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + txt);
+        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + label);
       if (pill.title !== title) pill.title = title;
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
       return;
@@ -69,7 +80,8 @@
       }
       else if (pill.hasAttribute('title')) pill.removeAttribute('title');
     }
-    if (lbl && lbl.textContent !== base) lbl.textContent = base;
+    const displayBase = base || (plDl ? T('pl.dl.downloaded') : '');
+    if (lbl && lbl.textContent !== displayBase) lbl.textContent = displayBase;
     if (pill.style.getPropertyValue('--buf-pct')) pill.style.removeProperty('--buf-pct');
     if (pill.classList.contains('buf-indet')) pill.classList.remove('buf-indet');
   }
@@ -114,8 +126,12 @@
     for (const el of rowPool) {
       const pill = el._bufFmt || el.querySelector('.iaFmt');
       if (!pill) continue;
-      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
-      syncStatusPaintPill(pill, u && isRemotePath(u) ? u : '');
+      const r = el._row;
+      const u = (r && (r._statusUrl || r._remoteUrl)) || el._bufUrl || (r ? getOriginalUrl(r.absolutePath || r.path || '') : '');
+      const st = u ? syncStatusDisplayForUrl(u) : { state: 'idle' };
+      const active = st && st.state && st.state !== 'idle';
+      if (!active && !(r && r._staged) && !pill.classList.contains('plDlPill')) continue;
+      syncStatusPaintPill(pill, u || '');
     }
     if (typeof dc !== 'undefined' && dc && dc.album && Array.isArray(dc.album.tracks)) {
       for (const t of dc.album.tracks) {

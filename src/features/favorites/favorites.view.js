@@ -316,20 +316,25 @@
     if (!el || !r) return;
     ensurePlRowBufPill(el);
     const br = el.querySelector('.br');
-    const u = getOriginalUrl(String(r.absolutePath || r.path || ''));
+    const statusUrl = String(r._statusUrl || r._remoteUrl || '');
+    let u = getOriginalUrl(String(r.absolutePath || r.path || ''));
+    if (!isRemotePath(u) && statusUrl && isRemotePath(statusUrl)) u = statusUrl;
+    const pill = el._bufFmt;
+    if (pill) pill.classList.toggle('plDlPill', !!r._staged);
     if (isRemotePath(u)) {
       el._bufUrl = u;
       let fn = '';
       try { fn = iaDecode(u.split('?')[0].split('/').pop()); } catch (e) { fn = ''; }
       const am = archiveMetaFor(u);
-      const lbl = iaFmtLabel({ name: fn || u, format: (am && am.format) || '' });
+      const lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || '' });
       el._bufFmt._bufLabel = lbl;
-      el._bufFmt._size = (am && am.size) || 0;
+      el._bufFmt._size = (am && am.size) || r.size || 0;
       const fmLbl = el._bufFmt.querySelector('.iaFmtLbl');
-      if (fmLbl && fmLbl.textContent !== lbl) fmLbl.textContent = lbl;
+      if (fmLbl && fmLbl.textContent !== lbl && !r._staged) fmLbl.textContent = lbl;
       el._bufFmt.style.display = '';
       if (br) br.classList.add('hasBufFmt');
-      paintBufPill(el._bufFmt, u);
+      if (r._staged && typeof syncStatusPaintPill === 'function') syncStatusPaintPill(el._bufFmt, u);
+      else paintBufPill(el._bufFmt, u);
     } else if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
       el._bufUrl = u;
       window.__amvSongRow.paintStatus(el._bufFmt, r);

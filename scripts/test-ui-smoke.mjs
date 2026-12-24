@@ -168,6 +168,12 @@ function mockInit(opts) {
         return { success: true, guid: state.activeGuid };
       }
       if (method === 'playlist.getPlaying') return { success: true, guid: state.activeGuid, index: 0 };
+      if (method === 'playlist.create') {
+        const name = params.name || 'Playlist';
+        let p = state.playlists.find((x) => x.name === name);
+        if (!p) { p = { guid: 'pl-np-' + (state.playlists.length + 1), name, tracks: [] }; state.playlists.push(p); }
+        return { success: true, guid: p.guid };
+      }
       if (method === 'library.getStats') return { success: true, count: 5 };
       if (method === 'file.mkdir' || method === 'file.write') { if (params.path && typeof params.content === 'string') vfs[params.path] = params.content; return { success: true }; }
       if (method === 'file.delete') { if (params.path) delete vfs[params.path]; return { success: true }; }
@@ -190,7 +196,19 @@ function mockInit(opts) {
         }
         return { success: true, exitCode: 0, stdout: 'Python 3.12.0' };
       }
-      if (method === 'http.get') return { success: false, error: 'mock' };
+      if (method === 'http.get') {
+        const u = String(params.url || '');
+        if (u.includes('archive.org/metadata/arrival-ia')) {
+          return { success: true, status: 200, body: JSON.stringify({
+            metadata: { identifier: 'arrival-ia', title: 'Arrival', creator: 'ABBA', year: '1976', mediatype: 'audio' },
+            files: [
+              { name: '01 - Dancing Queen.mp3', source: 'original', format: 'VBR MP3', track: '1', length: '230', size: '4600000', title: 'Dancing Queen' },
+              { name: 'cover.jpg', source: 'original', format: 'JPEG', size: '51000' },
+            ],
+          }) };
+        }
+        return { success: false, error: 'mock' };
+      }
       return { success: true };
     },
     on(ev, cb) { if (!state.listeners[ev]) state.listeners[ev] = []; state.listeners[ev].push(cb); },
@@ -426,6 +444,11 @@ async function run() {
   ok(html.includes('#libBarVolMount #libClone_volTrack'), 'static: cloned volume slider CSS rule present');
   ok(html.includes('dcTrackFmt'), 'static: Downcode dcTrackFmt helper present');
   ok(html.includes('fm._bufLabel = fmtLabel'), 'static: Downcode sets fm._bufLabel');
+  ok(html.includes('const PL_MAX_CONCURRENT = 10'), 'NB-81 static: playlist download pool cap is 10');
+  ok(html.includes('const DC_MAX_PARALLEL = 10'), 'NB-81 static: Downcode download pool cap is 10');
+  ok(html.includes('const BUF_MAX_CONCURRENT = 10') && html.includes('const BUF_BATCH_SIZE = 10'), 'NB-81 static: Archive.org prefetch/cache concurrency is 10');
+  ok(html.includes('id="plDlSummary"') && html.includes('function plUpdateDownloadSummary'), 'NB-81 static: playlist download summary UI present');
+  ok(html.includes('function plStageAddItems') && html.includes('function plFlushStaged'), 'NB-81 static: staged pending playlist rows present');
   ok(html.includes('position: fixed;'), 'static: #npShell fixed full-viewport sheet');
 
   const srv = createServer((req, res) => {
@@ -1170,6 +1193,44 @@ async function run() {
       ok(conErrS.length === 0, 'NB-80: zero console.errors (' + conErrS.join(' | ') + ')');
       await ctxS.close();
     }
+
+    // SECTION 7: NB-81 Add to playlist → Create immediately shows pending row + status + summary
+    await page.click('[data-lib-nav="online-ia"]');
+    await sleep(220);
+    await page.fill('#iaSearch', 'https://archive.org/details/arrival-ia');
+    await page.press('#iaSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#iaTracks .iaTrk').length >= 1, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => { const b = document.getElementById('iaAddAll'); if (b) b.click(); });
+    await page.waitForFunction(() => document.getElementById('addPlPicker').classList.contains('open'), null, { timeout: 4000 }).catch(() => {});
+    await page.fill('#apNewInput', 'Smoke Mix');
+    await page.click('#apNewOk');
+    await page.waitForFunction(() => {
+      const row = document.querySelector('#plList .plRow');
+      return !!(row && row.style.display !== 'none' && row._row && row._row._staged);
+    }, null, { timeout: 4000 }).catch(() => {});
+    const smokeDl = await page.evaluate(() => {
+      const visible = [...document.querySelectorAll('#plList .plRow')].filter((el) => el.style.display !== 'none' && el._row);
+      const row = visible[0] || null;
+      const pill = row ? row.querySelector('.iaFmt') : null;
+      const summary = document.getElementById('plDlSummary');
+      return {
+        pickerClosed: !document.getElementById('addPlPicker').classList.contains('open'),
+        created: window.__mock.playlists.some((p) => p.name === 'Smoke Mix'),
+        rows: visible.length,
+        staged: !!(row && row._row && row._row._staged),
+        pill: pill ? (pill.textContent || '').trim() : '',
+        pillShown: !!(pill && getComputedStyle(pill).display !== 'none'),
+        summary: summary ? (summary.textContent || '').trim() : '',
+        summaryShown: !!(summary && getComputedStyle(summary).display !== 'none'),
+        viewName: (document.getElementById('plPickName') || {}).textContent || '',
+        err: (document.getElementById('apErr') || {}).textContent || '',
+      };
+    });
+    ok(smokeDl.pickerClosed && smokeDl.created, 'NB-81 smoke: Create closes popover and creates playlist', JSON.stringify(smokeDl));
+    ok(smokeDl.staged && smokeDl.rows === 1, 'NB-81 smoke: new playlist immediately shows staged album track row', JSON.stringify(smokeDl));
+    ok(smokeDl.pillShown && smokeDl.pill.length > 0 && /(Chờ|Queued|…|%|Lỗi|Error|FLAC)/.test(smokeDl.pill), 'NB-81 smoke: staged row shows live download status pill', JSON.stringify(smokeDl));
+    ok(smokeDl.summaryShown && /(Đang tải|Đã tải|Downloading|Downloaded)/.test(smokeDl.summary), 'NB-81 smoke: playlist download summary visible', JSON.stringify(smokeDl));
+    ok(smokeDl.viewName.includes('Smoke Mix'), 'NB-81 smoke: playlist view switches to created playlist', smokeDl.viewName);
 
     await ctx.close();
   } finally {
