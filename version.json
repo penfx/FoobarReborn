@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.21",
-  "sha256": "162582b4ecf5f28942a35c38d0e6aee9ed27c25057f0f91cd7e2649985ee9fbf",
+  "version": "2026.12.24.22",
+  "sha256": "10127282016d00f77611f65034402e0d7bac2631e7e2a9d0613932602738afa2",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Downcode: hỗ trợ dán trực tiếp link transfer.it và tự giải nén file ZIP (kể cả có mật khẩu AES-256)"
+  "notes": "Sửa lỗi mất hiệu ứng chuyển cảnh 800ms kiểu iOS trên macOS bật Reduce Motion + bấm tên bài hát mở Player"
 }
