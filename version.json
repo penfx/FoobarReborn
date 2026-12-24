@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.20",
-  "sha256": "0394b480ce0c81d7699477200ca5f714a4310549a0a0bc7398bd0cd78964d83f",
+  "version": "2026.12.24.21",
+  "sha256": "162582b4ecf5f28942a35c38d0e6aee9ed27c25057f0f91cd7e2649985ee9fbf",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sidebar: thêm dialog tạo playlist (+), đổi tên và xóa playlist"
+  "notes": "Downcode: hỗ trợ dán trực tiếp link transfer.it và tự giải nén file ZIP (kể cả có mật khẩu AES-256)"
 }
