@@ -20,6 +20,7 @@
     "src/components/mini-cd/mini-cd.css",
     "src/features/archive/archive-gallery.css",
     "src/features/library-shell/library-shell.css",
+    "src/features/library-shell/library-browse.css",
     "src/features/now-playing/now-playing.css",
     "src/components/marquee/marquee.css",
     "src/components/song-row/song-row.css"
@@ -54,6 +55,8 @@
     "src/features/history/history.view.js",
     "src/features/now-playing/now-playing.logic.js",
     "src/features/now-playing/now-playing.view.js",
+    "src/features/library-shell/library-browse.logic.js",
+    "src/features/library-shell/library-browse.view.js",
     "src/features/library-shell/library-shell.view.js",
     "src/components/marquee/marquee.view.js"
   ],

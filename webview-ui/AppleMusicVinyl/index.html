@@ -2478,6 +2478,236 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
+  #libBrowse {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    border-radius: 18px;
+    padding: 12px 14px 14px;
+    overflow: hidden;
+  }
+  #app.amv-browse-mode #libBrowse {
+    display: flex;
+  }
+  #app.amv-browse-mode #side.libSidePane {
+    display: none !important;
+  }
+  .libBrowseToolbar { flex: 0 0 auto; }
+  .libBrowseSearch {
+    width: 100%;
+    max-width: 420px;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .08);
+    border: 1px solid rgba(255, 255, 255, .14);
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .libBrowseSearch:focus {
+    border-color: rgba(var(--accent-rgb), .55);
+    background: rgba(255, 255, 255, .12);
+  }
+  .libBrowseGrid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 14px 12px;
+    align-content: start;
+    padding: 4px 2px 8px;
+  }
+  .libBrowseGrid.is-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .libBrowseEmpty {
+    color: rgba(255, 255, 255, .55);
+    font-size: 14px;
+    text-align: center;
+    padding: 24px;
+  }
+  .libBrowseCard {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    position: relative;
+  }
+  .libBrowseCard:hover .libBrowseCover,
+  .libBrowseCard:hover .libBrowseAvatar {
+    transform: scale(1.02);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+  }
+  .libBrowseCover,
+  .libBrowseAvatar {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .08) center/cover no-repeat;
+    border: 1px solid rgba(255, 255, 255, .12);
+    transition: transform .2s ease, box-shadow .2s ease;
+  }
+  .libBrowseAvatar { border-radius: 50%; }
+  .libBrowseFmt {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .04em;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, .55);
+    color: #fff;
+    pointer-events: none;
+  }
+  .libBrowseCardAlbum .libBrowseFmt { right: auto; left: 8px; }
+  .libBrowseCardTitle {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .libBrowseCardSub {
+    font-size: 12px;
+    color: rgba(255, 255, 255, .55);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libBrowseCardMeta {
+    font-size: 11px;
+    color: rgba(255, 255, 255, .45);
+  }
+  .libBrowseDetail {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 2px 0 8px;
+  }
+  .libBrowseBack {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(var(--accent-rgb), .95);
+    text-decoration: none;
+  }
+  .libBrowseBack:hover { text-decoration: underline; }
+  .libBrowseDetailHead {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    margin: 8px 0 18px;
+  }
+  .libBrowseDetailArt {
+    width: 140px;
+    height: 140px;
+    flex: none;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .08) center/cover no-repeat;
+    border: 1px solid rgba(255, 255, 255, .14);
+  }
+  .libBrowseDetailAvatar { border-radius: 50%; }
+  .libBrowseDetailInfo h2 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 800;
+  }
+  .libBrowseDetailSub,
+  .libBrowseDetailMeta {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, .55);
+  }
+  .libBrowsePlayBtn { margin-top: 6px; }
+  .libBrowseSectionLbl {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .45);
+    margin: 16px 0 8px;
+  }
+  .libBrowseMiniGrid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .libBrowseMiniCard {
+    width: 100px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+  }
+  .libBrowseMiniCard .libBrowseCover { border-radius: 10px; }
+  .libBrowseMiniTitle {
+    display: block;
+    font-size: 11px;
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libBrowseTrackList { display: flex; flex-direction: column; gap: 2px; }
+  .libBrowseTrackRow {
+    display: grid;
+    grid-template-columns: 36px 1fr auto;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .08); }
+  .libBrowseTrackIdx {
+    font-size: 12px;
+    color: rgba(255, 255, 255, .45);
+    text-align: center;
+  }
+  .libBrowseTrackTitle { font-size: 13px; font-weight: 600; }
+  .libBrowseTrackSub {
+    display: block;
+    font-size: 11px;
+    color: rgba(255, 255, 255, .45);
+    margin-top: 2px;
+  }
+  .libBrowseTrackDur {
+    font-size: 12px;
+    color: rgba(255, 255, 255, .45);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 640px) {
+    .libBrowseDetailHead { flex-direction: column; }
+    .libBrowseDetailArt { width: 120px; height: 120px; }
+  }
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
   .npQRow .npQIdx { position: relative; font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
   .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: 2px; height: 14px; }
@@ -2630,6 +2860,7 @@
           </div>
         </div>
       </header>
+      <div id="libBrowse" class="glass libBrowsePane" hidden aria-hidden="true"></div>
   <aside id="side" class="glass libSidePane">
     <div id="sideHead">
       <div id="sideTabs">
@@ -3095,6 +3326,21 @@
       'shell.nowPlayingToolbar': 'Đang phát',
       'shell.comingSoonBrowse': 'Chế độ xem theo album/nghệ sĩ sắp có — đang hiển thị danh sách phát.',
       'shell.smartListHint': 'Dùng bộ lọc và tìm kiếm trong danh sách bên dưới.',
+      'browse.unknownAlbum': 'Không rõ album',
+      'browse.unknownArtist': 'Không rõ nghệ sĩ',
+      'browse.searchPlaceholder': 'Tìm album, nghệ sĩ, bài hát…',
+      'browse.searchAria': 'Tìm trong thư viện',
+      'browse.empty': 'Không có kết quả',
+      'browse.trackCount': '{n} bài',
+      'browse.artistMeta': '{albums} album · {tracks} bài',
+      'browse.albumsMeta': '{n} / {total} album',
+      'browse.artistsMeta': '{n} / {total} nghệ sĩ',
+      'browse.backAlbums': '← Album',
+      'browse.backArtists': '← Nghệ sĩ',
+      'browse.playAlbum': 'Phát album',
+      'browse.playAll': 'Phát tất cả',
+      'browse.sectionAlbums': 'Album',
+      'browse.sectionTracks': 'Bài hát',
       'picker.choose': 'Chọn playlist',
       'search.placeholder': 'Tìm bài hát, ca sĩ...',
       'search.favPlaceholder': 'Tìm trong Yêu thích...',
@@ -3526,6 +3772,21 @@
       'shell.nowPlayingToolbar': 'Now Playing',
       'shell.comingSoonBrowse': 'Album/artist browse coming soon — showing playlist below.',
       'shell.smartListHint': 'Use search and filters in the track list below.',
+      'browse.unknownAlbum': 'Unknown Album',
+      'browse.unknownArtist': 'Unknown Artist',
+      'browse.searchPlaceholder': 'Search albums, artists, tracks…',
+      'browse.searchAria': 'Search library',
+      'browse.empty': 'No results',
+      'browse.trackCount': '{n} tracks',
+      'browse.artistMeta': '{albums} albums · {tracks} tracks',
+      'browse.albumsMeta': '{n} of {total} albums',
+      'browse.artistsMeta': '{n} of {total} artists',
+      'browse.backAlbums': '← Albums',
+      'browse.backArtists': '← Artists',
+      'browse.playAlbum': 'Play album',
+      'browse.playAll': 'Play all',
+      'browse.sectionAlbums': 'Albums',
+      'browse.sectionTracks': 'Tracks',
       'picker.choose': 'Choose playlist',
       'search.placeholder': 'Search songs, artists...',
       'search.favPlaceholder': 'Search favorites...',
@@ -22751,7 +23012,798 @@ except Exception:
       window.__amvNowPlaying.toggleQueuePanel = toggleQueue;
       window.__amvNowPlaying.setQueuePanelOpen = setQueueOpen;
     }
-  })();  // Library shell: vertical nav, bottom player bar, stage mode transitions.
+  })();
+  // ======================= Library browse index (Albums / Artists) =======================
+  const LIB_BROWSE_FAV_PL = 'Yêu thích';
+  const LIB_BROWSE_TRACK_FIELDS = ['path', 'absolutePath', 'subsong', 'title', 'artist', 'albumArtist', 'album', 'bitrate', 'codec', 'format', 'duration', 'trackNumber', 'totalTracks'];
+
+  function libBrowseT(k, v) {
+    try { if (typeof T === 'function') return T(k, v); } catch (e) {}
+    try {
+      if (window.__amvLang && typeof window.__amvLang.t === 'function') return window.__amvLang.t(k, v);
+    } catch (e) {}
+    return k;
+  }
+
+  async function libBrowseCall(method, params) {
+    try {
+      const fb = window.fb2k;
+      if (!fb || typeof fb.invoke !== 'function') return null;
+      const r = await fb.invoke(method, params || {});
+      if (r && r.success === false) return null;
+      return r || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function libBrowseFold(s) {
+    s = String(s || '').toLowerCase();
+    try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    return s.replace(/đ/g, 'd');
+  }
+
+  function libBrowseParentFolder(p) {
+    const s = String(p || '').replace(/^file:\/\//, '');
+    const parts = s.split(/[\\/]/);
+    return parts.length >= 2 ? parts[parts.length - 2] : '';
+  }
+
+  function libBrowseNormPath(p) {
+    let s = String(p || '').trim();
+    if (/^file:\/\//i.test(s)) {
+      try { s = decodeURIComponent(s.replace(/^file:\/\//i, '')); } catch (e) { s = s.replace(/^file:\/\//i, ''); }
+    }
+    return s.replace(/\\/g, '/');
+  }
+
+  function libBrowseTrackKey(t) {
+    const ap = libBrowseNormPath(t && (t.absolutePath || t.path || ''));
+    const ss = (t && t.subsong) || 0;
+    return ap + '|' + ss;
+  }
+
+  function libBrowseFormatBadge(t) {
+    if (!t) return '';
+    if (window.__amvSongRow && typeof window.__amvSongRow.formatOf === 'function') {
+      try {
+        const f = String(window.__amvSongRow.formatOf(t) || '').trim().toUpperCase();
+        if (f) return f.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '') || '';
+      } catch (e) {}
+    }
+    const raw = String((t && (t.codec || t.format)) || '').trim().toUpperCase();
+    if (raw) return raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '') || '';
+    const path = libBrowseNormPath(t.absolutePath || t.path || '');
+    const m = /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(path);
+    return m ? m[1].toUpperCase() : '';
+  }
+
+  function libBrowseCoverUrl(t) {
+    if (!t) return '';
+    if (window.__amvSongRow && typeof window.__amvSongRow.coverOf === 'function') {
+      try {
+        const u = String(window.__amvSongRow.coverOf(t) || '').trim();
+        if (u) return u;
+      } catch (e) {}
+    }
+    const p = String(t.path || t.absolutePath || '').trim();
+    if (!p || /^https?:\/\//i.test(p)) return '';
+    return '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=256';
+  }
+
+  function libBrowseMakeRow(t, fallbackIndex, plInfo) {
+    const path = t.path || t.absolutePath || '';
+    const rawFolder = (t.formats && t.formats.folder && t.formats.folder !== '?') ? t.formats.folder : libBrowseParentFolder(t.absolutePath || path);
+    const folder = typeof decodeDisplayText === 'function' ? decodeDisplayText(rawFolder) : rawFolder;
+    let title = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.title || '') : (t.title || '');
+    if (!title) title = typeof fileTitle === 'function' ? fileTitle(t.absolutePath || path) : String(path).split(/[\\/]/).pop() || '';
+    let artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.artist || t.albumArtist || '') : (t.artist || t.albumArtist || '');
+    let album = typeof decodeDisplayText === 'function' ? decodeDisplayText(t.album || '') : (t.album || '');
+    const shown = typeof iaDisplayFor === 'function' ? iaDisplayFor(path, title, artist, album) : null;
+    if (shown) {
+      if (shown.title) title = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.title) : shown.title;
+      if (!artist && shown.artist) artist = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.artist) : shown.artist;
+      if (!album && shown.album) album = typeof decodeDisplayText === 'function' ? decodeDisplayText(shown.album) : shown.album;
+    }
+    if (!artist) artist = folder || '';
+    return {
+      guid: plInfo.guid,
+      playlistName: plInfo.name,
+      index: typeof t.index === 'number' ? t.index : fallbackIndex,
+      path,
+      absolutePath: t.absolutePath || '',
+      subsong: t.subsong || 0,
+      title,
+      artist,
+      album,
+      bitrate: typeof t.bitrate === 'number' ? t.bitrate : parseInt(t.bitrate, 10) || 0,
+      codec: t.codec || '',
+      format: t.codec || t.format || '',
+      duration: typeof t.duration === 'number' ? t.duration : 0,
+      trackNumber: typeof t.trackNumber === 'number' ? t.trackNumber : parseInt(t.trackNumber, 10) || 0,
+      _folder: folder,
+    };
+  }
+
+  function libBrowseUnknownAlbum() {
+    return libBrowseT('browse.unknownAlbum');
+  }
+
+  function libBrowseUnknownArtist() {
+    return libBrowseT('browse.unknownArtist');
+  }
+
+  function libBrowseAlbumLabel(row) {
+    const alb = String(row.album || '').trim();
+    if (alb) return alb;
+    const folder = row._folder || libBrowseParentFolder(row.absolutePath || row.path);
+    if (folder) return folder;
+    return libBrowseUnknownAlbum();
+  }
+
+  function libBrowseArtistLabel(row) {
+    const ar = String(row.artist || '').trim();
+    if (ar) return ar;
+    return libBrowseUnknownArtist();
+  }
+
+  function libBrowseAlbumKey(artistLabel, albumLabel) {
+    return libBrowseFold(artistLabel) + '\x1f' + libBrowseFold(albumLabel);
+  }
+
+  function libBrowseArtistKey(artistLabel) {
+    return libBrowseFold(artistLabel);
+  }
+
+  function libBrowseSortTracks(tracks) {
+    tracks.sort((a, b) => {
+      const an = a.trackNumber || 0;
+      const bn = b.trackNumber || 0;
+      if (an && bn && an !== bn) return an - bn;
+      const at = libBrowseFold(a.title);
+      const bt = libBrowseFold(b.title);
+      if (at !== bt) return at < bt ? -1 : 1;
+      return (a.index || 0) - (b.index || 0);
+    });
+    return tracks;
+  }
+
+  function libBrowseGroupAlbums(trackRows) {
+    const map = new Map();
+    for (const row of trackRows) {
+      const artist = libBrowseArtistLabel(row);
+      const album = libBrowseAlbumLabel(row);
+      const key = libBrowseAlbumKey(artist, album);
+      let ent = map.get(key);
+      if (!ent) {
+        ent = {
+          key,
+          album,
+          artist,
+          tracks: [],
+          trackCount: 0,
+          totalDuration: 0,
+          coverUrl: '',
+          format: '',
+        };
+        map.set(key, ent);
+      }
+      ent.tracks.push(row);
+      ent.trackCount++;
+      ent.totalDuration += row.duration || 0;
+      if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(row);
+      if (!ent.format) ent.format = libBrowseFormatBadge(row);
+    }
+    const albums = Array.from(map.values());
+    for (const a of albums) libBrowseSortTracks(a.tracks);
+    albums.sort((x, y) => {
+      const c = libBrowseFold(x.album).localeCompare(libBrowseFold(y.album), undefined, { sensitivity: 'base' });
+      if (c) return c;
+      return libBrowseFold(x.artist).localeCompare(libBrowseFold(y.artist), undefined, { sensitivity: 'base' });
+    });
+    return albums;
+  }
+
+  function libBrowseGroupArtists(trackRows, albums) {
+    const map = new Map();
+    const albByArtist = new Map();
+    for (const a of albums || []) {
+      const ak = libBrowseArtistKey(a.artist);
+      if (!albByArtist.has(ak)) albByArtist.set(ak, new Set());
+      albByArtist.get(ak).add(a.key);
+    }
+    for (const row of trackRows) {
+      const artist = libBrowseArtistLabel(row);
+      const key = libBrowseArtistKey(artist);
+      let ent = map.get(key);
+      if (!ent) {
+        ent = {
+          key,
+          artist,
+          albums: [],
+          albumKeys: new Set(),
+          tracks: [],
+          albumCount: 0,
+          trackCount: 0,
+          coverUrl: '',
+        };
+        map.set(key, ent);
+      }
+      ent.tracks.push(row);
+      ent.trackCount++;
+      if (!ent.coverUrl) ent.coverUrl = libBrowseCoverUrl(row);
+    }
+    for (const ent of map.values()) {
+      const aks = albByArtist.get(ent.key);
+      if (aks) {
+        ent.albumKeys = aks;
+        ent.albumCount = aks.size;
+      } else {
+        ent.albumCount = 0;
+      }
+      libBrowseSortTracks(ent.tracks);
+    }
+    const artists = Array.from(map.values());
+    artists.sort((x, y) => libBrowseFold(x.artist).localeCompare(libBrowseFold(y.artist), undefined, { sensitivity: 'base' }));
+    for (const ar of artists) {
+      ar.albums = (albums || []).filter((a) => libBrowseArtistKey(a.artist) === ar.key);
+      delete ar.albumKeys;
+    }
+    return artists;
+  }
+
+  async function libBrowseLoadAllTracks() {
+    const listsR = await libBrowseCall('playlist.getAll');
+    const lists = (listsR && Array.isArray(listsR.playlists)) ? listsR.playlists : [];
+    const out = [];
+    const seen = new Set();
+    for (const x of lists) {
+      if (!x || !x.guid) continue;
+      if (x.name === LIB_BROWSE_FAV_PL) continue;
+      const info = { guid: x.guid, name: x.name || ('Playlist ' + ((x.index || 0) + 1)) };
+      let start = 0;
+      for (let guard = 0; guard < 200; guard++) {
+        let r = await libBrowseCall('playlist.getTracks', {
+          playlistGuid: info.guid,
+          start,
+          count: 500,
+          fields: LIB_BROWSE_TRACK_FIELDS,
+          formats: { folder: '[$directory(%path%,1)]' },
+        });
+        if (!r || (!Array.isArray(r.tracks) && !Array.isArray(r.items))) {
+          r = await libBrowseCall('playlist.getItems', {
+            playlistGuid: info.guid,
+            start,
+            count: 500,
+            fields: LIB_BROWSE_TRACK_FIELDS,
+            formats: { folder: '[$directory(%path%,1)]' },
+          });
+        }
+        const batch = r && (Array.isArray(r.tracks) ? r.tracks : (Array.isArray(r.items) ? r.items : null));
+        if (!batch) break;
+        for (let i = 0; i < batch.length; i++) {
+          const row = libBrowseMakeRow(batch[i], start + i, info);
+          const key = libBrowseTrackKey(row);
+          if (key && seen.has(key)) continue;
+          if (key) seen.add(key);
+          out.push(row);
+        }
+        start += batch.length;
+        if (!batch.length || start >= (r.total || batch.length + start)) break;
+      }
+    }
+    return out;
+  }
+
+  async function libBrowseBuildIndex() {
+    const tracks = await libBrowseLoadAllTracks();
+    const albums = libBrowseGroupAlbums(tracks);
+    const artists = libBrowseGroupArtists(tracks, albums);
+    return { tracks, albums, artists };
+  }
+
+  function libBrowseFilterAlbums(albums, query) {
+    const q = libBrowseFold(query).trim();
+    if (!q) return albums;
+    const terms = q.split(/\s+/).filter(Boolean);
+    return albums.filter((a) => {
+      const hay = libBrowseFold(a.album + ' ' + a.artist + ' ' + a.tracks.map((t) => t.title).join(' '));
+      return terms.every((t) => hay.indexOf(t) >= 0);
+    });
+  }
+
+  function libBrowseFilterArtists(artists, query) {
+    const q = libBrowseFold(query).trim();
+    if (!q) return artists;
+    const terms = q.split(/\s+/).filter(Boolean);
+    return artists.filter((a) => {
+      const hay = libBrowseFold(a.artist + ' ' + a.tracks.map((t) => t.title + ' ' + t.album).join(' '));
+      return terms.every((t) => hay.indexOf(t) >= 0);
+    });
+  }
+
+  window.__amvLibraryBrowseLogic = {
+    fold: libBrowseFold,
+    trackKey: libBrowseTrackKey,
+    parentFolder: libBrowseParentFolder,
+    makeRow: libBrowseMakeRow,
+    albumLabel: libBrowseAlbumLabel,
+    artistLabel: libBrowseArtistLabel,
+    groupAlbums: libBrowseGroupAlbums,
+    groupArtists: libBrowseGroupArtists,
+    loadAllTracks: libBrowseLoadAllTracks,
+    buildIndex: libBrowseBuildIndex,
+    filterAlbums: libBrowseFilterAlbums,
+    filterArtists: libBrowseFilterArtists,
+    coverUrl: libBrowseCoverUrl,
+    formatBadge: libBrowseFormatBadge,
+  };
+  // ======================= Library browse UI (Albums / Artists) =======================
+  (function () {
+    'use strict';
+    const app = document.getElementById('app');
+    const libBrowse = document.getElementById('libBrowse');
+    const libGlobalSearch = document.getElementById('libGlobalSearch');
+    const libViewMeta = document.getElementById('libViewMeta');
+    const libPlayAll = document.getElementById('libPlayAll');
+    const libShuffleAll = document.getElementById('libShuffleAll');
+    if (!libBrowse) return;
+
+    const COVER_FALLBACK = "data:image/svg+xml," + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="16" fill="#2a2a35"/><path d="M42 38h36v8H42zm0 18h28v8H42zm0 18h32v8H42z" fill="rgba(255,255,255,.22)"/></svg>'
+    );
+    const AVATAR_FALLBACK = COVER_FALLBACK;
+
+    let mode = ''; // 'albums' | 'artists' | ''
+    let index = { tracks: [], albums: [], artists: [] };
+    let query = '';
+    let detail = null; // { kind:'album'|'artist', key }
+    let loadSeq = 0;
+    let dirty = true;
+    let refreshTimer = 0;
+    let lastGridSig = '';
+    let lastDetailSig = '';
+    let browseSearchBound = false;
+
+    function T(k, v) {
+      try {
+        return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k;
+      } catch (e) {
+        return k;
+      }
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtDur(sec) {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m + ':' + String(r).padStart(2, '0');
+    }
+
+    function coverStyle(url) {
+      const u = (url || '').trim() || COVER_FALLBACK;
+      return 'background-image:url("' + String(u).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '")';
+    }
+
+    function isVisible() {
+      return !!mode && app && app.classList.contains('amv-browse-mode');
+    }
+
+    function markDirty() {
+      dirty = true;
+      scheduleRefresh();
+    }
+
+    function scheduleRefresh() {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = 0;
+        if (!dirty) return;
+        if (!isVisible()) return;
+        refresh().catch((e) => console.error(e));
+      }, 350);
+    }
+
+    async function refresh() {
+      const seq = ++loadSeq;
+      dirty = false;
+      let data;
+      try {
+        if (window.__amvLibraryBrowseLogic && typeof window.__amvLibraryBrowseLogic.buildIndex === 'function') {
+          data = await window.__amvLibraryBrowseLogic.buildIndex();
+        } else {
+          data = { tracks: [], albums: [], artists: [] };
+        }
+      } catch (e) {
+        console.error(e);
+        return;
+      }
+      if (seq !== loadSeq) return;
+      index = data;
+      render();
+    }
+
+    function findAlbum(key) {
+      return index.albums.find((a) => a.key === key) || null;
+    }
+
+    function findArtist(key) {
+      return index.artists.find((a) => a.key === key) || null;
+    }
+
+    function filteredAlbums() {
+      const L = window.__amvLibraryBrowseLogic;
+      return L ? L.filterAlbums(index.albums, query) : index.albums;
+    }
+
+    function filteredArtists() {
+      const L = window.__amvLibraryBrowseLogic;
+      return L ? L.filterArtists(index.artists, query) : index.artists;
+    }
+
+    function gridSig(items, kind) {
+      return kind + '|' + query + '|' + items.map((x) => x.key + ':' + x.trackCount).join(',');
+    }
+
+    function renderGrid() {
+      const host = libBrowse.querySelector('[data-browse-grid]');
+      if (!host) return;
+      const items = mode === 'albums' ? filteredAlbums() : filteredArtists();
+      const sig = gridSig(items, mode);
+      if (sig === lastGridSig && !detail) {
+        host.classList.toggle('is-empty', !items.length);
+        return;
+      }
+      lastGridSig = sig;
+      if (detail) return;
+      let html = '';
+      if (!items.length) {
+        html = '<div class="libBrowseEmpty" data-i18n="browse.empty">' + esc(T('browse.empty')) + '</div>';
+      } else if (mode === 'albums') {
+        for (const a of items) {
+          html += '<button type="button" class="libBrowseCard libBrowseCardAlbum" data-album-key="' + esc(a.key) + '">'
+            + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+            + '<span class="libBrowseFmt">' + esc(a.format || '') + '</span>'
+            + '<span class="libBrowseCardTitle">' + esc(a.album) + '</span>'
+            + '<span class="libBrowseCardSub">' + esc(a.artist) + '</span>'
+            + '<span class="libBrowseCardMeta">' + esc(T('browse.trackCount', { n: a.trackCount })) + '</span>'
+            + '</button>';
+        }
+      } else {
+        for (const ar of items) {
+          html += '<button type="button" class="libBrowseCard libBrowseCardArtist" data-artist-key="' + esc(ar.key) + '">'
+            + '<span class="libBrowseAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+            + '<span class="libBrowseCardTitle">' + esc(ar.artist) + '</span>'
+            + '<span class="libBrowseCardMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</span>'
+            + '</button>';
+        }
+      }
+      host.innerHTML = html;
+      host.classList.toggle('is-empty', !items.length);
+    }
+
+    function renderDetail() {
+      const panel = libBrowse.querySelector('[data-browse-detail]');
+      const grid = libBrowse.querySelector('[data-browse-grid]');
+      const toolbar = libBrowse.querySelector('[data-browse-toolbar]');
+      if (!panel) return;
+      if (!detail) {
+        panel.hidden = true;
+        panel.setAttribute('aria-hidden', 'true');
+        if (grid) grid.hidden = false;
+        if (toolbar) toolbar.hidden = false;
+        lastDetailSig = '';
+        return;
+      }
+      const ent = detail.kind === 'album' ? findAlbum(detail.key) : findArtist(detail.key);
+      if (!ent) {
+        detail = null;
+        renderDetail();
+        return;
+      }
+      const sig = detail.kind + '|' + detail.key + '|' + query + '|' + ent.trackCount;
+      if (sig === lastDetailSig) return;
+      lastDetailSig = sig;
+      if (grid) grid.hidden = true;
+      if (toolbar) toolbar.hidden = true;
+      panel.hidden = false;
+      panel.setAttribute('aria-hidden', 'false');
+      let head = '';
+      let rows = '';
+      if (detail.kind === 'album') {
+        const a = ent;
+        head = '<p><a href="#" class="libBrowseBack" data-browse-back="albums">' + esc(T('browse.backAlbums')) + '</a></p>'
+          + '<header class="libBrowseDetailHead">'
+          + '<span class="libBrowseDetailArt" style="' + coverStyle(a.coverUrl) + '"></span>'
+          + '<div class="libBrowseDetailInfo"><h2>' + esc(a.album) + '</h2><p class="libBrowseDetailSub">' + esc(a.artist) + '</p>'
+          + '<p class="libBrowseDetailMeta">' + esc(T('browse.trackCount', { n: a.trackCount })) + ' · ' + esc(fmtDur(a.totalDuration)) + '</p>'
+          + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-album="' + esc(a.key) + '">' + esc(T('browse.playAlbum')) + '</button>'
+          + '</div></header>';
+        for (let i = 0; i < a.tracks.length; i++) {
+          const tr = a.tracks[i];
+          rows += '<button type="button" class="libBrowseTrackRow" data-track-guid="' + esc(tr.guid) + '" data-track-index="' + String(tr.index) + '">'
+            + '<span class="libBrowseTrackIdx">' + String(tr.trackNumber || (i + 1)) + '</span>'
+            + '<span class="libBrowseTrackTitle">' + esc(tr.title) + '</span>'
+            + '<span class="libBrowseTrackDur">' + esc(fmtDur(tr.duration)) + '</span>'
+            + '</button>';
+        }
+      } else {
+        const ar = ent;
+        head = '<p><a href="#" class="libBrowseBack" data-browse-back="artists">' + esc(T('browse.backArtists')) + '</a></p>'
+          + '<header class="libBrowseDetailHead libBrowseDetailHeadArtist">'
+          + '<span class="libBrowseDetailArt libBrowseDetailAvatar" style="' + coverStyle(ar.coverUrl || AVATAR_FALLBACK) + '"></span>'
+          + '<div class="libBrowseDetailInfo"><h2>' + esc(ar.artist) + '</h2>'
+          + '<p class="libBrowseDetailMeta">' + esc(T('browse.artistMeta', { albums: ar.albumCount, tracks: ar.trackCount })) + '</p>'
+          + '<button type="button" class="libPillBtn primary libBrowsePlayBtn" data-play-artist="' + esc(ar.key) + '">' + esc(T('browse.playAll')) + '</button>'
+          + '</div></header>';
+        if (ar.albums && ar.albums.length) {
+          head += '<h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionAlbums')) + '</h3><div class="libBrowseMiniGrid">';
+          for (const a of ar.albums) {
+            head += '<button type="button" class="libBrowseMiniCard" data-album-key="' + esc(a.key) + '">'
+              + '<span class="libBrowseCover" style="' + coverStyle(a.coverUrl) + '"></span>'
+              + '<span class="libBrowseMiniTitle">' + esc(a.album) + '</span></button>';
+          }
+          head += '</div><h3 class="libBrowseSectionLbl">' + esc(T('browse.sectionTracks')) + '</h3>';
+        }
+        for (let i = 0; i < ar.tracks.length; i++) {
+          const tr = ar.tracks[i];
+          const alb = tr.album || tr._folder || '';
+          rows += '<button type="button" class="libBrowseTrackRow" data-track-guid="' + esc(tr.guid) + '" data-track-index="' + String(tr.index) + '">'
+            + '<span class="libBrowseTrackIdx">' + String(i + 1) + '</span>'
+            + '<span class="libBrowseTrackMeta"><span class="libBrowseTrackTitle">' + esc(tr.title) + '</span>'
+            + (alb ? '<span class="libBrowseTrackSub">' + esc(alb) + '</span>' : '') + '</span>'
+            + '<span class="libBrowseTrackDur">' + esc(fmtDur(tr.duration)) + '</span>'
+            + '</button>';
+        }
+      }
+      panel.innerHTML = head + '<div class="libBrowseTrackList">' + rows + '</div>';
+    }
+
+    function updateMeta() {
+      if (!libViewMeta || !isVisible()) return;
+      if (detail) {
+        libViewMeta.textContent = '';
+        return;
+      }
+      if (mode === 'albums') {
+        const n = filteredAlbums().length;
+        libViewMeta.textContent = T('browse.albumsMeta', { n, total: index.albums.length });
+      } else if (mode === 'artists') {
+        const n = filteredArtists().length;
+        libViewMeta.textContent = T('browse.artistsMeta', { n, total: index.artists.length });
+      }
+    }
+
+    function render() {
+      if (!isVisible()) return;
+      renderDetail();
+      if (!detail) renderGrid();
+      updateMeta();
+      syncPlayButtons();
+    }
+
+    function syncPlayButtons() {
+      if (!libPlayAll || !libShuffleAll) return;
+      const showDetail = !!detail;
+      libPlayAll.style.display = showDetail ? '' : 'none';
+      libShuffleAll.style.display = 'none';
+      if (!showDetail) return;
+      libPlayAll.textContent = detail.kind === 'album' ? T('browse.playAlbum') : T('browse.playAll');
+    }
+
+    function ensureShell() {
+      if (libBrowse.childElementCount) return;
+      libBrowse.innerHTML = ''
+        + '<div class="libBrowseToolbar" data-browse-toolbar>'
+        + '<input type="search" class="libBrowseSearch" data-browse-search placeholder="' + esc(T('browse.searchPlaceholder')) + '" spellcheck="false" autocomplete="off" aria-label="' + esc(T('browse.searchAria')) + '">'
+        + '</div>'
+        + '<div class="libBrowseGrid" data-browse-grid role="list"></div>'
+        + '<div class="libBrowseDetail" data-browse-detail hidden aria-hidden="true"></div>';
+      const inp = libBrowse.querySelector('[data-browse-search]');
+      if (inp) {
+        inp.addEventListener('input', () => {
+          query = inp.value || '';
+          if (libGlobalSearch && document.activeElement !== libGlobalSearch) libGlobalSearch.value = query;
+          lastGridSig = '';
+          lastDetailSig = '';
+          render();
+        });
+      }
+    }
+
+    function bindGlobalSearch() {
+      if (browseSearchBound || !libGlobalSearch) return;
+      browseSearchBound = true;
+      libGlobalSearch.addEventListener('input', () => {
+        if (!isVisible()) return;
+        query = libGlobalSearch.value || '';
+        const inp = libBrowse.querySelector('[data-browse-search]');
+        if (inp && inp.value !== query) inp.value = query;
+        lastGridSig = '';
+        lastDetailSig = '';
+        render();
+      });
+    }
+
+    async function playTrackRef(guid, trackIndex) {
+      const row = index.tracks.find((t) => t.guid === guid && t.index === trackIndex);
+      if (row && typeof playRow === 'function') {
+        await playRow(row);
+        return;
+      }
+      if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
+      try {
+        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
+          await window.__amvNowPlaying.adoptPlaylist(guid, trackIndex, undefined).catch(() => {});
+        }
+      } catch (e) {}
+      try {
+        const fb = window.fb2k;
+        if (fb && typeof fb.invoke === 'function') await fb.invoke('playlist.playTrack', { playlistGuid: guid, index: trackIndex });
+      } catch (e) {}
+    }
+
+    async function playFirst(tracks) {
+      if (!tracks || !tracks.length) return;
+      await playTrackRef(tracks[0].guid, tracks[0].index);
+    }
+
+    function openBrowse(nextMode) {
+      const prevMode = mode;
+      mode = nextMode === 'artists' ? 'artists' : 'albums';
+      detail = null;
+      lastDetailSig = '';
+      if (prevMode !== mode) {
+        query = '';
+        if (libGlobalSearch) libGlobalSearch.value = '';
+      }
+      ensureShell();
+      bindGlobalSearch();
+      if (app) app.classList.add('amv-browse-mode');
+      libBrowse.hidden = false;
+      libBrowse.setAttribute('aria-hidden', 'false');
+      if (!query && libGlobalSearch && libGlobalSearch.value) query = libGlobalSearch.value;
+      const inp = libBrowse.querySelector('[data-browse-search]');
+      if (inp) inp.value = query;
+      dirty = true;
+      lastGridSig = '';
+      refresh().catch((e) => console.error(e));
+    }
+
+    function closeBrowse() {
+      mode = '';
+      detail = null;
+      lastGridSig = '';
+      lastDetailSig = '';
+      if (app) app.classList.remove('amv-browse-mode');
+      if (libBrowse) {
+        libBrowse.hidden = true;
+        libBrowse.setAttribute('aria-hidden', 'true');
+      }
+      if (libPlayAll) {
+        libPlayAll.style.display = '';
+        libPlayAll.textContent = T('shell.play');
+      }
+      if (libShuffleAll) libShuffleAll.style.display = '';
+    }
+
+    function setDetail(next) {
+      detail = next;
+      lastDetailSig = '';
+      render();
+    }
+
+    libBrowse.addEventListener('click', (ev) => {
+      const back = ev.target.closest('[data-browse-back]');
+      if (back) {
+        ev.preventDefault();
+        setDetail(null);
+        lastGridSig = '';
+        renderGrid();
+        updateMeta();
+        return;
+      }
+      const alb = ev.target.closest('[data-album-key]');
+      if (alb && alb.dataset.albumKey) {
+        ev.preventDefault();
+        setDetail({ kind: 'album', key: alb.dataset.albumKey });
+        return;
+      }
+      const art = ev.target.closest('[data-artist-key]');
+      if (art && art.dataset.artistKey) {
+        ev.preventDefault();
+        setDetail({ kind: 'artist', key: art.dataset.artistKey });
+        return;
+      }
+      const playTr = ev.target.closest('[data-track-guid]');
+      if (playTr && playTr.dataset.trackGuid) {
+        ev.preventDefault();
+        const guid = playTr.dataset.trackGuid;
+        const idx = parseInt(playTr.dataset.trackIndex, 10);
+        if (guid && Number.isFinite(idx)) playTrackRef(guid, idx).catch((e) => console.error(e));
+        return;
+      }
+      const playAlb = ev.target.closest('[data-play-album]');
+      if (playAlb && playAlb.dataset.playAlbum) {
+        ev.preventDefault();
+        const a = findAlbum(playAlb.dataset.playAlbum);
+        if (a) playFirst(a.tracks).catch((e) => console.error(e));
+        return;
+      }
+      const playAr = ev.target.closest('[data-play-artist]');
+      if (playAr && playAr.dataset.playArtist) {
+        ev.preventDefault();
+        const ar = findArtist(playAr.dataset.playArtist);
+        if (ar) playFirst(ar.tracks).catch((e) => console.error(e));
+      }
+    });
+
+    if (libPlayAll) {
+      libPlayAll.addEventListener('click', () => {
+        if (!detail) return;
+        if (detail.kind === 'album') {
+          const a = findAlbum(detail.key);
+          if (a) playFirst(a.tracks).catch((e) => console.error(e));
+        } else {
+          const ar = findArtist(detail.key);
+          if (ar) playFirst(ar.tracks).catch((e) => console.error(e));
+        }
+      });
+    }
+
+    function wireLiveRefresh() {
+      const bump = () => markDirty();
+      const plEvents = [
+        'playlist:itemsAdded', 'playlist:itemsRemoved', 'playlist:itemsReordered', 'playlist:itemsReplaced',
+        'playlist:created', 'playlist:removed', 'playlist:renamed', 'playlist:reordered', 'playlist:activated',
+        'playlist.changed',
+      ];
+      for (const ev of plEvents) on(ev, bump);
+      window.addEventListener('focus', bump);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') bump();
+      });
+      try {
+        if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+          window.__amvBus.on('sync:complete', bump);
+        }
+      } catch (e) {}
+    }
+
+    document.addEventListener('amv-lang-change', () => {
+      if (!isVisible()) return;
+      lastGridSig = '';
+      lastDetailSig = '';
+      render();
+    });
+
+    window.__amvLibraryBrowse = {
+      open: openBrowse,
+      close: closeBrowse,
+      markDirty,
+      getMode: () => mode,
+      isOpen: () => isVisible(),
+      refresh: () => refresh().catch((e) => console.error(e)),
+    };
+
+    wireLiveRefresh();
+    window.addEventListener('load', () => {
+      const onNav = document.getElementById('libNav');
+      if (!onNav) return;
+      onNav.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.libNavBtn');
+        if (!b || !b.dataset.libNav) return;
+        const nav = b.dataset.libNav;
+        if (nav === 'lib-albums' || nav === 'lib-artists') return;
+        closeBrowse();
+      });
+    });
+  })();
+  // Library shell: vertical nav, bottom player bar, stage mode transitions.
   (function () {
     'use strict';
     const app = document.getElementById('app');
@@ -23004,6 +24056,11 @@ except Exception:
       setLibNavActive(nav);
       const titleEl = document.getElementById('libViewTitle');
       const metaEl = document.getElementById('libViewMeta');
+      if (nav !== 'lib-albums' && nav !== 'lib-artists') {
+        try {
+          if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+        } catch (e) {}
+      }
       try {
         if (nav && nav.startsWith('pl-')) {
           clickTab('lib');
@@ -23026,10 +24083,13 @@ except Exception:
           if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {
           clickTab('lib');
-          const ae = document.querySelector('#plMenu .allEntry');
-          if (ae) ae.click();
+          try {
+            if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.open === 'function') {
+              window.__amvLibraryBrowse.open(nav === 'lib-artists' ? 'artists' : 'albums');
+            }
+          } catch (e) { console.error(e); }
           if (titleEl) titleEl.textContent = nav === 'lib-albums' ? T('shell.albums') : T('shell.artists');
-          if (metaEl) metaEl.textContent = T('shell.comingSoonBrowse');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'smart-fav') {
           clickTab('lib');
           const fe = document.querySelector('#plMenu .favEntry');

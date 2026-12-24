@@ -251,6 +251,11 @@
       setLibNavActive(nav);
       const titleEl = document.getElementById('libViewTitle');
       const metaEl = document.getElementById('libViewMeta');
+      if (nav !== 'lib-albums' && nav !== 'lib-artists') {
+        try {
+          if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+        } catch (e) {}
+      }
       try {
         if (nav && nav.startsWith('pl-')) {
           clickTab('lib');
@@ -273,10 +278,13 @@
           if (metaEl) metaEl.textContent = '';
         } else if (nav === 'lib-albums' || nav === 'lib-artists') {
           clickTab('lib');
-          const ae = document.querySelector('#plMenu .allEntry');
-          if (ae) ae.click();
+          try {
+            if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.open === 'function') {
+              window.__amvLibraryBrowse.open(nav === 'lib-artists' ? 'artists' : 'albums');
+            }
+          } catch (e) { console.error(e); }
           if (titleEl) titleEl.textContent = nav === 'lib-albums' ? T('shell.albums') : T('shell.artists');
-          if (metaEl) metaEl.textContent = T('shell.comingSoonBrowse');
+          if (metaEl) metaEl.textContent = '';
         } else if (nav === 'smart-fav') {
           clickTab('lib');
           const fe = document.querySelector('#plMenu .favEntry');
