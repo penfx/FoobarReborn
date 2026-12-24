@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.14",
-  "sha256": "5455c24a7d37bbdf5d8c78b2fadcb337329244a2528ae4c635dcc846f0bc8ddd",
+  "version": "2026.12.24.15",
+  "sha256": "2fc92f5d29b11871c7a30ef7efa939fd5498310ba3ea65c70207b1140afe1666",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Cache ảnh bìa album ra ổ đĩa (amv-art-cache): mở lại hiện tức thì, gộp request trùng, tự dọn LRU"
+  "notes": "Downcode & G-Drive: giải nén ZIP mã hoá AES-256/192/128 (WinZip AE-1/AE-2) bằng bộ giải mã tích hợp, không cần cài 7-Zip trên macOS lẫn Windows"
 }
