@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.18",
-  "sha256": "668d7d3fc5de5b8ada64d4298d3fb1fdc15797beca3ee26beab7f903019f27d1",
+  "version": "2026.12.24.19",
+  "sha256": "854e28c9cd9b4c0e05a6b4020da5765ca3d627fdb0e3d4bd233642d7179029ed",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Thư viện Albums/Artists: gom album theo tên album (bài feat không bị tách lẻ), chi tiết album/nghệ sĩ lên đầu có đổ bóng kính, bấm playlist ở sidebar đóng màn hình Albums/Artists"
+  "notes": "Đổi tên thương hiệu góc trái sang UT NINH - AUDIO"
 }
