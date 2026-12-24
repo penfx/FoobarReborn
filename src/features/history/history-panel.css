@@ -229,19 +229,18 @@
   @keyframes dlspin { to { transform: rotate(360deg); } }
 
   /* Player card actions (quiet borderless icon buttons in the header) */
-  #cardActs {
-    flex: none; align-self: center; display: none; align-items: center; gap: 2px;
-  }
-  #cardActs.show { display: inline-flex; }
+  #cardActs { position: relative; z-index: 1; display: none; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+  #cardActs.show { display: flex; }
   .cardAct {
-    width: 30px; height: 30px; border-radius: 50%; cursor: pointer; padding: 0; position: relative;
-    display: inline-flex; align-items: center; justify-content: center; color: rgba(255,255,255,.62);
-    background: transparent; border: 0;
+    height: 30px; border-radius: 999px; cursor: pointer; padding: 0 12px; position: relative; font: inherit; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: rgba(255,255,255,.78);
+    background: rgba(255,255,255,.08); border: 0;
     transition: background .16s ease, color .16s ease, box-shadow .16s ease, transform .12s ease;
   }
-  .cardAct:hover { background: rgba(255,255,255,.12); color: #fff; }
-  .cardAct:active { transform: scale(.9); }
+  .cardAct:hover { background: rgba(255,255,255,.16); color: #fff; }
+  .cardAct:active { transform: scale(.96); }
   .cardAct svg { width: 16px; height: 16px; display: block; }
+  #dlNowBtn::after { content: attr(data-lbl); }
   #favNowBtn .hf { display: none; }
   #favNowBtn.on {
     color: #ff8098; background: rgba(255,70,100,.14);

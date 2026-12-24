@@ -562,16 +562,3 @@
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-  /* Now Playing stage: art mode switch sits centered between the queue toolbar and the lyrics pill. */
-  #app.amv-stage-mode #artModeSwitch {
-    left: 50% !important;
-    right: auto !important;
-    top: 12px !important;
-    transform: translateX(-50%) !important;
-    z-index: 20;
-  }
-  #app.amv-stage-mode #lyricsBtn {
-    right: 12px !important;
-    top: 12px !important;
-    z-index: 35;
-  }

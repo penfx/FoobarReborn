@@ -465,8 +465,12 @@
   }
   function paintFadeBtnTitle() {
     const fb = $('fadeBtn');
-    if (fb) fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    if (!fb) return;
+    fb.title = amvFadeEnabled ? T('player.fadeOn') : T('player.fadeOff');
+    const lbl = fb.querySelector('.caLbl');
+    if (lbl) lbl.textContent = T(amvFadeEnabled ? 'card.fadeOn' : 'card.fadeOff');
   }
+  document.addEventListener('amv-lang-change', paintFadeBtnTitle);
   function amvFadeSetEnabled(on) {
     amvFadeEnabled = !!on;
     try { localStorage.setItem(AMV_FADE_LS, amvFadeEnabled ? '1' : '0'); } catch (e) {}

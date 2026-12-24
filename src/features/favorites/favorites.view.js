@@ -276,6 +276,7 @@
     const key = info && info.url ? ('u:' + iaKey(info.url)) : '';
     b._dl = info; b._dlKey = key;
     b.style.display = key ? '' : 'none';
+    b.dataset.lbl = T('card.dl');
     const job = key ? dlJobs.get(key) : null;
     const st = job ? job.state : '';
     b.classList.toggle('busy', st === 'busy');

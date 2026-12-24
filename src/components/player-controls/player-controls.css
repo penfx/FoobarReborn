@@ -1,14 +1,14 @@
   /* ---- Artwork mode segmented switch (Liquid Glass) ---- */
   #artModeSwitch {
-    position: absolute; top: 0; left: 0; z-index: 12;
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 12;
     display: inline-flex; align-items: center; gap: 2px;
-    height: 30px; padding: 3px; border-radius: 999px; box-sizing: border-box;
+    height: 34px; padding: 3px; border-radius: 999px; box-sizing: border-box;
     max-width: calc(100% - 2px);
   }
   #artModeSwitch .artModeBtn {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     height: 100%; padding: 0 11px; border: 0; border-radius: 999px; background: transparent;
-    color: rgba(255,255,255,.74); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .01em;
+    min-width: 84px; color: rgba(255,255,255,.74); font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .01em;
     white-space: nowrap; cursor: pointer;
     transition: background .18s ease, color .18s ease, box-shadow .18s ease;
   }
@@ -19,9 +19,6 @@
     box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,.4);
   }
   #artModeSwitch .artModeBtn svg { width: 12px; height: 12px; flex: none; opacity: .9; }
-  #artModeSwitch.compact { height: 28px; padding: 2px; gap: 1px; }
-  #artModeSwitch.compact .artModeBtn { padding: 0 7px; font-size: 10.5px; gap: 0; }
-  #artModeSwitch.compact .artModeBtn svg { display: none; }
   #disc {
     position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
     box-shadow:
@@ -66,31 +63,16 @@
     z-index: 6;
     transition: opacity .28s ease, transform .28s ease;
   }
-  #discWrap.dimmed + #tonearm { opacity: 0.12; transform: scale(0.96); }
+  #discWrap.dimmed + #tonearm { opacity: 0; }
   #armGroup { will-change: transform; }
 
-  /* ---- Lyrics toggle pill (Liquid Glass) ---- */
-  #lyricsBtn {
-    position: absolute; top: 14px; right: 16px; z-index: 12;
-    display: inline-flex; align-items: center; gap: 6px;
-    height: 30px; padding: 0 12px; border-radius: 999px;
-    color: rgba(255,255,255,.88); font-size: 12px; font-weight: 600; letter-spacing: .01em;
-    cursor: pointer;
-    transition: background .2s ease, color .2s ease, border-color .2s ease, transform .15s ease;
-  }
-  #lyricsBtn:hover { background: rgba(255,255,255,.20); color: #fff; transform: translateY(-0.5px); }
-  #lyricsBtn.active {
-    background: rgba(var(--accent-rgb), 0.78);
-    border-color: rgba(255,255,255,.35);
-    color: #fff;
-    box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.35), inset 0 1px 0 rgba(255,255,255,.4);
-  }
+  /* ---- Lyrics tab dot ---- */
   #lyricsBtn .dot {
     width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.30); display: inline-block;
     transition: background .2s ease;
   }
   #lyricsBtn.has-lyrics .dot { background: #4ade80; box-shadow: 0 0 6px rgba(74,222,128,.7); }
-  #lyricsBtn.active .dot { background: #fff; box-shadow: none; }
+  #lyricsBtn.on .dot { background: #fff; box-shadow: none; }
 
   /* ---- Lyrics Sheet (Liquid Glass) ---- */
   #lyricsOverlay {
@@ -142,8 +124,8 @@
   /* ---- Track info + seekbar + badges (Liquid Glass Player Card) ---- */
   #info {
     position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
-    width: min(600px, calc(100% - 32px));
-    padding: 16px 26px 15px; border-radius: 26px; text-align: left; box-sizing: border-box;
+    width: min(760px, calc(100% - 8px));
+    padding: 16px 26px 15px; border-radius: 26px; text-align: center; box-sizing: border-box;
     container-type: inline-size;
     background:
       radial-gradient(120% 90% at 18% 0%, rgba(255,255,255,.11) 0%, rgba(255,255,255,0) 55%),
@@ -165,13 +147,13 @@
   #headRow { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
   #headText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
   #title {
-    font-weight: 700; letter-spacing: -.015em; color: #ffffff; text-align: left;
+    font-weight: 700; letter-spacing: -.015em; color: #ffffff; text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     text-shadow: 0 1px 8px rgba(0,0,0,.32);
   }
   #sub {
     color: rgba(255,255,255,.64); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    font-weight: 500; letter-spacing: .002em; text-align: left; text-shadow: 0 1px 6px rgba(0,0,0,.22);
+    font-weight: 500; letter-spacing: .002em; text-align: center; text-shadow: 0 1px 6px rgba(0,0,0,.22);
   }
   #state { position: absolute; z-index: 5; color: rgba(255,255,255,.55); font-weight: 700; letter-spacing: .06em; }
 
@@ -241,8 +223,8 @@
 
   /* ---- VU meters (Liquid Glass Panes) ---- */
   #vus {
-    position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
-    display: inline-flex; justify-content: center; align-items: center;
+    position: absolute; z-index: 4; left: 0;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
   }
   #vus canvas {
     display: block; border-radius: 18px;

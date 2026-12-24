@@ -1,6 +1,6 @@
   /* ---- Vinyl picture disc + tonearm ---- */
   #discWrap { position: absolute; z-index: 2; transition: opacity .28s ease, transform .28s ease; }
-  #discWrap.dimmed { opacity: 0.12; transform: scale(0.96); pointer-events: none; }
+  #discWrap.dimmed { opacity: 0; transform: scale(0.96); pointer-events: none; }
   #discWrap.modeIn, #tonearm.modeIn { animation: vinylModeIn .22s cubic-bezier(.2,.8,.2,1); }
   @keyframes vinylModeIn {
     from { opacity: 0; transform: scale(.97); }
@@ -16,7 +16,7 @@
   html[data-art-mode="cover"] #coverWrap { display: block; }
   html[data-art-mode="cover"] #discWrap,
   html[data-art-mode="cover"] #tonearm { display: none !important; }
-  #coverWrap.dimmed { opacity: 0.12; transform: scale(0.96); }
+  #coverWrap.dimmed { opacity: 0; transform: scale(0.96); }
   #cover {
     position: absolute; inset: 0; overflow: hidden; border-radius: 22px;
     background: radial-gradient(circle at 50% 42%, #25252a 0%, #131315 72%);

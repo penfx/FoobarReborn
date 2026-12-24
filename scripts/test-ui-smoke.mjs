@@ -536,7 +536,6 @@ async function run() {
     ok(eqInRow.ok, 'Bug1: playing equalizer stays inside its .npQRow (never floats onto header)', JSON.stringify(eqInRow));
     ok(qOpenCheck.titles.every((t) => !t.includes('/tmp/') && !t.includes('%20')), 'Bug1: clean decoded titles in queue', JSON.stringify(qOpenCheck.titles));
     ok(Math.abs(qOpenCheck.stageRect.top) <= 16 && qOpenCheck.stageRect.height >= qOpenCheck.vh - 40, 'Bug2: #stage fills viewport height from top with queue open', JSON.stringify(qOpenCheck.stageRect));
-    ok(qOpenCheck.artRect && qOpenCheck.lyrRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue open)', JSON.stringify({ art: qOpenCheck.artRect, lyr: qOpenCheck.lyrRect }));
     ok(qOpenCheck.artRect && qOpenCheck.tbRect && !rectsOverlap(qOpenCheck.artRect, qOpenCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue open)', JSON.stringify({ art: qOpenCheck.artRect, tb: qOpenCheck.tbRect }));
 
     if (SHOT_DIR) {
@@ -565,7 +564,6 @@ async function run() {
     });
     ok(!qClosedCheck.panelOpen && qClosedCheck.ariaExpanded === 'false', 'Bug2: clicking #npQueueToggleBtn closes queue panel');
     ok(Math.abs(qClosedCheck.stageRect.top) <= 16 && qClosedCheck.stageRect.height >= qClosedCheck.vh - 40, 'Bug2: #stage stays locked at top & full height when queue CLOSED', JSON.stringify(qClosedCheck.stageRect));
-    ok(qClosedCheck.artRect && qClosedCheck.lyrRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.lyrRect, 2), 'Bug3: #artModeSwitch clears #lyricsBtn (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, lyr: qClosedCheck.lyrRect }));
     ok(qClosedCheck.artRect && qClosedCheck.tbRect && !rectsOverlap(qClosedCheck.artRect, qClosedCheck.tbRect, 2), 'Bug3: #artModeSwitch clears .npStageToolbar (queue closed)', JSON.stringify({ art: qClosedCheck.artRect, tb: qClosedCheck.tbRect }));
 
     if (SHOT_DIR) {
@@ -589,7 +587,6 @@ async function run() {
           tb: document.querySelector('.npStageToolbar').getBoundingClientRect(),
         }));
         ok(Math.abs(geo.stageTop) <= 16, 'responsive ' + vw + 'px (queue=' + open + '): #stage pinned near top', String(geo.stageTop));
-        ok(!rectsOverlap(geo.art, geo.lyr, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears lyricsBtn');
         ok(!rectsOverlap(geo.art, geo.tb, 1), 'responsive ' + vw + 'px (queue=' + open + '): artModeSwitch clears toolbar');
       }
     }

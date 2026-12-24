@@ -245,6 +245,47 @@ const close = (page) => page.context().close();
   await close(n);
 }
 
+// ---- tabs, centered card, VU ----
+{
+  const p = await open(1440, 900);
+  await p.evaluate(() => window.__amvShell.openNowPlaying());
+  await sleep(900);
+  const g = () => p.evaluate(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const mid = (s) => { const b = r(s); return b.left + b.width / 2; };
+    const shown = (s) => { const e = document.querySelector(s); return getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
+    return { axis: mid('#stage'), tabs: mid('#artModeSwitch'), disc: mid('#discWrap'), card: mid('#info'), cardW: r('#info').width,
+      vu: shown('#vus'), vuL: r('#vuL').toJSON(), vuR: r('#vuR').toJSON(), info: r('#info').toJSON(), discBox: r('#discWrap').toJSON(),
+      tabCount: document.querySelectorAll('#artModeSwitch [role="tab"]').length, selected: [...document.querySelectorAll('#artModeSwitch [aria-selected="true"]')].map((b) => b.textContent.trim()).join(),
+      lyrics: document.getElementById('lyricsOverlay').classList.contains('open'), acts: document.getElementById('cardActs').textContent };
+  });
+  let s = await g();
+  ok([s.tabs, s.disc, s.card].every((x) => Math.abs(x - s.axis) <= 2), 'center: tabs, disc and card share one axis', JSON.stringify([s.axis, s.tabs, s.disc, s.card]));
+  ok(s.tabCount === 3 && s.cardW <= 760, 'tabs: three tabs, card max 760', s.tabCount + ' ' + s.cardW);
+  ok(s.vu && Math.abs(s.vuL.left - s.info.left) <= 2 && Math.abs(s.vuR.right - s.info.right) <= 2 && s.vuL.right <= s.discBox.left && s.vuR.left >= s.discBox.right, 'vu: flanks the disc, aligned with the card', JSON.stringify([s.vuL, s.info, s.discBox]));
+  ok(['Yêu thích', 'Vào playlist', 'Hẹn giờ tắt', 'Chuyển bài mượt'].every((t) => s.acts.includes(t)), 'card: labelled buttons', s.acts);
+  await p.click('#npQueueToggleBtn');
+  await sleep(900);
+  s = await g();
+  ok(Math.abs(s.disc - s.axis) <= 2 && Math.abs(s.card - s.axis) <= 2, 'center: disc follows when the queue closes', JSON.stringify([s.axis, s.disc, s.card]));
+  await p.click('#npQueueToggleBtn');
+  await sleep(900);
+  await p.click('#lyricsBtn');
+  await sleep(600);
+  s = await g();
+  ok(s.lyrics && !s.vu && s.selected === 'Lời', 'tabs: lyrics hides VU', s.selected);
+  ok(await p.evaluate(() => ['#discWrap', '#tonearm'].every((q) => getComputedStyle(document.querySelector(q)).opacity === '0')), 'tabs: lyrics shows only lyrics');
+  await p.click('#artModeSwitch [data-art-mode="vinyl"]');
+  await p.keyboard.press('ArrowRight');
+  await sleep(400);
+  s = await g();
+  ok(!s.lyrics && s.selected === 'Bìa', 'tabs: arrow keys switch', s.selected);
+  await p.setViewportSize({ width: 1440, height: 640 });
+  await sleep(500);
+  ok(!(await g()).vu, 'vu: hidden on short windows');
+  await close(p);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();

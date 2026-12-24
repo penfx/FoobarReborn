@@ -1,13 +1,6 @@
   /* ---- Player card controls row (balanced 3-column grid) ---- */
-  #ctrlRow {
-    position: relative; z-index: 1;
-    display: grid; align-items: center;
-    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
-    grid-template-areas: ". ctl vol" "spec spec spec";
-    column-gap: 12px; row-gap: 7px; margin-top: 8px; padding: 0;
-  }
-  #badges { grid-area: spec; justify-self: center; justify-content: center; margin-top: 0; }
-  .ctlGroup { grid-area: ctl; justify-self: center; display: flex; align-items: center; gap: 2px; }
+  #ctrlRow { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 8px; }
+  .ctlGroup { display: flex; align-items: center; gap: 8px; }
   .ctl {
     width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
     display: inline-flex; align-items: center; justify-content: center; position: relative;
@@ -51,7 +44,9 @@
     display: none;
   }
   #btnRepeat.one #repeatBadge { display: block; }
-  .volCol { grid-area: vol; justify-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 0; }
+  .volCol { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 4px; }
+  #infoLine { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin-top: 8px; min-width: 0; }
+  #badges { justify-content: center; min-width: 0; }
   .volGroup { display: flex; align-items: center; gap: 7px; min-width: 0; }
   #btnMute { width: 28px; height: 28px; }
   #btnMute svg { width: 17px; height: 17px; }
@@ -76,12 +71,6 @@
   }
 
   /* ---- Card width adaptations (container = #info) ---- */
-  /* Wide cards: quiet spec readout on the left, transport dead center, volume on the right */
-  @container (min-width: 821px) {
-    #ctrlRow { grid-template-areas: "spec ctl vol"; column-gap: 16px; row-gap: 0; margin-top: 10px; }
-    #badges { justify-self: start; justify-content: flex-start; }
-  }
-  /* Compact cards: keep transport centered + volume right, tuck the spec readout centered below */
   @container (max-width: 720px) {
     .volGroup { gap: 6px; }
     #volTrack { width: 78px !important; }
@@ -93,16 +82,6 @@
     #btnPlay svg { width: 19px; height: 19px; }
     #btnMute { width: 26px; height: 26px; }
     #volDb { min-width: 40px; font-size: 10px; }
-  }
-  /* Very narrow cards: stack volume under the transport so they can never collide */
-  @container (max-width: 500px) {
-    #ctrlRow {
-      grid-template-columns: minmax(0,1fr);
-      grid-template-areas: "ctl" "spec" "vol";
-      justify-items: center; row-gap: 7px;
-    }
-    .ctlGroup, #badges { justify-self: center; }
-    .volCol { justify-self: center; align-items: flex-end; width: max-content; max-width: 100%; }
   }
 
   /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */
