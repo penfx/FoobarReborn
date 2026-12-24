@@ -159,7 +159,7 @@ function createWindowsPlatformHarness(opts = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, amvDcStatusRoot, amvWinResolveTempStatusRoot, dcBuildPyArgs, getPyPromise: () => _amvPy3Promise, getWinStatusRoot: () => _amvWinStatusRoot };',
+    src + '\n;globalThis.__plat = { amvProbePython, amvResolvePython3, amvDcStatusRoot, amvWinResolveTempStatusRoot, dcBuildPyArgs, amvPythonMissingText, getPyPromise: () => _amvPy3Promise, getWinStatusRoot: () => _amvWinStatusRoot, getPy3Diag: () => _amvPy3Diag };',
     sandbox,
   );
   return { sandbox, spawnLog, PYTHON315, WINDOWS_APPS_STUB, files };
@@ -284,6 +284,25 @@ async function testNoLiteralTempInPythonSpawnOrPyArgs() {
   if (/%TEMP%/i.test(argsJson)) fail('dcBuildPyArgs still contains literal %TEMP%');
 }
 
+async function testPythonMissingDiagOnSpawnFailure() {
+  const h = createWindowsPlatformHarness({
+    spawnHandler: (args) => {
+      const exe = String(args.executable).toLowerCase();
+      if (exe === 'cmd.exe') {
+        return { ok: true, data: { stdout: REAL_TEMP_STATUS } };
+      }
+      return { ok: false, error: 'spawn EACCES' };
+    },
+  });
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (py !== null) fail('expected null when all spawns fail with EACCES');
+  const msg = h.sandbox.__plat.amvPythonMissingText();
+  if (!msg.startsWith('dc.pythonMissing')) fail('missing base python message: ' + msg);
+  if (!msg.includes('[') || !msg.includes(']')) fail('missing diag brackets: ' + msg);
+  if (!msg.includes('spawn EACCES')) fail('diag missing spawn EACCES: ' + msg);
+  if (!/root=/.test(msg)) fail('diag missing root=: ' + msg);
+}
+
 async function testFailedResolveDoesNotCacheNullPromise() {
   let spawnCalls = 0;
   const h = createWindowsPlatformHarness({
@@ -306,11 +325,16 @@ async function testFailedResolveDoesNotCacheNullPromise() {
 
 if (!platFrag.includes('tempfile.gettempdir')) fail('platform probe must use tempfile.gettempdir() inline -c probe');
 if (!platFrag.includes('_amvWinStatusRoot')) fail('missing _amvWinStatusRoot cache');
+if (!platFrag.includes('_amvPy3Diag')) fail('missing _amvPy3Diag');
+if (!platFrag.includes('%profile%\\cache\\amv-py-probe.out') && !platFrag.includes("%profile%', 'cache', 'amv-py-probe.out")) {
+  fail('missing %profile% probe out fallback');
+}
 
 await testProbeEmptyStdoutProbeFile();
 await testWindowsAppsRejected();
 await testCmdDiscoverPython315();
 await testNoLiteralTempInPythonSpawnOrPyArgs();
+await testPythonMissingDiagOnSpawnFailure();
 await testFailedResolveDoesNotCacheNullPromise();
 
 console.log('OK: test-windows-python-downcode.mjs');
