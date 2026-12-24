@@ -574,7 +574,12 @@
 
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && isStage()) {
+        if (ev.defaultPrevented) return;
         ev.preventDefault();
+        const sleepPop = document.getElementById('sleepPop');
+        if (sleepPop && sleepPop.classList.contains('open')) { sleepPop.classList.remove('open'); return; }
+        const panel = document.getElementById('npQueuePanel');
+        if (window.innerWidth < 960 && panel && panel.classList.contains('open')) { window.__amvNowPlaying.setQueuePanelOpen(false); return; }
         closeNowPlaying();
         return;
       }

@@ -434,8 +434,7 @@ async function run() {
     // ---- NB-75: queue toolbar toggle, row layout, sheet CSS, sidebar playlists, chrome hide ----
     await p2.evaluate(() => {
       window.__amvShell.closeNowPlaying();
-      const p = document.getElementById('npQueuePanel');
-      if (p) p.classList.remove('open');
+      localStorage.setItem('amv.npQueueOpen', '0');
       window.__amvShell.openNowPlaying();
     });
     await sleep(400);

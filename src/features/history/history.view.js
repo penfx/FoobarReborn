@@ -727,7 +727,7 @@
     });
     document.addEventListener('keydown', (ev) => {
       if (!outDevMenu.classList.contains('open')) return;
-      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.stopPropagation(); closeOutDevMenu(true); return; }
+      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeOutDevMenu(true); return; }
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         const items = [...outDevList.querySelectorAll('.odItem:not(:disabled)')];
         if (!items.length) return;
@@ -800,6 +800,6 @@
   ensureStream();
   syncAll().catch(() => {});
   initPlaylist().catch(() => {}).then(() => lsRestore());
-  if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => layout()).observe(infoEl); } catch (e) {} }
+  if (typeof ResizeObserver === 'function') { try { const ro = new ResizeObserver(() => layout()); ro.observe(infoEl); ro.observe(stageEl); } catch (e) {} }
   requestAnimationFrame(frame);
 })();

@@ -853,6 +853,8 @@
   function bgSame(a, b) { return !!a && !!b && a.src === b.src && a.visible === b.visible && a.c.join('|') === b.c.join('|'); }
   function bgPaint(layer, img, st) {
     layer.style.setProperty('--bgc1', st.c[0]); layer.style.setProperty('--bgc2', st.c[1]); layer.style.setProperty('--bgc3', st.c[2]);
+    const npShell = document.getElementById('npShell');
+    if (npShell) { npShell.style.setProperty('--bgc1', st.c[0]); npShell.style.setProperty('--bgc2', st.c[1]); npShell.style.setProperty('--bgc3', st.c[2]); }
     if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
     img.classList.toggle('visible', !!st.visible);
   }

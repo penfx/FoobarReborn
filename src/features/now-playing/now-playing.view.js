@@ -251,9 +251,20 @@
       requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
+    const OPEN_KEY = 'amv.npQueueOpen';
+    const NARROW_PX = 960;
+    const isNarrow = () => window.innerWidth < NARROW_PX;
+
     function toggleQueue() {
       if (!panel) return;
-      setQueueOpen(!panel.classList.contains('open'));
+      const open = !panel.classList.contains('open');
+      setQueueOpen(open);
+      if (!isNarrow()) { try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
+    }
+    function applyEntryState() {
+      let saved = '';
+      try { saved = localStorage.getItem(OPEN_KEY) || ''; } catch (e) {}
+      setQueueOpen(!isNarrow() && saved !== '0');
     }
 
     function updateQueueBadge(n) {
@@ -504,6 +515,12 @@
     const shuffleBtn = document.getElementById('btnShuffle');
     if (shuffleBtn) new MutationObserver(render).observe(shuffleBtn, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('amv-lang-change', render);
+    if (window.__amvBus) window.__amvBus.on('ui:mode', (e) => { if (e && e.mode === 'stage') applyEntryState(); });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!isNarrow() || !panel.classList.contains('open')) return;
+      if (ev.target.closest('#npQueuePanel, .npStageToolbar, #rowCtxMenu, #libPlayerBar')) return;
+      setQueueOpen(false);
+    });
     observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));

@@ -249,6 +249,14 @@
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
+    <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8592; <span data-i18n="shell.library">Thư viện</span></button>
+        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
+          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
+          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
+        </button>
+    </div>
     <aside id="npQueuePanel" class="glass npQueuePanel open" aria-label="Hàng đợi" data-i18n-aria-label="shell.queueToggle">
       <div class="npQHead">
         <div class="npQTitle" data-i18n="shell.queueToggle">Hàng đợi</div>
@@ -256,14 +264,6 @@
       <div id="npQueueList" class="npQueueList" role="list"></div>
     </aside>
     <div id="npStageWrap" class="npStageWrap">
-      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
-        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
-        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
-          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
-          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
-        </button>
-      </div>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>

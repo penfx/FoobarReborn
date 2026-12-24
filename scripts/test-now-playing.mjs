@@ -194,6 +194,57 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- panel layout, remember state, narrow overlay, Esc order ----
+{
+  const p = await open();
+  await p.evaluate(() => window.__amvShell.openNowPlaying());
+  await sleep(700);
+  const box = () => p.evaluate(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    return { panel: r('#npQueuePanel').toJSON(), bar: r('.npStageToolbar').toJSON(), stage: r('#stage').toJSON(),
+      open: document.getElementById('npQueuePanel').classList.contains('open'), mode: document.getElementById('app').dataset.shellMode };
+  });
+  let s = await box();
+  ok(s.panel.width >= 320 && s.panel.width <= 420 && s.panel.right <= s.stage.left, 'layout: queue column on the left', JSON.stringify(s.panel));
+  ok(s.bar.bottom <= s.panel.top + 1, 'layout: toolbar above the queue', s.bar.bottom + ' / ' + s.panel.top);
+  await p.click('#npQueueToggleBtn');
+  await sleep(600);
+  s = await box();
+  ok(!s.open && Math.abs(s.stage.left + s.stage.width / 2 - 640) <= 2, 'layout: closed queue centers the stage', JSON.stringify(s.stage));
+  await p.click('#npCollapseBtn');
+  await p.evaluate(() => window.__amvShell.openNowPlaying());
+  await sleep(600);
+  ok(!(await box()).open, 'layout: closed state is remembered');
+  await close(p);
+
+  const n = await open(900, 760);
+  await n.evaluate(() => window.__amvShell.openNowPlaying());
+  await sleep(700);
+  const isOpen = () => n.evaluate(() => document.getElementById('npQueuePanel').classList.contains('open'));
+  const mode = () => n.evaluate(() => document.getElementById('app').dataset.shellMode);
+  const width = () => n.evaluate(() => document.getElementById('stage').getBoundingClientRect().width);
+  ok(!(await isOpen()), 'narrow: queue closed on entry');
+  const w0 = await width();
+  await n.click('#npQueueToggleBtn');
+  await sleep(600);
+  ok((await isOpen()) && (await width()) === w0, 'narrow: queue overlays the stage');
+  await n.mouse.click(860, 300);
+  await sleep(500);
+  ok(!(await isOpen()), 'narrow: click outside closes');
+  await n.click('#npQueueToggleBtn');
+  await n.keyboard.press('Escape');
+  await sleep(500);
+  ok(!(await isOpen()) && (await mode()) === 'stage', 'esc: closes the overlay queue first');
+  await n.click('#sleepBtn', { timeout: 2000 }).catch(() => {});
+  await n.keyboard.press('Escape');
+  await sleep(200);
+  ok((await mode()) === 'stage' && !(await n.evaluate(() => document.getElementById('sleepPop').classList.contains('open'))), 'esc: closes popup first');
+  await n.keyboard.press('Escape');
+  await sleep(500);
+  ok((await mode()) === 'library', 'esc: then returns to library');
+  await close(n);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();

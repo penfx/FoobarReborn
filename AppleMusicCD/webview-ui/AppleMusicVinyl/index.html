@@ -2123,7 +2123,13 @@
     box-sizing: border-box;
     overflow: hidden;
     /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
-    background: #141417;
+    --np-queue-w: clamp(320px, 30vw, 420px);
+    --bgc1: 42, 34, 54; --bgc2: 24, 30, 44; --bgc3: 68, 28, 42;
+    background:
+      radial-gradient(ellipse 78% 68% at 24% 18%, rgba(var(--bgc1), .55) 0%, rgba(var(--bgc1), 0) 68%),
+      radial-gradient(ellipse 74% 66% at 82% 24%, rgba(var(--bgc2), .45) 0%, rgba(var(--bgc2), 0) 70%),
+      radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), .40) 0%, rgba(var(--bgc3), 0) 72%),
+      #141417;
     transform: translate3d(0, 100%, 0);
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
     will-change: transform;
@@ -2152,6 +2158,7 @@
     min-height: 0;
     border-radius: 20px;
     overflow: hidden;
+    margin-top: 54px;
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear 0s;
     transform: translate3d(0, 0, 0);
     opacity: 1;
@@ -2171,7 +2178,7 @@
     visibility: hidden;
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear var(--amv-sheet-dur);
   }
-  #npShell:has(.npQueuePanel.open) { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+  #npShell:has(.npQueuePanel.open) { grid-template-columns: var(--np-queue-w) minmax(0, 1fr); }
   #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
   .npQHead {
     position: relative;
@@ -2197,16 +2204,6 @@
     padding: 6px 10px;
     border-radius: 8px;
     cursor: pointer;
-  }
-  .npQueueToggle {
-    border: 0;
-    background: rgba(255, 255, 255, .10);
-    color: #fff;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    cursor: pointer;
-    flex: none;
   }
   .npQueueList {
     flex: 1 1 auto;
@@ -2314,18 +2311,14 @@
     transition: background .14s ease, transform .14s ease;
   }
   .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
-  .npCollapseBtn { font-size: 17px; padding: 0; justify-content: center; }
+  .npCollapseBtn { padding: 0 12px; }
   .npQueueToggleBtn {
     position: relative;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, .12);
   }
-  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(255, 255, 255, .14); }
-  .npQueueToggleBtn[aria-expanded="false"] {
-    background: rgba(var(--accent-rgb), .26);
-    border-color: rgba(var(--accent-rgb), .48);
-  }
-  .npQueueToggleBtn[aria-expanded="false"]:hover { background: rgba(var(--accent-rgb), .36); }
+  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(var(--accent-rgb), .26); border-color: rgba(var(--accent-rgb), .48); }
+  .npQueueToggleBtn[aria-expanded="true"]:hover { background: rgba(var(--accent-rgb), .36); }
   .npQueueIco { width: 18px; height: 18px; flex: none; }
   .npQueueBadge {
     min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
@@ -2334,11 +2327,12 @@
   }
   .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
   .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
-  @container (max-width: 620px) {
-    .npQueueToggleLbl { display: none; }
-  }
-  @container (max-width: 400px) {
-    #app.amv-stage-mode #npStageWrap #stage #artModeSwitch { top: 62px !important; }
+  @media (max-width: 959px) {
+    #npShell:has(.npQueuePanel.open), #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
+    #npShell #npStageWrap { grid-column: 1 / -1; }
+    .npQueuePanel, .npQueuePanel:not(.open) { position: absolute; left: 12px; top: 66px; bottom: 12px; width: min(360px, 86vw); margin-top: 0; z-index: 34; }
+    .npQueuePanel.open { background: rgba(22, 20, 26, .96); }
+    .npQueuePanel:not(.open) { transform: translate3d(-110%, 0, 0); }
   }
   @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
   @media (max-width: 960px) {
@@ -2721,6 +2715,14 @@
     </footer>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
+    <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
+        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8592; <span data-i18n="shell.library">Thư viện</span></button>
+        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
+          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
+          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
+        </button>
+    </div>
     <aside id="npQueuePanel" class="glass npQueuePanel open" aria-label="Hàng đợi" data-i18n-aria-label="shell.queueToggle">
       <div class="npQHead">
         <div class="npQTitle" data-i18n="shell.queueToggle">Hàng đợi</div>
@@ -2728,14 +2730,6 @@
       <div id="npQueueList" class="npQueueList" role="list"></div>
     </aside>
     <div id="npStageWrap" class="npStageWrap">
-      <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
-        <button type="button" id="npCollapseBtn" class="npToolbarBtn npCollapseBtn" title="Back to Library (Esc)" data-i18n-title="shell.backLibrary" aria-label="Library" data-i18n-aria-label="shell.backLibrary">&#8595;</button>
-        <button type="button" id="npQueueToggleBtn" class="npToolbarBtn npQueueToggleBtn" title="Queue" data-i18n-title="shell.queueToggle" aria-expanded="true" aria-controls="npQueuePanel">
-          <svg class="npQueueIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <span id="npQueueBadge" class="npQueueBadge" aria-hidden="true">0</span>
-          <span class="npQueueToggleLbl" data-i18n="shell.queueToggle">Queue</span>
-        </button>
-      </div>
 <div id="stage">
   <button id="lyricsBtn" class="glass" type="button" title="Bật/tắt lời bài hát" data-i18n-title="lyrics.toggle">
     <span class="dot"></span>
@@ -2972,6 +2966,7 @@
       'shell.playerBar': 'Thanh phát nhạc',
       'shell.openStage': 'Mở màn hình Đang phát',
       'shell.backLibrary': 'Về Thư viện (Esc)',
+      'shell.library': 'Thư viện',
       'shell.queueToggle': 'Hàng đợi',
       'shell.nowPlayingQueue': 'Đang phát',
       'queue.current': 'Đang phát',
@@ -3385,6 +3380,7 @@
       'shell.playerBar': 'Player bar',
       'shell.openStage': 'Open Now Playing',
       'shell.backLibrary': 'Back to Library (Esc)',
+      'shell.library': 'Library',
       'shell.queueToggle': 'Queue',
       'shell.nowPlayingQueue': 'Now Playing',
       'queue.current': 'Now playing',
@@ -4768,6 +4764,8 @@
   function bgSame(a, b) { return !!a && !!b && a.src === b.src && a.visible === b.visible && a.c.join('|') === b.c.join('|'); }
   function bgPaint(layer, img, st) {
     layer.style.setProperty('--bgc1', st.c[0]); layer.style.setProperty('--bgc2', st.c[1]); layer.style.setProperty('--bgc3', st.c[2]);
+    const npShell = document.getElementById('npShell');
+    if (npShell) { npShell.style.setProperty('--bgc1', st.c[0]); npShell.style.setProperty('--bgc2', st.c[1]); npShell.style.setProperty('--bgc3', st.c[2]); }
     if (st.src) { if (img.getAttribute('src') !== st.src) img.src = st.src; } else img.removeAttribute('src');
     img.classList.toggle('visible', !!st.visible);
   }
@@ -19885,7 +19883,7 @@ except Exception:
     });
     document.addEventListener('keydown', (ev) => {
       if (!outDevMenu.classList.contains('open')) return;
-      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.stopPropagation(); closeOutDevMenu(true); return; }
+      if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); closeOutDevMenu(true); return; }
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         const items = [...outDevList.querySelectorAll('.odItem:not(:disabled)')];
         if (!items.length) return;
@@ -19958,7 +19956,7 @@ except Exception:
   ensureStream();
   syncAll().catch(() => {});
   initPlaylist().catch(() => {}).then(() => lsRestore());
-  if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => layout()).observe(infoEl); } catch (e) {} }
+  if (typeof ResizeObserver === 'function') { try { const ro = new ResizeObserver(() => layout()); ro.observe(infoEl); ro.observe(stageEl); } catch (e) {} }
   requestAnimationFrame(frame);
 })();
   // Independent Now Playing queue (persisted; decoupled from user playlists).
@@ -20531,9 +20529,20 @@ except Exception:
       requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (e) {} });
     }
 
+    const OPEN_KEY = 'amv.npQueueOpen';
+    const NARROW_PX = 960;
+    const isNarrow = () => window.innerWidth < NARROW_PX;
+
     function toggleQueue() {
       if (!panel) return;
-      setQueueOpen(!panel.classList.contains('open'));
+      const open = !panel.classList.contains('open');
+      setQueueOpen(open);
+      if (!isNarrow()) { try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) {} }
+    }
+    function applyEntryState() {
+      let saved = '';
+      try { saved = localStorage.getItem(OPEN_KEY) || ''; } catch (e) {}
+      setQueueOpen(!isNarrow() && saved !== '0');
     }
 
     function updateQueueBadge(n) {
@@ -20784,6 +20793,12 @@ except Exception:
     const shuffleBtn = document.getElementById('btnShuffle');
     if (shuffleBtn) new MutationObserver(render).observe(shuffleBtn, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('amv-lang-change', render);
+    if (window.__amvBus) window.__amvBus.on('ui:mode', (e) => { if (e && e.mode === 'stage') applyEntryState(); });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!isNarrow() || !panel.classList.contains('open')) return;
+      if (ev.target.closest('#npQueuePanel, .npStageToolbar, #rowCtxMenu, #libPlayerBar')) return;
+      setQueueOpen(false);
+    });
     observeLiveArt();
     render();
     setQueueOpen(panel && panel.classList.contains('open'));
@@ -21368,7 +21383,12 @@ except Exception:
 
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && isStage()) {
+        if (ev.defaultPrevented) return;
         ev.preventDefault();
+        const sleepPop = document.getElementById('sleepPop');
+        if (sleepPop && sleepPop.classList.contains('open')) { sleepPop.classList.remove('open'); return; }
+        const panel = document.getElementById('npQueuePanel');
+        if (window.innerWidth < 960 && panel && panel.classList.contains('open')) { window.__amvNowPlaying.setQueuePanelOpen(false); return; }
         closeNowPlaying();
         return;
       }
