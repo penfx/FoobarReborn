@@ -4985,7 +4985,7 @@
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
     if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
-    if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+    if (e && e.reason === 'eof' && !(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
     }
@@ -7224,6 +7224,7 @@
   btnNext.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof dcQueueActive === 'function' && dcQueueActive()) { if (!(await dcStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
     if (typeof bufStep === 'function') bufStep(1); else { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); }
@@ -13216,6 +13217,7 @@ if __name__ == '__main__':
   on('playback:trackChanged', () => setTimeout(() => { try { dcUpdatePlayingMarks(); } catch (e) {} }, 120));
   on('playback:stopped', (e) => {
     if (!e || e.reason !== 'eof') return;
+    if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) return;
     const q = dc.queue;
     if (!q || !dcQueueActive()) return;
     const qi = q.index;
@@ -20277,6 +20279,7 @@ except Exception:
 
     let followSeq = 0;
     async function followLiveTrack() {
+      if (window.__amvUserQueue && window.__amvUserQueue.isPlayingQueued()) return;
       const seq = ++followSeq;
       const paths = await liveTrackPaths();
       if (seq !== followSeq || !paths.length) return;

@@ -340,6 +340,7 @@
 
     let followSeq = 0;
     async function followLiveTrack() {
+      if (window.__amvUserQueue && window.__amvUserQueue.isPlayingQueued()) return;
       const seq = ++followSeq;
       const paths = await liveTrackPaths();
       if (seq !== followSeq || !paths.length) return;

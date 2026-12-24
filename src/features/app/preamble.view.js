@@ -1089,7 +1089,7 @@
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
     if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
-    if (e && e.reason === 'eof' && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+    if (e && e.reason === 'eof' && !(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
     }

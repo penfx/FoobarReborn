@@ -102,6 +102,33 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- Next and end-of-track use the queue even while a skin queue is active ----
+{
+  const p = await open();
+  await p.evaluate(async () => {
+    window.__amvNb65.setQueue(window.__m.tracks.map((t) => ({ local: t.path, title: t.title })), 0, 'Yêu thích');
+    await window.__amvUserQueue.addLast([{ path: '/m/t4.flac' }]);
+    window.__amvShell.openNowPlaying();
+    window.__m.calls.length = 0;
+  });
+  // end of track first: the context track is still current, so the old code would advance the skin queue
+  await p.evaluate(() => { window.__m.st = 'stopped'; window.__fire('playback:stopped', { reason: 'eof' }); });
+  await sleep(900);
+  ok(await p.evaluate(() => !window.__m.calls.some((c) => /^playlist\.(create|clear|addPaths|playTrack)$/.test(c.m))), 'defer: end of track does not advance the skin queue');
+  await p.evaluate(() => { window.__m.st = 'playing'; });
+  await p.click('#btnNext');
+  await sleep(900);
+  const r = await p.evaluate(() => ({
+    next: window.__m.calls.some((c) => c.m === 'playback.next'),
+    jumped: window.__m.calls.some((c) => c.m === 'playlist.playTrack'),
+    title: document.getElementById('title').textContent,
+    index: window.__amvNowPlaying.getQueue().index,
+  }));
+  ok(r.next && !r.jumped && r.title === 'Track 4', 'defer: Next plays the queued track', JSON.stringify(r));
+  ok(r.index === 0, 'defer: context position stays while a queued track plays', String(r.index));
+  await close(p);
+}
+
 ok(errors.length === 0, 'no page errors', errors.join(' | '));
 await browser.close();
 srv.close();
