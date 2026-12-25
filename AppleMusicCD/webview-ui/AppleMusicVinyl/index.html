@@ -29007,7 +29007,10 @@ except Exception:
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      const waitLabel = T('pl.dl.queued');
+      // NB-110: queued track pills that have not transferred bytes keep their format label (Bug8);
+      // staged playlist download pills (plDlPill) keep the explicit "Chờ" queued badge.
+      const npQ = pill.classList.contains('npQSyncPill');
+      const waitLabel = plDl ? T('pl.dl.queued') : (waiting && fmt && !npQ ? fmt : '…');
       // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
       const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
       label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';

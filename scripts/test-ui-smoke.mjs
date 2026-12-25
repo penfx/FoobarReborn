@@ -593,8 +593,7 @@ async function run() {
     });
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
     ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
-    // NB-110: the global scheduler starts at most 2 downloads; the other 3 rows stay "Chờ" (queued).
-    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels.slice(2).every((x) => x === 'Chờ' || x === 'Queued'), 'Bug8/NB-110: active rows keep format labels, queued rows show queued badge', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
     const dcPassUi = await page.evaluate(() => {
       const box = document.getElementById('dcPassBox');
       const inp = document.getElementById('dcPassInput');

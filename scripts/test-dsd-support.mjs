@@ -499,17 +499,11 @@ async function runBrowserChecks() {
   await page.fill('#dcCode', '8537-4398');
   await page.click('#dcSubmit');
   await page.waitForFunction(() => document.querySelectorAll('#dcTracks .dcTrk').length === 5, null, { timeout: 8000 }).catch(() => {});
-  const dc = await page.evaluate(() => [...document.querySelectorAll('#dcTracks .dcTrk')].map((r) => {
-    const p = r.querySelector('.iaFmt');
-    return {
-      title: (r.querySelector('.tt')?.textContent || '').trim(),
-      fmt: (r.querySelector('.iaFmtLbl')?.textContent || '').trim(),
-      label: p ? String(p.dataset.bufLabel || p._bufLabel || '') : '',
-    };
-  }));
-  ok(dc.length === 5 && dc.map((r) => r.label || r.fmt).join(',') === 'DSF,DFF,DSD,ISO,FLAC' &&
-    dc.every((r) => ['Chờ', 'Queued', 'DSF', 'DFF', 'DSD', 'ISO', 'FLAC'].includes(r.fmt)),
-    'Downcode G-Drive lists DSD/ISO files with labels DSF/DFF/DSD/ISO/FLAC (queued rows show Chờ)', JSON.stringify(dc));
+  const dc = await page.evaluate(() => [...document.querySelectorAll('#dcTracks .dcTrk')].map((r) => ({
+    title: (r.querySelector('.tt')?.textContent || '').trim(),
+    fmt: (r.querySelector('.iaFmtLbl')?.textContent || '').trim(),
+  })));
+  ok(dc.length === 5 && dc.map((r) => r.fmt).join(',') === 'DSF,DFF,DSD,ISO,FLAC', 'Downcode G-Drive lists DSD/ISO files with labels DSF/DFF/DSD/ISO/FLAC', JSON.stringify(dc));
 
   await browser.close();
   await new Promise((r) => srv.close(r));

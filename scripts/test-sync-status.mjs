@@ -595,9 +595,9 @@ async function tryPlaywright() {
     };
   });
   check(
-    /^(…|\.\.\.|Chờ)$/.test(qState.text) && qState.display !== 'none' &&
+    /^(…|\.\.\.|Chờ|FLAC)$/.test(qState.text) && qState.display !== 'none' &&
       qState.cls.includes('buf-loading') && qState.cls.includes('buf-indet'),
-    'NB-93: queued transfer.it track shows queued/indeterminate pill (' + qState.text + ')',
+    'NB-93: queued transfer.it track shows queued/indeterminate pill (format label kept while queued, NB-110) (' + qState.text + ')',
   );
 
   await page.evaluate(() => {
