@@ -272,6 +272,17 @@
   }
   #amvToast .tAct:hover { background: rgba(255,255,255,.26); }
 
+  #amvUpdateBtn {
+    position: fixed; right: 92px; bottom: 4px; z-index: 36;
+    height: 22px; padding: 0 9px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+    color: rgba(255,255,255,.82);
+    background: rgba(255,255,255,.10);
+    border: 1px solid rgba(255,255,255,.22);
+  }
+  #amvUpdateBtn:hover { background: rgba(255,255,255,.18); color: #fff; }
+  #amvUpdateBtn:disabled { opacity: .55; cursor: default; }
+  #amvUpdateBtn[data-busy="1"] { pointer-events: none; }
   /* Version badge (bottom-right; tap to check for updates) */
   #amvVersion {
     position: fixed; right: 10px; bottom: 8px; z-index: 35;
@@ -283,7 +294,7 @@
   #amvVersion:hover { color: rgba(255,255,255,.52); }
   /* VI | EN language toggle pill, tucked just left of the version badge */
   #langSwitch {
-    position: fixed; right: 90px; bottom: 3px; z-index: 36;
+    position: fixed; right: 158px; bottom: 3px; z-index: 36;
     display: inline-flex; align-items: center; gap: 2px;
     height: 24px; box-sizing: border-box; margin: 0; padding: 2px;
     border: 1px solid rgba(255,255,255,.26); border-radius: 999px;

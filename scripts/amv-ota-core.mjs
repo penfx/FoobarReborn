@@ -119,6 +119,71 @@ export function shouldThrottleRapidAuto(lastAutoCheckAt, now, manual) {
   return n - t < THROTTLE_RAPID_MS && n - t >= 0;
 }
 
+export function normalizeUpdateMode(mode) {
+  return String(mode || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto';
+}
+
+export function profileDirFromIndexPath(indexPath) {
+  const raw = String(indexPath || '');
+  if (!raw) return '';
+  const win = /^[A-Za-z]:[\\/]/.test(raw) || raw.includes('\\');
+  const norm = raw.replace(/\\/g, '/');
+  const marker = '/webview-ui/AppleMusicVinyl/index.html';
+  const idx = norm.toLowerCase().lastIndexOf(marker.toLowerCase());
+  if (idx < 0) return '';
+  let base = norm.slice(0, idx);
+  base = base.replace(/\/(foo_ui_panels-skins|foo_ui_panels|AppleMusicCD)$/i, '');
+  if (!base) return '';
+  return win ? base.replace(/\//g, '\\') : base;
+}
+
+export function shellQuote(value, isWin) {
+  const s = String(value || '');
+  if (isWin) return "'" + s.replace(/'/g, "''") + "'";
+  return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+
+export function buildManualUpdateLaunch({ isWin, profileDir, statusDir }) {
+  const profile = String(profileDir || '');
+  const status = String(statusDir || '');
+  if (!profile) return null;
+  if (isWin) {
+    const qProfile = shellQuote(profile, true);
+    const ps = [
+      "$ErrorActionPreference='Stop'",
+      '$dir=' + qProfile,
+      '$env:FOOBAR_DIR=$dir',
+      "$tmp=Join-Path $env:TEMP 'amv-install.ps1'",
+      "Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1' -OutFile $tmp",
+      '& $tmp -FoobarDir $dir',
+    ].join('; ');
+    return {
+      executable: 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-Command',
+        "Start-Process powershell.exe -ArgumentList '-NoExit','-NoProfile','-ExecutionPolicy','Bypass','-Command'," + shellQuote(ps, true),
+      ],
+    };
+  }
+  const commandFile = (status || profile).replace(/\/+$/, '') + '/amv-update.command';
+  const commandBody = [
+    '#!/bin/bash',
+    'export FOOBAR_DIR=' + shellQuote(profile, false),
+    'curl -fsSL https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.sh | bash',
+    'echo',
+    'read -n 1 -s -r -p "Xong. Nhan phim bat ky de dong..."',
+    '',
+  ].join('\n');
+  return {
+    executable: '/usr/bin/open',
+    args: ['-a', 'Terminal', commandFile],
+    commandFile,
+    commandBody,
+  };
+}
+
 /** JS SHA-256 (same algorithm as index.html sha256Fallback). */
 const SHA_K = [
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

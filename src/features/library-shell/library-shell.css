@@ -397,6 +397,7 @@
     padding-left: 0;
     pointer-events: none;
   }
+  #app.amv-lib-mode .libBarChrome #amvUpdateBtn,
   #app.amv-lib-mode .libBarChrome #langSwitch,
   #app.amv-lib-mode .libBarChrome #amvVersion {
     position: static;
@@ -774,8 +775,11 @@
   /* ==== NB-74/75: bottom bar clearance (lang now in nav footer in library mode) ==== */
   #app.amv-lib-mode #libShell { padding-bottom: 10px; }
   #app.amv-stage-mode .libBarChrome { z-index: 60; }
+  #app.amv-stage-mode .libBarChrome #amvUpdateBtn {
+    position: fixed; right: 168px; bottom: 8px; z-index: 60;
+  }
   #app.amv-stage-mode .libBarChrome #langSwitch {
-    position: fixed; right: 90px; bottom: 8px; z-index: 60;
+    position: fixed; right: 240px; bottom: 8px; z-index: 60;
   }
   #app.amv-stage-mode .libBarChrome #amvVersion {
     position: fixed; right: 10px; bottom: 8px; z-index: 60;

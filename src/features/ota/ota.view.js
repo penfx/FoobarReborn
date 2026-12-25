@@ -33,6 +33,11 @@
       if (pillMsg && bannerVersion !== null) {
         pillMsg.textContent = T('ota.updated', { ver: bannerVersion ? ' (v' + bannerVersion + ')' : '' });
       }
+      var updateBtn = document.getElementById('amvUpdateBtn');
+      if (updateBtn && updateBtn.getAttribute('data-busy') !== '1') {
+        updateBtn.textContent = T('ota.update');
+        updateBtn.setAttribute('title', T('ota.updateTitle'));
+      }
     }
     document.addEventListener('amv-lang-change', function () { try { paintPillText(); } catch (e) {} });
 
@@ -96,7 +101,10 @@
     }
     function otaUserToast(msg, err) {
       try {
-        if (typeof showToast === 'function') showToast(msg, { ms: 2800, err: !!err });
+        var fn = null;
+        if (typeof showToast === 'function') fn = showToast;
+        else if (window.__amvRowActions && typeof window.__amvRowActions.showToast === 'function') fn = window.__amvRowActions.showToast;
+        if (fn) fn(msg, { ms: 2800, err: !!err });
       } catch (e) {}
     }
 
@@ -263,7 +271,70 @@
         version: m.version == null ? '' : String(m.version),
         sha256: String(m.sha256).toLowerCase(),
         url: m.url,
-        notes: typeof m.notes === 'string' ? m.notes : ''
+        notes: typeof m.notes === 'string' ? m.notes : '',
+        mode: normalizeUpdateMode(m.mode)
+      };
+    }
+
+    function normalizeUpdateMode(mode) {
+      return String(mode || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto';
+    }
+    function profileDirFromIndexPath(indexPath) {
+      var raw = String(indexPath || '');
+      if (!raw) return '';
+      var win = /^[A-Za-z]:[\\/]/.test(raw) || raw.indexOf('\\') >= 0;
+      var norm = raw.replace(/\\/g, '/');
+      var marker = '/webview-ui/AppleMusicVinyl/index.html';
+      var idx = norm.toLowerCase().lastIndexOf(marker.toLowerCase());
+      if (idx < 0) return '';
+      var base = norm.slice(0, idx).replace(/\/(foo_ui_panels-skins|foo_ui_panels|AppleMusicCD)$/i, '');
+      if (!base) return '';
+      return win ? base.replace(/\//g, '\\') : base;
+    }
+    function shellQuote(value, isWin) {
+      var s = String(value || '');
+      if (isWin) return "'" + s.replace(/'/g, "''") + "'";
+      return "'" + s.replace(/'/g, "'\\''") + "'";
+    }
+    function buildManualUpdateLaunch(opts) {
+      var isWin = !!(opts && opts.isWin);
+      var profile = String((opts && opts.profileDir) || '');
+      var status = String((opts && opts.statusDir) || '');
+      if (!profile) return null;
+      if (isWin) {
+        var qProfile = shellQuote(profile, true);
+        var ps = [
+          "$ErrorActionPreference='Stop'",
+          '$dir=' + qProfile,
+          '$env:FOOBAR_DIR=$dir',
+          "$tmp=Join-Path $env:TEMP 'amv-install.ps1'",
+          "Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1' -OutFile $tmp",
+          '& $tmp -FoobarDir $dir'
+        ].join('; ');
+        return {
+          executable: 'powershell.exe',
+          args: [
+            '-NoProfile',
+            '-ExecutionPolicy', 'Bypass',
+            '-Command',
+            "Start-Process powershell.exe -ArgumentList '-NoExit','-NoProfile','-ExecutionPolicy','Bypass','-Command'," + shellQuote(ps, true)
+          ]
+        };
+      }
+      var commandFile = (status || profile).replace(/\/+$/, '') + '/amv-update.command';
+      var commandBody = [
+        '#!/bin/bash',
+        'export FOOBAR_DIR=' + shellQuote(profile, false),
+        'curl -fsSL https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.sh | bash',
+        'echo',
+        'read -n 1 -s -r -p "Xong. Nhan phim bat ky de dong..."',
+        ''
+      ].join('\n');
+      return {
+        executable: '/usr/bin/open',
+        args: ['-a', 'Terminal', commandFile],
+        commandFile: commandFile,
+        commandBody: commandBody
       };
     }
 
@@ -583,8 +654,14 @@
             return snapshot();
           }
           st.version = manifest.version;
+          st.mode = manifest.mode;
           if (manifest.version && compareVersion(manifest.version, currentVersion()) > 0) {
             logQuiet('remote newer', manifest.version, 'local', currentVersion());
+          }
+          if (manifest.mode === 'manual' && manifest.version && compareVersion(manifest.version, currentVersion()) > 0) {
+            st.state = 'manual';
+            markCheckSucceeded();
+            return snapshot();
           }
 
           var pending = [];
@@ -711,7 +788,97 @@
       'staged', 'stagedSha', 'stagedVersion', 'stagedTargets', 'appliedStaged', 'appliedSha', 'appliedTargets'].forEach(function (k) {
       try { Object.defineProperty(statusFn, k, { enumerable: true, get: function () { return snapshot()[k]; } }); } catch (e) {}
     });
-    window.__amvOta = { checkNow: checkNow, status: statusFn };
+    var updateBusy = false;
+    function setUpdateBusy(on) {
+      var btn = document.getElementById('amvUpdateBtn');
+      if (!btn) return;
+      btn.disabled = !!on;
+      btn.setAttribute('data-busy', on ? '1' : '0');
+      btn.textContent = on ? T('ota.checking') : T('ota.update');
+    }
+    async function resolveProfileDir() {
+      var targets = await resolveTargets();
+      for (var i = 0; i < targets.length; i++) {
+        var dir = profileDirFromIndexPath(targets[i]);
+        if (dir && dir.indexOf('%') < 0) return dir;
+      }
+      return '';
+    }
+    async function openManualUpdater() {
+      var profileDir = await resolveProfileDir();
+      if (!profileDir) {
+        otaUserToast(T('ota.noProfile'), true);
+        return false;
+      }
+      var isWin = isWindows();
+      var statusDir = isWin ? (profileDir + '\\amv-downcode-status') : (profileDir + '/amv-downcode-status');
+      try { await callResult('file.mkdir', { path: statusDir }); } catch (e) {}
+      var launch = buildManualUpdateLaunch({ isWin: isWin, profileDir: profileDir, statusDir: statusDir });
+      if (!launch) {
+        otaUserToast(T('ota.manualFail'), true);
+        return false;
+      }
+      if (launch.commandFile) {
+        var wr = await callResult('file.write', { path: launch.commandFile, content: launch.commandBody });
+        if (!wr.ok) {
+          otaUserToast(T('ota.manualFail'), true);
+          return false;
+        }
+        try {
+          await callResult('shell.spawn', { executable: '/bin/chmod', args: ['+x', launch.commandFile], waitForExitMs: 3000 });
+        } catch (e) {}
+      }
+      var sr = await callResult('shell.spawn', {
+        executable: launch.executable,
+        args: launch.args,
+        waitForExitMs: 8000
+      });
+      if (!sr.ok) {
+        otaUserToast(T('ota.manualFail'), true);
+        return false;
+      }
+      otaUserToast(T('ota.manualOpen'));
+      return true;
+    }
+    async function runUserUpdate() {
+      if (updateBusy) return snapshot();
+      updateBusy = true;
+      setUpdateBusy(true);
+      try {
+        otaUserToast(T('ota.checking'));
+        var manifest = await readManifest();
+        if (!manifest) {
+          otaUserToast(T('ota.checkFail'), true);
+          return snapshot();
+        }
+        if (!(manifest.version && compareVersion(manifest.version, currentVersion()) > 0)) {
+          otaUserToast(T('ota.latest'));
+          return snapshot();
+        }
+        if (manifest.mode === 'manual') {
+          await openManualUpdater();
+          return snapshot();
+        }
+        otaUserToast(T('ota.applying'));
+        var snap = await runCheck(true);
+        if (snap.state === 'staged' || snap.staged) {
+          await applyStagedForBanner();
+          try { location.reload(); } catch (e) {}
+        } else if (snap.state === 'up-to-date') {
+          otaUserToast(T('ota.latest'));
+        } else {
+          otaUserToast(T('ota.checkFail'), true);
+        }
+        return snap;
+      } catch (e) {
+        otaUserToast(T('ota.checkFail'), true);
+        return snapshot();
+      } finally {
+        updateBusy = false;
+        setUpdateBusy(false);
+      }
+    }
+    window.__amvOta = { checkNow: checkNow, status: statusFn, runUserUpdate: runUserUpdate };
 
     try {
       var d = window.__AMV_OTA_STARTUP_DELAY_MS;
@@ -731,20 +898,13 @@
       } catch (e3) {}
       try {
         setTimeout(function wireManualVersionCheck() {
+          var updateBtn = document.getElementById('amvUpdateBtn');
+          if (updateBtn) updateBtn.addEventListener('click', function () { runUserUpdate(); });
           var el = document.getElementById('amvVersion');
           if (!el) return;
-          el.setAttribute('title', 'Kiểm tra cập nhật');
+          el.setAttribute('title', T('ota.updateTitle'));
           el.setAttribute('aria-hidden', 'false');
-          el.addEventListener('click', function () {
-            otaUserToast('Đang kiểm tra cập nhật...');
-            runCheck(true).then(function (snap) {
-              if (snap.state === 'staged') otaUserToast('Đã tải bản mới — bấm Tải lại trên banner');
-              else if (snap.state === 'up-to-date') otaUserToast('Đang ở bản mới nhất');
-              else if (snap.state === 'checking' || snap.state === 'downloading' || snap.running) return;
-              else if (snap.state === 'error' || snap.error) otaUserToast('Không kiểm tra được cập nhật', true);
-              else otaUserToast('Đang ở bản mới nhất');
-            }).catch(function () { otaUserToast('Không kiểm tra được cập nhật', true); });
-          });
+          el.addEventListener('click', function () { runUserUpdate(); });
         }, 0);
       } catch (e4) {}
     } catch (e) {}

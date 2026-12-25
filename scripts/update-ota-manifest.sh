@@ -1,6 +1,7 @@
 #!/bin/sh
 # Regenerate version.json (OTA manifest) for the AppleMusicVinyl skin.
 # Usage: scripts/update-ota-manifest.sh [version] [notes]
+# OTA_MODE=auto|manual  (default: auto)
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -15,6 +16,11 @@ BUILD_SKIN="node scripts/build-skin.mjs"
 TODAY=$(date +%Y.%m.%d)
 VERSION=${1:-}
 NOTES=${2:-OTA auto-update}
+MODE=${OTA_MODE:-auto}
+case "$MODE" in
+  manual|MANUAL) MODE=manual ;;
+  *) MODE=auto ;;
+esac
 
 if [ -z "$VERSION" ]; then
   CUR=""
@@ -98,13 +104,15 @@ json_escape() {
 
 ESC_VERSION=$(json_escape "$VERSION")
 ESC_NOTES=$(json_escape "$NOTES")
+ESC_MODE=$(json_escape "$MODE")
 
 cat > "$JSON_TMP" <<EOF
 {
   "version": "$ESC_VERSION",
   "sha256": "$SHA",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "$ESC_NOTES"
+  "notes": "$ESC_NOTES",
+  "mode": "$ESC_MODE"
 }
 EOF
 
