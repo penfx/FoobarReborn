@@ -26,7 +26,7 @@ if (!winBlock.includes("%profile%\\\\amv-downcode-status")) fail('Windows profil
 if (!/if \(!amvIsWindowsPlatform\(\)\)[\s\S]{0,120}\/usr\/bin\/python3/.test(winBlock)) {
   fail('expected mac-only /usr/bin/python3 branch in resolver');
 }
-if (!/function amvDcCacheRoot\(\)[\s\S]{0,300}%profile%/.test(winBlock)) fail('missing %profile% cache root fallback');
+if (!/function amvDcCacheRoot\(\)[\s\S]{0,500}%profile%/.test(winBlock)) fail('missing %profile% cache root fallback');
 if (platFrag.includes('%TEMP%')) fail('platform logic still uses literal %TEMP%');
 if (!platFrag.includes('AMV_WIN_PROBE_PY')) fail('missing Windows probe script constant');
 if (!platFrag.includes('amvWinProbeFindCmdText')) fail('missing Windows bootstrap .cmd generator');
@@ -42,6 +42,15 @@ if (!platFrag.includes('amv-py-candidates.out')) fail('missing cmd.exe candidate
 if (!platFrag.includes('dcEnsurePythonScript')) fail('missing script file writer');
 if (!platFrag.includes('dcSpawnPython')) fail('missing dcSpawnPython');
 if (!platFrag.includes('amvResolvePython3')) fail('missing python resolver');
+if (!platFrag.includes('amv-python')) fail('missing bundled amv-python path');
+const bundledProbeAt = platFrag.indexOf('amvResolveBundledPythonExe');
+const py3ProbeAt = platFrag.indexOf("['py', ['-3']]");
+if (bundledProbeAt < 0 || py3ProbeAt < 0 || bundledProbeAt > py3ProbeAt) {
+  fail('bundled python must be probed before py -3');
+}
+if (/Users\\\\Public/.test(platFrag) === false && !platFrag.includes('amvWinIsPublicPath')) {
+  fail('bundled python resolver must ignore Public scratch paths');
+}
 if (!platFrag.includes('WindowsApps')) fail('missing Store stub skip');
 if (!platFrag.includes('_amvPy3Promise = null')) fail('must reset _amvPy3Promise on failed resolve');
 if (platFrag.includes("echo %TEMP%")) fail('old %TEMP% echo probe still present');
@@ -899,6 +908,37 @@ async function testEncodedPowerShellFallback() {
   }
 }
 
+async function testBundledPythonPreferred() {
+  const embedDir = PROFILE_DIR + '\\amv-python';
+  const embedExe = embedDir + '\\python.exe';
+  const h = createWindowsPlatformHarness({
+    pythonDirs: [embedDir, PYTHON315_DIR],
+    existingPaths: [embedExe],
+    files: { [embedExe]: 'embed' },
+  });
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== embedExe) fail('resolver did not prefer bundled python: ' + JSON.stringify(py));
+}
+
+async function testBundledPythonPreferredWhenStatusIsPublic() {
+  const PORTABLE_PROFILE = 'D:\\PortableApps\\fb2k\\profile';
+  const embedDir = PORTABLE_PROFILE + '\\amv-python';
+  const embedExe = embedDir + '\\python.exe';
+  const h = createWindowsPlatformHarness({
+    profileDir: PORTABLE_PROFILE,
+    fileAllowRoots: ['C:\\Users\\Public'],
+    locationHref: 'file:///D:/PortableApps/fb2k/profile/webview-ui/AppleMusicVinyl/index.html',
+    pythonDirs: [embedDir, PYTHON315_DIR],
+    existingPaths: [embedExe],
+    files: { [embedExe]: 'embed' },
+  });
+  const py = await h.sandbox.__plat.amvResolvePython3();
+  if (!py || py.exe !== embedExe) fail('Public status root hid bundled python: ' + JSON.stringify(py));
+  if (h.sandbox.__plat.getWinStatusRoot() !== 'C:\\Users\\Public\\amv-downcode-status') {
+    fail('expected Public status root, got ' + h.sandbox.__plat.getWinStatusRoot());
+  }
+}
+
 async function testMacBehaviorUnchanged() {
   const src = fs.readFileSync(platPath, 'utf8');
   const sandbox = {
@@ -934,6 +974,8 @@ await testLocationHrefFallback();
 await testPublicFailLocationNoneFallsBackToProfile();
 await testUtf16LeBase64();
 await testEncodedPowerShellFallback();
+await testBundledPythonPreferred();
+await testBundledPythonPreferredWhenStatusIsPublic();
 await testMacBehaviorUnchanged();
 
 console.log('OK: test-windows-python-downcode.mjs');

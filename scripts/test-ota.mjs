@@ -24,6 +24,9 @@ import {
   profileDirFromIndexPath,
   shellQuote,
   buildManualUpdateLaunch,
+  bundledPythonPath,
+  setupProgressPath,
+  needsWindowsPythonRepair,
 } from './amv-ota-core.mjs';
 
 function testVersionCompare() {
@@ -119,6 +122,28 @@ function testProfileDirFromIndexPath() {
   assert.equal(profileDirFromIndexPath('/tmp/index.html'), '');
 }
 
+function testBundledPythonHelpers() {
+  assert.equal(
+    bundledPythonPath('C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2'),
+    'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2\\amv-python\\python.exe',
+  );
+  assert.equal(
+    setupProgressPath('/Users/demo/Library/foobar2000-v2'),
+    '/Users/demo/Library/foobar2000-v2/amv-python/progress.json',
+  );
+  assert.equal(needsWindowsPythonRepair({ isWin: true, embedOk: false }), true);
+  assert.equal(needsWindowsPythonRepair({ isWin: true, embedOk: true }), false);
+  assert.equal(needsWindowsPythonRepair({ isWin: false, embedOk: false }), false);
+}
+
+function testInstallPs1EmbedsPython() {
+  const ps1 = readFileSync(new URL('../install.ps1', import.meta.url), 'utf8');
+  assert.match(ps1, /python-3\.14\.11-embed-amd64\.zip/);
+  assert.match(ps1, /52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964/);
+  assert.match(ps1, /amv-python/);
+  assert.match(ps1, /progress\.json/);
+}
+
 function testBuiltHtmlHasUpdateFlow() {
   const html = readFileSync(new URL('../webview-ui/AppleMusicVinyl/index.html', import.meta.url), 'utf8');
   assert.match(html, /id="amvUpdateBtn"/);
@@ -126,6 +151,9 @@ function testBuiltHtmlHasUpdateFlow() {
   assert.match(html, /runUserUpdate/);
   assert.match(html, /__amvRowActions\.showToast/);
   assert.match(html, /mode: "manual"|mode === 'manual'|normalizeUpdateMode/);
+  assert.match(html, /amvSetupPill/);
+  assert.match(html, /progress\.json/);
+  assert.match(html, /needsWindowsPythonRepair/);
 }
 
 function testManifestScriptWritesMode() {
@@ -167,6 +195,8 @@ async function run() {
   testAtomicWrite();
   testUpdateMode();
   testProfileDirFromIndexPath();
+  testBundledPythonHelpers();
+  testInstallPs1EmbedsPython();
   testManualLaunchCommands();
   testManifestScriptWritesMode();
   testBuiltHtmlHasUpdateFlow();

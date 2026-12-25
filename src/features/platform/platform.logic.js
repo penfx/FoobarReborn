@@ -36,6 +36,48 @@
     if (_amvWinStatusRoot) return _amvWinStatusRoot;
     return '%profile%\\amv-downcode-status';
   }
+  function amvWinIsPublicPath(p) {
+    return /(?:^|[\\/])Users[\\/]Public(?:[\\/]|$)/i.test(String(p || ''));
+  }
+  function amvWinProfileDirFromLocation() {
+    let href = '';
+    try {
+      if (typeof window !== 'undefined' && window && window.location) href = String(window.location.href || '');
+      else if (typeof location !== 'undefined' && location) href = String(location.href || '');
+    } catch (e) {}
+    if (!/^file:\/\/\//i.test(href)) return '';
+    let locPath = href;
+    try { locPath = decodeURI(href); } catch (e) {}
+    locPath = locPath.replace(/^file:\/\/\//i, '').replace(/\//g, '\\');
+    const marker = '\\webview-ui\\AppleMusicVinyl\\index.html';
+    const idx = locPath.toLowerCase().lastIndexOf(marker.toLowerCase());
+    if (idx < 0) return '';
+    return locPath.slice(0, idx).replace(/\\(foo_ui_panels-skins|foo_ui_panels|AppleMusicCD)$/i, '');
+  }
+  async function amvResolveBundledPythonExe() {
+    const profiles = [];
+    const add = (p) => {
+      const s = String(p || '').replace(/[\\/]+$/, '');
+      if (!s || /%/.test(s) || !/^[A-Za-z]:[\\/]/.test(s) || amvWinIsPublicPath(s)) return;
+      if (!profiles.some((x) => x.toLowerCase() === s.toLowerCase())) profiles.push(s);
+    };
+    add(amvWinProfileDirFromLocation());
+    if (_amvWinStatusRoot) add(String(_amvWinStatusRoot).replace(/[\\/]amv-downcode-status$/i, ''));
+    for (const profile of profiles) {
+      const exe = amvJoinPath(profile, 'amv-python', 'python.exe');
+      try {
+        const fi = await call('file.getInfo', { path: exe });
+        if (fi && fi.exists && fi.isFile !== false) return exe;
+      } catch (e) {}
+    }
+    try {
+      const fi = await call('file.getInfo', { path: amvJoinPath('%profile%', 'amv-python', 'python.exe') });
+      if (fi && fi.exists && fi.isFile !== false && profiles.length) {
+        return amvJoinPath(profiles[0], 'amv-python', 'python.exe');
+      }
+    } catch (e) {}
+    return '';
+  }
   function amvWinSetStatusRootFromPath(absPath) {
     const p = String(absPath || '').trim();
     if (!p || /%[A-Za-z_]+%/.test(p)) return;
@@ -640,6 +682,20 @@
       const diagParts = [];
       const statusRoot = await amvWinResolveTempStatusRoot(diagParts);
       diagParts.unshift('root=' + amvDiagSafePath(statusRoot));
+      const rootKnown = !!_amvWinStatusRoot;
+      if (rootKnown) {
+        const bundled = await amvResolveBundledPythonExe();
+        if (bundled) {
+          const bundledHit = await amvProbePython(bundled, [], null);
+          if (bundledHit) {
+            _amvWinBootstrapPyExe = bundled;
+            _amvPy3Diag = null;
+            _amvPy3 = { exe: bundled, args: [] };
+            return _amvPy3;
+          }
+        }
+        diagParts.push('embed=0');
+      }
       if (_amvWinBootstrapPyExe && !amvIsWindowsAppsPath(_amvWinBootstrapPyExe)) {
         const hit = { exe: _amvWinBootstrapPyExe, args: [] };
         _amvPy3Diag = null;
@@ -647,7 +703,6 @@
         return hit;
       }
       const tries = [['py', ['-3']], ['python', []], ['python3', []]];
-      const rootKnown = !!_amvWinStatusRoot;
       if (rootKnown) {
         const probeRoot = _amvWinStatusRoot;
         const probePy = amvJoinPath(probeRoot, 'amv-py-probe.py');

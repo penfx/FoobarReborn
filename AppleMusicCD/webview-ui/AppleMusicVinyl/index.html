@@ -1521,6 +1521,25 @@
     background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28);
   }
   #amvOtaPill .otaReload:hover { background: rgba(255,255,255,.30); }
+  #amvSetupPill {
+    position: fixed; top: 14px; left: 50%; transform: translate(-50%, 0);
+    z-index: 121; display: none; align-items: center; gap: 10px;
+    max-width: calc(100vw - 28px); box-sizing: border-box;
+    padding: 8px 9px 8px 14px; border-radius: 999px;
+    color: #fff; font-size: 12.5px; font-weight: 600;
+    background: linear-gradient(155deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.07) 48%, rgba(255,255,255,.10) 100%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(190%);
+    border: 1px solid rgba(255,255,255,.24);
+  }
+  #amvSetupPill.show { display: inline-flex; }
+  #amvSetupPill.err { border-color: rgba(255,140,160,.55); color: #ffd0d8; }
+  #amvSetupPill .setupMsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #amvSetupPill .setupReload {
+    flex: none; height: 26px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 11.5px; font-weight: 700; color: #fff;
+    background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28);
+  }
   #amvOtaPill .otaClose {
     flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; cursor: pointer;
     font: inherit; font-size: 16px; line-height: 1; color: rgba(255,255,255,.78);
@@ -4187,7 +4206,7 @@
       'dc.playAll': 'Phát tất cả',
       'dc.downloadAll': '↓ Tải về',
       'dc.histSearch': 'Tìm trong lịch sử (tên album, mã, link)...',
-      'dc.pythonMissing': 'Chưa tìm thấy Python 3 trên Windows. Cài Python 3 từ python.org (tránh stub Microsoft Store trong WindowsApps), bật “Add python.exe to PATH”, rồi thử lại.',
+      'dc.pythonMissing': 'Chưa có Python đi kèm. Bấm Cập nhật để cài Python vào thư mục foobar2000.',
       'dc.codeInvalid': 'Mã code hoặc link không hợp lệ',
       'dc.processing': 'Đang xử lý link…',
       'dc.decoding': 'Đang giải mã…',
@@ -4340,6 +4359,15 @@
       'ota.manualOpen': 'Mở Terminal/PowerShell để cập nhật',
       'ota.manualFail': 'Không mở được trình cập nhật',
       'ota.noProfile': 'Không xác định được thư mục foobar2000',
+      'setup.needPython': 'Cần cài Python đi kèm — bấm Cập nhật',
+      'setup.start': 'Đang mở trình cập nhật...',
+      'setup.download': 'Đang tải Python...',
+      'setup.extract': 'Đang giải nén Python...',
+      'setup.ready': 'Python đã sẵn sàng',
+      'setup.skin': 'Đang cập nhật giao diện...',
+      'setup.done': 'Cập nhật xong. Hãy tải lại panel.',
+      'setup.error': 'Cập nhật thất bại',
+      'setup.timeout': 'Hết thời gian chờ cập nhật',
       'od.label': 'Thiết bị phát',
       'od.menuLabel': 'Chọn thiết bị phát',
       'od.activePrefix': 'Đang phát qua',
@@ -4721,7 +4749,7 @@
       'dc.playAll': 'Play all',
       'dc.downloadAll': '↓ Download',
       'dc.histSearch': 'Search history (album name, code, link)...',
-      'dc.pythonMissing': 'Python 3 was not found on Windows. Install from python.org (avoid the Microsoft Store WindowsApps stub), enable “Add python.exe to PATH”, then retry.',
+      'dc.pythonMissing': 'Bundled Python is missing. Press Update to install Python into the foobar2000 profile.',
       'dc.codeInvalid': 'Invalid code or link',
       'dc.processing': 'Processing link…',
       'dc.decoding': 'Decoding…',
@@ -4874,6 +4902,15 @@
       'ota.manualOpen': 'Opening Terminal/PowerShell to update',
       'ota.manualFail': 'Could not open the updater',
       'ota.noProfile': 'Could not determine the foobar2000 profile folder',
+      'setup.needPython': 'Bundled Python is missing — press Update',
+      'setup.start': 'Opening the updater...',
+      'setup.download': 'Downloading Python...',
+      'setup.extract': 'Extracting Python...',
+      'setup.ready': 'Python is ready',
+      'setup.skin': 'Updating the interface...',
+      'setup.done': 'Update finished. Reload the panel.',
+      'setup.error': 'Update failed',
+      'setup.timeout': 'Update timed out',
       'od.label': 'Output device',
       'od.menuLabel': 'Choose output device',
       'od.activePrefix': 'Playing through',
@@ -11711,6 +11748,48 @@ if __name__ == '__main__':
     if (_amvWinStatusRoot) return _amvWinStatusRoot;
     return '%profile%\\amv-downcode-status';
   }
+  function amvWinIsPublicPath(p) {
+    return /(?:^|[\\/])Users[\\/]Public(?:[\\/]|$)/i.test(String(p || ''));
+  }
+  function amvWinProfileDirFromLocation() {
+    let href = '';
+    try {
+      if (typeof window !== 'undefined' && window && window.location) href = String(window.location.href || '');
+      else if (typeof location !== 'undefined' && location) href = String(location.href || '');
+    } catch (e) {}
+    if (!/^file:\/\/\//i.test(href)) return '';
+    let locPath = href;
+    try { locPath = decodeURI(href); } catch (e) {}
+    locPath = locPath.replace(/^file:\/\/\//i, '').replace(/\//g, '\\');
+    const marker = '\\webview-ui\\AppleMusicVinyl\\index.html';
+    const idx = locPath.toLowerCase().lastIndexOf(marker.toLowerCase());
+    if (idx < 0) return '';
+    return locPath.slice(0, idx).replace(/\\(foo_ui_panels-skins|foo_ui_panels|AppleMusicCD)$/i, '');
+  }
+  async function amvResolveBundledPythonExe() {
+    const profiles = [];
+    const add = (p) => {
+      const s = String(p || '').replace(/[\\/]+$/, '');
+      if (!s || /%/.test(s) || !/^[A-Za-z]:[\\/]/.test(s) || amvWinIsPublicPath(s)) return;
+      if (!profiles.some((x) => x.toLowerCase() === s.toLowerCase())) profiles.push(s);
+    };
+    add(amvWinProfileDirFromLocation());
+    if (_amvWinStatusRoot) add(String(_amvWinStatusRoot).replace(/[\\/]amv-downcode-status$/i, ''));
+    for (const profile of profiles) {
+      const exe = amvJoinPath(profile, 'amv-python', 'python.exe');
+      try {
+        const fi = await call('file.getInfo', { path: exe });
+        if (fi && fi.exists && fi.isFile !== false) return exe;
+      } catch (e) {}
+    }
+    try {
+      const fi = await call('file.getInfo', { path: amvJoinPath('%profile%', 'amv-python', 'python.exe') });
+      if (fi && fi.exists && fi.isFile !== false && profiles.length) {
+        return amvJoinPath(profiles[0], 'amv-python', 'python.exe');
+      }
+    } catch (e) {}
+    return '';
+  }
   function amvWinSetStatusRootFromPath(absPath) {
     const p = String(absPath || '').trim();
     if (!p || /%[A-Za-z_]+%/.test(p)) return;
@@ -12315,6 +12394,20 @@ if __name__ == '__main__':
       const diagParts = [];
       const statusRoot = await amvWinResolveTempStatusRoot(diagParts);
       diagParts.unshift('root=' + amvDiagSafePath(statusRoot));
+      const rootKnown = !!_amvWinStatusRoot;
+      if (rootKnown) {
+        const bundled = await amvResolveBundledPythonExe();
+        if (bundled) {
+          const bundledHit = await amvProbePython(bundled, [], null);
+          if (bundledHit) {
+            _amvWinBootstrapPyExe = bundled;
+            _amvPy3Diag = null;
+            _amvPy3 = { exe: bundled, args: [] };
+            return _amvPy3;
+          }
+        }
+        diagParts.push('embed=0');
+      }
       if (_amvWinBootstrapPyExe && !amvIsWindowsAppsPath(_amvWinBootstrapPyExe)) {
         const hit = { exe: _amvWinBootstrapPyExe, args: [] };
         _amvPy3Diag = null;
@@ -12322,7 +12415,6 @@ if __name__ == '__main__':
         return hit;
       }
       const tries = [['py', ['-3']], ['python', []], ['python3', []]];
-      const rootKnown = !!_amvWinStatusRoot;
       if (rootKnown) {
         const probeRoot = _amvWinStatusRoot;
         const probePy = amvJoinPath(probeRoot, 'amv-py-probe.py');
@@ -30705,6 +30797,23 @@ except Exception:
       if (isWin) return "'" + s.replace(/'/g, "''") + "'";
       return "'" + s.replace(/'/g, "'\\''") + "'";
     }
+    function bundledPythonPath(profileDir) {
+      var raw = String(profileDir || '');
+      if (!raw) return '';
+      var win = /^[A-Za-z]:[\\/]/.test(raw) || raw.indexOf('\\') >= 0;
+      var sep = win ? '\\' : '/';
+      return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'python.exe';
+    }
+    function setupProgressPath(profileDir) {
+      var raw = String(profileDir || '');
+      if (!raw) return '';
+      var win = /^[A-Za-z]:[\\/]/.test(raw) || raw.indexOf('\\') >= 0;
+      var sep = win ? '\\' : '/';
+      return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'progress.json';
+    }
+    function needsWindowsPythonRepair(opts) {
+      return !!(opts && opts.isWin) && !(opts && opts.embedOk);
+    }
     function buildManualUpdateLaunch(opts) {
       var isWin = !!(opts && opts.isWin);
       var profile = String((opts && opts.profileDir) || '');
@@ -31213,6 +31322,123 @@ except Exception:
       }
       return '';
     }
+    var setupPollTimer = 0;
+    function setupStepText(step, err) {
+      if (step === 'download-python') return T('setup.download');
+      if (step === 'extract-python') return T('setup.extract');
+      if (step === 'python-ready') return T('setup.ready');
+      if (step === 'copy-skin') return T('setup.skin');
+      if (step === 'done') return T('setup.done');
+      if (step === 'error') return (err ? (T('setup.error') + ': ' + err) : T('setup.error'));
+      if (step === 'timeout') return T('setup.timeout');
+      if (step === 'need-python') return T('setup.needPython');
+      return T('setup.start');
+    }
+    function ensureSetupPill() {
+      var el = document.getElementById('amvSetupPill');
+      if (el) return el;
+      el = document.createElement('div');
+      el.id = 'amvSetupPill';
+      var msg = document.createElement('span');
+      msg.className = 'setupMsg';
+      msg.id = 'amvSetupMsg';
+      var reloadBtn = document.createElement('button');
+      reloadBtn.type = 'button';
+      reloadBtn.className = 'setupReload';
+      reloadBtn.id = 'amvSetupReload';
+      reloadBtn.textContent = T('ota.reload');
+      reloadBtn.style.display = 'none';
+      reloadBtn.addEventListener('click', function () { try { location.reload(); } catch (e) {} });
+      el.appendChild(msg);
+      el.appendChild(reloadBtn);
+      document.body.appendChild(el);
+      return el;
+    }
+    function showSetupBanner(step, err) {
+      var el = ensureSetupPill();
+      var msg = document.getElementById('amvSetupMsg');
+      var reloadBtn = document.getElementById('amvSetupReload');
+      if (msg) msg.textContent = setupStepText(step, err);
+      el.classList.toggle('err', step === 'error' || step === 'timeout');
+      el.classList.add('show');
+      try {
+        var app = document.getElementById('app');
+        if (app) app.classList.add('ota-open');
+      } catch (e) {}
+      if (reloadBtn) {
+        reloadBtn.textContent = T('ota.reload');
+        reloadBtn.style.display = step === 'done' ? '' : 'none';
+      }
+    }
+    function hideSetupBanner() {
+      var el = document.getElementById('amvSetupPill');
+      if (el) el.classList.remove('show');
+    }
+    async function readSetupProgress(profileDir) {
+      var path = setupProgressPath(profileDir);
+      if (!path) return null;
+      var r = await callResult('file.read', { path: path });
+      if (!r.ok || !r.data || typeof r.data.content !== 'string' || !r.data.content) return null;
+      try { return JSON.parse(r.data.content); } catch (e) { return null; }
+    }
+    async function windowsEmbedOk(profileDir) {
+      if (!isWindows() || !profileDir) return false;
+      var exe = bundledPythonPath(profileDir);
+      var fi = await callResult('file.getInfo', { path: exe });
+      return !!(fi.ok && fi.data && fi.data.exists);
+    }
+    function stopSetupPoll() {
+      if (setupPollTimer) {
+        clearTimeout(setupPollTimer);
+        setupPollTimer = 0;
+      }
+    }
+    function pollSetupProgress(profileDir, startedAt) {
+      stopSetupPoll();
+      setupPollTimer = setTimeout(function () {
+        readSetupProgress(profileDir).then(function (p) {
+          if (p && p.step) showSetupBanner(String(p.step), p.error || '');
+          if (p && (p.done || p.step === 'done' || p.step === 'error')) {
+            stopSetupPoll();
+            setUpdateBusy(false);
+            updateBusy = false;
+            return;
+          }
+          if (Date.now() - startedAt > 10 * 60 * 1000) {
+            showSetupBanner('timeout');
+            stopSetupPoll();
+            setUpdateBusy(false);
+            updateBusy = false;
+            return;
+          }
+          pollSetupProgress(profileDir, startedAt);
+        }).catch(function () {
+          pollSetupProgress(profileDir, startedAt);
+        });
+      }, 500);
+    }
+    async function startManualRepair() {
+      showSetupBanner('start');
+      var ok = await openManualUpdater();
+      if (!ok) {
+        showSetupBanner('error', T('ota.manualFail'));
+        return false;
+      }
+      var profileDir = await resolveProfileDir();
+      if (isWindows()) pollSetupProgress(profileDir, Date.now());
+      else {
+        updateBusy = false;
+        setUpdateBusy(false);
+      }
+      return true;
+    }
+    async function remindWindowsPythonIfMissing() {
+      if (!isWindows()) return;
+      var profileDir = await resolveProfileDir();
+      if (!profileDir) return;
+      var embedOk = await windowsEmbedOk(profileDir);
+      if (needsWindowsPythonRepair({ isWin: true, embedOk: embedOk })) showSetupBanner('need-python');
+    }
     async function openManualUpdater() {
       var profileDir = await resolveProfileDir();
       if (!profileDir) {
@@ -31260,12 +31486,16 @@ except Exception:
           otaUserToast(T('ota.checkFail'), true);
           return snapshot();
         }
-        if (!(manifest.version && compareVersion(manifest.version, currentVersion()) > 0)) {
+        var profileDir = await resolveProfileDir();
+        var embedOk = await windowsEmbedOk(profileDir);
+        var repair = needsWindowsPythonRepair({ isWin: isWindows(), embedOk: embedOk });
+        var newer = !!(manifest.version && compareVersion(manifest.version, currentVersion()) > 0);
+        if (!newer && !repair) {
           otaUserToast(T('ota.latest'));
           return snapshot();
         }
-        if (manifest.mode === 'manual') {
-          await openManualUpdater();
+        if (manifest.mode === 'manual' || repair) {
+          await startManualRepair();
           return snapshot();
         }
         otaUserToast(T('ota.applying'));
@@ -31283,8 +31513,10 @@ except Exception:
         otaUserToast(T('ota.checkFail'), true);
         return snapshot();
       } finally {
-        updateBusy = false;
-        setUpdateBusy(false);
+        if (!setupPollTimer) {
+          updateBusy = false;
+          setUpdateBusy(false);
+        }
       }
     }
     window.__amvOta = { checkNow: checkNow, status: statusFn, runUserUpdate: runUserUpdate };
@@ -31299,6 +31531,7 @@ except Exception:
       }, applyDelay);
       setTimeout(function () {
         try { runCheck(false).catch(function () {}); } catch (e) {}
+        try { remindWindowsPythonIfMissing().catch(function () {}); } catch (e2) {}
       }, delay);
       try {
         setInterval(function () {

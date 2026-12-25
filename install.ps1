@@ -47,6 +47,93 @@ function Invoke-FoobarRebornInstall {
         return $result
     }
 
+    function Get-FileSha256([string]$Path) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $fs = [System.IO.File]::OpenRead($Path)
+            try {
+                return ([BitConverter]::ToString($sha.ComputeHash($fs))).Replace('-', '').ToLowerInvariant()
+            } finally {
+                $fs.Close()
+            }
+        } finally {
+            $sha.Dispose()
+        }
+    }
+
+    function Write-AmvProgress([string]$Dir, [string]$Step, [string]$Err, [bool]$Done) {
+        if ([string]::IsNullOrWhiteSpace($Dir)) { return }
+        $pyDir = Join-Parts @($Dir, 'amv-python')
+        New-Item -ItemType Directory -Path $pyDir -Force | Out-Null
+        $payload = @{ step = $Step; done = [bool]$Done; error = [string]$Err } | ConvertTo-Json -Compress
+        $path = Join-Parts @($pyDir, 'progress.json')
+        [System.IO.File]::WriteAllText($path, $payload)
+    }
+
+    function Test-AmvPython([string]$Exe) {
+        if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { return $false }
+        try {
+            $p = Start-Process -FilePath $Exe -ArgumentList @('-c', 'import sys') -Wait -PassThru -WindowStyle Hidden
+            return ($p.ExitCode -eq 0)
+        } catch {
+            return $false
+        }
+    }
+
+    function Save-UrlFile([string]$Url, [string]$OutFile) {
+        $downloaded = $false
+        if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+            & curl.exe -fsSL --retry 2 --connect-timeout 20 -o $OutFile $Url
+            if ($LASTEXITCODE -eq 0) { $downloaded = $true }
+        }
+        if (-not $downloaded) {
+            try {
+                $wc = [System.Net.WebClient]::new()
+                try { $wc.DownloadFile($Url, $OutFile) } finally { $wc.Dispose() }
+                $downloaded = $true
+            } catch {
+                Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile
+            }
+        }
+    }
+
+    function Install-AmvPython([string]$Dir, [string]$TempRoot) {
+        Write-AmvProgress $Dir 'start' '' $false
+        $pyDir = Join-Parts @($Dir, 'amv-python')
+        $exe = Join-Parts @($pyDir, 'python.exe')
+        New-Item -ItemType Directory -Path $pyDir -Force | Out-Null
+        if (Test-AmvPython $exe) {
+            Write-AmvProgress $Dir 'python-ready' '' $false
+            Write-Ok ('Python embed: ' + $exe)
+            return
+        }
+        $url = 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip'
+        $expect = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
+        $zip = Join-Parts @($TempRoot, 'python-embed.zip')
+        Write-AmvProgress $Dir 'download-python' '' $false
+        Write-Info ('Đang tải Python embed: ' + $url)
+        try {
+            Save-UrlFile $url $zip
+        } catch {
+            throw ('Tải Python embed thất bại: ' + $_.Exception.Message)
+        }
+        $got = Get-FileSha256 $zip
+        if ($got -ne $expect) {
+            throw ('SHA-256 Python embed không khớp: ' + $got)
+        }
+        Write-AmvProgress $Dir 'extract-python' '' $false
+        try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $pyDir -Force
+        } catch {
+            throw ('Giải nén Python embed thất bại: ' + $_.Exception.Message)
+        }
+        if (-not (Test-AmvPython $exe)) {
+            throw 'Python embed không chạy được sau khi giải nén.'
+        }
+        Write-AmvProgress $Dir 'python-ready' '' $false
+        Write-Ok ('Python embed: ' + $exe)
+    }
+
     function Get-PeMachine {
         param([string]$FilePath)
         try {
@@ -289,6 +376,7 @@ function Invoke-FoobarRebornInstall {
             Write-Info ('Chưa có thư mục cấu hình foobar2000: ' + $FoobarDir + ' — sẽ tạo mới.')
         }
         New-Item -ItemType Directory -Path $FoobarDir -Force | Out-Null
+        Install-AmvPython -Dir $FoobarDir -TempRoot $tempRoot
 
         $compBaseDir = Join-Parts @($FoobarDir, $componentsFolder)
         $compSkinDir = Join-Parts @($compBaseDir, 'foo_ui_panels')
@@ -498,6 +586,7 @@ function Invoke-FoobarRebornInstall {
             Write-Ok ($Label + ': ' + $Destination + [System.IO.Path]::DirectorySeparatorChar)
         }
 
+        Write-AmvProgress $FoobarDir 'copy-skin' '' $false
         Install-SkinFolder -Destination $compSkinDir -Label 'Skin (mặc định Panels UI trên Windows)' -ReplaceWhole $false
         if ($installLayoutSkin) {
             Install-SkinFolder -Destination $layoutSkinDir -Label 'Skin (foo_ui_panels-skins)' -ReplaceWhole $true
@@ -576,9 +665,11 @@ function Invoke-FoobarRebornInstall {
             Write-Info ''
             Write-Warn 'Một số component còn thiếu — xem cảnh báo ở trên.'
         }
+        Write-AmvProgress $FoobarDir 'done' '' $true
         Write-Host ''
         return 0
     } catch {
+        try { Write-AmvProgress $FoobarDir 'error' $_.Exception.Message $false } catch { }
         Write-Fail $_.Exception.Message
         return 1
     } finally {

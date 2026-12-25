@@ -143,6 +143,26 @@ export function shellQuote(value, isWin) {
   return "'" + s.replace(/'/g, "'\\''") + "'";
 }
 
+export function bundledPythonPath(profileDir) {
+  const raw = String(profileDir || '');
+  if (!raw) return '';
+  const win = /^[A-Za-z]:[\\/]/.test(raw) || raw.includes('\\');
+  const sep = win ? '\\' : '/';
+  return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'python.exe';
+}
+
+export function setupProgressPath(profileDir) {
+  const raw = String(profileDir || '');
+  if (!raw) return '';
+  const win = /^[A-Za-z]:[\\/]/.test(raw) || raw.includes('\\');
+  const sep = win ? '\\' : '/';
+  return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'progress.json';
+}
+
+export function needsWindowsPythonRepair({ isWin, embedOk }) {
+  return !!isWin && !embedOk;
+}
+
 export function buildManualUpdateLaunch({ isWin, profileDir, statusDir }) {
   const profile = String(profileDir || '');
   const status = String(statusDir || '');

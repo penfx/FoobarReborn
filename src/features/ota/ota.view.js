@@ -296,6 +296,23 @@
       if (isWin) return "'" + s.replace(/'/g, "''") + "'";
       return "'" + s.replace(/'/g, "'\\''") + "'";
     }
+    function bundledPythonPath(profileDir) {
+      var raw = String(profileDir || '');
+      if (!raw) return '';
+      var win = /^[A-Za-z]:[\\/]/.test(raw) || raw.indexOf('\\') >= 0;
+      var sep = win ? '\\' : '/';
+      return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'python.exe';
+    }
+    function setupProgressPath(profileDir) {
+      var raw = String(profileDir || '');
+      if (!raw) return '';
+      var win = /^[A-Za-z]:[\\/]/.test(raw) || raw.indexOf('\\') >= 0;
+      var sep = win ? '\\' : '/';
+      return raw.replace(/[\\/]+$/, '') + sep + 'amv-python' + sep + 'progress.json';
+    }
+    function needsWindowsPythonRepair(opts) {
+      return !!(opts && opts.isWin) && !(opts && opts.embedOk);
+    }
     function buildManualUpdateLaunch(opts) {
       var isWin = !!(opts && opts.isWin);
       var profile = String((opts && opts.profileDir) || '');
@@ -804,6 +821,123 @@
       }
       return '';
     }
+    var setupPollTimer = 0;
+    function setupStepText(step, err) {
+      if (step === 'download-python') return T('setup.download');
+      if (step === 'extract-python') return T('setup.extract');
+      if (step === 'python-ready') return T('setup.ready');
+      if (step === 'copy-skin') return T('setup.skin');
+      if (step === 'done') return T('setup.done');
+      if (step === 'error') return (err ? (T('setup.error') + ': ' + err) : T('setup.error'));
+      if (step === 'timeout') return T('setup.timeout');
+      if (step === 'need-python') return T('setup.needPython');
+      return T('setup.start');
+    }
+    function ensureSetupPill() {
+      var el = document.getElementById('amvSetupPill');
+      if (el) return el;
+      el = document.createElement('div');
+      el.id = 'amvSetupPill';
+      var msg = document.createElement('span');
+      msg.className = 'setupMsg';
+      msg.id = 'amvSetupMsg';
+      var reloadBtn = document.createElement('button');
+      reloadBtn.type = 'button';
+      reloadBtn.className = 'setupReload';
+      reloadBtn.id = 'amvSetupReload';
+      reloadBtn.textContent = T('ota.reload');
+      reloadBtn.style.display = 'none';
+      reloadBtn.addEventListener('click', function () { try { location.reload(); } catch (e) {} });
+      el.appendChild(msg);
+      el.appendChild(reloadBtn);
+      document.body.appendChild(el);
+      return el;
+    }
+    function showSetupBanner(step, err) {
+      var el = ensureSetupPill();
+      var msg = document.getElementById('amvSetupMsg');
+      var reloadBtn = document.getElementById('amvSetupReload');
+      if (msg) msg.textContent = setupStepText(step, err);
+      el.classList.toggle('err', step === 'error' || step === 'timeout');
+      el.classList.add('show');
+      try {
+        var app = document.getElementById('app');
+        if (app) app.classList.add('ota-open');
+      } catch (e) {}
+      if (reloadBtn) {
+        reloadBtn.textContent = T('ota.reload');
+        reloadBtn.style.display = step === 'done' ? '' : 'none';
+      }
+    }
+    function hideSetupBanner() {
+      var el = document.getElementById('amvSetupPill');
+      if (el) el.classList.remove('show');
+    }
+    async function readSetupProgress(profileDir) {
+      var path = setupProgressPath(profileDir);
+      if (!path) return null;
+      var r = await callResult('file.read', { path: path });
+      if (!r.ok || !r.data || typeof r.data.content !== 'string' || !r.data.content) return null;
+      try { return JSON.parse(r.data.content); } catch (e) { return null; }
+    }
+    async function windowsEmbedOk(profileDir) {
+      if (!isWindows() || !profileDir) return false;
+      var exe = bundledPythonPath(profileDir);
+      var fi = await callResult('file.getInfo', { path: exe });
+      return !!(fi.ok && fi.data && fi.data.exists);
+    }
+    function stopSetupPoll() {
+      if (setupPollTimer) {
+        clearTimeout(setupPollTimer);
+        setupPollTimer = 0;
+      }
+    }
+    function pollSetupProgress(profileDir, startedAt) {
+      stopSetupPoll();
+      setupPollTimer = setTimeout(function () {
+        readSetupProgress(profileDir).then(function (p) {
+          if (p && p.step) showSetupBanner(String(p.step), p.error || '');
+          if (p && (p.done || p.step === 'done' || p.step === 'error')) {
+            stopSetupPoll();
+            setUpdateBusy(false);
+            updateBusy = false;
+            return;
+          }
+          if (Date.now() - startedAt > 10 * 60 * 1000) {
+            showSetupBanner('timeout');
+            stopSetupPoll();
+            setUpdateBusy(false);
+            updateBusy = false;
+            return;
+          }
+          pollSetupProgress(profileDir, startedAt);
+        }).catch(function () {
+          pollSetupProgress(profileDir, startedAt);
+        });
+      }, 500);
+    }
+    async function startManualRepair() {
+      showSetupBanner('start');
+      var ok = await openManualUpdater();
+      if (!ok) {
+        showSetupBanner('error', T('ota.manualFail'));
+        return false;
+      }
+      var profileDir = await resolveProfileDir();
+      if (isWindows()) pollSetupProgress(profileDir, Date.now());
+      else {
+        updateBusy = false;
+        setUpdateBusy(false);
+      }
+      return true;
+    }
+    async function remindWindowsPythonIfMissing() {
+      if (!isWindows()) return;
+      var profileDir = await resolveProfileDir();
+      if (!profileDir) return;
+      var embedOk = await windowsEmbedOk(profileDir);
+      if (needsWindowsPythonRepair({ isWin: true, embedOk: embedOk })) showSetupBanner('need-python');
+    }
     async function openManualUpdater() {
       var profileDir = await resolveProfileDir();
       if (!profileDir) {
@@ -851,12 +985,16 @@
           otaUserToast(T('ota.checkFail'), true);
           return snapshot();
         }
-        if (!(manifest.version && compareVersion(manifest.version, currentVersion()) > 0)) {
+        var profileDir = await resolveProfileDir();
+        var embedOk = await windowsEmbedOk(profileDir);
+        var repair = needsWindowsPythonRepair({ isWin: isWindows(), embedOk: embedOk });
+        var newer = !!(manifest.version && compareVersion(manifest.version, currentVersion()) > 0);
+        if (!newer && !repair) {
           otaUserToast(T('ota.latest'));
           return snapshot();
         }
-        if (manifest.mode === 'manual') {
-          await openManualUpdater();
+        if (manifest.mode === 'manual' || repair) {
+          await startManualRepair();
           return snapshot();
         }
         otaUserToast(T('ota.applying'));
@@ -874,8 +1012,10 @@
         otaUserToast(T('ota.checkFail'), true);
         return snapshot();
       } finally {
-        updateBusy = false;
-        setUpdateBusy(false);
+        if (!setupPollTimer) {
+          updateBusy = false;
+          setUpdateBusy(false);
+        }
       }
     }
     window.__amvOta = { checkNow: checkNow, status: statusFn, runUserUpdate: runUserUpdate };
@@ -890,6 +1030,7 @@
       }, applyDelay);
       setTimeout(function () {
         try { runCheck(false).catch(function () {}); } catch (e) {}
+        try { remindWindowsPythonIfMissing().catch(function () {}); } catch (e2) {}
       }, delay);
       try {
         setInterval(function () {
