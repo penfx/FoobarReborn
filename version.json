@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.8",
-  "sha256": "d4f0dee22b829ada6a332feac4c327856be1a5468f5cd1dcef7a3a6a99c2c4e9",
+  "version": "2026.12.25.9",
+  "sha256": "b49b224ad599235fa8d013078e2d5b9c7d4fa841dba54a2ce8fbc498f4b75d44",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Thêm Download Manager ở chân sidebar cạnh Cài đặt: xem tiến trình tải, tạm dừng / tiếp tục / huỷ / thử lại",
+  "notes": "Đối chiếu bài online (Archive.org, Google Drive, transfer.it) với file local 2 tầng: dùng luôn file đã có trong ~/Music/Downcode hoặc playlist thay vì tải lại",
   "mode": "auto"
 }
