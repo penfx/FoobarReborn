@@ -1,8 +1,8 @@
   // ======================= Progressive stream proxy (127.0.0.1) =======================
   const STR_PROXY_PORT = 43821;
   const STR_PROXY_VERSION = 2;
-  const STR_PROXY_INFO = BUF_DIR + '/stream-proxy.json';
-  const STR_PROXY_SCRIPT = BUF_DIR + '/amv-stream-proxy.py';
+  function strProxyInfo() { return bufDir() + '/stream-proxy.json'; }
+  function strProxyScript() { return bufDir() + '/amv-stream-proxy.py'; }
   const STR_MAP_KEY = 'appleMusicCD_strMap_v1';
   const STR_SPAWN_SCRIPT = [
     'tok="$1"; info="$2"; script="$3"; port="$4"; py="$5"',
@@ -52,15 +52,15 @@
   async function strWriteProxyScript() {
     if (!amvStreamProxyOn() && !amvTransferStreamProxyOn()) return false;
     if (typeof STREAM_PROXY_B64 !== 'string' || !STREAM_PROXY_B64) return false;
-    try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
+    try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     try {
       const b64 = STREAM_PROXY_B64;
       const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       let text = '';
       for (let i = 0; i < bin.length; i++) text += String.fromCharCode(bin[i]);
-      await call('file.write', { path: STR_PROXY_SCRIPT, content: text });
+      await call('file.write', { path: strProxyScript(), content: text });
     } catch (e) { return false; }
-    const fi = await call('file.getInfo', { path: STR_PROXY_SCRIPT });
+    const fi = await call('file.getInfo', { path: strProxyScript() });
     return !!(fi && fi.exists && fi.size > 1000);
   }
   async function strProbePing(port, token) {
@@ -87,7 +87,7 @@
   }
   async function strReadInfo() {
     try {
-      const rr = await call('file.read', { path: STR_PROXY_INFO });
+      const rr = await call('file.read', { path: strProxyInfo() });
       return rr && rr.content ? JSON.parse(rr.content) : null;
     } catch (e) { return null; }
   }
@@ -167,7 +167,7 @@
       if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; return true; }
       const py = await pyExecutableAsync();
       const port = Number(STR_PROXY_PORT);
-      const spawnArgs = ['-S', STR_PROXY_SCRIPT, '--port', String(port), '--token', token, '--idle', '1800', '--info', STR_PROXY_INFO];
+      const spawnArgs = ['-S', strProxyScript(), '--port', String(port), '--token', token, '--idle', '1800', '--info', strProxyInfo()];
       await call('shell.spawn', {
         executable: py,
         args: spawnArgs,
@@ -198,8 +198,8 @@
     const port = strProxy.port;
     const token = strProxy.token;
     const id = desc.id || ('reg' + Date.now().toString(36));
-    const regPath = BUF_DIR + '/stream-reg-' + id + '.json';
-    try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
+    const regPath = bufDir() + '/stream-reg-' + id + '.json';
+    try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     await call('file.write', { path: regPath, content: JSON.stringify(desc) });
     const url = 'http://127.0.0.1:' + port + '/register?path=' + encodeURIComponent(regPath);
     const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
@@ -435,7 +435,7 @@
     const k = iaKey(u);
     const rec = k && bufMap.byUrl[k];
     if (rec && rec.cachePath) return rec.cachePath;
-    return BUF_DIR + '/' + bufHash(u) + '.' + bufExtOf(u);
+    return bufDir() + '/' + bufHash(u) + '.' + bufExtOf(u);
   }
   const bufReady = new Set();     // cache file names verified on disk
   const bufRunning = new Map();   // urlKey -> { url, key, cachePath, gen, aborted, source }
@@ -807,7 +807,7 @@
     const name = bufBase(cachePath);
     bufMap.byCache[name] = url;
     const prev = bufMap.byUrl[k] || {};
-    bufMap.byUrl[k] = Object.assign({}, prev, meta || {}, { cachePath: BUF_DIR + '/' + name, cachedAt: Date.now() });
+    bufMap.byUrl[k] = Object.assign({}, prev, meta || {}, { cachePath: bufDir() + '/' + name, cachedAt: Date.now() });
     saveBufMap();
     // make sure Archive.org metadata exists for display when playing the cached file
     if (!archiveMetaByUrl[k] && meta && (meta.title || meta.identifier)) {
@@ -906,11 +906,11 @@ exit 0
     const cp = entry.cachePath || bufCachePathFor(entry.url);
     const name = bufBase(cp);
     try {
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', BUF_DIR, name, entry.token || ''], waitForExitMs: 3000 });
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || ''], waitForExitMs: 3000 });
     } catch (e) {}
     // safety net: never leave a partial file behind, never touch a completed file
-    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
-    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: bufDir() + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
   }
 
   function bufJobStillValid(job, keepKeys) {

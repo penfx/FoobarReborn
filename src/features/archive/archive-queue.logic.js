@@ -54,7 +54,7 @@
       if (!bufIsLive(entry)) return null;
       let sp = null;
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
         sp = await entry.spawnPromise;
       } catch (e) { sp = null; }
       if (!bufIsLive(entry)) return null;

@@ -448,7 +448,22 @@ GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus'
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
 GD_ARCHIVE_EXT = {'zip', 'rar', '7z'}
 TI_ARCHIVE_EXT = {'zip', 'rar', '7z'}
-GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
+def _amv_dc_cache_root():
+    env = os.environ.get('AMV_DC_CACHE')
+    if env:
+        return env
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        marker = os.path.join(here, 'amv-dc-cache-root.txt')
+        if os.path.isfile(marker):
+            with open(marker, 'r', encoding='utf-8') as f:
+                v = f.read().strip()
+            if v:
+                return v
+    except Exception:
+        pass
+    return os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
+GD_CACHE = _amv_dc_cache_root()
 
 def _gd_norm_rk(v):
     s = str(v or '').strip()
@@ -6034,12 +6049,19 @@ if __name__ == '__main__':
   function dcNormCachePath(path) {
     return typeof bufNormPath === 'function' ? bufNormPath(path) : String(path || '').replace(/^file:\/\//i, '');
   }
+  function dcCacheRoot() { return amvDcCacheRoot(); }
   function dcIsDowncodeCachePath(path) {
-    return /(?:^|[\\/])amv-downcode-cache[\\/]/i.test(String(path || ''));
+    const p = String(path || '');
+    if (/(?:^|[\\/])amv-downcode-cache[\\/]/i.test(p)) return true;
+    try {
+      const root = String(dcCacheRoot() || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      const n = p.replace(/\\/g, '/');
+      return !!(root && (n === root || n.indexOf(root + '/') === 0));
+    } catch (e) { return false; }
   }
   function dcCacheRef(path) {
     const p = dcNormCachePath(path).replace(/\\/g, '/');
-    const m = /\/amv-downcode-cache\/(gdrive-folder-|gdrive-)([^/]+)\/([^/]+)$/i.exec(p);
+    const m = /\/(?:amv-downcode-cache|amv-music-cache\/downcode)\/(gdrive-folder-|gdrive-)([^/]+)\/([^/]+)$/i.exec(p);
     if (!m) return null;
     let name = m[3];
     try { name = decodeURIComponent(name); } catch (e) {}

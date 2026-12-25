@@ -373,7 +373,7 @@
     }
     for (const name of bufReady) {
       try {
-        const cp = typeof BUF_DIR !== 'undefined' ? (BUF_DIR + '/' + name) : '';
+        const cp = typeof bufDir === 'function' ? (bufDir() + '/' + name) : '';
         let url = '';
         if (typeof bufMap !== 'undefined' && bufMap.byCache) url = bufMap.byCache[name] || '';
         if (url) {

@@ -211,6 +211,25 @@ async function open() {
   await page.context().close();
 }
 
+{
+  const page = await open();
+  const paths = await page.evaluate(async () => {
+    try { await window.__amvMusicCache.ready(); } catch (e) {}
+    const api = window.__amvMusicCache || {};
+    return {
+      buf: typeof api.cachePathFor === 'function' ? api.cachePathFor('https://archive.org/download/x/a.flac') : '',
+      dc: typeof api.dcRoot === 'function' ? api.dcRoot() : '',
+      isBuf: typeof api.isBufPath === 'function' ? api.isBufPath(api.bufDir() + '/abcd.flac') : false,
+      oldBuf: typeof api.isBufPath === 'function' ? api.isBufPath('/tmp/amv-buffer-cache/abcd.flac') : false,
+    };
+  });
+  ok(/amv-music-cache[\\/]buffer[\\/]/.test(paths.buf), 'buffer writes under new root', paths.buf);
+  ok(/amv-music-cache[\\/]downcode$/.test(String(paths.dc).replace(/\\/g, '/')), 'downcode root moved', paths.dc);
+  ok(paths.isBuf === true, 'isBufPath accepts new buffer dir');
+  ok(paths.oldBuf === true, 'isBufPath still accepts legacy temp buffer');
+  await page.context().close();
+}
+
 await browser.close();
 srv.close();
 console.log(fail ? ('FAILED ' + fail + ' / ' + (pass + fail)) : ('ALL PASSED ' + pass));

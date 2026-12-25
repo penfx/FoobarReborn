@@ -11450,6 +11450,7 @@ if __name__ == '__main__':
   let _amvWinLocState = 'none';
   let _amvWinPsState = 'none';
   function amvDcCacheRoot() {
+    try { if (typeof amvMusicDcDir === 'function') return amvMusicDcDir(); } catch (e) {}
     if (!amvIsWindowsPlatform()) return '/tmp/amv-downcode-cache';
     if (_amvWinStatusRoot) {
       return amvJoinPath(String(_amvWinStatusRoot).replace(/[\\/]amv-downcode-status$/i, ''), 'amv-downcode-cache');
@@ -12139,17 +12140,25 @@ if __name__ == '__main__':
     return _amvPy3Diag ? base + '\n[' + _amvPy3Diag + ']' : base;
   }
   async function dcEnsurePythonScript() {
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     await amvWinResolveTempStatusRoot();
     const scriptPath = amvDcScriptPath();
     const hash = amvFnvHash32(DC_SCRIPT);
     const prev = localStorage.getItem(DC_SCRIPT_HASH_KEY);
+    let ready = false;
     if (prev === hash) {
       const fi = await call('file.getInfo', { path: scriptPath });
-      if (fi && fi.exists && fi.size > 50000) return scriptPath;
+      if (fi && fi.exists && fi.size > 50000) ready = true;
     }
-    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
-    await call('file.write', { path: scriptPath, content: DC_SCRIPT });
-    localStorage.setItem(DC_SCRIPT_HASH_KEY, hash);
+    if (!ready) {
+      try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+      await call('file.write', { path: scriptPath, content: DC_SCRIPT });
+      localStorage.setItem(DC_SCRIPT_HASH_KEY, hash);
+    }
+    try {
+      const root = (typeof dcCacheRoot === 'function') ? dcCacheRoot() : amvDcCacheRoot();
+      await call('file.write', { path: amvJoinPath(amvDcStatusRoot(), 'amv-dc-cache-root.txt'), content: root });
+    } catch (e) {}
     return scriptPath;
   }
   async function dcBuildPyArgs(cmd, rest, outPath) {
@@ -12161,6 +12170,7 @@ if __name__ == '__main__':
     return { py, args };
   }
   async function dcSpawnPython(scriptArgs, waitForExitMs) {
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     const py = await amvResolvePython3();
     if (!py) return { ok: false, code: 'NO_PYTHON', error: amvPythonMissingText() };
     return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: waitForExitMs });
@@ -12439,6 +12449,9 @@ if __name__ == '__main__':
     validateLimitGb: amvMusicCacheValidateLimitGb,
     setLimitBytes: amvMusicCacheSetLimitBytes,
     evict: amvMusicCacheEvict,
+    cachePathFor: (u) => (typeof bufCachePathFor === 'function' ? bufCachePathFor(u) : ''),
+    dcRoot: () => (typeof amvDcCacheRoot === 'function' ? amvDcCacheRoot() : amvMusicDcDir()),
+    isBufPath: (p) => (typeof isBufPath === 'function' ? isBufPath(p) : false),
   };
   // ======================= AMV persistent album-art cache (RAM + disk + in-flight dedupe) =======================
   (function () {
@@ -13280,7 +13293,22 @@ GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus'
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
 GD_ARCHIVE_EXT = {'zip', 'rar', '7z'}
 TI_ARCHIVE_EXT = {'zip', 'rar', '7z'}
-GD_CACHE = os.environ.get('AMV_DC_CACHE') or os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
+def _amv_dc_cache_root():
+    env = os.environ.get('AMV_DC_CACHE')
+    if env:
+        return env
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        marker = os.path.join(here, 'amv-dc-cache-root.txt')
+        if os.path.isfile(marker):
+            with open(marker, 'r', encoding='utf-8') as f:
+                v = f.read().strip()
+            if v:
+                return v
+    except Exception:
+        pass
+    return os.path.join(tempfile.gettempdir(), 'amv-downcode-cache')
+GD_CACHE = _amv_dc_cache_root()
 
 def _gd_norm_rk(v):
     s = str(v or '').strip()
@@ -18866,12 +18894,19 @@ if __name__ == '__main__':
   function dcNormCachePath(path) {
     return typeof bufNormPath === 'function' ? bufNormPath(path) : String(path || '').replace(/^file:\/\//i, '');
   }
+  function dcCacheRoot() { return amvDcCacheRoot(); }
   function dcIsDowncodeCachePath(path) {
-    return /(?:^|[\\/])amv-downcode-cache[\\/]/i.test(String(path || ''));
+    const p = String(path || '');
+    if (/(?:^|[\\/])amv-downcode-cache[\\/]/i.test(p)) return true;
+    try {
+      const root = String(dcCacheRoot() || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      const n = p.replace(/\\/g, '/');
+      return !!(root && (n === root || n.indexOf(root + '/') === 0));
+    } catch (e) { return false; }
   }
   function dcCacheRef(path) {
     const p = dcNormCachePath(path).replace(/\\/g, '/');
-    const m = /\/amv-downcode-cache\/(gdrive-folder-|gdrive-)([^/]+)\/([^/]+)$/i.exec(p);
+    const m = /\/(?:amv-downcode-cache|amv-music-cache\/downcode)\/(gdrive-folder-|gdrive-)([^/]+)\/([^/]+)$/i.exec(p);
     if (!m) return null;
     let name = m[3];
     try { name = decodeURIComponent(name); } catch (e) {}
@@ -20294,9 +20329,15 @@ if __name__ == '__main__':
     } catch (e) { return ''; }
     return s;
   }
-  const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
-  const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
+  function bufDir() {
+    try { if (typeof amvMusicBufDir === 'function') return amvMusicBufDir(); } catch (e) {}
+    return '/tmp/amv-buffer-cache';
+  }
+  function bufMaxBytes() {
+    try { if (typeof amvMusicCacheLimitBytes === 'function') return amvMusicCacheLimitBytes(); } catch (e) {}
+    return 5 * 1024 * 1024 * 1024;
+  }
   const BUF_MAX_CONCURRENT = 10;
   const BUF_BATCH_SIZE = 10;
   let bufMap = { byCache: {}, byUrl: {} };
@@ -20310,7 +20351,12 @@ if __name__ == '__main__':
     if (/^file:\/\//i.test(s)) { s = s.slice(7); try { s = decodeURIComponent(s); } catch (e) {} }
     return s.replace(/^\/private\/tmp\//, '/tmp/');
   }
-  function isBufPath(p) { return bufNormPath(p).indexOf(BUF_DIR + '/') === 0; }
+  function isBufPath(p) {
+    const s = bufNormPath(p).replace(/\\/g, '/');
+    const dir = String(bufDir() || '').replace(/\\/g, '/');
+    if (dir && (s === dir || s.indexOf(dir + '/') === 0)) return true;
+    return /^\/(?:private\/)?tmp\/amv-buffer-cache(?:\/|$)/i.test(s);
+  }
   function bufBase(p) { return bufNormPath(p).split('/').pop(); }
   // Original Archive.org URL for any path (cache path -> mapped URL, otherwise unchanged)
   function getOriginalUrl(p) {
@@ -20345,8 +20391,8 @@ if __name__ == '__main__':
   // ======================= Progressive stream proxy (127.0.0.1) =======================
   const STR_PROXY_PORT = 43821;
   const STR_PROXY_VERSION = 2;
-  const STR_PROXY_INFO = BUF_DIR + '/stream-proxy.json';
-  const STR_PROXY_SCRIPT = BUF_DIR + '/amv-stream-proxy.py';
+  function strProxyInfo() { return bufDir() + '/stream-proxy.json'; }
+  function strProxyScript() { return bufDir() + '/amv-stream-proxy.py'; }
   const STR_MAP_KEY = 'appleMusicCD_strMap_v1';
   const STR_SPAWN_SCRIPT = [
     'tok="$1"; info="$2"; script="$3"; port="$4"; py="$5"',
@@ -20396,15 +20442,15 @@ if __name__ == '__main__':
   async function strWriteProxyScript() {
     if (!amvStreamProxyOn() && !amvTransferStreamProxyOn()) return false;
     if (typeof STREAM_PROXY_B64 !== 'string' || !STREAM_PROXY_B64) return false;
-    try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
+    try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     try {
       const b64 = STREAM_PROXY_B64;
       const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       let text = '';
       for (let i = 0; i < bin.length; i++) text += String.fromCharCode(bin[i]);
-      await call('file.write', { path: STR_PROXY_SCRIPT, content: text });
+      await call('file.write', { path: strProxyScript(), content: text });
     } catch (e) { return false; }
-    const fi = await call('file.getInfo', { path: STR_PROXY_SCRIPT });
+    const fi = await call('file.getInfo', { path: strProxyScript() });
     return !!(fi && fi.exists && fi.size > 1000);
   }
   async function strProbePing(port, token) {
@@ -20431,7 +20477,7 @@ if __name__ == '__main__':
   }
   async function strReadInfo() {
     try {
-      const rr = await call('file.read', { path: STR_PROXY_INFO });
+      const rr = await call('file.read', { path: strProxyInfo() });
       return rr && rr.content ? JSON.parse(rr.content) : null;
     } catch (e) { return null; }
   }
@@ -20511,7 +20557,7 @@ if __name__ == '__main__':
       if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; return true; }
       const py = await pyExecutableAsync();
       const port = Number(STR_PROXY_PORT);
-      const spawnArgs = ['-S', STR_PROXY_SCRIPT, '--port', String(port), '--token', token, '--idle', '1800', '--info', STR_PROXY_INFO];
+      const spawnArgs = ['-S', strProxyScript(), '--port', String(port), '--token', token, '--idle', '1800', '--info', strProxyInfo()];
       await call('shell.spawn', {
         executable: py,
         args: spawnArgs,
@@ -20542,8 +20588,8 @@ if __name__ == '__main__':
     const port = strProxy.port;
     const token = strProxy.token;
     const id = desc.id || ('reg' + Date.now().toString(36));
-    const regPath = BUF_DIR + '/stream-reg-' + id + '.json';
-    try { await call('file.mkdir', { path: BUF_DIR }); } catch (e) {}
+    const regPath = bufDir() + '/stream-reg-' + id + '.json';
+    try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     await call('file.write', { path: regPath, content: JSON.stringify(desc) });
     const url = 'http://127.0.0.1:' + port + '/register?path=' + encodeURIComponent(regPath);
     const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
@@ -20779,7 +20825,7 @@ if __name__ == '__main__':
     const k = iaKey(u);
     const rec = k && bufMap.byUrl[k];
     if (rec && rec.cachePath) return rec.cachePath;
-    return BUF_DIR + '/' + bufHash(u) + '.' + bufExtOf(u);
+    return bufDir() + '/' + bufHash(u) + '.' + bufExtOf(u);
   }
   const bufReady = new Set();     // cache file names verified on disk
   const bufRunning = new Map();   // urlKey -> { url, key, cachePath, gen, aborted, source }
@@ -21151,7 +21197,7 @@ if __name__ == '__main__':
     const name = bufBase(cachePath);
     bufMap.byCache[name] = url;
     const prev = bufMap.byUrl[k] || {};
-    bufMap.byUrl[k] = Object.assign({}, prev, meta || {}, { cachePath: BUF_DIR + '/' + name, cachedAt: Date.now() });
+    bufMap.byUrl[k] = Object.assign({}, prev, meta || {}, { cachePath: bufDir() + '/' + name, cachedAt: Date.now() });
     saveBufMap();
     // make sure Archive.org metadata exists for display when playing the cached file
     if (!archiveMetaByUrl[k] && meta && (meta.title || meta.identifier)) {
@@ -21250,11 +21296,11 @@ exit 0
     const cp = entry.cachePath || bufCachePathFor(entry.url);
     const name = bufBase(cp);
     try {
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', BUF_DIR, name, entry.token || ''], waitForExitMs: 3000 });
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || ''], waitForExitMs: 3000 });
     } catch (e) {}
     // safety net: never leave a partial file behind, never touch a completed file
-    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
-    try { await call('file.delete', { path: BUF_DIR + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: bufDir() + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
   }
 
   function bufJobStillValid(job, keepKeys) {
@@ -21771,7 +21817,7 @@ exit 0
     if (!bufIsLive(entry)) return;
     let sp = null;
     try {
-      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
+      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
       sp = await entry.spawnPromise;
     } catch (e) { sp = null; }
     if (entry.aborted || !bufIsLive(entry)) {
@@ -22008,7 +22054,7 @@ exit 0
   async function bufFileStat(nm, e) {
     let size = Number(e && e.size), modified = Number(e && e.modified) || 0;
     if (!(Number.isFinite(size) && size > 0) || !modified) {
-      const gi = await call('file.getInfo', { path: BUF_DIR + '/' + nm });
+      const gi = await call('file.getInfo', { path: bufDir() + '/' + nm });
       if (gi && gi.exists) {
         if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
         if (!modified) modified = Number(gi.modified) || 0;
@@ -22021,7 +22067,7 @@ exit 0
     if (bufEvictBusy) return;
     bufEvictBusy = true;
     try {
-      const ls = await call('file.list', { path: BUF_DIR });
+      const ls = await call('file.list', { path: bufDir() });
       const entries = bufNormEntries(ls);
       const files = [];
       // stale .part / .pid files older than 1 hour
@@ -22029,7 +22075,7 @@ exit 0
         const nm = e.name;
         if (/\.(part|pid|abort)$/i.test(nm)) {
           const st = await bufFileStat(nm, e);
-          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
+          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: bufDir() + '/' + nm, moveToTrash: false });
           continue;
         }
         const st = await bufFileStat(nm, e);
@@ -22041,7 +22087,7 @@ exit 0
         files.push({ nm, k, size, at: (rec && rec.cachedAt) || st.modified || 0 });
       }
       let totalBytes = files.reduce((a, f) => a + f.size, 0);
-      const maxBytes = (typeof amvMusicCacheLimitBytes === 'function') ? amvMusicCacheLimitBytes() : BUF_MAX_BYTES;
+      const maxBytes = (typeof bufMaxBytes === 'function') ? bufMaxBytes() : (5 * 1024 * 1024 * 1024);
       const curRaw = track ? String(track.absolutePath || track.path || '') : '';
       const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
       // protect the playing track, the current FLAC batch, the opened album's browse prefetch and all running/queued jobs
@@ -22097,7 +22143,7 @@ exit 0
         }
       }
       for (const v of victims) {
-        await call('file.delete', { path: BUF_DIR + '/' + v.nm, moveToTrash: false });
+        await call('file.delete', { path: bufDir() + '/' + v.nm, moveToTrash: false });
         bufReady.delete(v.nm);
         const url = bufMap.byCache[v.nm];
         delete bufMap.byCache[v.nm];
@@ -23115,7 +23161,7 @@ except Exception:
       if (!bufIsLive(entry)) return null;
       let sp = null;
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
         sp = await entry.spawnPromise;
       } catch (e) { sp = null; }
       if (!bufIsLive(entry)) return null;
@@ -24085,7 +24131,7 @@ except Exception:
     }
     for (const name of bufReady) {
       try {
-        const cp = typeof BUF_DIR !== 'undefined' ? (BUF_DIR + '/' + name) : '';
+        const cp = typeof bufDir === 'function' ? (bufDir() + '/' + name) : '';
         let url = '';
         if (typeof bufMap !== 'undefined' && bufMap.byCache) url = bufMap.byCache[name] || '';
         if (url) {

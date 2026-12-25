@@ -246,4 +246,7 @@
     validateLimitGb: amvMusicCacheValidateLimitGb,
     setLimitBytes: amvMusicCacheSetLimitBytes,
     evict: amvMusicCacheEvict,
+    cachePathFor: (u) => (typeof bufCachePathFor === 'function' ? bufCachePathFor(u) : ''),
+    dcRoot: () => (typeof amvDcCacheRoot === 'function' ? amvDcCacheRoot() : amvMusicDcDir()),
+    isBufPath: (p) => (typeof isBufPath === 'function' ? isBufPath(p) : false),
   };

@@ -24,6 +24,7 @@
   let _amvWinLocState = 'none';
   let _amvWinPsState = 'none';
   function amvDcCacheRoot() {
+    try { if (typeof amvMusicDcDir === 'function') return amvMusicDcDir(); } catch (e) {}
     if (!amvIsWindowsPlatform()) return '/tmp/amv-downcode-cache';
     if (_amvWinStatusRoot) {
       return amvJoinPath(String(_amvWinStatusRoot).replace(/[\\/]amv-downcode-status$/i, ''), 'amv-downcode-cache');
@@ -713,17 +714,25 @@
     return _amvPy3Diag ? base + '\n[' + _amvPy3Diag + ']' : base;
   }
   async function dcEnsurePythonScript() {
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     await amvWinResolveTempStatusRoot();
     const scriptPath = amvDcScriptPath();
     const hash = amvFnvHash32(DC_SCRIPT);
     const prev = localStorage.getItem(DC_SCRIPT_HASH_KEY);
+    let ready = false;
     if (prev === hash) {
       const fi = await call('file.getInfo', { path: scriptPath });
-      if (fi && fi.exists && fi.size > 50000) return scriptPath;
+      if (fi && fi.exists && fi.size > 50000) ready = true;
     }
-    try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
-    await call('file.write', { path: scriptPath, content: DC_SCRIPT });
-    localStorage.setItem(DC_SCRIPT_HASH_KEY, hash);
+    if (!ready) {
+      try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+      await call('file.write', { path: scriptPath, content: DC_SCRIPT });
+      localStorage.setItem(DC_SCRIPT_HASH_KEY, hash);
+    }
+    try {
+      const root = (typeof dcCacheRoot === 'function') ? dcCacheRoot() : amvDcCacheRoot();
+      await call('file.write', { path: amvJoinPath(amvDcStatusRoot(), 'amv-dc-cache-root.txt'), content: root });
+    } catch (e) {}
     return scriptPath;
   }
   async function dcBuildPyArgs(cmd, rest, outPath) {
@@ -735,6 +744,7 @@
     return { py, args };
   }
   async function dcSpawnPython(scriptArgs, waitForExitMs) {
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     const py = await amvResolvePython3();
     if (!py) return { ok: false, code: 'NO_PYTHON', error: amvPythonMissingText() };
     return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: waitForExitMs });

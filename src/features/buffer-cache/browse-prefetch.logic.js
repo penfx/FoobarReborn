@@ -172,7 +172,7 @@
     if (!bufIsLive(entry)) return;
     let sp = null;
     try {
-      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
+      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
       sp = await entry.spawnPromise;
     } catch (e) { sp = null; }
     if (entry.aborted || !bufIsLive(entry)) {
@@ -409,7 +409,7 @@
   async function bufFileStat(nm, e) {
     let size = Number(e && e.size), modified = Number(e && e.modified) || 0;
     if (!(Number.isFinite(size) && size > 0) || !modified) {
-      const gi = await call('file.getInfo', { path: BUF_DIR + '/' + nm });
+      const gi = await call('file.getInfo', { path: bufDir() + '/' + nm });
       if (gi && gi.exists) {
         if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
         if (!modified) modified = Number(gi.modified) || 0;
@@ -422,7 +422,7 @@
     if (bufEvictBusy) return;
     bufEvictBusy = true;
     try {
-      const ls = await call('file.list', { path: BUF_DIR });
+      const ls = await call('file.list', { path: bufDir() });
       const entries = bufNormEntries(ls);
       const files = [];
       // stale .part / .pid files older than 1 hour
@@ -430,7 +430,7 @@
         const nm = e.name;
         if (/\.(part|pid|abort)$/i.test(nm)) {
           const st = await bufFileStat(nm, e);
-          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
+          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: bufDir() + '/' + nm, moveToTrash: false });
           continue;
         }
         const st = await bufFileStat(nm, e);
@@ -442,7 +442,7 @@
         files.push({ nm, k, size, at: (rec && rec.cachedAt) || st.modified || 0 });
       }
       let totalBytes = files.reduce((a, f) => a + f.size, 0);
-      const maxBytes = (typeof amvMusicCacheLimitBytes === 'function') ? amvMusicCacheLimitBytes() : BUF_MAX_BYTES;
+      const maxBytes = (typeof bufMaxBytes === 'function') ? bufMaxBytes() : (5 * 1024 * 1024 * 1024);
       const curRaw = track ? String(track.absolutePath || track.path || '') : '';
       const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
       // protect the playing track, the current FLAC batch, the opened album's browse prefetch and all running/queued jobs
@@ -498,7 +498,7 @@
         }
       }
       for (const v of victims) {
-        await call('file.delete', { path: BUF_DIR + '/' + v.nm, moveToTrash: false });
+        await call('file.delete', { path: bufDir() + '/' + v.nm, moveToTrash: false });
         bufReady.delete(v.nm);
         const url = bufMap.byCache[v.nm];
         delete bufMap.byCache[v.nm];
