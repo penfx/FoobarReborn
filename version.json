@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.7",
-  "sha256": "9339dc625794215dc9a3868fd493c1da16ee0197b2fad87675a7fa28ae735452",
+  "version": "2026.12.25.8",
+  "sha256": "d4f0dee22b829ada6a332feac4c327856be1a5468f5cd1dcef7a3a6a99c2c4e9",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Hiển thị thêm tag phụ MP3 bên cạnh FLAC khi có bản nhẹ hơn (đang phát/tải)",
+  "notes": "Thêm Download Manager ở chân sidebar cạnh Cài đặt: xem tiến trình tải, tạm dừng / tiếp tục / huỷ / thử lại",
   "mode": "auto"
 }
