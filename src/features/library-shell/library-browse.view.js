@@ -515,7 +515,7 @@
       if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
       try {
         if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
-          await window.__amvNowPlaying.adoptPlaylist(guid, trackIndex, undefined).catch(() => {});
+          await window.__amvNowPlaying.adoptPlaylist(guid, trackIndex, undefined, { deferPrune: true, targetIndex: true }).catch(() => {});
         }
       } catch (e) {}
       try {

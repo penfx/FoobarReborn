@@ -235,6 +235,173 @@ function mockQueueInit() {
   };
 }
 
+// NB-105: source-switch mock with two playlists sharing one track, a stale native
+// "Now Playing" playlist (as left by an earlier Archive.org session), and favorites.
+function mockSwitchInit() {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  try {
+    localStorage.clear();
+    localStorage.setItem('appleMusicCD_favorites_v1', JSON.stringify([
+      { key: 'f:/music/switch/fav1.flac', path: '/music/switch/fav1.flac', subsong: 0, title: 'Fav Song 1', artist: 'Fav Artist', album: 'Fav Album', duration: 180, source: 'local' },
+      { key: 'f:/music/switch/shared.flac', path: '/music/switch/shared.flac', subsong: 0, title: 'Shared Song', artist: 'Same Artist', album: 'Shared Album', duration: 210, source: 'local' },
+    ]));
+  } catch (e) {}
+  const mk = (path, title, artist, album, dur) => ({
+    path, absolutePath: path, local: path, subsong: 0, title, artist, album,
+    duration: dur || 200, trackNumber: 1, totalTracks: 1, bitrate: 320,
+    codec: 'FLAC', format: 'FLAC', sampleRate: 44100,
+  });
+  const shared = '/music/switch/shared.flac';
+  const aTracks = [
+    mk(shared, 'Shared Song', 'Same Artist', 'Shared Album', 210),
+    mk('/music/switch/a2.flac', 'A Song 2', 'Artist A', 'Album A', 200),
+    mk('/music/switch/a3.flac', 'A Song 3', 'Artist A', 'Album A', 205),
+  ];
+  const bTracks = [
+    mk('/music/switch/b1.flac', 'B Song 1', 'Artist B', 'Album B', 200),
+    mk('/music/switch/b2.flac', 'B Song 2', 'Artist B', 'Album B', 202),
+    mk(shared, 'Shared Song', 'Same Artist', 'Shared Album', 210),
+    mk('/music/switch/b4.flac', 'B Song 4', 'Artist B', 'Album B', 204),
+  ];
+  const stale = [
+    mk('/tmp/old-np/01.flac', 'Stale Archive 1', 'Old Artist', 'Old Album', 180),
+    mk('/tmp/old-np/02.flac', 'Stale Archive 2', 'Old Artist', 'Old Album', 181),
+  ];
+  const playlists = [
+    { guid: 'pl-a', name: 'Playlist A', isActive: false, tracks: aTracks },
+    { guid: 'pl-b', name: 'Playlist B', isActive: false, tracks: bTracks },
+    { guid: 'g-np', name: 'Now Playing', isActive: false, tracks: [] },
+  ];
+  const metaByPath = {};
+  for (const t of [...aTracks, ...bTracks, ...stale]) metaByPath[t.path] = Object.assign({}, t);
+  metaByPath['/music/switch/fav1.flac'] = mk('/music/switch/fav1.flac', 'Fav Song 1', 'Fav Artist', 'Fav Album', 180);
+  const mkFromPath = (path) => metaByPath[path]
+    ? Object.assign({}, metaByPath[path])
+    : mk(path, String(path).split('/').pop().replace(/\.[^.]+$/, ''), '', '', 0);
+  const state = {
+    playlists, np: stale.map((t) => Object.assign({}, t)),
+    activeGuid: 'pl-a', current: stale[0], playState: 'playing',
+    playingGuid: 'g-np', playingIndex: 0, calls: [], played: [], listeners: {},
+  };
+  state.emit = (ev, data) => { for (const fn of (state.listeners[ev] || [])) { try { fn(data); } catch (e) {} } };
+  window.__sw = state;
+  const findPl = (guid) => playlists.find((p) => p.guid === guid) || null;
+  const listFor = (guid) => (guid === 'g-np' ? state.np : (findPl(guid) ? findPl(guid).tracks : null));
+  window.fb2k = {
+    async invoke(method, params) {
+      params = params || {};
+      state.calls.push({ method, params });
+      if (method === 'titleformat.eval') {
+        const pat = String(params.pattern || '');
+        const cur = state.current || {};
+        const map = {
+          '[%title%]': cur.title || '', '[%artist%]': cur.artist || '', '[%album artist%]': cur.artist || '',
+          '[%album%]': cur.album || '', '[%date%]': '2024', '[%codec%]': cur.codec || 'FLAC',
+          '[%bitrate%]': String(cur.bitrate || 320), '[%samplerate%]': String(cur.samplerate || 44100),
+          '[%bitspersample%]': '16', '[$directory(%path%,1)]': cur.album || '',
+        };
+        return { success: true, result: map[pat] || '' };
+      }
+      if (method === 'playback.getState') return { success: true, state: state.playState };
+      if (method === 'playback.getCurrentTrack') return state.playState === 'stopped' || !state.current ? { success: true, found: false } : { success: true, found: true, track: state.current };
+      if (method === 'playback.getCurrentTrackIndex') return state.playingGuid ? { success: true, found: true, playlistGuid: state.playingGuid, index: state.playingIndex } : { success: true, found: false };
+      if (method === 'playback.getPosition') return { success: true, position: 0, duration: 200 };
+      if (method === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -6, muted: false };
+      if (method === 'playback.getArtwork') return { success: true, found: false };
+      if (method === 'playback.getOutputDevices') return { success: true, devices: [], active: '' };
+      if (method === 'playback.getPlaybackOrder' || method === 'playback.getOrder') return { success: true, orderName: 'default', orderIndex: 0 };
+      if (method === 'playback.getPlaybackMode') return { success: true, mode: 'default' };
+      if (method === 'playlist.getAll') {
+        return { success: true, playlists: playlists.map((p) => ({
+          guid: p.guid, name: p.name, trackCount: listFor(p.guid).length, count: listFor(p.guid).length,
+          isActive: p.guid === state.activeGuid, isAutoplaylist: false, isLocked: p.guid === 'pl-a',
+        })) };
+      }
+      if (method === 'playlist.getActive') {
+        const p = findPl(state.activeGuid) || playlists[0];
+        return { success: true, playlist: { guid: p.guid, name: p.name, trackCount: listFor(p.guid).length }, guid: p.guid, name: p.name };
+      }
+      if (method === 'playlist.create') {
+        const name = params.name || 'Playlist';
+        let p = playlists.find((x) => x.name === name);
+        if (!p) { p = { guid: 'pl-new-' + (playlists.length + 1), name, isActive: false, tracks: [] }; playlists.push(p); }
+        return { success: true, guid: p.guid };
+      }
+      if (method === 'playlist.clear') {
+        if (params.playlistGuid === 'g-np') state.np = [];
+        else { const p = findPl(params.playlistGuid); if (p) p.tracks = []; }
+        return { success: true };
+      }
+      if (method === 'playlist.setActive') {
+        if (findPl(params.playlistGuid)) state.activeGuid = params.playlistGuid;
+        return { success: true, guid: params.playlistGuid };
+      }
+      if (method === 'playlist.addPaths' || method === 'playlist.addPathsSequential') {
+        const guid = params.playlistGuid || state.activeGuid;
+        const target = guid === 'g-np' ? state.np : (findPl(guid) ? findPl(guid).tracks : null);
+        if (!target) return { success: false };
+        let added = 0;
+        for (const raw of params.paths || []) {
+          const path = String(raw || '');
+          if (!path) continue;
+          target.push(mkFromPath(path));
+          added++;
+        }
+        return { success: true, addedCount: added };
+      }
+      if (method === 'playlist.getTracks' || method === 'playlist.getItems') {
+        const guid = params.playlistGuid || params.guid || state.activeGuid;
+        const all = (listFor(guid) || listFor('pl-a') || []).map((t) => Object.assign({}, t));
+        const start = typeof params.start === 'number' ? params.start : 0;
+        const count = typeof params.count === 'number' ? params.count : all.length;
+        const slice = all.slice(start, start + count).map((t, i) => Object.assign(t, { index: start + i }));
+        return { success: true, guid, tracks: slice, items: slice, total: all.length };
+      }
+      if (method === 'playlist.removeTracks') {
+        const list = listFor(params.playlistGuid);
+        if (Array.isArray(list)) {
+          const drop = new Set(params.items || []);
+          const kept = list.filter((_, i) => !drop.has(i));
+          if (params.playlistGuid === 'g-np') state.np = kept;
+          else { const p = findPl(params.playlistGuid); if (p) p.tracks = kept; }
+        }
+        return { success: true };
+      }
+      if (method === 'playlist.playTrack') {
+        const p = findPl(params.playlistGuid);
+        const list = listFor(params.playlistGuid) || [];
+        const idx = params.index;
+        const tr = list[idx];
+        state.activeGuid = params.playlistGuid || state.activeGuid;
+        state.playingGuid = params.playlistGuid || '';
+        state.playingIndex = typeof idx === 'number' ? idx : -1;
+        if (tr) {
+          state.current = Object.assign({}, tr);
+          state.played.push({ guid: params.playlistGuid, index: idx, path: tr.path || tr.absolutePath || '', title: tr.title || '' });
+          state.playState = 'playing';
+          state.emit('playback:trackChanged', state.current);
+        }
+        return { success: true };
+      }
+      if (method === 'file.getInfo') {
+        const path = String(params.path || '');
+        const exists = /^\/music\//.test(path) || /^\/tmp\/old-np\//.test(path) || /^\/tmp\/amv-downcode-cache\//.test(path);
+        return { success: true, exists, size: exists ? 4096 : 0 };
+      }
+      if (method === 'file.exists') {
+        const path = String(params.path || '');
+        return { success: true, exists: path === '/usr/bin/curl' || path === '/usr/bin/python3' || /^\/music\//.test(path) || /^\/tmp\/old-np\//.test(path) || /^\/tmp\/amv-downcode-cache\//.test(path) };
+      }
+      if (method === 'shell.spawn') return { success: false, exitCode: 1 };
+      if (method === 'http.get') return { success: false, error: 'mock' };
+      return { success: true };
+    },
+    on(ev, cb) { (state.listeners[ev] = state.listeners[ev] || []).push(cb); },
+    off() {},
+  };
+}
+
 function startServer() {
   return new Promise((resolve) => {
     const srv = createServer((req, res) => {
@@ -356,6 +523,258 @@ function nb78AssertFlicker(ok, arg) {
   // switch may rebuild the list once. Poll ticks after that must leave it untouched.
   const zero = steadyDelta.rowAdds === 0 && steadyDelta.rowRemoves === 0 && steadyDelta.thumbAdds === 0 && steadyDelta.thumbRemoves === 0 && steadyDelta.imgAdds === 0 && steadyDelta.imgRemoves === 0 && steadyDelta.thumbMut === 0 && steadyDelta.rowMut === 0;
   ok(zero, label + ': ZERO queue/thumbnail mutations across polling ticks (' + JSON.stringify(steadyDelta) + ')');
+}
+
+// ---- NB-105: Now Playing queue immediately follows source switches (with overlapping songs) + sidebar Now Playing mirrors it ----
+async function runNb105SyncChecks(browser, url, ok) {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.addInitScript(mockSwitchInit);
+  const p = await ctx.newPage();
+  const errs = [], conErrs = [];
+  p.on('pageerror', (e) => errs.push(String(e.message || e)));
+  p.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const t = msg.text();
+    if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404|Failed to load resource/i.test(t)) conErrs.push(t);
+  });
+  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await p.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__sw), null, { timeout: 30000 });
+  await sleep(2600);
+
+  ok(await p.evaluate(() => document.querySelectorAll('#libNavPlaylists .libNavPlRow').length >= 3), 'NB-105: sidebar lists Playlist A, Playlist B and Now Playing');
+
+  const queueSnap = () => p.evaluate(() => {
+    const q = window.__amvNowPlaying.getQueue();
+    const rows = [...document.querySelectorAll('#npQueueList .npQRow')];
+    const playing = rows.find((r) => r.classList.contains('playing'));
+    return {
+      titles: q.tracks.map((t) => t.title || ''),
+      paths: q.tracks.map((t) => t.path || t.local || ''),
+      index: q.index,
+      source: (q.sourceMeta && q.sourceMeta.title) || '',
+      domTitles: rows.map((r) => ((r.querySelector('.npQTt') || {}).textContent || '').trim()),
+      playingTitle: playing ? ((playing.querySelector('.npQTt') || {}).textContent || '').trim() : '',
+      playingI: playing ? String(playing.dataset.i || '') : '',
+    };
+  });
+  const npLibrarySnap = () => p.evaluate(() => {
+    const rows = [...document.querySelectorAll('#plList .plRow')].filter((r) => r._row && r.style.display !== 'none').map((r) => ({
+      title: r._row.title || '',
+      index: r._row.index,
+      playing: r.classList.contains('playing'),
+      guid: r.dataset.guid || '',
+    }));
+    return { pick: ((document.getElementById('plPickName') || {}).textContent || '').trim(), rows };
+  });
+  const openSidebarPlaylist = async (name) => {
+    const clicked = await p.evaluate((name) => {
+      const row = [...document.querySelectorAll('#libNavPlaylists .libNavPlRow')]
+        .find((r) => (((r.querySelector('.libNavLblTxt') || {}).textContent || '').trim() === name));
+      if (!row) return false;
+      row.querySelector('.libNavBtn').click();
+      return true;
+    }, name);
+    if (!clicked) throw new Error('NB-105 missing sidebar playlist ' + name);
+    await sleep(450);
+  };
+  const waitListTitle = async (title) => {
+    await p.waitForFunction((title) => [...document.querySelectorAll('#plList .plRow')]
+      .some((r) => r._row && r.style.display !== 'none' && r._row.title === title), title, { timeout: 8000 });
+  };
+  const playListTitle = async (title) => {
+    const clicked = await p.evaluate((title) => {
+      const row = [...document.querySelectorAll('#plList .plRow')]
+        .find((r) => r._row && r.style.display !== 'none' && r._row.title === title);
+      if (!row) return false;
+      const btn = row.querySelector('.playMini');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    }, title);
+    if (!clicked) throw new Error('NB-105 missing playlist row ' + title);
+  };
+  const waitQueueFirstPath = async (path, timeout) => {
+    try {
+      await p.waitForFunction((path) => {
+        const q = window.__amvNowPlaying.getQueue();
+        const t = q.tracks[0];
+        return !!(t && (t.path || t.local) === path);
+      }, path, { timeout: timeout || 5000 });
+      return true;
+    } catch (e) { return false; }
+  };
+
+  // 1) Play from Playlist A -> queue is Playlist A.
+  await openSidebarPlaylist('Playlist A');
+  await waitListTitle('A Song 2');
+  await playListTitle('A Song 2');
+  ok(await waitQueueFirstPath('/music/switch/shared.flac'), 'NB-105: Playlist A adoption updates queue');
+  await sleep(350);
+  let qs = await queueSnap();
+  ok(qs.titles.join('|') === 'Shared Song|A Song 2|A Song 3', 'NB-105: Playlist A queue has exact tracks (' + qs.titles.join('|') + ')');
+  ok(qs.index === 1 && qs.playingTitle === 'A Song 2' && qs.playingI === '1', 'NB-105: Playlist A highlights clicked row 1 (' + qs.index + '/' + qs.playingTitle + '/' + qs.playingI + ')');
+
+  // 2) Switch A -> B playing the overlapping song (plain index 2 in B; plain index 0 in A).
+  await openSidebarPlaylist('Playlist B');
+  await waitListTitle('Shared Song');
+  await playListTitle('Shared Song');
+  ok(await waitQueueFirstPath('/music/switch/b1.flac'), 'NB-105: Playlist B adoption replaces queue tracks');
+  await sleep(450);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4', 'NB-105: Playlist B queue has no stale Playlist A tracks (' + qs.titles.join('|') + ')');
+  ok(!qs.titles.includes('A Song 2') && !qs.titles.includes('A Song 3'), 'NB-105: Playlist B queue excludes A-only tracks');
+  ok(qs.index === 2, 'NB-105: overlapping Playlist B track keeps its real queue index 2 (' + qs.index + ')');
+  ok(qs.playingTitle === 'Shared Song' && qs.playingI === '2', 'NB-105: queue panel highlights Shared Song at index 2 (' + qs.playingTitle + '/' + qs.playingI + ')');
+
+  // 3) Sidebar "Now Playing" shows the live queue, not the stale native staging playlist.
+  await openSidebarPlaylist('Now Playing');
+  await sleep(450);
+  let np = await npLibrarySnap();
+  ok(np.pick.includes('Now Playing'), 'NB-105: sidebar Now Playing opens its view (' + np.pick + ')');
+  ok(np.rows.map((r) => r.title).join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4', 'NB-105: sidebar Now Playing mirrors live queue tracks/order (' + np.rows.map((r) => r.title).join('|') + ')');
+  const npPlaying = np.rows.find((r) => r.playing);
+  ok(npPlaying && npPlaying.title === 'Shared Song' && npPlaying.index === 2, 'NB-105: sidebar Now Playing highlights exact playing queue track (' + JSON.stringify(npPlaying || null) + ')');
+  ok(!np.rows.some((r) => /Stale Archive/.test(r.title) || /^A Song/.test(r.title)), 'NB-105: sidebar Now Playing has no stale archive / Playlist A rows');
+
+  // 4) Sidebar Now Playing stays in sync as the queue changes while it is open.
+  await p.evaluate(() => {
+    const s = window.__sw;
+    const b = s.playlists.find((x) => x.guid === 'pl-b').tracks.filter((t) => t.path !== '/music/switch/shared.flac');
+    window.__amvNowPlaying.adoptQueue(b.map((t) => ({
+      path: t.path, local: t.path, title: t.title, artist: t.artist, album: t.album, duration: t.duration,
+    })), 1, { title: 'Playlist B (queue)' });
+  });
+  await sleep(350);
+  np = await npLibrarySnap();
+  ok(np.rows.map((r) => r.title).join('|') === 'B Song 1|B Song 2|B Song 4', 'NB-105: sidebar Now Playing updates when queue changes (' + np.rows.map((r) => r.title).join('|') + ')');
+  const npPlaying2 = np.rows.find((r) => r.playing);
+  ok(npPlaying2 && npPlaying2.title === 'B Song 2' && npPlaying2.index === 1, 'NB-105: sidebar Now Playing highlight follows queue index change (' + JSON.stringify(npPlaying2 || null) + ')');
+
+  // 5) External/foobar playlist switch to an overlapping track: followLiveTrack must adopt B, not keep A.
+  await p.evaluate(async () => {
+    const s = window.__sw;
+    const a = s.playlists.find((x) => x.guid === 'pl-a').tracks;
+    s.playingGuid = 'pl-a'; s.playingIndex = 0; s.activeGuid = 'pl-a';
+    s.current = Object.assign({}, a[0]); s.playState = 'playing';
+    await window.__amvNowPlaying.adoptPlaylist('pl-a', 0, 'Playlist A');
+  });
+  await sleep(250);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'Shared Song|A Song 2|A Song 3', 'NB-105: pre-switch queue restored to Playlist A (' + qs.titles.join('|') + ')');
+  // direct adoption while playback already sits on B's overlapping song (old queue is A)
+  await p.evaluate(async () => {
+    const s = window.__sw;
+    const b = s.playlists.find((x) => x.guid === 'pl-b').tracks;
+    s.playingGuid = 'pl-b'; s.playingIndex = 2; s.activeGuid = 'pl-b';
+    s.current = Object.assign({}, b[2]); s.playState = 'playing';
+    await window.__amvNowPlaying.adoptPlaylist('pl-b', 2, 'Playlist B');
+  });
+  await sleep(200);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4', 'NB-105: direct adoption replaces old Playlist A queue (' + qs.titles.join('|') + ')');
+  ok(qs.index === 2 && qs.playingTitle === 'Shared Song' && qs.playingI === '2', 'NB-105: direct adoption maps overlapping song to its index in the new playlist, not the old queue (' + qs.index + '/' + qs.playingTitle + '/' + qs.playingI + ')');
+  // reset queue/source to Playlist A before external follow check
+  await p.evaluate(async () => {
+    const s = window.__sw;
+    const a = s.playlists.find((x) => x.guid === 'pl-a').tracks;
+    s.playingGuid = 'pl-a'; s.playingIndex = 0; s.activeGuid = 'pl-a';
+    s.current = Object.assign({}, a[0]); s.playState = 'playing';
+    await window.__amvNowPlaying.adoptPlaylist('pl-a', 0, 'Playlist A');
+  });
+  await sleep(200);
+  await p.evaluate(() => {
+    const s = window.__sw;
+    const b = s.playlists.find((x) => x.guid === 'pl-b').tracks;
+    s.playingGuid = 'pl-b'; s.playingIndex = 2; s.activeGuid = 'pl-b';
+    s.current = Object.assign({}, b[2]); s.playState = 'playing';
+    s.emit('playback:trackChanged', s.current);
+  });
+  await sleep(900);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4', 'NB-105: live track change adopts source playlist B despite overlapping song (' + qs.titles.join('|') + ')');
+  ok(qs.index === 2 && qs.playingTitle === 'Shared Song' && qs.playingI === '2', 'NB-105: live track change highlights overlapping Shared Song at index 2 (' + qs.index + '/' + qs.playingTitle + '/' + qs.playingI + ')');
+
+  // 6) Archive/Downcode-style queue sources replace stale playlist queues immediately.
+  await p.evaluate(() => {
+    window.__amvNb65.setQueue([
+      { url: 'https://archive.org/download/ia-album/01.flac', title: 'Arch 1', artist: 'IA', album: 'IA Album', duration: 200, identifier: 'ia-album' },
+      { url: 'https://archive.org/download/ia-album/02.flac', title: 'Arch 2', artist: 'IA', album: 'IA Album', duration: 201, identifier: 'ia-album' },
+    ], 1, 'Archive Album');
+  });
+  await sleep(200);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'Arch 1|Arch 2' && qs.index === 1, 'NB-105: Archive queue replaces playlist queue immediately (' + qs.titles.join('|') + '@' + qs.index + ')');
+  await p.evaluate(() => {
+    window.__amvNowPlaying.adoptQueue([
+      { path: '/tmp/amv-downcode-cache/dc/01.flac', local: '/tmp/amv-downcode-cache/dc/01.flac', title: 'DC 1', artist: 'DC', album: 'DC Album', duration: 190 },
+      { path: '/tmp/amv-downcode-cache/dc/02.flac', local: '/tmp/amv-downcode-cache/dc/02.flac', title: 'DC 2', artist: 'DC', album: 'DC Album', duration: 191 },
+    ], 0, { title: 'Downcode Album' });
+  });
+  await sleep(200);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'DC 1|DC 2' && qs.index === 0 && !qs.titles.some((t) => /^Arch/.test(t)), 'NB-105: Downcode queue replaces Archive queue without stale rows (' + qs.titles.join('|') + ')');
+
+  // 7) All Tracks / Local Files / Albums / Favorites playback all sync the queue.
+  await p.click('#libNav [data-lib-nav="lib-all"]');
+  await sleep(450);
+  await waitListTitle('A Song 3');
+  await playListTitle('A Song 3');
+  ok(await waitQueueFirstPath('/music/switch/shared.flac'), 'NB-105: All Tracks row click adopts source playlist');
+  await sleep(350);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'Shared Song|A Song 2|A Song 3' && qs.index === 2 && qs.playingTitle === 'A Song 3', 'NB-105: All Tracks playing A Song 3 shows Playlist A queue at index 2 (' + qs.titles.join('|') + '@' + qs.index + ')');
+
+  await p.click('#libNav [data-lib-nav="lib-local"]');
+  await sleep(400);
+  await waitListTitle('B Song 4');
+  await playListTitle('B Song 4');
+  ok(await waitQueueFirstPath('/music/switch/b1.flac'), 'NB-105: Local Files row click adopts source playlist');
+  await sleep(350);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4' && qs.index === 3 && qs.playingTitle === 'B Song 4', 'NB-105: Local Files playing B Song 4 shows Playlist B queue at index 3 (' + qs.titles.join('|') + '@' + qs.index + ')');
+
+  // Albums / Artists library browse
+  await p.click('#libNav [data-lib-nav="lib-albums"]');
+  await p.waitForFunction(() => document.querySelectorAll('#libBrowse .libBrowseCardAlbum').length > 0, null, { timeout: 10000 });
+  await p.evaluate(() => {
+    const card = [...document.querySelectorAll('#libBrowse .libBrowseCardAlbum')].find((c) => /Album B/.test(c.textContent || ''));
+    if (card) card.click();
+  });
+  await p.waitForFunction(() => document.querySelectorAll('#libBrowse .libBrowseTrackRow').length > 0, null, { timeout: 10000 });
+  await p.evaluate(() => {
+    const row = [...document.querySelectorAll('#libBrowse .libBrowseTrackRow')]
+      .find((r) => (((r.querySelector('.tt') || {}).textContent || '').trim() === 'B Song 4'));
+    if (row) row.click();
+  });
+  ok(await waitQueueFirstPath('/music/switch/b1.flac'), 'NB-105: Album row click keeps Playlist B queue');
+  await sleep(450);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'B Song 1|B Song 2|Shared Song|B Song 4' && qs.index === 3 && qs.playingTitle === 'B Song 4', 'NB-105: Album detail playing B Song 4 highlights queue index 3 (' + qs.titles.join('|') + '@' + qs.index + ')');
+
+  // Favorites
+  await p.click('#libNav [data-lib-nav="smart-fav"]');
+  await p.waitForFunction(() => document.querySelectorAll('#favList .favRow').length >= 2, null, { timeout: 8000 });
+  await p.evaluate(() => {
+    const row = [...document.querySelectorAll('#favList .favRow')]
+      .find((r) => (((r.querySelector('.tt') || {}).textContent || '').trim() === 'Shared Song'));
+    if (row) row.click();
+  });
+  await sleep(650);
+  qs = await queueSnap();
+  ok(qs.titles.join('|') === 'Fav Song 1|Shared Song', 'NB-105: Favorites playback replaces playlist queue (' + qs.titles.join('|') + ')');
+  ok(qs.index === 1 && qs.playingTitle === 'Shared Song' && qs.playingI === '1', 'NB-105: Favorites highlights clicked favorite at index 1 (' + qs.index + '/' + qs.playingTitle + '/' + qs.playingI + ')');
+
+  // Sidebar Now Playing also matches Favorites queue + excludes stale/A tracks.
+  await openSidebarPlaylist('Now Playing');
+  await sleep(400);
+  np = await npLibrarySnap();
+  ok(np.rows.map((r) => r.title).join('|') === 'Fav Song 1|Shared Song', 'NB-105: sidebar Now Playing mirrors Favorites queue (' + np.rows.map((r) => r.title).join('|') + ')');
+  const favPlaying = np.rows.find((r) => r.playing);
+  ok(favPlaying && favPlaying.title === 'Shared Song' && favPlaying.index === 1, 'NB-105: sidebar Now Playing highlight matches Favorites row 1');
+
+  ok(errs.length === 0, 'NB-105: zero page errors (' + errs.join(' | ') + ')');
+  ok(conErrs.length === 0, 'NB-105: zero console errors (' + conErrs.join(' | ') + ')');
+  await ctx.close();
 }
 
 async function run() {
@@ -1444,6 +1863,9 @@ async function run() {
     ok(errs92.length === 0, 'NB-92: zero pageerrors (' + errs92.join(' | ') + ')');
     await ctx92.close();
   }
+
+  // ---- NB-105: source switch sync (overlapping songs) + sidebar Now Playing mirrors queue ----
+  await runNb105SyncChecks(browser, url, ok);
 
   await context.close();
   await browser.close();

@@ -536,7 +536,7 @@
   async function bufPlayPlaylistRow(guid, index) {
     try {
       if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
-        window.__amvNowPlaying.adoptPlaylist(guid, index).catch(() => {});
+        await window.__amvNowPlaying.adoptPlaylist(guid, index, undefined, { deferPrune: true, targetIndex: true }).catch(() => {});
       }
     } catch (e) {}
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
