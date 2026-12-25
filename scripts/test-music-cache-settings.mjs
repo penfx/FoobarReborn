@@ -154,6 +154,63 @@ async function open() {
   await page.context().close();
 }
 
+{
+  const page = await open();
+  const minOk = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.validateLimitGb(0.5); } catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(minOk && minOk.ok === false, 'reject < 1 GB', JSON.stringify(minOk));
+  const tenOk = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.validateLimitGb(10); } catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(tenOk && tenOk.ok === true, 'accept 10 GB under cap', JSON.stringify(tenOk));
+  await page.evaluate(() => { window.__freeKb = 100 * 1024; });
+  const overOk = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.validateLimitGb(10); } catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(overOk && overOk.ok === false, 'reject limit over cap', JSON.stringify(overOk));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  await page.evaluate((gb) => {
+    const vfs = window.__vfs;
+    const dirs = window.__dirs;
+    const buf = window.__amvMusicCache.bufDir();
+    const dc = window.__amvMusicCache.dcDir();
+    const album = dc.replace(/\\/g, '/') + '/album';
+    dirs[album] = true;
+    const now = Date.now();
+    vfs[buf.replace(/\\/g, '/') + '/old.flac'] = { content: '', size: 6 * gb, modified: now - 20000 };
+    vfs[album + '/a.flac'] = { content: '', size: 5 * gb, modified: now - 10000 };
+  }, GB);
+  const usage = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.usage(); } catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(usage && usage.bytes === 11 * GB, 'usage sums buffer and downcode', JSON.stringify(usage && usage.bytes));
+  const ev = await page.evaluate(async (gb) => {
+    try {
+      await window.__amvMusicCache.setLimitBytes(10 * gb);
+      const playingPath = window.__amvMusicCache.bufDir() + '/old.flac';
+      return await window.__amvMusicCache.evict({ playingPath });
+    } catch (e) { return { err: String(e && e.message || e), deleted: [] }; }
+  }, GB);
+  ok(Array.isArray(ev && ev.deleted) && ev.deleted.every((p) => !/old\.flac$/.test(p)), 'does not delete playing file', JSON.stringify(ev));
+  const left = await page.evaluate(() => {
+    const vfs = window.__vfs;
+    const buf = String(window.__amvMusicCache.bufDir()).replace(/\\/g, '/');
+    const dc = String(window.__amvMusicCache.dcDir()).replace(/\\/g, '/');
+    return {
+      old: !!vfs[buf + '/old.flac'],
+      down: !!vfs[dc + '/album/a.flac'],
+    };
+  });
+  ok(left.old === true, 'playing buffer file kept', JSON.stringify(left));
+  ok(left.down === false, 'older-or-unprotected downcode file deleted', JSON.stringify(left));
+  await page.context().close();
+}
+
 await browser.close();
 srv.close();
 console.log(fail ? ('FAILED ' + fail + ' / ' + (pass + fail)) : ('ALL PASSED ' + pass));

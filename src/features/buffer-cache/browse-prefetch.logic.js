@@ -442,7 +442,7 @@
         files.push({ nm, k, size, at: (rec && rec.cachedAt) || st.modified || 0 });
       }
       let totalBytes = files.reduce((a, f) => a + f.size, 0);
-      if (totalBytes <= BUF_MAX_BYTES) return;
+      const maxBytes = (typeof amvMusicCacheLimitBytes === 'function') ? amvMusicCacheLimitBytes() : BUF_MAX_BYTES;
       const curRaw = track ? String(track.absolutePath || track.path || '') : '';
       const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
       // protect the playing track, the current FLAC batch, the opened album's browse prefetch and all running/queued jobs
@@ -455,15 +455,35 @@
       if (bufBrowse.id) for (const k of bufBrowse.keys) protectedKeys.add(k);
       for (const q of bufQueued) if (q && q.key) protectedKeys.add(q.key);
       for (const r of bufRunning.values()) if (r && r.key) protectedKeys.add(r.key);
+      const runSharedEvict = async () => {
+        if (typeof amvMusicCacheEvict !== 'function') return;
+        const runningPaths = [...bufRunning.values()].map((r) => r && r.cachePath).filter(Boolean);
+        const windowPaths = [];
+        try {
+          for (const k of bufWindowKeys) {
+            const url = bufMap.byUrl[k] && bufMap.byUrl[k].url;
+            const cp = (bufMap.byUrl[k] && bufMap.byUrl[k].cachePath) || (url && typeof bufCachePathFor === 'function' ? bufCachePathFor(url) : '');
+            if (cp) windowPaths.push(cp);
+          }
+        } catch (e) {}
+        await amvMusicCacheEvict({ playingPath: curRaw, runningPaths, windowPaths });
+      };
+      if (totalBytes <= maxBytes) {
+        await runSharedEvict();
+        return;
+      }
       const cand = files.filter((c) => c.nm !== curName && !(c.k && (bufWindowKeys.has(c.k) || protectedKeys.has(c.k))) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
       cand.sort((a, b) => a.at - b.at);
       const victims = [];
       for (const c of cand) {
-        if (totalBytes <= BUF_MAX_BYTES) break;
+        if (totalBytes <= maxBytes) break;
         victims.push(c);
         totalBytes -= c.size;
       }
-      if (!victims.length) return;
+      if (!victims.length) {
+        await runSharedEvict();
+        return;
+      }
       const names = new Set(victims.map((v) => v.nm));
       const all = await call('playlist.getAll');
       const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
@@ -486,6 +506,7 @@
       }
       saveBufMap();
       bufPaintIndicators();
+      await runSharedEvict();
     } finally { bufEvictBusy = false; }
   }
   // LRU touch: a cached file that is played is marked as recently used
