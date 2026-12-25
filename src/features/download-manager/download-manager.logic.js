@@ -733,8 +733,10 @@
     const task = dlMgrFindTask('buf:' + key) || dlMgrFindTask(key);
     if (!task) return;
     if (task.state === 'paused' || task.state === 'cancelled' || dlMgrIsBufPaused(key)) return;
+    // Buffer-cache failures never painted the track pill as an error before the
+    // Download Manager existed; keep the error inside the manager only so the
+    // pill keeps showing its format label (NB-107 checks rely on this).
     if (dlMgrUpdateRaw(task, { state: 'error', error: dlMgrStr(message || '') })) {
-      dlMgrReportTask(task, { state: 'error', message: message || '' });
       dlMgrNotify();
     }
   }
