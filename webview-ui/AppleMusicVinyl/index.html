@@ -12252,6 +12252,145 @@ if __name__ == '__main__':
     if (p) return p;
     return src.replace(/[/\\]+$/, '');
   }
+  const AMV_MUSIC_MOVE_PY = [
+    'import os, sys, shutil',
+    'src, dst = sys.argv[1], sys.argv[2]',
+    'os.makedirs(dst, exist_ok=True)',
+    'if not os.path.isdir(src):',
+    '    raise SystemExit(0)',
+    'for name in os.listdir(src):',
+    '    s, d = os.path.join(src, name), os.path.join(dst, name)',
+    '    if os.path.exists(d):',
+    '        continue',
+    '    shutil.move(s, d)',
+    'if not os.listdir(src):',
+    '    os.rmdir(src)',
+    '',
+  ].join('\n');
+  function amvMusicRewritePath(path, src, dst) {
+    const n = amvMusicNormPath(path);
+    const s = amvMusicNormPath(src);
+    const d = String(dst || '').replace(/[/\\]+$/, '');
+    if (!n || !s) return path;
+    const nl = n.toLowerCase();
+    const sl = s.toLowerCase();
+    if (nl === sl) return d;
+    if (nl.indexOf(sl + '/') === 0) return d + n.slice(s.length);
+    return path;
+  }
+  async function amvMusicSourceHasFiles(dir) {
+    try {
+      const ls = await call('file.list', { path: dir });
+      const { files, dirs } = amvMusicListEntries(ls);
+      if (files.length || dirs.length) return true;
+    } catch (e) {}
+    try {
+      const fi = await call('file.getInfo', { path: dir });
+      return !!(fi && fi.exists);
+    } catch (e) { return false; }
+  }
+  async function amvMusicMoveTree(src, dst) {
+    const fi = await call('file.getInfo', { path: src });
+    if (!fi || !fi.exists) return true;
+    try { await call('file.mkdir', { path: dst }); } catch (e) {}
+    let py = null;
+    try { if (typeof amvResolvePython3 === 'function') py = await amvResolvePython3(); } catch (e) { py = null; }
+    if (!py || !py.exe) return false;
+    const script = amvMusicJoin(typeof amvDcStatusRoot === 'function' ? amvDcStatusRoot() : '/tmp/amv-downcode-status', 'amv-music-cache-move.py');
+    try { await call('file.mkdir', { path: typeof amvDcStatusRoot === 'function' ? amvDcStatusRoot() : '/tmp/amv-downcode-status' }); } catch (e) {}
+    try { await call('file.write', { path: script, content: AMV_MUSIC_MOVE_PY }); } catch (e) { return false; }
+    const sr = await callResult('shell.spawn', {
+      executable: py.exe,
+      args: (py.args || []).concat(['-S', script, src, dst]),
+      waitForExitMs: 120000,
+    });
+    if (!sr || sr.ok === false) return false;
+    const exitCode = sr.data && sr.data.exitCode;
+    if (exitCode != null && Number(exitCode) !== 0) return false;
+    return !(await amvMusicDirHasEntries(src));
+  }
+  async function amvMusicDirHasEntries(dir) {
+    try {
+      const ls = await call('file.list', { path: dir });
+      if (!ls) return false;
+      const { files, dirs } = amvMusicListEntries(ls);
+      return files.length > 0 || dirs.length > 0;
+    } catch (e) { return false; }
+  }
+  async function amvMusicRewriteStoredPaths(src, dst) {
+    try {
+      const all = await call('playlist.getAll');
+      const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
+      for (const l of lists) {
+        if (typeof readPlaylistPaths !== 'function') break;
+        const rows = await readPlaylistPaths(l.guid);
+        for (let i = 0; i < rows.length; i++) {
+          const next = amvMusicRewritePath(rows[i], src, dst);
+          if (next === rows[i]) continue;
+          if (typeof bufReplaceRow === 'function') await bufReplaceRow(l.guid, i, next);
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof bufMap !== 'undefined' && bufMap) {
+        for (const k of Object.keys(bufMap.byUrl || {})) {
+          const rec = bufMap.byUrl[k];
+          if (rec && rec.cachePath) rec.cachePath = amvMusicRewritePath(rec.cachePath, src, dst);
+        }
+        if (typeof saveBufMap === 'function') saveBufMap();
+      }
+    } catch (e) {}
+    try {
+      const q = await call('queue.get');
+      const items = q && Array.isArray(q.items) ? q.items : [];
+      let changed = false;
+      const next = items.map((it) => {
+        const p = it && (it.path || it.absolutePath) || '';
+        const np = amvMusicRewritePath(p, src, dst);
+        if (np !== p) changed = true;
+        return { path: np, subsong: (it && it.subsong) || 0 };
+      });
+      if (changed && next.length) {
+        await call('queue.clear');
+        await call('gf/queue.add', { tracks: next });
+      }
+    } catch (e) {}
+  }
+  async function amvMusicLegacySources() {
+    const out = [
+      { src: '/tmp/amv-buffer-cache', dstKind: 'buffer' },
+      { src: '/tmp/amv-downcode-cache', dstKind: 'downcode' },
+    ];
+    if (typeof amvIsWindowsPlatform === 'function' && amvIsWindowsPlatform()) {
+      let temp = '%TEMP%';
+      try {
+        const fi = await call('file.getInfo', { path: '%TEMP%' });
+        const p = amvMusicAbsPath(fi);
+        if (p) temp = p;
+      } catch (e) {}
+      out.push({ src: amvMusicJoin(temp, 'amv-downcode-cache'), dstKind: 'downcode' });
+      try {
+        if (typeof amvDcCacheRoot === 'function') {
+          const cur = amvDcCacheRoot();
+          // legacy windows downcode may still sit beside the old status root
+        }
+      } catch (e) {}
+    }
+    return out;
+  }
+  async function amvMusicCacheMigrateLegacy() {
+    const sources = await amvMusicLegacySources();
+    for (const item of sources) {
+      const src = item.src;
+      const dst = item.dstKind === 'buffer' ? amvMusicBufDir() : amvMusicDcDir();
+      if (amvMusicNormPath(src).toLowerCase() === amvMusicNormPath(dst).toLowerCase()) continue;
+      const fi = await call('file.getInfo', { path: src });
+      if (!fi || !fi.exists) continue;
+      const moved = await amvMusicMoveTree(src, dst);
+      if (!moved) continue;
+      await amvMusicRewriteStoredPaths(src, dst);
+    }
+  }
   async function amvMusicCacheBoot() {
     const loaded = amvMusicCacheLoad();
     const root = await amvMusicResolveRoot(loaded.root);
@@ -12259,6 +12398,8 @@ if __name__ == '__main__':
     try { await call('file.mkdir', { path: root }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+    try { await amvMusicCacheMigrateLegacy(); } catch (e) {}
+    try { await amvMusicCacheEvict(); } catch (e) {}
   }
   function amvMusicNormPath(p) {
     return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
@@ -12343,7 +12484,6 @@ if __name__ == '__main__':
     }
   }
   async function amvMusicCacheUsage() {
-    try { await amvMusicCacheReady; } catch (e) {}
     const files = [];
     try { await amvMusicListFiles(amvMusicBufDir(), 'buffer', files); } catch (e) {}
     try { await amvMusicListFiles(amvMusicDcDir(), 'downcode', files); } catch (e) {}

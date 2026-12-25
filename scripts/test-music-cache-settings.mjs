@@ -76,6 +76,7 @@ function mockInit() {
           return { success: true, stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 ' + String(window.__freeKb || 50000000) + ' 1% /\n', exitCode: 0 };
         }
         if (/python/i.test(exe) && args.some((a) => /amv-music-cache-move\.py$/.test(String(a)))) {
+          if (window.__moveFail) return { success: false, error: 'move failed', exitCode: 1 };
           const src = args[args.length - 2];
           const dst = args[args.length - 1];
           const sn = norm(src), dn = norm(dst);
@@ -109,7 +110,24 @@ function mockInit() {
         const pl = M.playlists.find((x) => x.guid === p.playlistGuid) || M.playlists[0];
         return { success: true, tracks: pl.tracks.slice(), total: pl.tracks.length };
       }
-      if (m === 'playlist.removeTracks' || m === 'playlist.addPaths' || m === 'playlist.addPathsSequential') return done;
+      if (m === 'playlist.addPaths' || m === 'playlist.addPathsSequential') {
+        const pl = M.playlists.find((x) => x.guid === p.playlistGuid) || M.playlists[0];
+        const paths = p.paths || [];
+        for (const path of paths) pl.tracks.push({ path, absolutePath: path, title: path });
+        return { success: true, addedCount: paths.length };
+      }
+      if (m === 'playlist.reorder') {
+        const pl = M.playlists.find((x) => x.guid === p.playlistGuid) || M.playlists[0];
+        const order = p.newOrder || [];
+        pl.tracks = order.map((i) => pl.tracks[i]).filter(Boolean);
+        return done;
+      }
+      if (m === 'playlist.removeTracks') {
+        const pl = M.playlists.find((x) => x.guid === p.playlistGuid) || M.playlists[0];
+        const drop = new Set((p.items || []).map((i) => Number(i)));
+        pl.tracks = pl.tracks.filter((_, i) => !drop.has(i));
+        return done;
+      }
       if (m === 'titleformat.eval') return { success: true, result: '' };
       if (m === 'queue.get') return { success: true, count: 0, items: [] };
       return done;
@@ -127,9 +145,10 @@ const url = 'http://127.0.0.1:' + srv.address().port + '/';
 const exe = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 
-async function open() {
+async function open(seed) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript(mockInit);
+  if (seed) await ctx.addInitScript(seed);
   const page = await ctx.newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__amvMusicCache && window.__amvMusicCache.ready, { timeout: 8000 }).catch(() => {});
@@ -255,6 +274,59 @@ async function open() {
   ok(kinds.down === 'downcode', 'classify new downcode path as downcode', JSON.stringify(kinds));
   ok(kinds.album === kinds.unknown, 'browse rejects amv-music-cache album label', JSON.stringify(kinds));
   ok(!/amv-music-cache|^buffer$/i.test(String(kinds.rowAlbum || '')), 'browse row does not use cache folder as album', JSON.stringify(kinds));
+  await page.context().close();
+}
+
+function seedLegacy() {
+  const dirs = window.__dirs;
+  const vfs = window.__vfs;
+  dirs['/tmp'] = true;
+  dirs['/tmp/amv-buffer-cache'] = true;
+  dirs['/tmp/amv-downcode-cache'] = true;
+  dirs['/tmp/amv-downcode-cache/xh'] = true;
+  vfs['/tmp/amv-buffer-cache/aa.flac'] = { content: 'a', size: 1, modified: Date.now() };
+  vfs['/tmp/amv-downcode-cache/xh/01.flac'] = { content: 'b', size: 1, modified: Date.now() };
+  window.__m.playlists[0].tracks = [
+    { path: '/tmp/amv-buffer-cache/aa.flac', absolutePath: '/tmp/amv-buffer-cache/aa.flac', title: 'A', artist: 'A', album: 'A', duration: 1 },
+    { path: '/tmp/amv-downcode-cache/xh/01.flac', absolutePath: '/tmp/amv-downcode-cache/xh/01.flac', title: 'B', artist: 'B', album: 'B', duration: 1 },
+  ];
+  window.__m.tracks = window.__m.playlists[0].tracks;
+}
+
+{
+  const page = await open(seedLegacy);
+  const snap = await page.evaluate(() => ({
+    movedBuf: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/aa.flac'],
+    oldBuf: !!window.__vfs['/tmp/amv-buffer-cache/aa.flac'],
+    movedDc: !!window.__vfs['/Users/test/cache/amv-music-cache/downcode/xh/01.flac'],
+    oldDc: !!window.__vfs['/tmp/amv-downcode-cache/xh/01.flac'],
+    playlistPaths: (window.__m.playlists[0].tracks || []).map((t) => t.path),
+  }));
+  ok(snap.movedBuf, 'legacy buffer moved', JSON.stringify(snap));
+  ok(!snap.oldBuf, 'legacy buffer removed', JSON.stringify(snap));
+  ok(snap.movedDc, 'legacy downcode moved', JSON.stringify(snap));
+  ok(!snap.oldDc, 'legacy downcode removed', JSON.stringify(snap));
+  ok(snap.playlistPaths.every((p) => !/\/tmp\/amv-/.test(p)), 'playlist paths rewritten', JSON.stringify(snap.playlistPaths));
+  await page.context().close();
+}
+
+{
+  const page = await open(() => {
+    const dirs = window.__dirs;
+    const vfs = window.__vfs;
+    dirs['/tmp'] = true;
+    dirs['/tmp/amv-buffer-cache'] = true;
+    dirs['/tmp/amv-downcode-cache'] = true;
+    dirs['/tmp/amv-downcode-cache/xh'] = true;
+    vfs['/tmp/amv-buffer-cache/aa.flac'] = { content: 'a', size: 1, modified: Date.now() };
+    vfs['/tmp/amv-downcode-cache/xh/01.flac'] = { content: 'b', size: 1, modified: Date.now() };
+    window.__moveFail = true;
+  });
+  const snap = await page.evaluate(() => ({
+    oldBuf: !!window.__vfs['/tmp/amv-buffer-cache/aa.flac'],
+    movedBuf: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/aa.flac'],
+  }));
+  ok(snap.oldBuf === true && snap.movedBuf === false, 'failed migrate keeps legacy files', JSON.stringify(snap));
   await page.context().close();
 }
 
