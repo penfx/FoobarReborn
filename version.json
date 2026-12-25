@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.10",
-  "sha256": "b0091c6d2fa9e9a4fb250a21954261efedf463c78a0430804d2a146e999a339c",
+  "version": "2026.12.25.11",
+  "sha256": "36e9be1ad38bcef6b83ac0e6ec0d86ffa3bc1cf5d5bd9d95d9a20c32ba151e65",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Limit downloads to 2 concurrent (global across Archive.org, prefetch, playlists, quality upgrades and Downcode), show waiting tracks as queued, and make pause/resume/cancel/retry and stalled-transfer recovery work from Download Manager",
+  "notes": "Giữ nhãn định dạng trên bài đang chờ, sửa pill hàng chờ playlist hiện sai ở khung hình đầu, và sửa đường dẫn cache khi thư mục gốc còn dạng %profile%",
   "mode": "auto"
 }
