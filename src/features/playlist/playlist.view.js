@@ -45,6 +45,8 @@
       const s = String(raw || '').trim();
       if (!s) continue;
       const p = normSrcPath(s);
+      try { if (typeof dcIsDowncodeCachePath === 'function' && dcIsDowncodeCachePath(p)) return 'downcode'; } catch (e) {}
+      try { if (typeof isBufPath === 'function' && isBufPath(p)) return 'archive'; } catch (e) {}
       if (/^\/(?:private\/)?tmp\/amv-downcode-cache(?:\/|$)/i.test(p) ||
           /(?:^|[\\/])amv-downcode-cache(?:[\\/]|$)/i.test(p) ||
           /^~\/Music\/Downcode(?:\/|$)/i.test(p) ||
@@ -117,6 +119,7 @@
   window.__amvPlaylist = Object.assign(window.__amvPlaylist || {}, {
     activateSource: activateSourceFilter,
     setSourceFilter: setSourceFilter,
+    classifyTrackSource: classifyTrackSource,
   });
 
   function foldText(s) {

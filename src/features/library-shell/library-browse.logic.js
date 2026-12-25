@@ -83,7 +83,7 @@
     return '/~art/track?path=' + encodeURIComponent(p) + '&type=front&maxSize=256';
   }
 
-  const LIB_BROWSE_CACHE_DIR_RE = /(?:^|[\\/])(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)(?:[\\/]|$)/i;
+  const LIB_BROWSE_CACHE_DIR_RE = /(?:^|[\\/])(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache|amv-music-cache)(?:[\\/]|$)/i;
 
   function libBrowseDecodeText(v) {
     let s = String(v == null ? '' : v);
@@ -108,8 +108,9 @@
       const map = window.__amvBuf && typeof window.__amvBuf.getMap === 'function' ? window.__amvBuf.getMap() : null;
       if (map && map.byCache) {
         const norm = s.replace(/^\/private\/tmp\//, '/tmp/').replace(/^file:\/\//i, '');
-        if (norm.indexOf('/tmp/amv-buffer-cache/') === 0) {
-          const base = norm.split('/').pop();
+        const isBuf = (typeof isBufPath === 'function' && isBufPath(norm)) || norm.indexOf('/tmp/amv-buffer-cache/') === 0;
+        if (isBuf) {
+          const base = norm.split(/[\\/]/).pop();
           if (base && map.byCache[base]) return String(map.byCache[base]);
         }
       }
@@ -139,7 +140,8 @@
   function libBrowseIsCacheName(v) {
     const s = String(v == null ? '' : v).trim();
     if (!s) return false;
-    return /^(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache)$/i.test(s) || LIB_BROWSE_CACHE_DIR_RE.test(s);
+    if (/^(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache|amv-music-cache|buffer|downcode)$/i.test(s)) return true;
+    return /(?:^|[\\/])(?:amv-buffer-cache|amv-downcode-cache|amv-ia-cache|amv-music-cache)(?:[\\/]|$)/i.test(s);
   }
 
   function libBrowseIsHashName(v) {
@@ -152,6 +154,7 @@
     const s = String(p || '');
     if (LIB_BROWSE_CACHE_DIR_RE.test(s)) return true;
     try { if (typeof isBufPath === 'function' && (isBufPath(s) || (orig && isBufPath(orig)))) return true; } catch (e) {}
+    try { if (typeof dcIsDowncodeCachePath === 'function' && (dcIsDowncodeCachePath(s) || (orig && dcIsDowncodeCachePath(orig)))) return true; } catch (e) {}
     const o = String(orig || '');
     return !!(o && o !== s && /^https?:\/\//i.test(o));
   }

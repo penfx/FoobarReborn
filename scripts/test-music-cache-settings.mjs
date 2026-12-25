@@ -230,6 +230,34 @@ async function open() {
   await page.context().close();
 }
 
+{
+  const page = await open();
+  const kinds = await page.evaluate(() => {
+    const root = String(window.__amvMusicCache.root() || '').replace(/\\/g, '/');
+    const classify = window.__amvPlaylist && window.__amvPlaylist.classifyTrackSource;
+    const L = window.__amvLibraryBrowseLogic;
+    const bufRow = L && L.makeRow ? L.makeRow({
+      path: root + '/buffer/abcd1234abcd1234.flac',
+      absolutePath: root + '/buffer/abcd1234abcd1234.flac',
+      title: 'abcd1234abcd1234.flac',
+      artist: 'buffer',
+      album: 'amv-music-cache',
+    }, 0, { guid: 'g', name: 'P' }) : null;
+    return {
+      archive: classify ? classify({ path: root + '/buffer/abcd.flac' }) : '',
+      down: classify ? classify({ path: root + '/downcode/xh/01.flac' }) : '',
+      album: L && L.albumLabel ? L.albumLabel({ album: 'amv-music-cache', _folder: 'buffer' }) : '',
+      rowAlbum: bufRow ? bufRow.album : '',
+      unknown: window.__amvLang && window.__amvLang.t ? window.__amvLang.t('browse.unknownAlbum') : '',
+    };
+  });
+  ok(kinds.archive === 'archive', 'classify new buffer path as archive', JSON.stringify(kinds));
+  ok(kinds.down === 'downcode', 'classify new downcode path as downcode', JSON.stringify(kinds));
+  ok(kinds.album === kinds.unknown, 'browse rejects amv-music-cache album label', JSON.stringify(kinds));
+  ok(!/amv-music-cache|^buffer$/i.test(String(kinds.rowAlbum || '')), 'browse row does not use cache folder as album', JSON.stringify(kinds));
+  await page.context().close();
+}
+
 await browser.close();
 srv.close();
 console.log(fail ? ('FAILED ' + fail + ' / ' + (pass + fail)) : ('ALL PASSED ' + pass));

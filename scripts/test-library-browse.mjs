@@ -245,6 +245,13 @@ async function runPlaywright() {
     const unknownArtist = window.__amvLang.t('browse.unknownArtist');
     const pollutedAlbumLbl = L.albumLabel({ album: 'amv-buffer-cache', _folder: 'amv-buffer-cache' });
     const pollutedArtistLbl = L.artistLabel({ artist: 'amv-buffer-cache' });
+    const musicCacheRow = L.makeRow({
+      path: '/Users/test/cache/amv-music-cache/buffer/1299d9f02db651b8.flac',
+      absolutePath: '/Users/test/cache/amv-music-cache/buffer/1299d9f02db651b8.flac',
+      title: '1299d9f02db651b8.flac', artist: 'buffer', album: 'amv-music-cache',
+      duration: 211, codec: 'FLAC', formats: { folder: 'buffer' },
+    }, 0, { guid: 'gc', name: 'Cached' });
+    const musicCacheAlbumLbl = L.albumLabel({ album: 'amv-music-cache', _folder: 'buffer' });
     return {
       albumCount: albums.length,
       folderFallback: !!folderAlb,
@@ -264,6 +271,8 @@ async function runPlaywright() {
       unknownArtist,
       pollutedAlbumLbl,
       pollutedArtistLbl,
+      musicCacheRow,
+      musicCacheAlbumLbl,
       idxAlbums: idx.albums.map((a) => ({ album: a.album, artist: a.artist, trackCount: a.trackCount, tracks: a.tracks.map((t) => ({ title: t.title, artist: t.artist, album: t.album })) })),
       idxArtists: idx.artists.map((a) => ({ artist: a.artist, trackCount: a.trackCount })),
     };
@@ -298,6 +307,8 @@ async function runPlaywright() {
   ok(unit.cachedMappedAlbumArtist === 'Real Artist', 'NB102 unit: cached album display artist resolved (' + unit.cachedMappedAlbumArtist + ')');
   ok(unit.pollutedAlbumLbl === unit.unknownAlbum, 'NB102 unit: albumLabel rejects amv-buffer-cache (' + unit.pollutedAlbumLbl + ')');
   ok(unit.pollutedArtistLbl === unit.unknownArtist, 'NB102 unit: artistLabel rejects amv-buffer-cache (' + unit.pollutedArtistLbl + ')');
+  ok(unit.musicCacheAlbumLbl === unit.unknownAlbum, 'music cache: albumLabel rejects amv-music-cache (' + unit.musicCacheAlbumLbl + ')');
+  ok(!/amv-music-cache|^buffer$/i.test(String(unit.musicCacheRow.album || '')), 'music cache: makeRow does not use cache folder as album (' + unit.musicCacheRow.album + ')');
   ok(unit.idxAlbums.some((a) => a.album === 'Real Album' && a.tracks.some((t) => t.title === 'Real Song Name' && t.artist === 'Real Artist')), 'NB102 unit: buildIndex groups cached track under Real Album');
   ok(unit.idxAlbums.some((a) => a.album === unit.unknownAlbum && a.tracks.some((t) => t.title === 'Unreleased Demo Track')), 'NB102 unit: buildIndex groups metadata-less cached track under localized Unknown Album');
   ok(!JSON.stringify(unit.idxAlbums).includes('amv-buffer-cache'), 'NB102 unit: index albums never expose amv-buffer-cache');
