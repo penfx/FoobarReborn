@@ -549,6 +549,26 @@
       reportArchive({ state: 'cached', localPath: cp, loaded: expected || 0, total: expected || 0 });
       return cp;
     }
+    if (typeof localMatchResolve === 'function') {
+      try {
+        const am = typeof archiveMetaFor === 'function' ? archiveMetaFor(url) : null;
+        const lmSubject = {
+          url,
+          name: (item && item.name) || (typeof localMatchFileName === 'function' ? localMatchFileName(url) : ''),
+          title: (item && item.title) || (am && am.title) || '',
+          artist: (item && item.artist) || (am && am.artist) || '',
+          album: (item && item.album) || (am && am.album) || '',
+          duration: Number((item && item.duration) || 0) || 0,
+          size: expected || Number((item && item.size) || 0) || 0,
+          identifier: (am && am.identifier) || '',
+        };
+        const hit = await localMatchResolve(lmSubject);
+        if (hit && hit.path) {
+          reportArchive({ state: 'cached', localPath: hit.path, loaded: expected || hit.size || 0, total: expected || hit.size || 0 });
+          return hit.path;
+        }
+      } catch (e) {}
+    }
     if (typeof aqDownload !== 'function') return '';
     reportArchive({ state: 'downloading', loaded: 0, total: expected });
     const cp = await aqDownload(url, expected, (got, total) => {

@@ -4943,6 +4943,9 @@ if __name__ == '__main__':
     dcUpdatePlayingMarks();
     dcUpdateButtons();
     updateDcFavMarks();
+    if (typeof localMatchHydrateDowncodeAlbum === 'function') {
+      try { localMatchHydrateDowncodeAlbum(album).catch(() => {}); } catch (e) {}
+    }
   }
   async function dcFileReady(path) {
     if (!path) return false;
@@ -4959,6 +4962,9 @@ if __name__ == '__main__':
     try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {}
   }
   function dcAfterItemReady(album, item) {
+    if (item && item.state === 'ready' && item.localPath && !item._localMatch && typeof localMatchRecordDowncodeSource === 'function') {
+      try { Promise.resolve(localMatchRecordDowncodeSource(album, item, item.localPath)).catch(() => {}); } catch (e) {}
+    }
     if (item && item.kind === 'cover') {
       if (album === dc.album) dcRenderCover();
       return;
@@ -5058,6 +5064,25 @@ if __name__ == '__main__':
     if (!album || !item || !item.h || !item.localPath) return null;
     if (item.state === 'ready') return Promise.resolve(item.localPath);
     if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) return Promise.resolve(null);
+    if (await dcFileReady(item.localPath)) {
+      item.state = 'ready';
+      item.progress = 1;
+      item.err = '';
+      dcReportTrackStatus(item);
+      dcAfterItemReady(album, item);
+      return item.localPath;
+    }
+    if (item.kind !== 'cover' && typeof localMatchResolveDowncode === 'function') {
+      try {
+        const lmHit = await localMatchResolveDowncode(album, item);
+        if (lmHit && lmHit.path) {
+          if (typeof localMatchApplyDowncodeHit === 'function') localMatchApplyDowncodeHit(album, item, lmHit);
+          else { item.localPath = lmHit.path; item.state = 'ready'; item.progress = 1; item.err = ''; item._localMatch = true; }
+          dcAfterItemReady(album, item);
+          return item.localPath;
+        }
+      } catch (e) {}
+    }
     if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, item._dmJob || null); } catch (e) {} }
     if (album.source !== 'transfer') return dcDownloadFileDirect(album, item, opts);
     if (!item.gdrive && !item.key) return Promise.resolve(null);
@@ -5675,8 +5700,24 @@ if __name__ == '__main__':
       dcSetFoot(T('dc.preparing', { title: t.title }));
       dcUpdateTrackRow(t);
     }
+    let localDirect = '';
+    if (t && t.localPath) {
+      let cacheReady = false;
+      try { cacheReady = await dcFileReady(t.localPath); } catch (e) { cacheReady = false; }
+      if (!cacheReady && t.kind !== 'cover' && typeof localMatchResolveDowncode === 'function') {
+        try {
+          const lmHit = await localMatchResolveDowncode(album, t);
+          if (lmHit && lmHit.path) {
+            if (typeof localMatchApplyDowncodeHit === 'function') localMatchApplyDowncodeHit(album, t, lmHit);
+            else { t.localPath = lmHit.path; t.state = 'ready'; t.progress = 1; t.err = ''; }
+            localDirect = lmHit.path;
+          }
+        } catch (e) {}
+      }
+    }
+    if (req !== dc.playReq) return false;
     let transferGate = false;
-    if (album && album.source === 'transfer' && amvTransferStreamProxyOn()) {
+    if (!localDirect && album && album.source === 'transfer' && amvTransferStreamProxyOn()) {
       transferGate = true;
       dcTransferPause(album);
       for (const [wk, w] of [...dc.streamWatch.entries()]) {
@@ -5701,9 +5742,9 @@ if __name__ == '__main__':
       if (pre.length) await new Promise((res) => setTimeout(res, 80));
     }
     const endTransferGate = () => { if (transferGate) { transferGate = false; dcTransferEndPending(album); } };
-    let cp = null;
+    let cp = localDirect || null;
     let dcStream = null;
-    if (typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
+    if (!localDirect && typeof strOpenStream === 'function' && typeof strBuildDescDc === 'function') {
       try {
         dcStream = await strOpenStream(await strBuildDescDc(album, t), t.key || album.link || '', { title: t.title, artist: t.artist, album: album.title, size: t.size }, req);
       } catch (e) { dcStream = null; }
@@ -5886,9 +5927,14 @@ if __name__ == '__main__':
       });
       const albumDir = safeFsName(album.title, 'Downcode');
       const pairs = [];
+      const saveEntries = [];
       for (const t of album.tracks) {
         const cp = res.get(t) || (t.state === 'ready' ? t.localPath : null);
-        if (cp) pairs.push(bufNormPath(cp), dcSafeName(t.name, 'track'));
+        if (cp) {
+          const name = dcSafeName(t.name, 'track');
+          pairs.push(bufNormPath(cp), name);
+          saveEntries.push({ track: t, fileName: name });
+        }
       }
       if (album.cover) {
         const cp = res.get(album.cover) || (album.cover.state === 'ready' ? album.cover.localPath : null);
@@ -5916,6 +5962,9 @@ if __name__ == '__main__':
       const full = '~/Music/Downcode/' + albumDir + '/' + first;
       const info = await call('file.getInfo', { path: full });
       if (info && info.exists && info.size > 0) {
+        if (typeof localMatchRecordDowncodeSaved === 'function') {
+          try { await localMatchRecordDowncodeSaved(album, albumDir, saveEntries); } catch (e) {}
+        }
         const msg = T('dc.savedTo', { dir: albumDir });
         dcSetFoot(msg);
         if (typeof showToast === 'function') {

@@ -1324,6 +1324,9 @@ if __name__ == '__main__':
     updateIaFavMarks();
     if (!(want && !hlEl)) iaSetFoot(T('ia.itemFoot', { n: it.tracks.length }));
     iaFootR.textContent = 'Archive.org';
+    if (typeof localMatchHydrateArchiveItem === 'function') {
+      try { localMatchHydrateArchiveItem(it).catch(() => {}); } catch (e) {}
+    }
   }
   function updateIaPlayingMarks() {
     const p = track && state !== 'stopped' ? iaKey(track.path || track.handle || '') : '';

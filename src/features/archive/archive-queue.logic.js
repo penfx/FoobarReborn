@@ -336,7 +336,7 @@
     }
   }
   function aqItemFromIa(t, it) {
-    return { url: t.url, title: decodeDisplayText(t.title), explicitTitle: !!t.iaTitleExplicit, artist: decodeDisplayText(t.artist || it.creator || ''), album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''), duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
+    return { url: t.url, name: t.name || '', names: t.names || [], fmt: t.fmt || '', lossless: t.lossless === true, title: decodeDisplayText(t.title), explicitTitle: !!t.iaTitleExplicit, artist: decodeDisplayText(t.artist || it.creator || ''), album: decodeDisplayText(t.album || it.guessAlbum || it.title || ''), duration: t.duration || 0, size: t.size || 0, identifier: it.id, coverUrl: it.coverUrl || '' };
   }
   function aqItemFromFav(f) {
     const remote = f.source === 'archive' || isRemotePath(f.path);
@@ -406,6 +406,24 @@
           }
           playingLow = iaKey(startUrl) !== iaKey(target);
         }
+        let localHit = null;
+        if (!nplan.cached && typeof localMatchResolve === 'function') {
+          try {
+            const lmSubject = Object.assign({}, item, {
+              url: target,
+              name: item.name || localMatchFileName(target),
+              duration: Number(item.duration) || 0,
+              size: iaNum(nplan.target && nplan.target.size) || iaNum(item.size) || 0,
+              lossless: item.lossless === true || (typeof iaIsLossless === 'function' && iaIsLossless({ name: target, format: (nplan.target && nplan.target.format) || '' })),
+            });
+            localHit = await localMatchResolve(lmSubject);
+          } catch (e) { localHit = null; }
+        }
+        if (localHit && localHit.path) {
+          playPath = localHit.path;
+          playingLow = false;
+          if (typeof localMatchReportReady === 'function') localMatchReportReady({ url: target, size: localHit.size || iaNum(item.size) }, localHit);
+        }
         const playlistMode = aqQueueIsPlaylist(q);
         if (playlistMode && playPath && /^https?:\/\//i.test(playPath)) {
           if (await bufIsReady(playPath)) {
@@ -447,7 +465,9 @@
         if (reqId !== playRequestId) return true;
         if (!nok) { showToast(T('buf.playFail'), { ms: 3000 }); return true; }
         upg = null;
-        if (playingLow && amvUpgradeOn()) {
+        if (localHit && localHit.path) {
+          // already local: no network upgrade needed for the playing track
+        } else if (playingLow && amvUpgradeOn()) {
           upg = { targetUrl: target, lowUrl: startUrl, state: 'waiting', at: Date.now() };
           upgStartPriorityDownload(target);
         } else if (!playingLow && amvPrefetchOn() && !(await bufIsReady(target))) {

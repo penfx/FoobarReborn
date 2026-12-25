@@ -52,6 +52,7 @@
     "src/features/buffer-cache/buffer-cache-batches.logic.js",
     "src/features/buffer-cache/browse-prefetch.logic.js",
     "src/features/quality-upgrade/quality-upgrade.logic.js",
+    "src/features/local-match/local-match.logic.js",
     "src/features/archive/archive-queue.logic.js",
     "src/features/sync-status/sync-status.logic.js",
     "src/features/download-manager/download-manager.logic.js",

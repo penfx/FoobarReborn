@@ -63,6 +63,7 @@
       jobs.push({
         url: startUrl, key: k, meta: bufMetaForUrl(targetUrl, t),
         lane: 'browse', browseId: id, albumKey: aidKey, order: i, targetUrl,
+        albumTitle: it.title || '', creator: it.creator || '',
       });
     }
     bufBrowse = { id, albumKey: aidKey, keys, done: new Set(), failed: new Set(), jobs };
@@ -177,6 +178,21 @@
         if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
         bufPump();
         return;
+      }
+    } catch (e) {}
+    if (!bufIsLive(entry)) return;
+    try {
+      if (typeof localMatchResolvePrefetchJob === 'function') {
+        const lm = await localMatchResolvePrefetchJob(job);
+        if (lm && lm.path) {
+          if (!bufIsLive(entry)) return;
+          if (bufRunning.get(key) === entry) bufRunning.delete(key);
+          if (bufPriorityKey === key) bufReleasePriority(key);
+          if (typeof localMatchReportPrefetchReady === 'function') localMatchReportPrefetchReady(job, lm);
+          if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(key, true, entry.job || job);
+          bufPump();
+          return;
+        }
       }
     } catch (e) {}
     if (!bufIsLive(entry)) return;

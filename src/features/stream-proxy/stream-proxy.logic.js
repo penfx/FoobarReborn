@@ -815,6 +815,9 @@
       saveArchiveMeta();
     }
     iaTagEnrichFromBuffer(url, cachePath, meta);
+    if (typeof localMatchRecordCacheDownload === 'function') {
+      try { Promise.resolve(localMatchRecordCacheDownload(url, cachePath, meta)).catch(() => {}); } catch (e) {}
+    }
   }
 
   // NB-65: download into a per-job ".part", verify curl success + HTTP 2xx + Content-Length + audio magic bytes,
