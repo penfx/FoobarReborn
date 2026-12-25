@@ -680,6 +680,7 @@ async function scenarioGlobalMix(browser) {
     const dcDl = t.filter((x) => (x.source === 'gdrive' || x.source === 'downcode') && x.state === 'downloading').length;
     return dcDl >= 1;
   }, 4000);
+  for (let i = 0; i < 30 && host.dcSpawns.length < 2; i++) await sleep(50);
   check(host.dcSpawns.length === 2 && host.globalPeak === 2, 'mix: after Archive slots free, exactly 2 Downcode jobs start; global peak 2', { dcSpawns: host.dcSpawns.length, globalPeak: host.globalPeak, archivePeak: host.archivePeak });
   const t1 = Date.now();
   while (Date.now() - t1 < 10000) {

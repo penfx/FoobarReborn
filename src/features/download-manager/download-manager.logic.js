@@ -341,7 +341,7 @@
       }
       if (probes.size) {
         for (const x of dlMgrTasks.values()) {
-          if (!x || !x._derived) continue;
+          if (!x) continue;
           const al = dlMgrTaskAliases(x);
           let hit = false;
           for (const p of probes) { if (al.has(p)) { hit = true; break; } }
@@ -862,7 +862,7 @@
     const meta = dlMgrMetaForUrl(url, {});
     const total = Number(expectedSize) || Number(meta.size) || 0;
     const jobCopy = { url, key, meta, lane: 'foreground', source: 'foreground' };
-    const t = dlMgrTasks.get(id);
+    const t = existing;
     if (t) {
       t._bufJob = jobCopy;
       t._bufKey = key;
