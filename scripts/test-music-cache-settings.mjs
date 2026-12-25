@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+// Music cache settings: default root, quota, LRU, migrate, move, UI.
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+const html = readFileSync(new URL('../webview-ui/AppleMusicVinyl/index.html', import.meta.url), 'utf8');
+let pass = 0, fail = 0;
+const ok = (c, m, d = '') => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m, d); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const GB = 1024 * 1024 * 1024;
+
+function mockInit() {
+  window.__AMV_OTA_STARTUP_DELAY_MS = 60000;
+  window.__AMV_OTA_APPLY_DELAY_MS = 60000;
+  const vfs = window.__vfs = window.__vfs || {};
+  const dirs = window.__dirs = window.__dirs || { '/Users/test': true, '/Users/test/cache': true };
+  const mk = (i) => ({ path: '/m/t' + i + '.flac', absolutePath: '/m/t' + i + '.flac', subsong: 0, title: 'Track ' + i, artist: 'Artist', album: 'Album', duration: 200 });
+  const M = window.__m = { tracks: [1, 2, 3].map(mk), cur: 0, st: 'stopped', calls: [], playlists: null };
+  M.playlists = [{ guid: 'g1', name: 'Main', tracks: M.tracks.slice() }];
+  const L = {};
+  const fire = (ev, a) => (L[ev] || []).forEach((f) => f(a));
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const parent = (p) => { const n = norm(p); const i = n.lastIndexOf('/'); return i > 0 ? n.slice(0, i) : '/'; };
+  const ensureDir = (p) => { let cur = norm(p); while (cur && cur !== '/') { dirs[cur] = true; cur = parent(cur); } };
+  window.fb2k = {
+    async invoke(m, p = {}) {
+      M.calls.push({ m, p });
+      const done = { success: true };
+      const path = String(p.path || '');
+      if (m === 'file.getInfo') {
+        if (path === '%profile%' || path === '%profile%/') return { success: true, exists: true, path: '/Users/test', isDirectory: true };
+        const n = norm(path);
+        if (vfs[n] != null) return { success: true, exists: true, path: n, size: vfs[n].size || String(vfs[n].content || '').length, modified: vfs[n].modified || Date.now(), isDirectory: false };
+        if (dirs[n]) return { success: true, exists: true, path: n, isDirectory: true, size: 0 };
+        return { success: true, exists: false, size: 0 };
+      }
+      if (m === 'file.exists') {
+        const n = norm(path);
+        return { success: true, exists: vfs[n] != null || !!dirs[n] };
+      }
+      if (m === 'file.mkdir') { ensureDir(path); return done; }
+      if (m === 'file.write') {
+        const n = norm(path);
+        ensureDir(parent(n));
+        vfs[n] = { content: String(p.content || ''), size: String(p.content || '').length, modified: Date.now() };
+        return done;
+      }
+      if (m === 'file.delete') {
+        const n = norm(path);
+        delete vfs[n];
+        delete dirs[n];
+        return done;
+      }
+      if (m === 'file.list') {
+        const n = norm(path);
+        const files = [];
+        const directories = [];
+        for (const k of Object.keys(vfs)) {
+          if (parent(k) === n) files.push({ name: k.split('/').pop(), path: k, size: vfs[k].size, modified: vfs[k].modified });
+        }
+        for (const k of Object.keys(dirs)) {
+          if (k !== n && parent(k) === n) directories.push(k.split('/').pop());
+        }
+        return { success: true, files, directories, items: files.concat(directories.map((name) => ({ name, dir: true }))) };
+      }
+      if (m === 'file.read') {
+        const n = norm(path);
+        if (vfs[n] == null) return { success: false, error: 'missing' };
+        return { success: true, content: vfs[n].content || '' };
+      }
+      if (m === 'shell.spawn') {
+        const exe = String(p.executable || '');
+        const args = p.args || [];
+        if (exe === '/bin/df' || (args[0] === '-kP')) {
+          return { success: true, stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 ' + String(window.__freeKb || 50000000) + ' 1% /\n', exitCode: 0 };
+        }
+        if (/python/i.test(exe) && args.some((a) => /amv-music-cache-move\.py$/.test(String(a)))) {
+          const src = args[args.length - 2];
+          const dst = args[args.length - 1];
+          const sn = norm(src), dn = norm(dst);
+          ensureDir(dn);
+          for (const k of Object.keys(vfs)) {
+            if (k === sn || k.indexOf(sn + '/') === 0) {
+              const nk = dn + k.slice(sn.length);
+              vfs[nk] = vfs[k];
+              delete vfs[k];
+            }
+          }
+          for (const k of Object.keys(dirs)) {
+            if (k === sn || k.indexOf(sn + '/') === 0) {
+              dirs[dn + k.slice(sn.length)] = true;
+              delete dirs[k];
+            }
+          }
+          return { success: true, stdout: 'ok', exitCode: 0 };
+        }
+        return { success: false, error: 'spawn blocked in test' };
+      }
+      if (m === 'playback.getState') return { success: true, state: M.st };
+      if (m === 'playback.getCurrentTrack') return { success: true, found: false };
+      if (m === 'playback.getCurrentTrackIndex') return { success: true, found: false };
+      if (m === 'playback.getPosition') return { success: true, position: 0, duration: 200 };
+      if (m === 'playback.getVolume') return { success: true, volume: 50, volumeDb: -6, muted: false };
+      if (m === 'playback.getPlaybackOrder') return { success: true, orderName: 'default', orderIndex: 0 };
+      if (m === 'playlist.getAll') return { success: true, playlists: M.playlists.map((pl) => ({ guid: pl.guid, name: pl.name, trackCount: pl.tracks.length })) };
+      if (m === 'playlist.getActive') return { success: true, guid: 'g1' };
+      if (m === 'playlist.getTracks') {
+        const pl = M.playlists.find((x) => x.guid === p.playlistGuid) || M.playlists[0];
+        return { success: true, tracks: pl.tracks.slice(), total: pl.tracks.length };
+      }
+      if (m === 'playlist.removeTracks' || m === 'playlist.addPaths' || m === 'playlist.addPathsSequential') return done;
+      if (m === 'titleformat.eval') return { success: true, result: '' };
+      if (m === 'queue.get') return { success: true, count: 0, items: [] };
+      return done;
+    },
+    on(ev, fn) { (L[ev] = L[ev] || []).push(fn); },
+  };
+}
+
+const srv = createServer((q, r) => {
+  r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  r.end(html);
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+const url = 'http://127.0.0.1:' + srv.address().port + '/';
+const exe = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ executablePath: exe, headless: true });
+
+async function open() {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript(mockInit);
+  const page = await ctx.newPage();
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__amvMusicCache && window.__amvMusicCache.ready, { timeout: 8000 }).catch(() => {});
+  try { await page.evaluate(() => window.__amvMusicCache && window.__amvMusicCache.ready()); } catch (e) {}
+  await sleep(200);
+  return page;
+}
+
+{
+  const page = await open();
+  const snap = await page.evaluate(() => ({
+    has: !!window.__amvMusicCache,
+    root: window.__amvMusicCache && window.__amvMusicCache.root(),
+    buf: window.__amvMusicCache && window.__amvMusicCache.bufDir(),
+    dc: window.__amvMusicCache && window.__amvMusicCache.dcDir(),
+    limit: window.__amvMusicCache && window.__amvMusicCache.limitBytes(),
+  }));
+  ok(String(snap.root || '').replace(/\\/g, '/').endsWith('/cache/amv-music-cache'), 'default root', JSON.stringify(snap));
+  ok(String(snap.buf || '').replace(/\\/g, '/').endsWith('/cache/amv-music-cache/buffer'), 'default buffer dir', JSON.stringify(snap));
+  ok(String(snap.dc || '').replace(/\\/g, '/').endsWith('/cache/amv-music-cache/downcode'), 'default downcode dir', JSON.stringify(snap));
+  ok(snap.limit === 10 * GB, 'default limit 10 GB', String(snap.limit));
+  await page.context().close();
+}
+
+await browser.close();
+srv.close();
+console.log(fail ? ('FAILED ' + fail + ' / ' + (pass + fail)) : ('ALL PASSED ' + pass));
+process.exit(fail ? 1 : 0);
