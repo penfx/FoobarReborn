@@ -27,9 +27,12 @@
     for (const m of bufAlbum.batch || []) {
       if (bufAlbum.done.has(m.key) || bufAlbum.failed.has(m.key)) continue;
       if (m.key === bufPriorityKey) continue;
+      if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(m.key)) continue;
       if (bufRunning.has(m.key)) continue;
       if (bufQueued.some((q) => q.key === m.key)) continue;
-      bufQueued.push({ url: m.url, key: m.key, meta: m.meta, lane: 'flac', sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, order: m.order, batchId: m.batchId });
+      const job = { url: m.url, key: m.key, meta: m.meta, lane: 'flac', sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, order: m.order, batchId: m.batchId };
+      bufQueued.push(job);
+      if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(job); } catch (e) {} }
     }
   }
 

@@ -48,6 +48,12 @@
         </section>
       </div>
       <div class="libNavFoot">
+        <button type="button" id="libNavDownloadsBtn" class="libNavBtn libNavDlMgrBtn" aria-haspopup="dialog" aria-controls="dlMgrModal" title="Đang tải" data-i18n-title="dlmgr.title">
+          <svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v8.2M6.6 8.5 10 11.9l3.4-3.4M4 15.6h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="libNavLblTxt" data-i18n="dlmgr.title">Đang tải</span>
+          <span class="libNavDlMgrBadge" id="libNavDlMgrBadge" aria-hidden="true" hidden></span>
+          <span class="libNavDlBar" aria-hidden="true"><i></i></span>
+        </button>
         <button type="button" id="libNavSettings" class="libNavBtn"><span class="libNavLblTxt" data-i18n="settings.open">Cài đặt</span></button>
       </div>
     </nav>
@@ -477,6 +483,25 @@
   <div id="vus"><canvas id="vuL"></canvas><canvas id="vuR"></canvas></div>
 </div>
     </div>
+  </div>
+</div>
+<div id="dlMgrModal" class="dlMgrModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="dlMgrTitle" aria-label="Đang tải" data-i18n-aria-label="dlmgr.aria">
+  <div class="dlMgrBackdrop" id="dlMgrBackdrop"></div>
+  <div class="dlMgrCard glass" id="dlMgrCard">
+    <header class="dlMgrHead">
+      <div class="dlMgrHeadTxt">
+        <h2 class="dlMgrTitle" id="dlMgrTitle" data-i18n="dlmgr.title">Đang tải</h2>
+        <div class="dlMgrSummary" id="dlMgrSummary"></div>
+      </div>
+      <button type="button" class="dlMgrClose" id="dlMgrClose" aria-label="Đóng (Esc)" data-i18n-aria-label="common.closeEsc" title="Đóng (Esc)" data-i18n-title="common.closeEsc">&#215;</button>
+    </header>
+    <div class="dlMgrBulk">
+      <button type="button" class="dlMgrBulkBtn" id="dlMgrPauseAll" data-i18n="dlmgr.pauseAll">Tạm dừng tất cả</button>
+      <button type="button" class="dlMgrBulkBtn" id="dlMgrResumeAll" data-i18n="dlmgr.resumeAll">Tiếp tục tất cả</button>
+      <button type="button" class="dlMgrBulkBtn" id="dlMgrClearDone" data-i18n="dlmgr.clearDone">Xóa đã xong</button>
+    </div>
+    <div class="dlMgrList" id="dlMgrList" role="list" aria-live="polite"></div>
+    <div class="dlMgrEmpty" id="dlMgrEmpty" data-i18n="dlmgr.empty">Không có tiến trình tải nào</div>
   </div>
 </div>
 <div id="libPlModal" class="libPlModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="libPlModalTitle">

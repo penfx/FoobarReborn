@@ -1255,6 +1255,12 @@ def cmd_gdlist(fid, typ, rk):
 def _gd_check_abort(abort_path):
     return bool(abort_path and os.path.exists(abort_path))
 
+def _gd_pause_path(status_path):
+    return (status_path + '.pause') if status_path else ''
+
+def _gd_check_pause(status_path):
+    return bool(status_path and os.path.exists(status_path + '.pause'))
+
 def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, crc_expected, outpath, status_path):
     rk = _gd_norm_rk(rk)
     try:
@@ -1331,6 +1337,8 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
         while True:
             if _gd_check_abort(abort_path):
                 raise InterruptedError('cancelled')
+            if _gd_check_pause(status_path):
+                raise InterruptedError('paused')
             if reader is not None:
                 chunk = reader.read(262144)
             else:
@@ -1391,6 +1399,9 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
         if out_f is not None:
             try: out_f.close()
             except Exception: pass
+        if _gd_check_pause(status_path):
+            _status(status_path, {'state': 'paused'})
+            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
         try:
             if os.path.exists(part): os.remove(part)
         except Exception: pass
@@ -1455,6 +1466,8 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
         while True:
             if _gd_check_abort(abort_path):
                 raise InterruptedError('cancelled')
+            if _gd_check_pause(status_path):
+                raise InterruptedError('paused')
             chunk = reader.read(262144)
             if not chunk:
                 break
@@ -1486,6 +1499,9 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
         if out_f is not None:
             try: out_f.close()
             except Exception: pass
+        if _gd_check_pause(status_path):
+            _status(status_path, {'state': 'paused'})
+            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
         try:
             if os.path.exists(part): os.remove(part)
         except Exception: pass
@@ -2322,6 +2338,9 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         _status_job(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
         return {'ok': True}
     except InterruptedError:
+        if _gd_check_pause(status_path):
+            _status_job(status_path, {'state': 'paused'})
+            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
         try:
             if os.path.exists(part):
                 os.remove(part)
@@ -2383,6 +2402,8 @@ def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_s
                 err = dl.get('error', 'Tải file thất bại')
                 if code == 'cancelled':
                     _status_job(status_path, {'state': 'cancelled'})
+                elif code == 'paused':
+                    _status_job(status_path, {'state': 'paused'})
                 else:
                     _status_job(status_path, {'state': 'error', 'code': code, 'error': err})
                 return dl
@@ -2423,6 +2444,9 @@ def cmd_tiprepare(xh, handle, key_b64, archive_path, extract_dir, ext, archive_s
         _status_job(status_path, {'state': 'done', 'size': os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0})
         return {'ok': True}
     except InterruptedError:
+        if _gd_check_pause(status_path):
+            _status_job(status_path, {'state': 'paused'})
+            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
         try:
             if os.path.exists(part):
                 os.remove(part)
@@ -2854,6 +2878,8 @@ def _gd_download_to_part(fid, rk, part_path, expected, status_path, abort_path):
         while True:
             if _gd_check_abort(abort_path):
                 raise InterruptedError('cancelled')
+            if _gd_check_pause(status_path):
+                raise InterruptedError('paused')
             if reader is None:
                 rh = ('bytes=%d-' % got) if got > 0 else None
                 reader, err = _gd_open(fid, rk, range_header=rh, timeout=45)
@@ -2998,6 +3024,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
     handle = str(handle or '').strip()
     outpath = str(outpath or '').strip()
     expected = int(expected_size or 0)
+    pause_path = ''
     _status(status_path, {'state': 'running', 'got': 0, 'total': expected})
     try:
         if not re.match(r'^[A-Za-z0-9_-]{4,32}$', xh) or not re.match(r'^[A-Za-z0-9_-]{4,32}$', handle):
@@ -3019,6 +3046,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
         iv = k[16:24].hex() + '00' * 8
         part = outpath + '.part'
         abort_path = status_path + '.abort' if status_path else ''
+        pause_path = _gd_pause_path(status_path)
         req_headers = {'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}
         got = 0
         last_report = 0.0
@@ -3060,7 +3088,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     if cl and cl.isdigit() and int(cl) > 0:
                         expected = int(cl)
                     while True:
-                        if abort_path and os.path.exists(abort_path):
+                        if (abort_path and os.path.exists(abort_path)) or (pause_path and os.path.exists(pause_path)):
                             cancelled = True
                             break
                         chunk = resp.read(262144)
@@ -3110,7 +3138,7 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                 dec = _MegaCtrDecryptor(key16, bytes.fromhex(iv))
                 try:
                     while True:
-                        if abort_path and os.path.exists(abort_path):
+                        if (abort_path and os.path.exists(abort_path)) or (pause_path and os.path.exists(pause_path)):
                             cancelled = True
                             break
                         chunk = resp.read(262144)
@@ -3126,6 +3154,8 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     try: out_f.close()
                     except Exception: pass
         def _cleanup_part():
+            if pause_path and os.path.exists(pause_path):
+                return
             try:
                 if os.path.exists(part):
                     os.remove(part)
@@ -3136,10 +3166,15 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
             while time.time() < end:
                 if abort_path and os.path.exists(abort_path):
                     return False
+                if pause_path and os.path.exists(pause_path):
+                    return False
                 time.sleep(min(0.1, max(0.0, end - time.time())))
             return True
         delays = (1.0, 2.0, 4.0)
         for attempt in range(4):
+            if pause_path and os.path.exists(pause_path):
+                _status(status_path, {'state': 'paused'})
+                return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
             g = _cs(xh, 3, [{'a': 'g', 'n': handle, 'g': 1, 'ssl': 1}], True)
             if not g.get('ok'):
                 _status(status_path, {'state': 'error', 'code': g.get('code', 'api'), 'error': g.get('error', 'Lỗi tải file')})
@@ -3173,6 +3208,9 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                     _try_pure()
                     ok = True
                 if cancelled:
+                    if pause_path and os.path.exists(pause_path):
+                        _status(status_path, {'state': 'paused'})
+                        return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
                     _cleanup_part()
                     _status(status_path, {'state': 'cancelled'})
                     return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
@@ -3211,6 +3249,9 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
                 last_report = 0.0
                 if attempt < 3:
                     if not _sleep_backoff(delays[attempt]):
+                        if pause_path and os.path.exists(pause_path):
+                            _status(status_path, {'state': 'paused'})
+                            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
                         _cleanup_part()
                         _status(status_path, {'state': 'cancelled'})
                         return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
@@ -3221,6 +3262,9 @@ def cmd_get(xh, handle, key_b64, outpath, status_path, expected_size):
         _status(status_path, {'state': 'error', 'code': 'network', 'error': 'Tải file thất bại'})
         return {'ok': False, 'code': 'network', 'error': 'Tải file thất bại'}
     except Exception as e:
+        if pause_path and os.path.exists(pause_path):
+            _status(status_path, {'state': 'paused'})
+            return {'ok': False, 'code': 'paused', 'error': 'Đã tạm dừng tải'}
         try:
             if 'part' in locals() and os.path.exists(part):
                 os.remove(part)
@@ -4684,6 +4728,8 @@ if __name__ == '__main__':
     if (!t || t.kind === 'cover' || typeof syncStatusReportDowncodeTrack !== 'function') return;
     const alb = dcFindAlbumForTrack(t);
     if (!alb) return;
+    if (t._dmPaused) { syncStatusReportDowncodeTrack(alb, Object.assign({}, t, { state: 'paused' })); return; }
+    if (t._dmCancelled) { syncStatusReportDowncodeTrack(alb, Object.assign({}, t, { state: 'cancelled' })); return; }
     if (!t.state || t.state === 'idle') {
       const waiting = (alb === dc.album && dc.autoCache)
         || (dc.queue && dc.queue.album === alb)
@@ -4753,11 +4799,11 @@ if __name__ == '__main__':
     dcReportTrackStatus(t);
     if (!t.el) return;
     const el = t.el, fm = t.fmEl, ln = t.lnEl;
-    const loading = t.state === 'downloading' || t.state === 'queued';
+    const loading = (t.state === 'downloading' || t.state === 'queued') && !t._dmPaused && !t._dmCancelled;
     el.classList.toggle('aqLoading', loading);
     if (fm) dcPaintTrackPill(t);
     if (ln) {
-      ln.textContent = t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
+      ln.textContent = t._dmPaused ? '⏸' : t._dmCancelled ? '✕' : t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
     }
   }
   function dcUpdatePlayingMarks() {
@@ -4909,6 +4955,7 @@ if __name__ == '__main__':
     try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
     try { await call('file.delete', { path: statusPath + '.tmp', moveToTrash: false }); } catch (e) {}
     try { await call('file.delete', { path: statusPath + '.pass', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: statusPath + '.pause', moveToTrash: false }); } catch (e) {}
     try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {}
   }
   function dcAfterItemReady(album, item) {
@@ -5010,6 +5057,8 @@ if __name__ == '__main__':
     await amvWinResolveTempStatusRoot();
     if (!album || !item || !item.h || !item.localPath) return null;
     if (item.state === 'ready') return Promise.resolve(item.localPath);
+    if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) return Promise.resolve(null);
+    if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, item._dmJob || null); } catch (e) {} }
     if (album.source !== 'transfer') return dcDownloadFileDirect(album, item, opts);
     if (!item.gdrive && !item.key) return Promise.resolve(null);
     const jk = dcTransferXh(album) + ':' + item.h;
@@ -5047,6 +5096,8 @@ if __name__ == '__main__':
   }
   function dcDownloadFileDirect(album, item, opts, rootTried) {
     if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) return Promise.resolve(null);
+    if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, item._dmJob || null); } catch (e) {} }
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
       return new Promise((resolve) => {
         const iv = setInterval(() => {
@@ -5111,6 +5162,12 @@ if __name__ == '__main__':
           }
         }
         const iv = setInterval(() => {
+          if (item._dmPaused || item._dmCancelled) {
+            clearInterval(iv);
+            if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
+            resolve(null);
+            return;
+          }
           if (dc.jobs.size >= DC_MAX_PARALLEL) return;
           clearInterval(iv);
           if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
@@ -5134,13 +5191,17 @@ if __name__ == '__main__':
       dcUpdateFootProgress();
     }
     dc.jobs.set(jk, job);
+    item._dmJob = job;
+    if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, job); } catch (e) {} }
     job.promise = (async () => {
       try {
         if (await dcFileReady(item.localPath)) {
           item.state = 'ready'; item.progress = 1; item.err = '';
+          item._dmPaused = false; item._dmCancelled = false;
           if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
           await dcCleanupStatus(statusPath, abortPath);
           dcReportTrackStatus(item);
+          if (typeof dlMgrMarkDcDone === 'function') { try { dlMgrMarkDcDone(album, item); } catch (e) {} }
           dcAfterItemReady(album, item);
           return item.localPath;
         }
@@ -5171,6 +5232,33 @@ if __name__ == '__main__':
         const started = Date.now();
         let seen = false;
         while (true) {
+          if (job.paused) {
+            try {
+              await call('file.mkdir', { path: statusRoot });
+              await call('file.write', { path: statusPath + '.pause', content: '' });
+            } catch (e) {}
+            for (let i = 0; i < 15; i++) {
+              const rr = await call('file.read', { path: statusPath });
+              const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
+              if (tt) {
+                try {
+                  const pd = JSON.parse(tt);
+                  if (pd && (pd.state === 'paused' || pd.state === 'cancelled' || pd.state === 'done' || pd.state === 'error')) break;
+                } catch (e) {}
+              }
+              await new Promise((res) => setTimeout(res, 100));
+            }
+            if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+            await dcCleanupStatus(statusPath, abortPath);
+            if (item.state === 'downloading') item.state = 'idle';
+            if (album === dc.album) {
+              dcUpdateTrackRow(item);
+              if (item.kind === 'cover') dcRenderCover();
+              dcUpdateFootProgress();
+            }
+            dcPump();
+            return null;
+          }
           if (job.cancelled) {
             let sawCancel = false;
             for (let i = 0; i < 25; i++) {
@@ -5214,9 +5302,11 @@ if __name__ == '__main__':
                 const sz = Number(data.size || 0);
                 if (sz > 0 || await dcFileReady(item.localPath)) {
                   item.state = 'ready'; item.progress = 1; item.err = '';
+                  item._dmPaused = false; item._dmCancelled = false;
                   if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
                   await dcCleanupStatus(statusPath, abortPath);
                   dcReportTrackStatus(item);
+                  if (typeof dlMgrMarkDcDone === 'function') { try { dlMgrMarkDcDone(album, item); } catch (e) {} }
                   dcAfterItemReady(album, item);
                   return item.localPath;
                 }
@@ -5225,6 +5315,16 @@ if __name__ == '__main__':
               } else if (data.state === 'error') {
                 item.state = 'error'; item.err = (data.error || T('dc.dlErrFail')) + (spawnDiag ? '; ' + spawnDiag : '');
                 break;
+              } else if (data.state === 'paused') {
+                if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+                await dcCleanupStatus(statusPath, abortPath);
+                if (item.state === 'downloading') item.state = 'idle';
+                if (album === dc.album) {
+                  dcUpdateTrackRow(item);
+                  if (item.kind === 'cover') dcRenderCover();
+                }
+                dcPump();
+                return null;
               } else if (data.state === 'cancelled') {
                 if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
                 await dcCleanupStatus(statusPath, abortPath);
@@ -5252,6 +5352,7 @@ if __name__ == '__main__':
       if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
       await dcCleanupStatus(statusPath, abortPath);
       dcReportTrackStatus(item);
+      if (item.state === 'error' && typeof dlMgrMarkDcError === 'function') { try { dlMgrMarkDcError(album, item, item.err); } catch (e) {} }
       if (album === dc.album) {
         dcUpdateTrackRow(item);
         if (item.kind === 'cover') dcRenderCover();
@@ -5279,6 +5380,124 @@ if __name__ == '__main__':
       dcRenderCover();
     }
   }
+  // NB-108: Download Manager pause/resume/cancel helpers for Downcode / G-Drive / transfer.it.
+  function dcTouchPause(job) {
+    if (!job || !job.statusPath) return Promise.resolve();
+    return Promise.resolve(call('file.mkdir', { path: amvDcStatusRoot() })).then(() => call('file.write', { path: job.statusPath + '.pause', content: '' })).catch(() => {});
+  }
+  function dcFindDmItem(key) {
+    const jk = String(key || '');
+    try {
+      if (dc._dmRefs && dc._dmRefs.has(jk)) {
+        const ref = dc._dmRefs.get(jk);
+        if (ref && ref.album && ref.item) return ref;
+      }
+    } catch (e) {}
+    const parts = jk.split(':');
+    const xh = parts[0] || '';
+    const h = parts.slice(1).join(':');
+    const albums = [];
+    if (dc.album) albums.push(dc.album);
+    if (dc.queue && dc.queue.album && dc.queue.album !== dc.album) albums.push(dc.queue.album);
+    for (const alb of albums) {
+      if (!alb || String(alb.xh || '') !== xh) continue;
+      for (const t of alb.tracks || []) if (String(t.h || '') === h) return { album: alb, item: t };
+    }
+    for (const job of dc.jobs.values()) {
+      if (job && job.album && job.item && (String(job.album.xh || '') + ':' + String(job.item.h || '')) === jk) return { album: job.album, item: job.item };
+    }
+    return null;
+  }
+  function dcPauseTask(album, item) {
+    if (!album || !item) return false;
+    item._dmPaused = true;
+    item._dmCancelled = false;
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
+    for (const job of dc.jobs.values()) {
+      if (!job || job.album !== album || job.item !== item) continue;
+      job.paused = true;
+      dcTouchPause(job).catch(() => {});
+    }
+    const tw = dc.streamWatch && dc.streamWatch.get(jk);
+    if (tw && !tw.stopped) {
+      tw.stopped = true;
+      if (tw.timer) clearInterval(tw.timer);
+      try { dc.streamWatch.delete(jk); } catch (e) {}
+      if (tw.streamId && typeof strCancel === 'function') { try { strCancel(tw.streamId, true).catch(() => {}); } catch (e) {} }
+      if (item.state === 'downloading') item.state = 'idle';
+    }
+    const waiter = dc.transferWait && dc.transferWait.get(jk);
+    if (waiter && !waiter.cancelled) {
+      waiter.cancelled = true;
+      try { dc.transferWait.delete(jk); } catch (e) {}
+      if (typeof waiter.resolve === 'function') { try { waiter.resolve(null); } catch (e) {} }
+      if (item.state === 'queued') item.state = 'idle';
+    }
+    dcReportTrackStatus(item);
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    dcPump();
+    return true;
+  }
+  function dcResumeTask(album, item) {
+    if (!album || !item) return false;
+    item._dmPaused = false;
+    item._dmCancelled = false;
+    if (item.state !== 'ready') { item.state = 'downloading'; item.err = ''; }
+    dcReportTrackStatus(item);
+    if (album === dc.album) dcUpdateTrackRow(item);
+    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    dcPump();
+    return true;
+  }
+  function dcCancelTask(album, item) {
+    if (!album || !item) return false;
+    item._dmPaused = false;
+    item._dmCancelled = true;
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
+    for (const job of [...dc.jobs.values()]) {
+      if (!job || job.album !== album || job.item !== item) continue;
+      job.paused = false;
+      job.cancelled = true;
+      if (job.abortPath) { try { dcTouchAbort(job.abortPath).catch(() => {}); } catch (e) {} }
+      if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
+    }
+    const tw = dc.streamWatch && dc.streamWatch.get(jk);
+    if (tw && !tw.stopped) {
+      tw.stopped = true;
+      if (tw.timer) clearInterval(tw.timer);
+      try { dc.streamWatch.delete(jk); } catch (e) {}
+      if (tw.streamId && typeof strCancel === 'function') { try { strCancel(tw.streamId, true).catch(() => {}); } catch (e) {} }
+    }
+    const waiter = dc.transferWait && dc.transferWait.get(jk);
+    if (waiter && !waiter.cancelled) {
+      waiter.cancelled = true;
+      try { dc.transferWait.delete(jk); } catch (e) {}
+      if (typeof waiter.resolve === 'function') { try { waiter.resolve(null); } catch (e) {} }
+    }
+    if (item.state === 'downloading' || item.state === 'queued') item.state = 'idle';
+    dcReportTrackStatus(item);
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    dcPump();
+    return true;
+  }
+  function dcRetryTask(album, item) {
+    if (!album || !item) return false;
+    item._dmPaused = false;
+    item._dmCancelled = false;
+    item.state = 'downloading';
+    item.progress = 0;
+    item.err = '';
+    dcReportTrackStatus(item);
+    if (album === dc.album) dcUpdateTrackRow(item);
+    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    dcPump();
+    return true;
+  }
+  function dcPauseByKey(key) { const hit = dcFindDmItem(key); return hit ? dcPauseTask(hit.album, hit.item) : false; }
+  function dcResumeByKey(key) { const hit = dcFindDmItem(key); return hit ? dcResumeTask(hit.album, hit.item) : false; }
+  function dcCancelByKey(key) { const hit = dcFindDmItem(key); return hit ? dcCancelTask(hit.album, hit.item) : false; }
+  function dcRetryByKey(key) { const hit = dcFindDmItem(key); return hit ? dcRetryTask(hit.album, hit.item) : false; }
+  function dcAbortByKey(key) { return dcCancelByKey(key); }
   function dcCacheOrder(album) {
     const n = album.tracks.length;
     const idx = (dc.queue && dc.queue.album === album) ? dc.queue.index : -1;
@@ -5297,13 +5516,16 @@ if __name__ == '__main__':
     if (!album || !dc.autoCache) return;
     let active = 0;
     for (const job of dc.jobs.values()) {
-      if (job && job.album === album && job.item && job.item.kind === 'track' && !job.cancelled) active++;
+      if (job && job.album === album && job.item && job.item.kind === 'track' && !job.cancelled && !job.paused && !job.item._dmPaused && !job.item._dmCancelled) active++;
     }
     if (active >= DC_MAX_PARALLEL) return;
     for (const t of dcCacheOrder(album)) {
       if (active >= DC_MAX_PARALLEL) break;
       if (!t || t.state === 'ready' || t.state === 'downloading' || t.state === 'queued' || t.state === 'error') continue;
-      if (dc.jobs.has(album.xh + ':' + t.h)) continue;
+      if (t._dmPaused || t._dmCancelled) continue;
+      const _jk = String(album.xh || '') + ':' + String(t.h || '');
+      if (typeof dlMgrIsDcPaused === 'function' && dlMgrIsDcPaused(_jk)) continue;
+      if (dc.jobs.has(_jk)) continue;
       dcDownloadFile(album, t).catch(() => {});
       active++;
     }
@@ -5383,8 +5605,9 @@ if __name__ == '__main__':
     if (!(item.progress > 0)) item.progress = 0;
     item.err = '';
     const watch = { album, item, streamId: stream.id, cachePath: stream.cachePath || item.localPath, timer: 0, stopped: false };
+    if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, null); } catch (e) {} }
     const tick = async () => {
-      if (watch.stopped) return;
+      if (watch.stopped || item._dmPaused || item._dmCancelled) return;
       const st = await strStatus(stream.id, true);
       if (watch.stopped) return;
       if (!st || !st.ok) return;
@@ -5395,6 +5618,7 @@ if __name__ == '__main__':
       if (st.error && !st.complete) {
         watch.stopped = true; clearInterval(watch.timer); dc.streamWatch.delete(key);
         item.state = 'error'; item.err = T('dc.dlErrDetail', { err: st.error });
+        if (typeof dlMgrMarkDcError === 'function') { try { dlMgrMarkDcError(album, item, item.err); } catch (e) {} }
         if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
         dcTransferEndPending(album);
         return;
@@ -5407,12 +5631,14 @@ if __name__ == '__main__':
           const exp = Number(item.size || 0);
           if (gi && gi.exists && gi.size > 0 && (!exp || gi.size === exp)) {
             item.state = 'ready'; item.progress = 1; item.err = '';
+            if (typeof dlMgrMarkDcDone === 'function') { try { dlMgrMarkDcDone(album, item); } catch (e) {} }
             dcTransferEndPending(album);
             dcAfterItemReady(album, item);
             return;
           }
         } catch (e) {}
         item.state = 'error'; item.err = T('dc.dlErrEmpty');
+        if (typeof dlMgrMarkDcError === 'function') { try { dlMgrMarkDcError(album, item, item.err); } catch (e) {} }
         if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
         dcTransferEndPending(album);
       }

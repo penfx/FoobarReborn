@@ -824,7 +824,8 @@ vld="$6"
 dir="$1"; name="$2"; url="$3"; tok="$4"; exp="$5"
 mkdir -p "$dir" || exit 0
 out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"; hdr="$dir/$name.$tok.hdr"
-aborted() { [ -f "$abf" ] && grep -qx "$tok" "$abf" 2>/dev/null; }
+aborted() { [ -f "$abf" ] && grep -Eq "(^|:)$tok(:pause)?$" "$abf" 2>/dev/null; }
+paused() { [ -f "$abf" ] && grep -qx "$tok:pause" "$abf" 2>/dev/null; }
 PY=/usr/bin/python3; [ -x "$PY" ] || PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
 # 0 = valid audio, 1 = invalid, 2 = validator unavailable
 check() {
@@ -869,19 +870,19 @@ if [ "$code" -eq 0 ] && [ "$ok" -eq 1 ]; then
 else
   ok=0
 fi
-if [ "$ok" -eq 1 ] && ! aborted; then
+if [ "$ok" -eq 1 ] && ! aborted && ! paused; then
   if [ -n "$clen" ] && [ "$clen" -gt 0 ]; then echo "$clen" > "$out.len.tmp" && mv -f "$out.len.tmp" "$out.len"; else rm -f "$out.len"; fi
   mv -f "$part" "$out"
 else
-  rm -f "$part"
+  if ! paused; then rm -f "$part"; fi
 fi
 exit 0
 `;
   const BUF_KILL_SCRIPT = [
-    'dir="$1"; name="$2"; tok="$3"',
+    'dir="$1"; name="$2"; tok="$3"; keep="$4"',
     'out="$dir/$name"; part="$dir/$name.part"; pidf="$dir/$name.pid"; abf="$dir/$name.abort"',
     'if [ -s "$out" ]; then exit 0; fi',
-    'echo "$tok" >> "$abf"',
+    'if [ "$keep" = "1" ]; then echo "$tok:pause" >> "$abf"; else echo "$tok" >> "$abf"; fi',
     'i=0; while [ ! -f "$pidf" ] && [ "$i" -lt 20 ]; do sleep 0.05; i=$((i+1)); done',
     'if [ -f "$pidf" ]; then',
     '  ptok=""; pid=""',
@@ -891,7 +892,8 @@ exit 0
     '    case "$cmd" in *curl*) kill "$pid" 2>/dev/null;; esac',
     '  fi',
     'fi',
-    'rm -f "$part" "$pidf"',
+    'if [ "$keep" != "1" ]; then rm -f "$part"; fi',
+    'rm -f "$pidf"',
   ].join('\n');
 
   function bufIsLive(entry) {
@@ -902,14 +904,17 @@ exit 0
     return 'j' + gen + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0x100000).toString(36);
   }
 
-  async function bufKillFiles(entry) {
+  async function bufKillFiles(entry, opts) {
     const cp = entry.cachePath || bufCachePathFor(entry.url);
     const name = bufBase(cp);
+    const keepPart = !!(opts && opts.keepPart);
     try {
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || ''], waitForExitMs: 3000 });
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || '', keepPart ? '1' : ''], waitForExitMs: 3000 });
     } catch (e) {}
     // safety net: never leave a partial file behind, never touch a completed file
-    try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
+    if (!keepPart) {
+      try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
+    }
     try { await call('file.delete', { path: bufDir() + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
   }
 
@@ -960,14 +965,127 @@ exit 0
     if (entry.jobRec) entry.jobRec.aborted = true;
     if (bufRunning.get(entry.key) === entry) bufRunning.delete(entry.key);
     bufProgress.delete(entry.key);
+    const keepPart = !!(opts && opts.keepPart);
     const p = (async () => {
       if (entry.spawnPromise) { try { await entry.spawnPromise; } catch (e) {} }
-      await bufKillFiles(entry);
+      await bufKillFiles(entry, { keepPart });
     })().finally(() => { if (bufAborting.get(entry.key) === p) bufAborting.delete(entry.key); });
     bufAborting.set(entry.key, p);
     entry.abortPromise = p;
     if (opts && opts.requeue) bufRequeueJob(entry.job);
     bufPaintIndicators();
+  }
+
+  // NB-108: pause keeps the partial .part file (resume re-enqueues cleanly).
+  function bufPauseEntry(entry) {
+    if (!entry || entry.aborted) return;
+    entry.aborted = true;
+    if (entry.jobRec) entry.jobRec.aborted = true;
+    if (bufRunning.get(entry.key) === entry) bufRunning.delete(entry.key);
+    bufProgress.delete(entry.key);
+    if (bufPriorityKey === entry.key) bufReleasePriority(entry.key);
+    const p = (async () => {
+      if (entry.spawnPromise) { try { await entry.spawnPromise; } catch (e) {} }
+      await bufKillFiles(entry, { keepPart: true });
+    })().finally(() => { if (bufAborting.get(entry.key) === p) bufAborting.delete(entry.key); });
+    bufAborting.set(entry.key, p);
+    entry.abortPromise = p;
+    bufPaintIndicators();
+  }
+
+  function bufPauseByKey(key) {
+    const k = String(key || '');
+    if (!k) return false;
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
+    }
+    for (const [ek, entry] of [...bufRunning.entries()]) {
+      if (!entry || (ek !== k && entry.key !== k)) continue;
+      bufPauseEntry(entry);
+    }
+    try {
+      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
+        const rec = aqJobs.get(k);
+        if (rec) {
+          rec.aborted = true;
+          if (rec.entry) {
+            rec.entry.aborted = true;
+            if (bufRunning.get(k) === rec.entry) bufPauseEntry(rec.entry);
+          }
+        }
+      }
+    } catch (e) {}
+    if (bufPriorityKey === k) bufReleasePriority(k);
+    bufPump();
+    bufPaintIndicators();
+    return true;
+  }
+
+  function bufCancelByKey(key) {
+    const k = String(key || '');
+    if (!k) return false;
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
+    }
+    for (const [ek, entry] of [...bufRunning.entries()]) {
+      if (!entry || (ek !== k && entry.key !== k)) continue;
+      entry._dmCancelled = true;
+      bufAbortEntry(entry, { requeue: false });
+    }
+    try {
+      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
+        const rec = aqJobs.get(k);
+        if (rec) {
+          rec.aborted = true;
+          if (rec.entry) {
+            rec.entry.aborted = true;
+            if (bufRunning.get(k) === rec.entry) {
+              rec.entry._dmCancelled = true;
+              bufAbortEntry(rec.entry, { requeue: false });
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    if (bufPriorityKey === k) bufReleasePriority(k);
+    bufPump();
+    bufPaintIndicators();
+    return true;
+  }
+
+  function bufResumeByKey(key, jobHint) {
+    const k = String(key || '');
+    if (!k) return false;
+    const copy = jobHint && typeof jobHint === 'object' ? Object.assign({}, jobHint) : null;
+    if (copy && copy.url) {
+      copy.key = k;
+      if (!bufRunning.has(k)) bufStart(copy);
+      else bufPump();
+      return true;
+    }
+    try {
+      if (typeof bufAlbum !== 'undefined' && bufAlbum && Array.isArray(bufAlbum.order)) {
+        const hit = bufAlbum.order.find((j) => j && j.key === k);
+        if (hit) { bufStart(Object.assign({}, hit, { sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, lane: 'flac' })); return true; }
+      }
+      if (typeof bufBrowse !== 'undefined' && bufBrowse && Array.isArray(bufBrowse.jobs)) {
+        const hit = bufBrowse.jobs.find((j) => j && j.key === k);
+        if (hit) { bufStart(Object.assign({}, hit, { browseId: bufBrowse.id })); return true; }
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function bufAbort(keyOrEntry, opts) {
+    if (keyOrEntry && typeof keyOrEntry === 'object') {
+      if (opts && opts.keepPart) { bufPauseEntry(keyOrEntry); return; }
+      bufAbortEntry(keyOrEntry, opts);
+      return;
+    }
+    if (opts && opts.keepPart) bufPauseByKey(keyOrEntry);
+    else bufCancelByKey(keyOrEntry);
   }
 
   function bufAbortOthers(keepKey, opts) {

@@ -323,6 +323,8 @@
       next.pct = p === null ? (next.pct || 0) : p;
     } else if (next.state === 'queued') {
       next.pct = 0;
+    } else if (next.state === 'paused' || next.state === 'cancelled') {
+      if (next.pct === undefined || next.pct === null) next.pct = prev.pct || 0;
     } else if (next.state === 'cached') next.pct = 100;
     else if (next.state === 'idle') {
       next.pct = 0; next.loaded = 0; next.total = 0; next.localPath = ''; next.message = '';
@@ -346,18 +348,26 @@
       dcKey: t.key,
       batch: (album && album.xh != null) ? ('dc:' + String(album.xh)) : '',
     };
+    const extra = {
+      title: t.title || t.name || '',
+      artist: (album && (album.artist || album.creator)) || '',
+      album: (album && (album.title || album.name)) || '',
+      format: t.fmt || t.format || String(t.ext || '').toUpperCase() || '',
+    };
     if (t.state === 'ready') {
-      syncStatusReport(meta, { state: 'cached', channel, localPath: syncStatusNormPath(t.localPath), loaded: t.size || 0, total: t.size || 0 });
+      syncStatusReport(meta, Object.assign({ state: 'cached', channel, localPath: syncStatusNormPath(t.localPath), loaded: t.size || 0, total: t.size || 0 }, extra));
     } else if (t.state === 'queued') {
-      syncStatusReport(meta, { state: 'queued', channel, total: t.size || 0 });
+      syncStatusReport(meta, Object.assign({ state: 'queued', channel, total: t.size || 0 }, extra));
     } else if (t.state === 'downloading') {
       const total = Number(t.size || 0);
       const loaded = total > 0 ? Math.floor((t.progress || 0) * total) : 0;
-      syncStatusReport(meta, { state: 'downloading', channel, loaded, total, pct: Math.round((t.progress || 0) * 100) });
+      syncStatusReport(meta, Object.assign({ state: 'downloading', channel, loaded, total, pct: Math.round((t.progress || 0) * 100) }, extra));
+    } else if (t.state === 'paused' || t.state === 'cancelled') {
+      syncStatusReport(meta, Object.assign({ state: t.state, channel }, extra));
     } else if (t.state === 'error') {
-      syncStatusReport(meta, { state: 'error', channel, message: t.err || '' });
+      syncStatusReport(meta, Object.assign({ state: 'error', channel, message: t.err || '' }, extra));
     } else {
-      syncStatusReport(meta, { state: 'idle', channel });
+      syncStatusReport(meta, Object.assign({ state: 'idle', channel }, extra));
     }
   }
 
@@ -371,7 +381,12 @@
       const total = typeof bufExpectedSize === 'function' ? bufExpectedSize(url, 0) : 0;
       const loaded = typeof bufProgress !== 'undefined' && bufProgress.get ? (bufProgress.get(k) || 0) : 0;
       const ch = job.source === 'foreground' ? 'archive' : 'buffer-cache';
-      syncStatusReport({ url }, { state: 'downloading', channel: ch, loaded, total });
+      let extra = {};
+      try {
+        const meta = (job && job.meta) || (typeof bufMetaForUrl === 'function' ? bufMetaForUrl(url) : {});
+        if (meta) extra = { title: meta.title || '', artist: meta.artist || '', album: meta.album || '', format: meta.format || '' };
+      } catch (e) { extra = {}; }
+      syncStatusReport({ url }, Object.assign({ state: 'downloading', channel: ch, loaded, total }, extra));
     }
     for (const name of bufReady) {
       try {

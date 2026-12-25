@@ -21,6 +21,7 @@
     "src/components/mini-cd/mini-cd.css",
     "src/features/archive/archive-gallery.css",
     "src/features/library-shell/library-shell.css",
+    "src/features/download-manager/download-manager.css",
     "src/features/library-shell/library-browse.css",
     "src/features/now-playing/now-playing.css",
     "src/components/marquee/marquee.css",
@@ -53,6 +54,7 @@
     "src/features/quality-upgrade/quality-upgrade.logic.js",
     "src/features/archive/archive-queue.logic.js",
     "src/features/sync-status/sync-status.logic.js",
+    "src/features/download-manager/download-manager.logic.js",
     "src/features/sync-status/sync-status.view.js",
     "src/components/mini-cd/mini-cd.view.js",
     "src/features/session/session.logic.js",
@@ -63,6 +65,7 @@
     "src/features/library-shell/library-browse.logic.js",
     "src/features/library-shell/library-browse.view.js",
     "src/features/library-shell/library-shell.view.js",
+    "src/features/download-manager/download-manager.view.js",
     "src/features/music-cache/music-cache-settings.view.js",
     "src/components/marquee/marquee.view.js"
   ],

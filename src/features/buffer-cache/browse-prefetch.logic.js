@@ -67,8 +67,10 @@
     }
     bufBrowse = { id, albumKey: aidKey, keys, done: new Set(), failed: new Set(), jobs };
     for (const job of jobs) {
+      if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(job.key)) continue;
       if (bufRunning.has(job.key) || bufQueued.some((q) => q.key === job.key)) continue;
       bufQueued.push(job);
+      if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(job); } catch (e) {} }
     }
     bufPump();
   }
@@ -78,7 +80,8 @@
     for (let i = bufQueued.length - 1; i >= 0; i--) {
       const job = bufQueued[i];
       if (job.lane === 'priority') continue;
-      if (!bufJobStillValid(job, keep) || bufRunning.has(job.key)) bufQueued.splice(i, 1);
+      if (!bufJobStillValid(job, keep) || bufRunning.has(job.key)
+        || (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(job.key))) bufQueued.splice(i, 1);
     }
     const flacQ = [];
     const browseQ = [];
@@ -108,9 +111,14 @@
       // prefetch off: only the playing track's HQ upgrade download may run
       for (let i = bufQueued.length - 1; i >= 0; i--) if (!(bufQueued[i].lane === 'priority' || bufQueued[i].priority)) bufQueued.splice(i, 1);
     }
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      if (bufQueued[i] && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(bufQueued[i].key)) bufQueued.splice(i, 1);
+    }
     if (bufForegroundActive()) { bufPaintIndicators(); return; }
     if (bufPriorityKey) {
       const k = bufPriorityKey;
+      if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(k)) { bufReleasePriority(k); bufPaintIndicators(); }
+      if (!bufPriorityKey) { bufPump(); return; }
       let qi = bufQueued.findIndex((q) => q.key === k);
       if (qi < 0 && !bufRunning.has(k) && bufPriorityUrl) {
         bufQueued.unshift({ url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(bufPriorityUrl) });
@@ -144,6 +152,7 @@
     if (!amvCacheOn()) return;
     if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return;
     if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
+    if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(job.key)) return;
     const key = job.key;
     const cp = bufCachePathFor(job.url);
     const name = bufBase(cp);
@@ -155,6 +164,7 @@
       job, spawnPromise: null,
     };
     bufRunning.set(key, entry);
+    if (typeof dlMgrRegisterBuf === 'function') { try { dlMgrRegisterBuf(Object.assign({}, job, { key, url: job.url }), 'downloading'); dlMgrMarkBufStarted(key); } catch (e) {} }
     bufPaintIndicators();
     try {
       if (await bufIsReady(job.url)) {
@@ -164,6 +174,7 @@
         bufRemember(job.url, cp, job.meta);
         if (bufPriorityKey === key) bufReleasePriority(key);
         bufNotifyJobDone(key, true, entry.job || job);
+        if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
         bufPump();
         return;
       }
@@ -189,6 +200,7 @@
       bufRunning.delete(key);
       if (bufPriorityKey === key) bufReleasePriority(key);
       bufNotifyJobDone(key, false, entry.job || job);
+      if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'spawn'); } catch (e) {} }
       bufPump();
       return;
     }
@@ -205,6 +217,7 @@
           if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(key);
           if (bufPriorityKey === key) bufReleasePriority(key);
           bufNotifyJobDone(key, true, entry.job || job);
+          if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
           bufPump();
           bufScheduleSubstitute();
           bufEvict().catch(() => {});
@@ -225,6 +238,7 @@
           if (bufRunning.get(key) === entry) bufRunning.delete(key);
           if (bufPriorityKey === key) bufReleasePriority(key);
           bufNotifyJobDone(key, false, entry.job || job);
+          if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'missing'); } catch (e) {} }
           bufPump();
           return;
         }
@@ -236,6 +250,7 @@
         if (bufRunning.get(key) === entry) bufRunning.delete(key);
         if (bufPriorityKey === key) bufReleasePriority(key);
         bufNotifyJobDone(key, false, entry.job || job);
+        if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'timeout'); } catch (e) {} }
         bufPump();
         return;
       }

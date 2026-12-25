@@ -16,6 +16,8 @@
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
     if (!amvCacheOn()) return Promise.resolve(null);
+    const _dmKey = typeof iaKey === 'function' ? iaKey(url) : String(url || '');
+    if (_dmKey && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) return Promise.resolve(null);
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
       return new Promise((resolve) => {
         const iv = setInterval(() => {
@@ -37,6 +39,7 @@
     const token = bufTokenFor(gen);
     const rec = { aborted: false, entry: null, promise: null };
     const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec };
+    if (typeof dlMgrRegisterAq === 'function') { try { dlMgrRegisterAq(url, expectedSize, reqId, rec, onProgress); } catch (e) {} }
     const job = (async () => {
       // Playlist/background downloads share the same global cap as background prefetch;
       // playback calls pass a numeric reqId and bypass the gate (priority lane).
@@ -49,12 +52,14 @@
       }
       rec.entry = entry;
       bufRunning.set(k, entry);
+      if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
       bufPaintIndicators();
       if (await bufIsReady(url)) {
         if (!bufIsLive(entry)) return null;
         bufRunning.delete(k);
         if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
         if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+        if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
         bufPump();
         return cp;
       }
@@ -67,7 +72,7 @@
         sp = await entry.spawnPromise;
       } catch (e) { sp = null; }
       if (!bufIsLive(entry)) return null;
-      if (!sp) { bufRunning.delete(k); aqCurlOk = false; return null; }
+      if (!sp) { bufRunning.delete(k); aqCurlOk = false; if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'spawn'); } catch (e) {} } return null; }
       const started = Date.now();
       let lastSize = -1, lastChange = Date.now();
       while (Date.now() - started < 1800000) {
@@ -81,6 +86,7 @@
           if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
           if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
           if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+          if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
           bufPaintIndicators();
           if (typeof reqId === 'number') aqMaybeAutoPlayCached(cp, url, reqId);
           return cp;
@@ -94,6 +100,7 @@
       }
       if (bufRunning.get(k) === entry) bufRunning.delete(k);
       if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+      if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'download'); } catch (e) {} }
       return null;
     })().finally(() => {
       if (aqJobs.get(k) === rec) aqJobs.delete(k);
