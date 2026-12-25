@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.9",
-  "sha256": "b49b224ad599235fa8d013078e2d5b9c7d4fa841dba54a2ce8fbc498f4b75d44",
+  "version": "2026.12.25.10",
+  "sha256": "b0091c6d2fa9e9a4fb250a21954261efedf463c78a0430804d2a146e999a339c",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Đối chiếu bài online (Archive.org, Google Drive, transfer.it) với file local 2 tầng: dùng luôn file đã có trong ~/Music/Downcode hoặc playlist thay vì tải lại",
+  "notes": "Limit downloads to 2 concurrent (global across Archive.org, prefetch, playlists, quality upgrades and Downcode), show waiting tracks as queued, and make pause/resume/cancel/retry and stalled-transfer recovery work from Download Manager",
   "mode": "auto"
 }
