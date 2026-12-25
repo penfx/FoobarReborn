@@ -619,13 +619,22 @@
     { canvas: $('vuR'), label: 'R', value: -24, peak: false, peakHold: 0, w: 0, h: 0 },
   ];
   function uiScale() { return Math.max(0.72, Math.min(1.12, (W || 740) / 740)); }
+  function codecBadgeLabel(codec) {
+    const s = String(codec || '').trim().toUpperCase();
+    if (!s) return '';
+    if (/\bISO\b/.test(s)) return 'ISO';
+    if (/\bDSDIFF\b|^DFF\b/.test(s)) return 'DFF';
+    if (/^DSF\b/.test(s)) return 'DSF';
+    if (/^(?:DSD\d*|SACD)\b/.test(s)) return 'DSD';
+    return s;
+  }
   function setBadgeFonts() {
     const s = Math.min(1.08, uiScale() + 0.04);
     let lossless = false;
     for (const b of badgesEl.children) {
       b.style.fontSize = (Math.round(10.5 * s * 10) / 10) + 'px';
       b.style.height = ''; b.style.lineHeight = ''; b.style.padding = '';
-      if (/^(FLAC|ALAC|WAV|WAVE|APE|AIFF?|AIFC|WV|SHN|TTA|DSF|DFF)$/i.test((b.textContent || '').trim())) lossless = true;
+      if (/^(FLAC|ALAC|WAV|WAVE|APE|AIFF?|AIFC|WV|SHN|TTA|DSF|DFF|DSD|ISO)$/i.test((b.textContent || '').trim())) lossless = true;
     }
     badgesEl.classList.toggle('ll', lossless);
   }
@@ -801,7 +810,7 @@
     stateEl.textContent = '';
     badgesEl.innerHTML = '';
     if (iaD) badge('ARCHIVE.ORG');
-    badge((codec || '').toUpperCase());
+    badge(codecBadgeLabel(codec));
     if (bitrate) badge(bitrate + ' kbps', true);
     badge(khz(sr));
     if (bits) badge(bits + '-bit');

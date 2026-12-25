@@ -508,17 +508,52 @@ if __name__ == '__main__':
   }
 
   // ---- track selection: prefer lossless originals, hide generated derivatives ----
-  const IA_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'aifc', 'alac', 'ape', 'wv', 'm4a', 'mp4', 'mp3', 'ogg', 'oga', 'opus', 'wma', 'shn'];
-  const IA_EXT_RANK = { flac: 0, wav: 1, wave: 1, alac: 2, aif: 3, aiff: 3, aifc: 3, ape: 4, wv: 4, shn: 4, m4a: 5, mp4: 5, mp3: 6, opus: 7, ogg: 8, oga: 8, wma: 9 };
+  const IA_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'aifc', 'alac', 'ape', 'wv', 'm4a', 'mp4', 'mp3', 'ogg', 'oga', 'opus', 'wma', 'shn', 'dsf', 'dff', 'dsd', 'iso'];
+  const IA_EXT_RANK = { dsf: 0, dff: 0, dsd: 0, flac: 1, iso: 1, wav: 2, wave: 2, alac: 3, aif: 4, aiff: 4, aifc: 4, ape: 5, wv: 5, shn: 5, m4a: 6, mp4: 6, mp3: 7, opus: 8, ogg: 9, oga: 9, wma: 10 };
+  const IA_SACD_RE = /\b(?:sacd|dsd\d*|dsf|dff|super[\s_-]*audio)\b/i;
   function iaExt(name) { const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
+  function iaIsSacdIso(files, meta) {
+    const list = Array.isArray(files) ? files : [];
+    for (const f of list) {
+      if (!f || !f.name) continue;
+      const e = iaExt(f.name);
+      if (e === 'dsf' || e === 'dff' || e === 'dsd') return true;
+      if (e === 'iso' && IA_SACD_RE.test(String(f.format || ''))) return true;
+    }
+    const md = meta && typeof meta === 'object' ? meta : {};
+    const parts = [];
+    for (const k of ['title', 'description', 'subject', 'format', 'creator']) {
+      const v = md[k];
+      if (Array.isArray(v)) parts.push(v.filter(Boolean).join(' '));
+      else if (v != null && v !== '') parts.push(String(v));
+    }
+    return IA_SACD_RE.test(parts.join(' '));
+  }
+  function iaAudioFileAllowed(f, files, meta) {
+    if (!f || !f.name) return false;
+    const e = iaExt(f.name);
+    if (!IA_AUDIO_EXT.includes(e) || /_spectrogram\./i.test(f.name)) return false;
+    if (e === 'iso') return iaIsSacdIso(files, meta);
+    return true;
+  }
   function iaIsLossless(f) {
     const e = iaExt(f.name), fmt = String(f.format || '').toLowerCase();
-    if (['flac', 'wav', 'wave', 'aif', 'aiff', 'aifc', 'alac', 'ape', 'wv', 'shn'].includes(e)) return true;
+    if (['flac', 'wav', 'wave', 'aif', 'aiff', 'aifc', 'alac', 'ape', 'wv', 'shn', 'dsf', 'dff', 'dsd', 'iso'].includes(e)) return true;
     if ((e === 'm4a' || e === 'mp4') && /alac|lossless/.test(fmt)) return true;
     return false;
   }
   function iaFmtLabel(f) {
-    const e = iaExt(f.name), fmt = String(f.format || '').toLowerCase();
+    const e = iaExt(f.name), fmt = String(f.format || '').toLowerCase(), rawFmt = String(f.format || '').trim().toUpperCase();
+    if (e === 'dsf') return 'DSF';
+    if (e === 'dff') return 'DFF';
+    if (e === 'dsd') return 'DSD';
+    if (e === 'iso') return 'ISO';
+    if (!IA_AUDIO_EXT.includes(e)) {
+      if (/\bISO\b/.test(rawFmt)) return 'ISO';
+      if (/\b(?:DSDIFF|DFF)\b/.test(rawFmt)) return 'DFF';
+      if (/\bDSF\b/.test(rawFmt)) return 'DSF';
+      if (/\b(?:DSD\d*|SACD)\b/.test(rawFmt)) return 'DSD';
+    }
     if (e === 'flac' || /flac/.test(fmt) && e !== 'wav') return 'FLAC';
     if (e === 'wav' || e === 'wave') return 'WAV';
     if (['aif', 'aiff', 'aifc'].includes(e)) return 'AIFF';
@@ -557,7 +592,7 @@ if __name__ == '__main__':
     b = b.replace(/[ _.-]*(64|128|160|192|256|320)?\s*kb(ps)?$/i, '').replace(/[ _.-]*vbr$/i, '').replace(/[ _.-]*(\d{2,3})k$/i, '');
     return b.replace(/\s+/g, ' ').trim().toLowerCase();
   }
-  const IA_LOSSLESS_PREF = { flac: 0, alac: 1, wav: 2, wave: 2, ape: 3, aif: 4, aiff: 4, aifc: 4, wv: 5, shn: 5 };
+  const IA_LOSSLESS_PREF = { dsf: 0, dff: 0, dsd: 0, iso: 1, flac: 1, alac: 2, wav: 3, wave: 3, ape: 4, aif: 5, aiff: 5, aifc: 5, wv: 6, shn: 6 };
   function iaLosslessRank(f) {
     const e = iaExt(f.name);
     if ((e === 'm4a' || e === 'mp4') && iaIsLossless(f)) return 1;
@@ -639,7 +674,7 @@ if __name__ == '__main__':
     paintIaQualitySel();
     const it = ia.item;
     if (it && Array.isArray(it.files)) {
-      const tracks = iaPickTracks(it.files);
+      const tracks = iaPickTracks(it.files, it.meta);
       for (const t of tracks) t.url = iaFileUrl(it.id, t.name);
       it.tracks = tracks;
       renderIaItem();
@@ -648,8 +683,8 @@ if __name__ == '__main__':
       if (typeof scheduleBufWindow === 'function') scheduleBufWindow(600);
     }
   }
-  function iaPickTracks(files) {
-    const audio = (files || []).filter((f) => f && f.name && IA_AUDIO_EXT.includes(iaExt(f.name)) && !/_spectrogram\./i.test(f.name));
+  function iaPickTracks(files, meta) {
+    const audio = (files || []).filter((f) => iaAudioFileAllowed(f, files, meta));
     const groups = new Map();
     for (const f of audio) {
       const k = f.original || f.name;
@@ -754,14 +789,19 @@ if __name__ == '__main__':
       if (fallbackUrl && img.getAttribute('src') !== fallbackUrl) { img.src = fallbackUrl; return; }
       img.remove();
     };
-    // Show the small services/img thumbnail first; swap in the full cover when it arrives
-    // (archive.org/download/... redirects to a data node and can be slow).
-    img.src = fallbackUrl || url;
+    // Load remote cover via art cache when available; show fallback thumbnail first when provided.
     el.appendChild(img);
-    if (url && fallbackUrl && url !== fallbackUrl) {
-      iaCoverDataUrl(url).then((d) => {
-        if (d && img.parentNode === el) img.src = d;
-      });
+    const primary = url || fallbackUrl;
+    const fb = fallbackUrl && url && fallbackUrl !== url ? fallbackUrl : '';
+    if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' && primary && window.__amvArtCache.isCacheable(primary)) {
+      window.__amvArtCache.applyToImg(img, primary, { placeholder: fb || undefined, fallback: fb || undefined });
+    } else {
+      img.src = fb || primary || '';
+      if (url && fallbackUrl && url !== fallbackUrl) {
+        iaCoverDataUrl(url).then((d) => {
+          if (d && img.parentNode === el) img.src = d;
+        });
+      }
     }
   }
 
@@ -777,9 +817,14 @@ if __name__ == '__main__':
   }
 
   function setSideTab(tab, persist) {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
     const raw = String(tab || 'lib');
     const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
     ia.tab = t;
+    // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
+    if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
@@ -1166,7 +1211,7 @@ if __name__ == '__main__':
     }
     const md = d.metadata;
     const files = Array.isArray(d.files) ? d.files : [];
-    const tracks = iaPickTracks(files);
+    const tracks = iaPickTracks(files, md);
     const realId = md.identifier || id;
     for (const t of tracks) t.url = iaFileUrl(realId, t.name);
     const guess = !iaStr(md.creator).trim() ? iaGuessFromCovers(files) : null;
@@ -1178,6 +1223,7 @@ if __name__ == '__main__':
       coverUrl: iaPickCover(realId, files),
       guessAlbum: guess ? guess.album : '',
       mediatype: iaStr(md.mediatype),
+      meta: md,
       files,
       tracks,
     };

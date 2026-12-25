@@ -48,8 +48,125 @@
     border: 1px solid rgba(255,255,255,.14); color: #fff; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;
     overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
   }
+  #dcArchiveCard.dcArchCard {
+    display: flex; align-items: flex-start; gap: 12px; margin: 10px 12px 14px; padding: 14px 14px 12px;
+    border-radius: 18px; color: #fff;
+    background: linear-gradient(145deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.06) 48%, rgba(255,255,255,.03) 100%);
+  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 12px 32px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.22);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    max-width: 420px; width: calc(100% - 24px); box-sizing: border-box; align-self: center;
+  }
+  #dcArchiveCard .dcArchIcon {
+    flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px;
+    background: rgba(var(--accent-rgb), .22); border: 1px solid rgba(var(--accent-rgb), .45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.2);
+  }
+  #dcArchiveCard .dcArchBody { flex: 1; min-width: 0; }
+  #dcArchiveCard .dcArchTop { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 6px; }
+  #dcArchiveCard .dcArchBadge {
+    flex: none; font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 6px; color: #fff; background: rgba(var(--accent-rgb), .34);
+    border: 1px solid rgba(var(--accent-rgb), .55);
+  }
+  #dcArchiveCard .dcArchName {
+    flex: 1; min-width: 0; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #dcArchiveCard .dcArchStage { font-size: 13px; font-weight: 650; margin-bottom: 10px; color: rgba(255,255,255,.92); }
+  #dcArchiveCard .dcArchBarTrack {
+    position: relative; height: 7px; border-radius: 99px; overflow: hidden; margin-bottom: 8px;
+    background: rgba(255,255,255,.12); box-shadow: inset 0 1px 2px rgba(0,0,0,.22);
+  }
+  #dcArchiveCard .dcArchBarFill {
+    display: block; height: 100%; width: 0%; border-radius: 99px; transition: width .38s ease;
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .92), rgba(var(--accent2-rgb, var(--accent-rgb)), .88));
+    box-shadow: 0 0 12px rgba(var(--accent-rgb), .45);
+  }
+  #dcArchiveCard .dcArchBarShim {
+    position: absolute; inset: 0; opacity: 0; pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.35) 45%, transparent 100%);
+    transform: translateX(-100%); animation: none;
+  }
+  #dcArchiveCard .dcArchBarShim.on { opacity: 1; animation: dcArchShim 1.35s ease-in-out infinite; }
+  @keyframes dcArchShim {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+  #dcArchiveCard .dcArchPctRow { margin-bottom: 6px; }
+  #dcArchiveCard .dcArchPct { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  #dcArchiveCard .dcArchMeta { font-size: 11px; color: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; min-height: 16px; margin-bottom: 4px; }
+  #dcArchiveCard .dcArchWarn {
+    display: none; font-size: 11px; line-height: 1.35; color: #ffcbd5; margin: 2px 0 8px;
+  }
+  #dcArchiveCard .dcArchWarn.show { display: block; }
+  #dcArchiveCard .dcArchActs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  #dcArchiveCard .dcArchBtn {
+    height: 28px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.22); cursor: pointer;
+    background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 11.5px; font-weight: 700;
+    transition: background .14s ease, border-color .14s ease, transform .1s ease;
+  }
+  #dcArchiveCard .dcArchBtn:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.34); }
+  #dcArchiveCard .dcArchBtn:active { transform: scale(.97); }
+  #dcArchiveCard .dcArchRetry { border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .24); }
+  #dcArchiveCard.stalled .dcArchStage { color: #fde68a; }
+  #dcArchiveCard.error .dcArchBarFill { background: linear-gradient(90deg, #fb7185, #f43f5e); box-shadow: 0 0 10px rgba(244,63,94,.4); }
+  #dcMsgView { align-items: stretch; justify-content: flex-start; }
+  #dcMsg { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
   #dcItemView { overflow: hidden; }
   #dcLinkCard { flex: none; }
+  .dcArchives { flex: none; max-height: 44%; overflow-y: auto; padding: 2px 6px 6px; scrollbar-width: thin; }
+  .dcArchives[hidden] { display: none; }
+  .dcZipRow {
+    width: 100%; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05);
+    color: inherit; font: inherit; text-align: left; cursor: pointer; margin-bottom: 4px;
+  }
+  .dcZipRow:hover { background: rgba(var(--accent-rgb), .18); border-color: rgba(var(--accent-rgb), .45); }
+  .dcZipRow .idx { color: rgba(255,255,255,.72); display: flex; align-items: center; justify-content: center; }
+  .dcZipRow .idx svg { width: 14px; height: 14px; }
+  .dcZipRow .iaFmt { color: #fff; border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .24); }
+  .dcZipRow .sz { color: rgba(255,255,255,.55); }
+  .dcPassBox {
+    margin: 10px 12px 12px; padding: 12px; border-radius: 14px;
+    background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.07));
+    border: 1px solid rgba(255,255,255,.20);
+    box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  .dcPassBox[hidden] { display: none; }
+  .dcPassHead { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+  .dcPassIco {
+    width: 30px; height: 30px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    color: #fff; background: rgba(var(--accent-rgb), .28); border: 1px solid rgba(var(--accent-rgb), .55);
+  }
+  .dcPassIco svg { width: 16px; height: 16px; }
+  .dcPassTitles { flex: 1; min-width: 0; }
+  .dcPassTitle { font-size: 12.5px; font-weight: 750; color: #fff; }
+  .dcPassFile { font-size: 10.5px; color: rgba(255,255,255,.58); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dcPassRow { display: flex; align-items: center; gap: 6px; }
+  .dcPassInputWrap { position: relative; flex: 1; min-width: 0; }
+  #dcPassInput {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 34px 0 10px; border-radius: 10px;
+    background: rgba(0,0,0,.24); border: 1px solid rgba(255,255,255,.20); color: #fff;
+    font: inherit; font-size: 12.5px; outline: none; -webkit-user-select: text; user-select: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  #dcPassInput:focus { background: rgba(0,0,0,.34); border-color: rgba(var(--accent-rgb), .75); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .18); }
+  #dcPassInput::placeholder { color: rgba(255,255,255,.45); }
+  #dcPassEye {
+    position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: 8px; padding: 0;
+    background: transparent; color: rgba(255,255,255,.68); cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  #dcPassEye:hover { background: rgba(255,255,255,.14); color: #fff; }
+  #dcPassEye svg { width: 16px; height: 16px; }
+  #dcPassEye .eyeOff { display: none; }
+  #dcPassEye.on .eyeOn { display: none; }
+  #dcPassEye.on .eyeOff { display: block; }
+  #dcPassSubmit, #dcPassCancel { height: 30px; flex: none; }
+  .dcPassErr {
+    min-height: 0; margin-top: 0; font-size: 11.5px; font-weight: 600; color: #ff9aab;
+    white-space: normal; line-height: 1.35;
+  }
+  .dcPassErr:not(:empty) { margin-top: 8px; }
+  #dcPassSubmit:disabled, #dcPassCancel:disabled, #dcPassEye:disabled, #dcPassInput:disabled { opacity: .55; cursor: default; }
   #dcFoot {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px;
     border-top: 1px solid rgba(255,255,255,.10); font-size: 11px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums;

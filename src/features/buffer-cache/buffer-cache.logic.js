@@ -1,4 +1,4 @@
-  // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 5 through the whole album) =======================
+  // ======================= Archive.org pre-buffer cache (playing FLAC first, then rolling batches of 10 through the whole album) =======================
   // NB-64 hotfix: stream proxy (127.0.0.1) + progressive /tmp/amv-buffer-cache buffer are DISABLED.
   // Archive.org plays its direct https://archive.org/download/... URL; Downcode/G-Drive plays the
   // fully downloaded file in the Downcode cache. Set to true to re-enable the buffer/proxy.
@@ -47,11 +47,17 @@
     } catch (e) { return ''; }
     return s;
   }
-  const BUF_DIR = '/tmp/amv-buffer-cache';
   const BUF_MAP_KEY = 'appleMusicCD_bufMap_v1';
-  const BUF_MAX_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB cache cap
-  const BUF_MAX_CONCURRENT = 5;
-  const BUF_BATCH_SIZE = 5;
+  function bufDir() {
+    try { if (typeof amvMusicBufDir === 'function') return amvMusicBufDir(); } catch (e) {}
+    return '/tmp/amv-buffer-cache';
+  }
+  function bufMaxBytes() {
+    try { if (typeof amvMusicCacheLimitBytes === 'function') return amvMusicCacheLimitBytes(); } catch (e) {}
+    return 5 * 1024 * 1024 * 1024;
+  }
+  const BUF_MAX_CONCURRENT = 10;
+  const BUF_BATCH_SIZE = 10;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
     const v = JSON.parse(localStorage.getItem(BUF_MAP_KEY) || 'null');
@@ -63,7 +69,12 @@
     if (/^file:\/\//i.test(s)) { s = s.slice(7); try { s = decodeURIComponent(s); } catch (e) {} }
     return s.replace(/^\/private\/tmp\//, '/tmp/');
   }
-  function isBufPath(p) { return bufNormPath(p).indexOf(BUF_DIR + '/') === 0; }
+  function isBufPath(p) {
+    const s = bufNormPath(p).replace(/\\/g, '/');
+    const dir = String(bufDir() || '').replace(/\\/g, '/');
+    if (dir && (s === dir || s.indexOf(dir + '/') === 0)) return true;
+    return /^\/(?:private\/)?tmp\/amv-buffer-cache(?:\/|$)/i.test(s);
+  }
   function bufBase(p) { return bufNormPath(p).split('/').pop(); }
   // Original Archive.org URL for any path (cache path -> mapped URL, otherwise unchanged)
   function getOriginalUrl(p) {
@@ -76,7 +87,7 @@
     const u = bufMap.byCache[bufBase(s)];
     return u || s;
   }
-  const BUF_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'mp3', 'm4a', 'mp4', 'ogg', 'oga', 'opus', 'wma', 'ape', 'wv'];
+  const BUF_AUDIO_EXT = ['flac', 'wav', 'wave', 'aif', 'aiff', 'mp3', 'm4a', 'mp4', 'ogg', 'oga', 'opus', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   function bufHash(u) {
     const s = iaKey(u) || String(u || '');
     let h1 = 0x811c9dc5, h2 = 0x01000193 ^ s.length;

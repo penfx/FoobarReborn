@@ -34,15 +34,18 @@
     background: linear-gradient(165deg, rgba(32, 30, 38, .82), rgba(16, 14, 20, .88));
   }
   .libNavBrand {
-    font-size: 15px;
+    font-size: 11.5px;
     font-weight: 800;
-    letter-spacing: .12em;
+    letter-spacing: .04em;
+    white-space: nowrap;
     color: rgba(255, 255, 255, .92);
-    padding: 4px 8px 12px;
+    padding: 4px 6px 12px;
     border-bottom: 1px solid rgba(255, 255, 255, .08);
     margin-bottom: 4px;
   }
   .libNavSec { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .libNavSecPlaylists { flex: 1 1 auto; min-height: 0; }
+  .libNavFoot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
   .libNavLbl, .libNavLblRow .libNavLbl {
     font-size: 10px;
     font-weight: 700;
@@ -89,7 +92,207 @@
   }
   .libNavBtn.on .libNavLblTxt { color: #fff; }
   .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
+  .libNavBtn .libNavDlPct {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .02em;
+    color: rgba(56, 189, 248, .96);
+    min-width: 0;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: opacity .22s ease, max-width .22s ease;
+  }
+  .libNavBtn.libNav-dl-active .libNavDlPct {
+    max-width: 44px;
+    opacity: 1;
+    margin-left: 2px;
+  }
+  .libNavBtn .libNavDlBar {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, .1);
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .22s ease;
+  }
+  .libNavBtn.libNav-dl-active .libNavDlBar { opacity: 1; }
+  .libNavBtn .libNavDlBar > i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, rgba(56, 189, 248, .88), rgba(56, 189, 248, .42));
+    transition: width .28s linear;
+  }
+  .libNavBtn.on.libNav-dl-active .libNavDlBar > i {
+    background: linear-gradient(90deg, rgba(var(--accent-rgb), .92), rgba(56, 189, 248, .5));
+  }
   .libNavPlList { display: flex; flex-direction: column; gap: 2px; height: auto; max-height: none; overflow: visible; }
+  .libNavPlRow {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    border-radius: 10px;
+  }
+  .libNavPlRow:hover,
+  .libNavPlRow:focus-within { background: rgba(255, 255, 255, .06); }
+  .libNavPlRow .libNavBtn { flex: 1 1 auto; min-width: 0; }
+  .libNavPlActs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    padding-right: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s ease;
+  }
+  .libNavPlRow:hover .libNavPlActs,
+  .libNavPlRow:focus-within .libNavPlActs {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .libNavPlAct {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, .08);
+    color: rgba(255, 255, 255, .82);
+    transition: background .14s ease, color .14s ease, transform .14s ease;
+  }
+  .libNavPlAct svg { width: 14px; height: 14px; display: block; }
+  .libNavPlAct:hover { background: rgba(255, 255, 255, .18); color: #fff; transform: scale(1.04); }
+  .libNavPlDel:hover { background: rgba(var(--accent-rgb), .32); color: #fff; }
+
+  .libPlModal {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .2s ease, visibility 0s linear .2s;
+  }
+  .libPlModal.open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity .2s ease, visibility 0s;
+  }
+  .libPlModalBackdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(8, 6, 12, .58);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .libPlModalCard {
+    position: relative;
+    z-index: 1;
+    width: min(400px, 100%);
+    padding: 18px 18px 16px;
+    border-radius: 20px;
+    box-sizing: border-box;
+    background: linear-gradient(155deg, rgba(48, 44, 56, .94), rgba(18, 16, 22, .96));
+    box-shadow: 0 22px 48px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .12);
+    transform: translate3d(0, 12px, 0) scale(.98);
+    transition: transform .22s cubic-bezier(.2, 1, .3, 1);
+  }
+  .libPlModal.open .libPlModalCard { transform: translate3d(0, 0, 0) scale(1); }
+  .libPlModalTitle {
+    margin: 0 0 12px;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: .01em;
+    color: #fff;
+  }
+  .libPlModalMsg {
+    margin: 0 0 14px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, .78);
+  }
+  .libPlModalInput {
+    width: 100%;
+    height: 40px;
+    box-sizing: border-box;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .08);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .libPlModalInput:focus { border-color: rgba(var(--accent-rgb), .6); background: rgba(255, 255, 255, .12); }
+  .libPlModalInput[hidden],
+  .libPlModalMsg[hidden] { display: none !important; }
+  .libPlModalErr {
+    min-height: 0;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #ff9aab;
+    opacity: 0;
+    max-height: 0;
+    overflow: hidden;
+    transition: opacity .15s ease, max-height .15s ease;
+  }
+  .libPlModalErr.show { opacity: 1; max-height: 48px; }
+  .libPlModalActs {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .libPlModalBtn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .2);
+    background: rgba(255, 255, 255, .08);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease;
+  }
+  .libPlModalBtn:hover { background: rgba(255, 255, 255, .16); }
+  .libPlModalBtn.primary {
+    border-color: rgba(var(--accent-rgb), .55);
+    background: linear-gradient(155deg, rgba(var(--accent-rgb), .92), rgba(var(--accent-rgb), .58));
+  }
+  .libPlModalBtn.primary:hover { filter: brightness(1.06); }
+  .libPlModalBtn.danger {
+    border-color: rgba(var(--accent-rgb), .65);
+    background: linear-gradient(155deg, rgba(var(--accent-rgb), .95), rgba(var(--accent-rgb), .62));
+  }
+  .libPlModalBtn:disabled { opacity: .55; cursor: default; }
   #libNav { position: relative; }
   #libMain {
     grid-area: main;
@@ -103,14 +306,13 @@
     flex: 0 0 auto;
     border-radius: 18px;
     padding: 10px 14px;
-    display: flex;
+    display: none !important;
     flex-direction: column;
     gap: 10px;
     transition: opacity .22s ease, max-height .28s ease, padding .28s ease;
     max-height: 200px;
     overflow: hidden;
   }
-  #app.amv-lib-mode #libTopBar { display: none !important; }
   .libViewIcon.hasIco {
     background: rgba(var(--accent-rgb), .18);
     border-color: rgba(var(--accent-rgb), .35);
@@ -150,14 +352,14 @@
     background: linear-gradient(140deg, rgba(var(--accent-rgb), .9), rgba(var(--accent-rgb), .55));
     border-color: rgba(255, 255, 255, .22);
   }
-  #app.amv-lib-mode #side.libSidePane {
+  #side.libSidePane {
     flex: 1 1 auto;
     width: 100% !important;
     min-height: 0;
     height: auto;
     border-radius: 18px;
   }
-  #app.amv-lib-mode #sideTabs {
+  #sideTabs {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -165,38 +367,49 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  #app.amv-lib-mode #splitter { display: none !important; }
+  #splitter { display: none !important; }
   #libPlayerBar {
     grid-area: player;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto auto;
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
     border-radius: 18px;
     min-height: 72px;
   }
+  /* Reserve the last bar column for the floating language/version chrome. */
+  #libPlayerBar::after {
+    content: '';
+    width: 80px;
+    height: 1px;
+  }
   .libBarChrome {
+    position: fixed;
+    right: 26px;
+    bottom: 28px;
+    z-index: 36;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     justify-content: center;
     gap: 4px;
-    flex: none;
-    padding-left: 4px;
+    padding-left: 0;
+    pointer-events: none;
   }
-  #app.amv-lib-mode #libPlayerBar #langSwitch,
-  #app.amv-lib-mode #libPlayerBar #amvVersion {
-    position: static !important;
-    right: auto !important;
-    bottom: auto !important;
-    left: auto !important;
-    top: auto !important;
-    transform: none !important;
-    margin: 0;
+  #app.amv-lib-mode .libBarChrome #amvUpdateBtn,
+  #app.amv-lib-mode .libBarChrome #langSwitch,
+  #app.amv-lib-mode .libBarChrome #amvVersion {
+    position: static;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    top: auto;
+    transform: none;
+    pointer-events: auto;
   }
-  #app.amv-lib-mode #libPlayerBar #langSwitch { height: 22px; min-height: 22px; }
-  #app.amv-lib-mode #libPlayerBar #amvVersion { font-size: 9px; }
+  #app.amv-lib-mode .libBarChrome #langSwitch { height: 22px; min-height: 22px; }
+  #app.amv-lib-mode .libBarChrome #amvVersion { font-size: 9px; }
   .libBarArtBtn {
     display: flex; align-items: center; gap: 6px; border: 0; padding: 0; cursor: pointer;
     background: transparent; color: inherit;
@@ -206,7 +419,7 @@
     border: 1px solid rgba(255, 255, 255, .16); flex: none;
   }
   .libBarExpand { font-size: 14px; color: rgba(255, 255, 255, .6); }
-  .libBarMeta { min-width: 0; }
+  .libBarMeta { min-width: 0; cursor: pointer; }
   .libBarTitle { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .libBarSub { font-size: 12px; color: rgba(255, 255, 255, .62); display: flex; gap: 8px; align-items: center; }
   .libBarFmt {
@@ -255,8 +468,8 @@
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
   #app {
-    --amv-sheet-dur: 380ms;
-    --amv-sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --amv-sheet-dur: 800ms;
+    --amv-sheet-ease: cubic-bezier(0.4, 0, 0.15, 1);
     position: relative;
     height: 100%;
     max-height: 100vh;
@@ -276,11 +489,10 @@
     box-sizing: border-box;
   }
   #libShell {
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease);
-    transform-origin: center center;
-    will-change: transform, opacity;
+    overflow: hidden;
+    box-sizing: border-box;
   }
-  /* Keep the library shell laid out under the sheet while Now Playing slides in/out. */
+  /* Keep the library shell laid out under the sheet; its children part to the sides. */
   #app.amv-stage-mode #libShell {
     flex: 1 1 auto;
     min-height: 0;
@@ -295,13 +507,26 @@
     box-sizing: border-box;
     height: 100%;
     pointer-events: none;
-    transform: scale(0.975);
-    opacity: .48;
+    transform: none;
+    opacity: 1;
   }
-  #app.amv-stage-mode #libMain:has(#side.iaMode) #libTopBar,
-  #app.amv-stage-mode #libMain:has(#side.dcMode) #libTopBar {
-    display: none !important;
+  /* NB-87: Library parts part to the sides; the sheet rises into the middle. */
+  #libNav,
+  #libMain,
+  #libPlayerBar {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease) 40ms, opacity var(--amv-sheet-dur) var(--amv-sheet-ease) 40ms;
+    will-change: transform, opacity;
   }
+  #app.amv-stage-mode #libNav,
+  #app.amv-stage-mode #libMain,
+  #app.amv-stage-mode #libPlayerBar {
+    transition-delay: 0s;
+  }
+  #app.amv-stage-mode #libNav { transform: translate3d(-110%, 0, 0); opacity: 0; }
+  #app.amv-stage-mode #libMain { transform: translate3d(110%, 0, 0); opacity: 0; }
+  #app.amv-stage-mode #libPlayerBar { transform: translate3d(0, 120%, 0); opacity: 0; }
   #npShell {
     display: grid;
     position: fixed;
@@ -325,23 +550,24 @@
       radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), .40) 0%, rgba(var(--bgc3), 0) 72%),
       #141417;
     transform: translate3d(0, 100%, 0);
-    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
-    will-change: transform;
+    opacity: 0;
+    transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
+    will-change: transform, opacity;
     pointer-events: none;
     visibility: visible;
     backface-visibility: hidden;
   }
   #app.amv-lib-mode #npShell {
     transform: translate3d(0, 100%, 0);
+    opacity: 0;
     pointer-events: none;
     visibility: visible;
   }
   #app.amv-stage-mode #npShell {
     transform: translate3d(0, 0, 0);
+    opacity: 1;
     pointer-events: auto;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #libShell, #npShell, .npQueuePanel { transition: none !important; }
+    transition-delay: 40ms;
   }
   .npQueuePanel {
     grid-column: 1;
@@ -548,8 +774,12 @@
   }
   /* ==== NB-74/75: bottom bar clearance (lang now in nav footer in library mode) ==== */
   #app.amv-lib-mode #libShell { padding-bottom: 10px; }
+  #app.amv-stage-mode .libBarChrome { z-index: 60; }
+  #app.amv-stage-mode .libBarChrome #amvUpdateBtn {
+    position: fixed; right: 168px; bottom: 8px; z-index: 60;
+  }
   #app.amv-stage-mode .libBarChrome #langSwitch {
-    position: fixed; right: 90px; bottom: 8px; z-index: 60;
+    position: fixed; right: 240px; bottom: 8px; z-index: 60;
   }
   #app.amv-stage-mode .libBarChrome #amvVersion {
     position: fixed; right: 10px; bottom: 8px; z-index: 60;
@@ -567,6 +797,67 @@
   .libBarSeekThumb { position: absolute; top: 50%; left: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s ease; }
   .libBarSeekTrack:hover .libBarSeekThumb { opacity: 1; }
   #libBarFav.on { color: var(--accent, #fa465f); background: rgba(var(--accent-rgb), .18); }
+  .libBarSleepBtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    line-height: 1; box-sizing: border-box; flex: none;
+  }
+  .libBarSleepBtn svg { width: 17px; height: 17px; display: block; flex: none; }
+  .libBarSleepBtn .libBarSleepTxt {
+    display: none; font-size: 11px; font-weight: 700; letter-spacing: .01em;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .libBarSleepBtn.on {
+    color: #fff; background: rgba(var(--accent-rgb), .28);
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .6), 0 0 10px rgba(var(--accent-rgb), .22);
+  }
+  .libBarSleepBtn.on .libBarSleepTxt { display: inline; }
+  #libBarSleepPop {
+    position: fixed; z-index: 96; width: 236px; padding: 12px; border-radius: 18px; box-sizing: border-box;
+    display: none; flex-direction: column; gap: 9px; color: #fff;
+    background: linear-gradient(155deg, rgba(46,42,50,.97), rgba(20,18,24,.98));
+    box-shadow: 0 18px 44px rgba(0,0,0,.5);
+  }
+  #libBarSleepPop.open { display: flex; }
+  #libBarSleepPop .spTitle { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; }
+  #libBarSleepPop .spTitle svg { width: 15px; height: 15px; color: var(--accent2); }
+  #libBarSleepRemain {
+    display: none; font-size: 22px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+    letter-spacing: .02em; color: #fff; text-shadow: 0 0 14px rgba(var(--accent-rgb), .6);
+  }
+  #libBarSleepPop.active #libBarSleepRemain { display: block; }
+  #libBarSleepCustom {
+    flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; font: inherit; font-size: 12px;
+    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); color: #fff; outline: none;
+    -webkit-user-select: text; user-select: text; cursor: text;
+  }
+  #libBarSleepCustom:focus { border-color: rgba(var(--accent-rgb), .65); }
+  #libBarSleepSet, #libBarSleepCancel {
+    height: 30px; padding: 0 12px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: #fff;
+    border: 1px solid rgba(255,255,255,.26);
+  }
+  #libBarSleepSet { background: linear-gradient(160deg, rgba(var(--accent-rgb), .85), rgba(var(--accent-rgb), .55)); }
+  #libBarSleepCancel { display: none; width: 100%; background: rgba(255,255,255,.10); }
+  #libBarSleepPop.active #libBarSleepCancel { display: block; }
+  #libBarSleepErr { display: none; font-size: 11px; color: #ff9aab; }
+  #libBarSleepErr.show { display: block; }
+  @media (max-width: 1320px) {
+    #libPlayerBar { gap: 6px; padding: 8px 10px; }
+    #libPlayerBar .libBarTransport { gap: 2px; }
+    #libPlayerBar .libBarTransport .ctl { width: 30px; height: 30px; }
+    #libPlayerBar .libBarOutBtn { max-width: 108px; }
+    #libPlayerBar #libBarVolMount #libClone_volTrack { min-width: 64px; width: 64px; }
+    #libPlayerBar #libBarVolMount #libClone_volDb { min-width: 40px; font-size: 10px; }
+    #libPlayerBar .libBarChrome { padding-left: 0; }
+  }
+  @media (max-width: 960px) {
+    #libPlayerBar { gap: 4px; padding: 8px 8px; }
+    #libPlayerBar .libBarTransport .ctl { width: 28px; height: 28px; }
+    #libPlayerBar .libBarOutBtn { max-width: 64px; }
+    #libPlayerBar #libBarVolMount #libClone_volTrack { min-width: 44px; width: 44px; }
+    #libPlayerBar #libBarVolMount #libClone_volDb { display: none; }
+    #libPlayerBar .libBarArtBtn .libBarExpand { display: none; }
+    #libPlayerBar .libBarSleepBtn { padding: 6px 8px; }
+  }
   #libBarFmt:empty { display: none; }
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }
   .libBarSub > #libBarArtist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

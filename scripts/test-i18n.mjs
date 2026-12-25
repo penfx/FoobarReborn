@@ -180,7 +180,8 @@ async function run() {
   ok((await texts('#sideTabs .segLbl')).join('|') === 'Playlist|Archive.org|Downcode & G-Drive', 'top tabs vi');
   ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Tìm kiếm') && (await texts('#iaSubTabs .subSeg')).join('|').includes('Lịch sử'), 'IA sub-tabs vi');
   ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Tải mã & Link'), 'DC sub-tab vi');
-  ok((await texts('#srcFilter .srcPill')).join('|') === 'Tất cả0|Yêu thích0|Máy0|Archive.org0|Downcode0' || (await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'Tất cả|Yêu thích|Máy|Archive.org|Downcode', 'filter pills vi');
+  ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar removed vi');
+  ok((await page.$eval('#libNav [data-lib-nav="lib-local"] .libNavLblTxt', (e) => e.textContent.trim())) === 'File máy', 'sidebar Local Files label vi');
   ok((await attr('#searchInput', 'placeholder')) === 'Tìm bài hát, ca sĩ...', 'search placeholder vi');
   ok((await attr('#iaSearch', 'placeholder')).startsWith('Tìm trên Archive.org'), 'IA search placeholder vi');
   ok((await attr('#dcCode', 'placeholder')).startsWith('Nhập mã'), 'DC input placeholder vi');
@@ -350,7 +351,8 @@ async function run() {
   ok((/tracks$/.test(await page.$eval('#plPickCount', (e) => e.textContent.trim()))), 'picker count live-updates to tracks');
   ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'All|Favorites', 'playlist menu live-updates to All / Favorites');
   ok((await page.$eval('#plNewBtn', (e) => e.textContent.trim())) === '+ New playlist', 'menu create label live-updates');
-  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'All|Favorites|Local|Archive.org|Downcode', 'filter pills live-update');
+  ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar stays removed live in EN');
+  ok((await page.$eval('#libNav [data-lib-nav="lib-local"] .libNavLblTxt', (e) => e.textContent.trim())) === 'Local Files', 'sidebar Local Files label live-updates to EN');
   ok((await attr('#searchInput', 'placeholder')) === 'Search songs, artists...', 'search placeholder live-updates');
   ok((await attr('#iaSearch', 'placeholder')).startsWith('Search Archive.org'), 'IA placeholder live-updates');
   ok((await attr('#dcCode', 'placeholder')).startsWith('Enter a code'), 'DC placeholder live-updates');
@@ -416,19 +418,18 @@ async function run() {
   await page.click('#plPickBtn');
   await sleep(150);
 
-  // Filter pill Archive.org still matches internal playlists + cache paths in English
+  // Local Files sidebar filter still matches local cache paths in English; All resets it
   const allCountBefore = await page.$eval('#plMenu .allEntry .ct', (e) => e.textContent.trim());
   ok(allCountBefore === '7 tracks', 'merged All count is 7 tracks (favorite mirror skipped), got ' + allCountBefore + '; menu hidden count still present');
-  await page.click('#srcFilter .srcPill[data-src="archive"]');
-  await sleep(250);
-  const archRows = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
-  ok(archRows.length === 3 && archRows.some((x) => x.includes('Archive Cache')) && archRows.some((x) => x.includes('Archive Playlist')) && archRows.some((x) => x.includes('Archive List')), 'Archive.org filter matches cache + internal playlists in English (' + archRows.join(',') + ')');
-  await page.click('#srcFilter .srcPill[data-src="downcode"]');
-  await sleep(250);
-  const dcRows = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
-  ok(dcRows.length === 3 && dcRows.some((x) => x.includes('Downcode Cache')) && dcRows.some((x) => x.includes('Downcode Playing')) && dcRows.some((x) => x.includes('Downcode List')), 'Downcode filter matches cache + internal playlists in English (' + dcRows.join(',') + ')');
-  await page.click('#srcFilter .srcPill[data-src="all"]');
-  await sleep(200);
+  ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar removed in EN flow');
+  await page.click('[data-lib-nav="lib-local"]');
+  await sleep(350);
+  const localRows = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
+  ok(localRows.length === 1 && localRows[0].includes('Local One'), 'Local Files filter in EN shows only local tracks (' + localRows.join(',') + ')');
+  await page.click('[data-lib-nav="lib-all"]');
+  await sleep(400);
+  const allRowsAfter = await page.$$eval('#plList .plRow', (els) => els.filter((e) => e.style.display !== 'none').map((e) => (e.querySelector('.tt') || {}).textContent || ''));
+  ok(allRowsAfter.length === 7, 'All Tracks resets Local Files filter in EN (' + allRowsAfter.length + ')');
 
   // IA history + DC panels in English
   await page.evaluate(() => document.querySelector('#sideTabs .seg[data-tab="ia"]')?.click());
@@ -454,6 +455,17 @@ async function run() {
   }));
   ok(dcMain.submit === 'View content' && dcMain.hint === 'Enter a code to get links', 'DC main labels English');
   ok(dcMain.home.includes('View content') && dcMain.placeholder.startsWith('Enter a code'), 'DC home hint + placeholder English');
+  const dcZipEn = await page.evaluate(() => ({
+    title: document.getElementById('dcPassTitle')?.textContent.trim() || '',
+    placeholder: document.getElementById('dcPassInput')?.placeholder || '',
+    unlock: document.getElementById('dcPassSubmit')?.textContent.trim() || '',
+    cancel: document.getElementById('dcPassCancel')?.textContent.trim() || '',
+    eye: document.getElementById('dcPassEye')?.title || '',
+    wrong: window.__amvLang.t('dc.zipWrongPassword'),
+    aes: window.__amvLang.t('dc.zipAesUnsupported'),
+  }));
+  ok(dcZipEn.title === 'Unlock password-protected ZIP' && dcZipEn.placeholder === 'Enter ZIP password...' && dcZipEn.unlock === 'Unlock' && dcZipEn.cancel === 'Cancel' && dcZipEn.eye === 'Show password', 'DC ZIP password prompt labels English', JSON.stringify(dcZipEn));
+  ok(dcZipEn.wrong === 'Wrong ZIP password, please try again' && dcZipEn.aes === 'This ZIP uses an unsupported AES format.' && !/7-Zip/.test(dcZipEn.aes), 'DC ZIP error messages English', JSON.stringify(dcZipEn));
   await page.evaluate(() => document.querySelector('#dcSubTabs .subSeg[data-dc-sub="hist"]')?.click());
   await sleep(200);
   const dcHist = await page.evaluate(() => ({
@@ -536,7 +548,12 @@ async function run() {
   ok(await page.evaluate(() => window.__amvLang.get() === 'en'), '__amvLang.get() en after reload');
   ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'All', 'dynamic picker label still All after reload');
   ok((await attr('#searchInput', 'placeholder')) === 'Search songs, artists...', 'placeholder still English after reload');
-  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'All|Favorites|Local|Archive.org|Downcode', 'filter pills still English after reload');
+  ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar stays removed after reload');
+  ok((await page.$eval('#libNav [data-lib-nav="lib-local"] .libNavLblTxt', (e) => e.textContent.trim())) === 'Local Files', 'sidebar Local Files still English after reload');
+  ok((await page.$eval('#libNavSettings', (e) => e.textContent.trim())) === 'Settings', 'sidebar Settings still English after reload');
+  await page.click('#libNavSettings');
+  await sleep(200);
+  ok(/keeps downloaded tracks/i.test(await page.$eval('#musicCachePanel', (e) => e.innerText)), 'music cache panel English after reload');
   ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Favorites'), 'favorites header still English after reload');
   ok((await attr('#btnPlay', 'title')) === 'Play / pause', 'tooltip still English after reload');
   ok((await page.$eval('#langSwitch .langOpt.on', (e) => e.textContent.trim())) === 'EN', 'switcher shows EN active after reload');
@@ -550,10 +567,22 @@ async function run() {
   ok(await page.evaluate(() => document.documentElement.lang === 'vi' && window.__amvLang.get() === 'vi' && localStorage.getItem('amv.lang.v1') === 'vi'), 'vi persisted + html lang + API');
   ok((await page.$eval('#plPickName', (e) => e.textContent.trim())) === 'Tất cả', 'picker label back to Tất cả');
   ok((await page.$$eval('#plMenu .plItem .nm', (els) => els.map((e) => e.textContent.trim()))).slice(0, 2).join('|') === 'Tất cả|Yêu thích', 'menu entries back to Vietnamese');
-  ok((await page.$$eval('#srcFilter .srcPill', (els) => els.map((e) => e.textContent.replace(/\d+$/, '').trim()))).join('|') === 'Tất cả|Yêu thích|Máy|Archive.org|Downcode', 'filter pills back to Vietnamese');
+  ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar stays removed back in Vietnamese');
+  ok((await page.$eval('#libNav [data-lib-nav="lib-local"] .libNavLblTxt', (e) => e.textContent.trim())) === 'File máy', 'sidebar Local Files label back to Vietnamese');
   ok((await attr('#searchInput', 'placeholder')) === 'Tìm bài hát, ca sĩ...', 'placeholder back to Vietnamese');
   ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Tìm kiếm') && (await texts('#iaSubTabs .subSeg')).join('|').includes('Lịch sử'), 'IA sub-tabs back to Vietnamese');
   ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Tải mã & Link') && (await texts('#dcSubTabs .subSeg')).join('|').includes('Lịch sử'), 'DC sub-tabs back to Vietnamese');
+  const dcZipVi = await page.evaluate(() => ({
+    title: document.getElementById('dcPassTitle')?.textContent.trim() || '',
+    placeholder: document.getElementById('dcPassInput')?.placeholder || '',
+    unlock: document.getElementById('dcPassSubmit')?.textContent.trim() || '',
+    cancel: document.getElementById('dcPassCancel')?.textContent.trim() || '',
+    eye: document.getElementById('dcPassEye')?.title || '',
+    wrong: window.__amvLang.t('dc.zipWrongPassword'),
+    aes: window.__amvLang.t('dc.zipAesUnsupported'),
+  }));
+  ok(dcZipVi.title === 'Giải nén ZIP có mật khẩu' && dcZipVi.placeholder === 'Nhập mật khẩu ZIP...' && dcZipVi.unlock === 'Giải nén' && dcZipVi.cancel === 'Hủy' && dcZipVi.eye === 'Hiện mật khẩu', 'DC ZIP password prompt labels back to Vietnamese', JSON.stringify(dcZipVi));
+  ok(dcZipVi.wrong === 'Sai mật khẩu giải nén, vui lòng thử lại' && dcZipVi.aes === 'File ZIP dùng định dạng AES không được hỗ trợ.' && !/7-Zip/.test(dcZipVi.aes), 'DC ZIP error messages Vietnamese', JSON.stringify(dcZipVi));
   ok((await attr('#btnPlay', 'title')) === 'Phát / tạm dừng', 'tooltip back to Vietnamese');
   ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Yêu thích'), 'favorites header back to Vietnamese');
   ok((await page.$$eval('.iaQSel button', (els) => els.slice(0, 3).map((e) => e.textContent.trim()))).join('|') === 'Lossless|Cao|Nhẹ', 'IA quality labels back to Vietnamese');

@@ -1,6 +1,7 @@
 {
-  "version": "2026.12.24.4",
-  "sha256": "6559db7a575b06c6c66e45459c3110ad9fd0a23489693274b30be17c9ad557ed",
+  "version": "2026.12.25.4",
+  "sha256": "a736e32f4c5c2925ffbdfe96cc4ae20ba1e06586a36b6b1d5ab716d8dc8305a8",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Now Playing: sửa hàng đợi, tên và bìa cache; queue hiện bài đang tải và tiến độ; ẩn nhãn tạm dừng; nhấn album mở lại Thư viện; xóa file không còn tải được"
+  "notes": "Cài Python embed trên Windows và mở installer khi bấm Cập nhật",
+  "mode": "manual"
 }

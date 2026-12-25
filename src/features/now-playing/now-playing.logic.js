@@ -2,6 +2,7 @@
   (function () {
     'use strict';
     const store = { tracks: [], index: 0, sourceMeta: { title: 'Now Playing' } };
+    let queueSeq = 0;
     try { localStorage.removeItem('amv.npQueue.v1'); } catch (e) {}
 
     function T(k, v) {
@@ -36,15 +37,55 @@
       return s + '|subsong:' + sub;
     }
 
+    function enrichFormat(nt) {
+      if (!nt) return nt;
+      const paths = [nt.url, nt.local, nt.path].filter(Boolean);
+      let remote = '';
+      for (const p of paths) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (/^https?:\/\//i.test(u)) { remote = u; break; }
+      }
+      if (remote && typeof iaQualityPlan === 'function') {
+        try {
+          const plan = iaQualityPlan(remote);
+          if (plan && plan.target) {
+            const tf = typeof iaFmtLabel === 'function'
+              ? iaFmtLabel({ name: plan.target.name || plan.target.url || '', format: plan.target.format || '' })
+              : '';
+            if (tf) {
+              nt.targetFormat = tf;
+              const cur = String(nt.format || nt.codec || '').toUpperCase();
+              if (!cur || cur === 'MP3' || cur === 'MPEG' || cur === 'AAC') {
+                nt.format = tf;
+                nt.codec = tf;
+              }
+            }
+            if (!nt.url && plan.target.url) nt.url = plan.target.url;
+          }
+        } catch (e) {}
+      }
+      if (typeof archiveMetaFor === 'function') {
+        try {
+          const am = archiveMetaFor(remote || nt.path || nt.url);
+          if (am) {
+            if (!nt.identifier && am.identifier) nt.identifier = am.identifier;
+            if (!nt.coverUrl && am.coverUrl) nt.coverUrl = am.coverUrl;
+          }
+        } catch (e) {}
+      }
+      return nt;
+    }
+
     function normTrack(t) {
       if (!t) return null;
-      if (typeof t === 'string') return { path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t, subsong: 0, playlistGuid: '', index: -1 };
+      if (typeof t === 'string') return enrichFormat({ path: t, title: '', artist: '', album: '', duration: 0, url: '', local: t, subsong: 0, playlistGuid: '', index: -1 });
       const path = t.path || t.url || t.local || '';
       const remote = /^https?:\/\//i.test(path) || (t.url && /^https?:\/\//i.test(t.url));
       const rawLocal = t.local || (!remote && path ? path : '');
       const subsong = subsongOf(t, rawLocal) || subsongOf(t, path);
       const local = remote ? rawLocal : withSubsong(rawLocal, subsong);
-      return {
+      return enrichFormat({
         path,
         url: t.url || (remote ? path : ''),
         local,
@@ -59,13 +100,100 @@
         art: t.art || '',
         artwork: t.artwork || '',
         thumb: t.thumb || '',
-        format: t.format || t.codec || '',
-        codec: t.codec || '',
+        format: t.format || t.codec || t.targetFormat || '',
+        codec: t.codec || t.format || '',
+        targetFormat: t.targetFormat || '',
         source: t.source || '',
         subsong: subsong || 0,
         playlistGuid: t.playlistGuid || '',
         index: typeof t.index === 'number' ? t.index : (typeof t.playlistIndex === 'number' ? t.playlistIndex : -1),
-      };
+        dcXh: t.dcXh != null ? t.dcXh : (t._dcAlbum && t._dcAlbum.xh != null ? t._dcAlbum.xh : undefined),
+        dcH: t.dcH != null ? t.dcH : (t._dcTrack && t._dcTrack.h != null ? t._dcTrack.h : undefined),
+        dcKey: t.dcKey != null ? t.dcKey : (t._dcTrack && t._dcTrack.key != null ? t._dcTrack.key : undefined),
+        localPath: t.localPath || rawLocal || '',
+      });
+    }
+
+    function archiveStemKey(t) {
+      if (!t) return '';
+      for (const p of trackPaths(t)) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (!/^https?:\/\//i.test(u)) continue;
+        const m = /archive\.org\/download\/([^/?#]+)\//i.exec(u);
+        if (!m) continue;
+        let id = m[1];
+        try { id = decodeURIComponent(id); } catch (e) {}
+        let file = u.split('/').pop().split('?')[0];
+        try { file = decodeURIComponent(file); } catch (e) {}
+        const stem = typeof iaQualityStem === 'function' ? iaQualityStem(file) : file.replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+        if (stem) return String(id).toLowerCase() + '|' + stem;
+      }
+      if (t.identifier) {
+        const ti = foldText(t.title || '');
+        if (ti) return String(t.identifier).toLowerCase() + '|' + ti;
+      }
+      return '';
+    }
+
+    function foldText(s) {
+      return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function variantScore(t) {
+      let score = 0;
+      for (const p of trackPaths(t)) {
+        let u = String(p);
+        if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+        if (/\.(dsf|dff|dsd|iso)(\?|$)/i.test(u) || /\.(dsf|dff|dsd|iso)(\?|$)/i.test(p)) score += 130;
+        if (/\.flac(\?|$)/i.test(u) || /\.flac(\?|$)/i.test(p)) score += 120;
+        if (/\.wav(e)?(\?|$)/i.test(u)) score += 110;
+        if (/\.mp3(\?|$)/i.test(u)) score -= 15;
+        if (typeof isBufPath === 'function' && isBufPath(p)) score += 60;
+      }
+      const fmt = String(t.targetFormat || t.format || t.codec || '').toUpperCase();
+      if (fmt === 'DSF' || fmt === 'DFF' || fmt === 'DSD' || fmt === 'ISO') score += 130;
+      if (fmt === 'FLAC' || fmt === 'WAV' || fmt === 'ALAC') score += 90;
+      if (fmt === 'MP3') score -= 8;
+      return score;
+    }
+
+    function preferVariant(a, b) {
+      return variantScore(a) >= variantScore(b) ? a : b;
+    }
+
+    function dedupeVariantTracksWithMap(tracks) {
+      const list = (tracks || []).slice();
+      const out = [];
+      const map = new Array(list.length).fill(-1);
+      const stemAt = new Map();
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        const sk = archiveStemKey(t);
+        if (!sk) { map[i] = out.length; out.push(t); continue; }
+        const prevIdx = stemAt.get(sk);
+        if (prevIdx == null) {
+          stemAt.set(sk, out.length);
+          map[i] = out.length;
+          out.push(t);
+          continue;
+        }
+        const merged = preferVariant(out[prevIdx], t);
+        out[prevIdx] = merged;
+        map[i] = prevIdx;
+      }
+      return { tracks: out, map };
+    }
+
+    function dedupeVariantTracks(tracks) {
+      return dedupeVariantTracksWithMap(tracks).tracks;
+    }
+
+    function mapRawIndex(index, map, len) {
+      if (typeof index !== 'number' || !isFinite(index) || index < 0) return 0;
+      const i = Math.floor(index);
+      if (map && i < map.length && map[i] >= 0) return map[i];
+      return i;
     }
 
     function toAqItem(t) {
@@ -119,17 +247,21 @@
       const canLoad = window.__amvNowPlaying && window.__amvNowPlaying.canLoad;
       if (pruningQueue || typeof canLoad !== 'function' || !store.tracks.length) return;
       pruningQueue = true;
+      const seq = queueSeq;
+      const list = store.tracks;
+      const curIdx = clampIndex(store.index, list.length);
+      const current = list[curIdx];
       try {
-        const current = store.tracks[store.index];
         const kept = [];
-        for (let i = 0; i < store.tracks.length; i++) {
-          const t = store.tracks[i];
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
           if (await canLoad(t.local || t.path, t.url)) kept.push(t);
         }
-        if (kept.length === store.tracks.length) return;
+        if (seq !== queueSeq || store.tracks !== list) return;
+        if (kept.length === list.length) return;
+        const hit = current ? findInTracks(kept, trackPaths(current)) : -1;
         store.tracks = kept;
-        const hit = current ? findInQueue(trackPaths(current)) : -1;
-        store.index = hit >= 0 ? hit : clampIndex(store.index, kept.length);
+        store.index = hit >= 0 ? hit : clampIndex(curIdx, kept.length);
         if (window.__amvNb65 && typeof window.__amvNb65.setQueue === 'function') {
           window.__amvNb65.setQueue(kept.map(toAqItem), store.index, queueName());
         }
@@ -166,6 +298,7 @@
     }
 
     async function replaceQueue(tracks, startIndex, sourceMeta) {
+      ++queueSeq;
       const list = (tracks || []).map(normTrack).filter(Boolean);
       store.tracks = list;
       store.index = list.length ? clampIndex(startIndex, list.length) : 0;
@@ -188,15 +321,22 @@
 
 
     // ---- NB-74: adopt queues without restarting playback + follow the live track ----
-    function adoptQueue(tracks, index, sourceMeta) {
-      const list = (tracks || []).map(normTrack).filter(Boolean);
-      store.tracks = list;
-      store.index = list.length ? clampIndex(index, list.length) : 0;
+    function applyAdoptedQueue(tracks, index, sourceMeta) {
+      store.tracks = tracks;
+      store.index = tracks.length ? clampIndex(index, tracks.length) : 0;
       const title = sourceMeta && sourceMeta.title ? String(sourceMeta.title) : '';
       store.sourceMeta = Object.assign({}, sourceMeta || {}, { title: title || 'Now Playing' });
       emit('queue:changed', getQueue());
       if (!pruningQueue) pruneNowPlayingQueue().catch(() => {});
       return getQueue();
+    }
+
+    function adoptQueue(tracks, index, sourceMeta) {
+      ++queueSeq;
+      const raw = (tracks || []).map(normTrack).filter(Boolean);
+      const dd = dedupeVariantTracksWithMap(raw);
+      const idx = typeof index === 'number' ? mapRawIndex(index, dd.map, dd.tracks.length) : 0;
+      return applyAdoptedQueue(dd.tracks, idx, sourceMeta);
     }
 
     async function fbInvoke(method, params) {
@@ -221,20 +361,63 @@
     function trackPaths(t) {
       return [t.path, t.url, t.local].filter(Boolean).map((x) => String(x).replace(/\|subsong:\d+$/, ''));
     }
-    function findInQueue(paths) {
+    function iaKeysForPaths(paths) {
+      const keys = new Set();
+      if (typeof iaKey !== 'function') return keys;
+      for (const p of paths.filter(Boolean)) {
+        try {
+          let u = String(p);
+          if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+          const k = iaKey(u);
+          if (k) keys.add(k);
+          if (typeof iaVariantsOf === 'function') {
+            const list = iaVariantsOf(u);
+            if (list) for (const v of list) {
+              if (v && v.url) { const vk = iaKey(v.url); if (vk) keys.add(vk); }
+            }
+          }
+        } catch (e) {}
+      }
+      return keys;
+    }
+
+    function findInTracks(list, paths) {
+      const tracks = list || [];
       const keys = paths.filter(Boolean).map(pathKey);
       if (!keys.length) return -1;
-      for (let i = 0; i < store.tracks.length; i++) {
-        const tp = trackPaths(store.tracks[i]).map(pathKey);
+      for (let i = 0; i < tracks.length; i++) {
+        const tp = trackPaths(tracks[i]).map(pathKey);
         if (tp.some((x) => keys.includes(x))) return i;
+      }
+      const iaKeys = iaKeysForPaths(paths);
+      if (iaKeys.size) {
+        for (let i = 0; i < tracks.length; i++) {
+          const tk = iaKeysForPaths(trackPaths(tracks[i]));
+          for (const k of tk) if (iaKeys.has(k)) return i;
+        }
+      }
+      const stems = new Set();
+      for (const p of paths.filter(Boolean)) {
+        const sk = archiveStemKey({ path: p, url: p, local: p });
+        if (sk) stems.add(sk);
+      }
+      if (stems.size) {
+        for (let i = 0; i < tracks.length; i++) {
+          const sk = archiveStemKey(tracks[i]);
+          if (sk && stems.has(sk)) return i;
+        }
       }
       // cached buffer copies / proxy URLs: fall back to identical file names
       const bases = paths.filter(Boolean).map(baseName).filter((b) => b.length > 3);
-      for (let i = 0; i < store.tracks.length; i++) {
-        const tb = trackPaths(store.tracks[i]).map(baseName);
+      for (let i = 0; i < tracks.length; i++) {
+        const tb = trackPaths(tracks[i]).map(baseName);
         if (tb.some((x) => bases.includes(x))) return i;
       }
       return -1;
+    }
+
+    function findInQueue(paths) {
+      return findInTracks(store.tracks, paths);
     }
 
     async function readPlaylistTracks(guid) {
@@ -249,8 +432,9 @@
         for (let j = 0; j < r.tracks.length; j++) {
           const t = r.tracks[j];
           const p = String(t.absolutePath || t.path || '');
+          const remote = /^https?:\/\//i.test(p);
           out.push({
-            path: p, local: p, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
+            path: p, local: p, url: remote ? p : (t.url || ''), title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '',
             duration: typeof t.duration === 'number' ? t.duration : 0, subsong: t.subsong || 0,
             codec: t.codec || '', format: t.codec || t.format || '', bitrate: t.bitrate || 0,
             playlistGuid: guid, index: start + j,
@@ -270,16 +454,58 @@
     }
 
     // Adopt a foobar2000 playlist as the Now Playing queue (does not start playback).
-    async function adoptPlaylist(guid, index, name) {
+    async function adoptPlaylist(guid, index, name, opts) {
       if (!guid) return false;
-      try {
-        if (window.__amvNowPlaying && typeof window.__amvNowPlaying.prunePlaylist === 'function') await window.__amvNowPlaying.prunePlaylist(guid);
-      } catch (e) {}
-      const tracks = await readPlaylistTracks(guid);
+      const seq = ++queueSeq;
+      const deferPrune = !!(opts && opts.deferPrune);
+      if (!deferPrune) {
+        try {
+          if (window.__amvNowPlaying && typeof window.__amvNowPlaying.prunePlaylist === 'function') await window.__amvNowPlaying.prunePlaylist(guid);
+        } catch (e) {}
+        if (seq !== queueSeq) return false;
+      }
+      const raw = (await readPlaylistTracks(guid)).map(normTrack).filter(Boolean);
+      if (seq !== queueSeq) return false;
+      if (!raw.length) return false;
+      const dd = dedupeVariantTracksWithMap(raw);
+      const tracks = dd.tracks;
       if (!tracks.length) return false;
-      let idx = typeof index === 'number' && index >= 0 ? index : 0;
-      adoptQueue(tracks, idx, { title: name || (await playlistName(guid)), playlistGuid: guid });
+      let idx = typeof index === 'number' && index >= 0 ? mapRawIndex(index, dd.map, tracks.length) : 0;
+      const loc = opts && opts.targetIndex ? null : await currentLocation();
+      if (seq !== queueSeq) return false;
+      if (loc && loc.playlistGuid === guid) {
+        const livePaths = await liveTrackPaths();
+        if (seq !== queueSeq) return false;
+        // Resolve the playing entry against the NEW playlist tracks (never the stale store).
+        const hit = findInTracks(tracks, livePaths);
+        if (hit >= 0) idx = hit;
+        else if (typeof loc.index === 'number' && loc.index >= 0 && loc.index < raw.length) {
+          idx = mapRawIndex(loc.index, dd.map, tracks.length);
+        }
+      }
+      const title = name || (await playlistName(guid));
+      if (seq !== queueSeq) return false;
+      applyAdoptedQueue(tracks, idx, { title: title, playlistGuid: guid });
+      if (deferPrune) {
+        Promise.resolve().then(async () => {
+          try {
+            if (window.__amvNowPlaying && typeof window.__amvNowPlaying.prunePlaylist === 'function') await window.__amvNowPlaying.prunePlaylist(guid);
+          } catch (e) {}
+          if (seq === queueSeq) pruneNowPlayingQueue().catch(() => {});
+        }).catch(() => {});
+      }
       return true;
+    }
+
+    function dedupeVariantTracksInStore() {
+      const before = store.tracks.length;
+      const idxPath = store.tracks[store.index];
+      store.tracks = dedupeVariantTracks(store.tracks);
+      if (idxPath) {
+        const hit = findInQueue(trackPaths(idxPath));
+        if (hit >= 0) store.index = hit;
+      }
+      if (store.tracks.length !== before) emit('queue:changed', getQueue());
     }
 
     async function currentLocation() {
@@ -294,21 +520,48 @@
       return [t.absolutePath, t.path, t.handle].filter(Boolean).map(String);
     }
 
+    async function isInternalNowPlayingGuid(guid) {
+      if (!guid) return false;
+      try {
+        const r = await fbInvoke('playlist.getAll', {});
+        const list = r && Array.isArray(r.playlists) ? r.playlists : [];
+        const hit = list.find((x) => x && x.guid === guid);
+        if (!hit) return false;
+        const nm = String(hit.name || '').trim().toLowerCase();
+        const npName = String((window.__amvNowPlaying && window.__amvNowPlaying.name) || 'Now Playing').trim().toLowerCase();
+        return nm === npName || nm === 'now playing';
+      } catch (e) { return false; }
+    }
+
     let followSeq = 0;
     async function followLiveTrack() {
       if (window.__amvUserQueue && window.__amvUserQueue.isPlayingQueued()) return;
       const seq = ++followSeq;
+      const qseq = queueSeq;
       const paths = await liveTrackPaths();
       if (seq !== followSeq || !paths.length) return;
-      const hit = findInQueue(paths);
+      const loc = await currentLocation();
+      if (seq !== followSeq || qseq !== queueSeq) return;
+      const guid = loc && loc.playlistGuid ? String(loc.playlistGuid) : '';
+      const curGuid = store.sourceMeta && store.sourceMeta.playlistGuid ? String(store.sourceMeta.playlistGuid) : '';
+      const idxArg = loc && typeof loc.index === 'number' ? loc.index : 0;
+      // The user switched to another foobar2000 playlist (even if the same song exists in the old queue):
+      // follow the live playlist instead of just moving the old queue's index.
+      if (guid && guid !== curGuid) {
+        const staged = await isInternalNowPlayingGuid(guid);
+        if (seq !== followSeq || qseq !== queueSeq) return;
+        if (!staged) {
+          await adoptPlaylist(guid, idxArg);
+          return;
+        }
+      }
+      const hit = findInTracks(store.tracks, paths);
       if (hit >= 0) {
         if (hit !== store.index) { store.index = hit; emit('queue:changed', getQueue()); }
         return;
       }
       // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
-      const loc = await currentLocation();
-      if (seq !== followSeq || !loc || !loc.playlistGuid) return;
-      await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+      if (guid) await adoptPlaylist(guid, idxArg);
     }
 
     // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
@@ -340,6 +593,7 @@
       adoptPlaylist,
       followLiveTrack,
       startupPopulate,
+      dedupeVariantTracks: dedupeVariantTracksInStore,
       _store: () => store,
     };
 

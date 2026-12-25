@@ -495,8 +495,6 @@
   // Re-apply dynamic UI labels when the language changes (static labels are handled by i18n script).
   function refreshLangUI() {
     try {
-      if (typeof renderPinnedPills === 'function') renderPinnedPills();
-      if (typeof updatePinButtonsUI === 'function') updatePinButtonsUI();
       searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
       renderTransport();
       renderVolume();
@@ -517,7 +515,6 @@
       }
       if (favMode) renderFavList(); else applyFilter();
       updatePickerLabel();
-      updateSourcePills();
       if (plClearCtl) plClearCtl.reset();
       if (favClearCtl) favClearCtl.reset();
 

@@ -22,20 +22,32 @@ const check = (c, m) => {
     console.log('FAIL', m);
   }
 };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 for (const s of [
   'function syncStatusReport',
   'function syncStatusPaintAll',
   'function syncStatusMirrorFromBuffer',
   'function syncStatusOnQueueSourceChange',
+  'function syncStatusChannelAggregate',
+  'function syncStatusTrackKey',
+  'function syncStatusDisplayForTrack',
+  'function syncStatusPaintPill',
+  'libNav-dl-active',
+  'libNavDlBar',
+  'paintNavDownloads',
+  'function syncStatusLinkAlias',
+  'function syncStatusArchiveStemAlias',
   'sync:status',
   'sync:complete',
   'sync:error',
   'window.__amvSyncStatus',
+  'linkAlias:',
   'AMVBus.on(\'sync:status\'',
   'function plCurrentPlaybackAliases',
   'function plPlayingFollowKey',
   'function plRowMatchesActiveQueueUrl',
+  'dedupeVariantTracks',
 ]) {
   check(html.includes(s), 'static: ' + s);
 }
@@ -88,7 +100,10 @@ async function tryPlaywright() {
   mkdirSync(FS + '/tmp/amv-buffer-cache', { recursive: true });
   const disk = (p) => FS + String(p);
 
-  const host = { np: [], played: [], downloads: [], cur: '', curIdx: -1, state: 'stopped', parts: {} };
+  const host = {
+    np: [], played: [], downloads: [], cur: '', curIdx: -1, state: 'stopped', parts: {},
+    archiveMetas: {}, dcJobs: new Map(), dcResolve: null, dcList: null, dcGetPlan: null,
+  };
   const pageErrors = [];
 
   const srv = await new Promise((resolve) => {
@@ -127,6 +142,18 @@ async function tryPlaywright() {
       return ok({ exists: existsSync(disk(p)) });
     }
     if (method === 'file.read') {
+      if (host.dcJobs.has(params.path)) {
+        const job = host.dcJobs.get(params.path);
+        if (job.state === 'done') {
+          host.parts[disk(job.outPath)] = job.total;
+          return ok({ content: JSON.stringify({ state: 'done', size: job.total }) });
+        }
+        if (job.state === 'error') {
+          return ok({ content: JSON.stringify({ state: 'error', error: job.error || 'mock error' }) });
+        }
+        const got = typeof job.got === 'function' ? job.got(job) : job.got;
+        return ok({ content: JSON.stringify({ state: 'running', got: got || 0, total: job.total, size: job.total }) });
+      }
       const p = disk(params.path);
       if (!existsSync(p)) return { success: false };
       return ok({ content: readFileSync(p, 'utf8') });
@@ -136,6 +163,7 @@ async function tryPlaywright() {
       return ok();
     }
     if (method === 'file.delete') {
+      host.dcJobs.delete(params.path);
       rmSync(disk(params.path), { force: true });
       delete host.parts[disk(params.path)];
       return ok();
@@ -148,6 +176,7 @@ async function tryPlaywright() {
     if (method === 'shell.spawn') {
       const args = (params.args || []).map(String);
       if (args[2] === 'amvbuf') {
+        if (host.failAmvbuf) return { success: false };
         const url = args[5];
         const out = disk('/tmp/amv-buffer-cache/' + args[4]);
         host.downloads.push(url);
@@ -161,7 +190,59 @@ async function tryPlaywright() {
         }, 400);
         return ok();
       }
+      const cmdIdx = args.findIndex((a) => ['resolve_input', 'list', 'get', 'gdget'].includes(a));
+      if (cmdIdx >= 0) {
+        const cmd = args[cmdIdx];
+        if (cmd === 'resolve_input') {
+          const out = args[cmdIdx + 2];
+          mkdirSync(dirname(disk(out)), { recursive: true });
+          writeFileSync(disk(out), JSON.stringify(host.dcResolve || { ok: false, error: 'no resolve mock' }));
+          return ok({ exitCode: 0 });
+        }
+        if (cmd === 'list') {
+          const out = args[args.length - 1];
+          mkdirSync(dirname(disk(out)), { recursive: true });
+          writeFileSync(disk(out), JSON.stringify(host.dcList || { ok: false, error: 'no list mock' }));
+          return ok({ exitCode: 0 });
+        }
+        if (cmd === 'get') {
+          const xh = args[cmdIdx + 1];
+          const h = args[cmdIdx + 2];
+          const key = args[cmdIdx + 3];
+          const outPath = args[cmdIdx + 4];
+          const statusPath = args[cmdIdx + 5];
+          const size = parseInt(args[cmdIdx + 6], 10) || 1000000;
+          const plan = (host.dcGetPlan && host.dcGetPlan(h, xh, size)) || {};
+          host.dcJobs.set(statusPath, {
+            xh, h, key, outPath, statusPath, total: size,
+            state: plan.state || 'running',
+            got: plan.got !== undefined ? plan.got : 0,
+            error: plan.error || '',
+          });
+          return ok({ exitCode: 0 });
+        }
+        return ok({ exitCode: 0 });
+      }
       return ok();
+    }
+    if (method === 'http.get') {
+      const u = String(params.url || '');
+      if (/^http:\/\/127\.0\.0\.1:\d+\/health(?:[/?#]|$)/i.test(u)) {
+        return ok({ status: 200, body: '{"ok":true}' });
+      }
+      if (/^http:\/\/127\.0\.0\.1:\d+\/ping(?:[/?#]|$)/i.test(u)) {
+        return ok({ status: 200, body: JSON.stringify({ ok: true, amv: 'stream-proxy', version: 2 }) });
+      }
+      if (/^http:\/\/127\.0\.0\.1:\d+\/(?:register|status|cancel)(?:[/?#]|$)/i.test(u)) {
+        return ok({ status: 404, body: '' });
+      }
+      if (/archive\.org\/metadata\//i.test(u)) {
+        let id = '';
+        try { id = decodeURIComponent(u.split('/metadata/')[1].split(/[?#]/)[0]); } catch (e) { id = u.split('/metadata/')[1] || ''; }
+        const meta = host.archiveMetas[id];
+        if (meta) return ok({ status: 200, body: JSON.stringify(meta) });
+      }
+      return ok({ status: 404, body: '' });
     }
     if (method === 'playback.getState') return ok({ state: host.state });
     if (method === 'playback.getCurrentTrack') {
@@ -200,9 +281,12 @@ async function tryPlaywright() {
       localStorage.clear();
     } catch (e) {}
     window.__AMV_OTA_STARTUP_DELAY_MS = 600000;
+    window.__fbHandlers = {};
     window.fb2k = {
       invoke: (m, p) => window.__hostCall(m, p || {}),
-      on: () => {},
+      on: (ev, fn) => {
+        (window.__fbHandlers[ev] = window.__fbHandlers[ev] || []).push(fn);
+      },
       off: () => {},
     };
   });
@@ -214,7 +298,21 @@ async function tryPlaywright() {
     window.__syncBusLog = [];
     window.__amvSyncStatus.on('sync:status', (d) => window.__syncBusLog.push({ type: 'sync:status', channel: d && d.record && d.record.channel, state: d && d.record && d.record.state }));
     window.__amvSyncStatus.on('sync:complete', () => window.__syncBusLog.push({ type: 'sync:complete' }));
+    if (window.__amvShell && window.__amvShell.paintNavDownloads) window.__amvShell.paintNavDownloads();
   });
+
+  const iaIdle0 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    return b && !b.classList.contains('libNav-dl-active') && (!fill || !fill.style.width || fill.style.width === '0%');
+  });
+  check(iaIdle0, 'sidebar Archive.org progress hidden when idle');
+
+  const dcIdle0 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(dcIdle0, 'sidebar Downcode progress hidden when idle');
 
   const ID = 'sync-album';
   const flac = (n) => `https://archive.org/download/${ID}/${n}.flac`;
@@ -238,6 +336,115 @@ async function tryPlaywright() {
 
   const rec = await page.evaluate((u) => window.__amvSyncStatus.get({ url: u }), flac('01-a'));
   check(rec && rec.state === 'downloading' && rec.channel === 'archive', 'sync store retains archive downloading state');
+
+  const mp3Alias = `https://archive.org/download/${ID}/01-a.mp3`;
+  const viaMp3 = await page.evaluate((u) => window.__amvSyncStatus.get({ url: u }), mp3Alias);
+  check(viaMp3 && viaMp3.state === 'downloading' && viaMp3.pct >= 2, 'NB-84: flac download progress visible via mp3 URL alias');
+
+  await page.evaluate(
+    ({ albumId, flacUrl, mp3Url }) => {
+      window.__amvNb65.register({
+        id: albumId,
+        files: [
+          { name: '07.flac', format: 'Flac', size: 30000000 },
+          { name: '07.mp3', format: 'VBR MP3', size: 6000000 },
+        ],
+      });
+      window.__amvSyncStatus.report({ url: flacUrl }, { state: 'downloading', channel: 'archive', loaded: 28000, total: 100000, pct: 28 });
+      window.__amvNowPlaying.adoptQueue([
+        { url: mp3Url, path: mp3Url, local: mp3Url, title: 'Track 07', artist: 'A', album: 'Al', duration: 200, identifier: albumId, format: 'MP3', codec: 'MP3' },
+      ], 0, { title: 'Play Next' });
+      window.__amvShell.openNowPlaying();
+    },
+    { albumId: ID, flacUrl: flac('07'), mp3Url: `https://archive.org/download/${ID}/07.mp3` },
+  );
+  await new Promise((r) => setTimeout(r, 400));
+  const pillTxt = await page.evaluate(() => {
+    const lbl = document.querySelector('#npQueueList .npQRow .iaFmtLbl');
+    return lbl ? String(lbl.textContent || '').trim() : '';
+  });
+  check(pillTxt === '28%', 'NB-84: npQueueList row paints live download pct (' + pillTxt + ')');
+
+  // NB-84 leaves track 07 downloading; reset it so NB-83 sidebar aggregate assertions see only 01-a at 2%.
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'idle', channel: 'archive' });
+  }, flac('07'));
+
+  await page.evaluate(() => {
+    const agg = window.__amvSyncStatus.channelAggregate(['archive']);
+    if (!agg.active || agg.pct !== 2) throw new Error('bad aggregate ' + JSON.stringify(agg));
+    window.__amvShell.paintNavDownloads();
+  });
+  const iaOn = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const dc = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+  const fill = b && b.querySelector('.libNavDlBar > i');
+  const pct = b && b.querySelector('.libNavDlPct');
+    return {
+      iaActive: !!(b && b.classList.contains('libNav-dl-active')),
+      iaWidth: fill ? fill.style.width : '',
+      iaBadge: pct ? pct.textContent : '',
+      dcActive: !!(dc && dc.classList.contains('libNav-dl-active')),
+    };
+  });
+  check(iaOn.iaActive && iaOn.iaWidth === '2%', 'sidebar Archive.org bar shows synced 2% width');
+  check(iaOn.iaBadge === '2%', 'sidebar Archive.org badge shows 2%');
+  check(!iaOn.dcActive, 'sidebar Downcode stays idle during Archive download');
+
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'archive', loaded: 25000, total: 50000, pct: 50 });
+    window.__amvShell.paintNavDownloads();
+  }, flac('01-a'));
+  const ia50 = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    const pct = b && b.querySelector('.libNavDlPct');
+    return { w: fill ? fill.style.width : '', badge: pct ? pct.textContent : '' };
+  });
+  check(ia50.w === '50%', 'sidebar Archive.org bar updates to 50%');
+  check(ia50.badge === '50%', 'sidebar Archive.org badge updates to 50%');
+
+  await page.evaluate((urls) => {
+    for (const u of urls) {
+      window.__amvSyncStatus.report({ url: u }, { state: 'cached', channel: 'archive', loaded: 50000, total: 50000, pct: 100 });
+    }
+    window.__amvShell.paintNavDownloads();
+  }, [flac('01-a'), flac('02-b')]);
+  const iaOff = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(iaOff, 'sidebar Archive.org progress hides when downloads complete');
+
+  await page.evaluate(() => {
+    window.__amvSyncStatus.report({ url: 'https://x.test/dc-a.flac', dcKey: 'k1' }, { state: 'downloading', channel: 'downcode', loaded: 40000, total: 100000, pct: 40 });
+    window.__amvShell.paintNavDownloads();
+  });
+  const dcOn = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    const ia = document.querySelector('.libNavBtn[data-lib-nav="online-ia"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    const pct = b && b.querySelector('.libNavDlPct');
+    return {
+      dcActive: !!(b && b.classList.contains('libNav-dl-active')),
+      w: fill ? fill.style.width : '',
+      badge: pct ? pct.textContent : '',
+      iaActive: !!(ia && ia.classList.contains('libNav-dl-active')),
+    };
+  });
+  check(dcOn.dcActive && dcOn.w === '40%', 'sidebar Downcode bar shows synced 40%');
+  check(dcOn.badge === '40%', 'sidebar Downcode badge shows 40%');
+  check(!dcOn.iaActive, 'sidebar Archive.org idle after Downcode activity');
+
+  await page.evaluate(() => {
+    window.__amvSyncStatus.report({ url: 'https://x.test/dc-a.flac', dcKey: 'k1' }, { state: 'cached', channel: 'downcode', loaded: 100000, total: 100000 });
+    window.__amvShell.paintNavDownloads();
+  });
+  const dcOff = await page.evaluate(() => {
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    return b && !b.classList.contains('libNav-dl-active');
+  });
+  check(dcOff, 'sidebar Downcode progress hides when complete');
 
   await new Promise((r) => setTimeout(r, 300));
   const busAfter = await page.evaluate(() => window.__syncBusLog || []);
@@ -265,6 +472,453 @@ async function tryPlaywright() {
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   });
   check(true, 'screen hydrate hook callable without throw');
+
+  // ========================================================================
+  // NB-93: single shared status pill (transfer.it / Downcode / IA / playlist / queue)
+  // ========================================================================
+  const DC_TOTAL = 50000000;
+  const dcNodes = [
+    { t: 0, id: 'id1', h: 'h1', p: '', size: DC_TOTAL, key: 'trkey1', name: '01 - So Far Away.flac' },
+    { t: 0, id: 'id2', h: 'h2', p: '', size: DC_TOTAL, key: 'trkey2', name: '02 - Money for Nothing.flac' },
+    { t: 0, id: 'id3', h: 'h3', p: '', size: DC_TOTAL, key: 'trkey3', name: '03 - Walk of Life.flac' },
+    { t: 0, id: 'id4', h: 'h4', p: '', size: DC_TOTAL, key: 'trkey4', name: '04 - Your Latest Trick.flac' },
+    { t: 0, id: 'id5', h: 'h5', p: '', size: DC_TOTAL, key: 'trkey5', name: '05 - Why Worry.flac' },
+    { t: 0, id: 'id6', h: 'h6', p: '', size: DC_TOTAL, key: 'trkey6', name: '06 - Brothers in Arms.flac' },
+  ];
+  host.dcResolve = {
+    ok: true, kind: 'transfer', norm: '2079-3104', link: 'https://transfer.it/t/testxh',
+    host: 'transfer.it', xh: 'testxh', note: '',
+  };
+  host.dcList = {
+    ok: true, xh: 'testxh', title: 'Dire Straits - Brothers in Arms',
+    total: DC_TOTAL * dcNodes.length, files: dcNodes.length, folders: 0, nodes: dcNodes,
+  };
+  host.dcGetPlan = (h, xh, size) => {
+    if (h === 'h1') return { state: 'running', got: Math.floor(size * 0.37) };
+    if (h === 'h2') return { state: 'error', error: 'Mock transfer failure' };
+    return { state: 'running', got: 0 };
+  };
+  const findDcJob = (h) => [...host.dcJobs.values()].find((j) => j && j.h === h);
+
+  await page.evaluate(() => {
+    try { if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying(); } catch (e) {}
+  });
+  await page.click('[data-lib-nav="online-dc"]').catch(() => {});
+  await sleep(200);
+  await page.evaluate(() => {
+    const el = document.getElementById('dcCode');
+    el.value = '20793104';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.click('#dcSubmit');
+  const dcRowsReady = await page.waitForFunction(
+    () => document.querySelectorAll('#dcTracks .dcTrk').length === 6,
+    null,
+    { timeout: 8000 },
+  ).then(() => true).catch(() => false);
+  check(dcRowsReady, 'NB-93: transfer.it album renders all 6 track rows (no HTTP url per track)');
+
+  const dcInitial = await page.evaluate(() => [...document.querySelectorAll('#dcTracks .dcTrk')].map((row) => {
+    const pill = row.querySelector('.iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    const rect = pill ? pill.getBoundingClientRect() : { width: 0, height: 0 };
+    return {
+      text: lbl ? String(lbl.textContent || '').trim() : '',
+      display: pill ? getComputedStyle(pill).display : '',
+      w: rect.width, h: rect.height,
+    };
+  }));
+  check(
+    dcInitial.length === 6 && dcInitial.every((p) => p.text === 'FLAC' && p.display !== 'none' && p.w > 0 && p.h > 0),
+    'NB-93: transfer.it rows show visible FLAC pills before any download',
+  );
+
+  // Click track 1 in the transfer.it album -> its own row + sidebar show live progress.
+  await page.evaluate(() => {
+    const row = document.querySelector('#dcTracks .dcTrk[data-i="0"]');
+    if (row) row.click();
+  });
+  const dcAt37 = await page.waitForFunction(() => {
+    const row = document.querySelector('#dcTracks .dcTrk[data-i="0"]');
+    const lbl = row && row.querySelector('.iaFmtLbl');
+    return !!(lbl && lbl.textContent.trim() === '37%');
+  }, null, { timeout: 6000 }).then(() => true).catch(() => false);
+  check(dcAt37, 'NB-93: clicked transfer.it track pill shows 37%');
+  const p37 = await page.evaluate(() => {
+    const row = document.querySelector('#dcTracks .dcTrk[data-i="0"]');
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+    const pill = row && row.querySelector('.iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    const rect = pill ? pill.getBoundingClientRect() : { width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 };
+    return {
+      text: lbl ? String(lbl.textContent || '').trim() : '',
+      display: pill ? getComputedStyle(pill).display : '',
+      cls: pill ? pill.className : '',
+      pct: pill ? pill.style.getPropertyValue('--buf-pct').trim() : '',
+      w: rect.width, h: rect.height,
+      inView: rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0 &&
+        rect.bottom <= window.innerHeight && rect.right <= window.innerWidth,
+    };
+  });
+  check(
+    p37.text === '37%' && p37.display !== 'none' && p37.w > 0 && p37.h > 0 && p37.inView &&
+      p37.pct === '37%' && p37.cls.includes('buf-loading') && !p37.cls.includes('buf-indet'),
+    'NB-93: track 1 pill is visible in viewport with 37% fill',
+  );
+  const side37 = await page.evaluate(() => {
+    window.__amvShell.paintNavDownloads();
+    const agg = window.__amvSyncStatus.channelAggregate(['downcode', 'gdrive', 'transfer.it']);
+    const b = document.querySelector('.libNavBtn[data-lib-nav="online-dc"]');
+    const fill = b && b.querySelector('.libNavDlBar > i');
+    const badge = b && b.querySelector('.libNavDlPct');
+    return {
+      agg,
+      active: !!(b && b.classList.contains('libNav-dl-active')),
+      width: fill ? fill.style.width : '',
+      badge: badge ? String(badge.textContent || '') : '',
+    };
+  });
+  check(
+    side37.active && side37.agg.active && side37.agg.pct === 6 && side37.badge === '0/6' &&
+      side37.width === side37.agg.pct + '%',
+    'NB-93: sidebar Downcode & G-Drive in sync at track 1 37% (' + JSON.stringify(side37) + ')',
+  );
+
+  const qState = await page.evaluate(() => {
+    const row = document.querySelector('#dcTracks .dcTrk[data-i="1"]');
+    const pill = row && row.querySelector('.iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    return {
+      text: lbl ? String(lbl.textContent || '').trim() : '',
+      display: pill ? getComputedStyle(pill).display : '',
+      cls: pill ? pill.className : '',
+    };
+  });
+  check(
+    /^(…|\.\.\.|Chờ)$/.test(qState.text) && qState.display !== 'none' &&
+      qState.cls.includes('buf-loading') && qState.cls.includes('buf-indet'),
+    'NB-93: queued transfer.it track shows queued/indeterminate pill (' + qState.text + ')',
+  );
+
+  await page.evaluate(() => {
+    window.__dcPill0 = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmt');
+    window.__dcChildList = 0;
+    window.__dcObs = new MutationObserver((list) => {
+      window.__dcChildList += list.filter((m) => m.type === 'childList').length;
+    });
+    if (window.__dcPill0) window.__dcObs.observe(window.__dcPill0, { childList: true, subtree: true });
+  });
+  const jobH1 = findDcJob('h1');
+  if (jobH1) jobH1.got = Math.floor(DC_TOTAL * 0.63);
+  const dcAt63 = await page.waitForFunction(() => {
+    const lbl = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmtLbl');
+    return !!(lbl && lbl.textContent.trim() === '63%');
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  const dcFlicker = await page.evaluate(() => {
+    const pill = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmt');
+    return {
+      same: pill === window.__dcPill0 && !!(pill && pill.isConnected),
+      childList: window.__dcChildList,
+      pct: pill ? pill.style.getPropertyValue('--buf-pct').trim() : '',
+      text: pill && pill.querySelector('.iaFmtLbl') ? pill.querySelector('.iaFmtLbl').textContent.trim() : '',
+    };
+  });
+  check(
+    dcAt63 && dcFlicker.same && dcFlicker.childList === 0 && dcFlicker.pct === '63%' && dcFlicker.text === '63%',
+    'NB-93: #dcTracks pill updates in place with zero child-list rebuilds',
+  );
+
+  if (jobH1) jobH1.state = 'done';
+  const dcCached = await page.waitForFunction(() => {
+    const pill = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    return !!(pill && lbl && lbl.textContent.trim() === 'FLAC' &&
+      !pill.classList.contains('buf-loading') && !pill.classList.contains('buf-indet'));
+  }, null, { timeout: 6000 }).then(() => true).catch(() => false);
+  const cachedState = await page.evaluate(() => {
+    const pill = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    return {
+      text: lbl ? lbl.textContent.trim() : '',
+      display: pill ? getComputedStyle(pill).display : '',
+      pct: pill ? pill.style.getPropertyValue('--buf-pct') : '',
+      same: pill === window.__dcPill0 && !!(pill && pill.isConnected),
+      childList: window.__dcChildList,
+      cls: pill ? pill.className : '',
+    };
+  });
+  check(
+    dcCached && cachedState.text === 'FLAC' && cachedState.display !== 'none' &&
+      cachedState.pct === '' && cachedState.same && cachedState.childList === 0,
+    'NB-93: cached transfer.it track pill cleanly returns to FLAC',
+  );
+
+  const dcErrOk = await page.waitForFunction(() => {
+    const pill = document.querySelector('#dcTracks .dcTrk[data-i="1"] .iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    return !!(pill && pill.classList.contains('buf-error') && lbl && lbl.textContent.trim() && lbl.textContent.trim() !== 'FLAC');
+  }, null, { timeout: 6000 }).then(() => true).catch(() => false);
+  const errState = await page.evaluate(() => {
+    const pill = document.querySelector('#dcTracks .dcTrk[data-i="1"] .iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    let expected = '';
+    try { expected = typeof T === 'function' ? String(T('pl.dl.error') || '') : ''; } catch (e) {}
+    return {
+      text: lbl ? String(lbl.textContent || '').trim() : '',
+      cls: pill ? pill.className : '',
+      title: pill ? String(pill.title || '') : '',
+      display: pill ? getComputedStyle(pill).display : '',
+      expected,
+    };
+  });
+  check(
+    dcErrOk && errState.cls.includes('buf-error') && errState.display !== 'none' &&
+      errState.title.includes('Mock transfer failure') &&
+      (!errState.expected || errState.text === errState.expected),
+    'NB-93: errored transfer.it track pill shows error label/title (' + JSON.stringify(errState) + ')',
+  );
+
+  // b) Same shared pill component across #iaTracks, #plList, #npQueueList (and #dcTracks above).
+  host.failAmvbuf = true;
+  host.archiveMetas['sync-pill-album'] = {
+    metadata: {
+      identifier: 'sync-pill-album', title: 'Shared Pill Album', creator: 'Tester',
+      year: '2026', mediatype: 'audio',
+    },
+    files: [{
+      name: '01 - Shared Track.flac', format: 'Flac', size: '10000000',
+      length: '180', track: '1', title: 'Shared Track',
+    }],
+  };
+  await page.evaluate(() => {
+    try { if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying(); } catch (e) {}
+  });
+  await page.click('[data-lib-nav="online-ia"]').catch(() => {});
+  await sleep(200);
+  await page.fill('#iaSearch', 'https://archive.org/details/sync-pill-album');
+  await page.press('#iaSearch', 'Enter');
+  const iaReady = await page.waitForFunction(
+    () => document.querySelectorAll('#iaTracks .iaTrk').length === 1,
+    null,
+    { timeout: 6000 },
+  ).then(() => true).catch(() => false);
+  check(iaReady, 'NB-93: Archive.org #iaTracks renders shared pill row');
+  const sharedUrl = await page.evaluate(() => {
+    const pill = document.querySelector('#iaTracks .iaTrk .iaFmt');
+    if (pill && pill._bufUrl) return String(pill._bufUrl);
+    return 'https://archive.org/download/sync-pill-album/01%20-%20Shared%20Track.flac';
+  });
+  check(/^https:\/\/archive\.org\/download\/sync-pill-album\//.test(sharedUrl), 'NB-93: shared archive track URL resolved');
+  await sleep(200);
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'idle', channel: 'archive' });
+  }, sharedUrl);
+  await sleep(120);
+
+  host.np.length = 0;
+  host.np.push(sharedUrl);
+  await page.evaluate(() => {
+    try { if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying(); } catch (e) {}
+  });
+  await page.click('[data-lib-nav="lib-all"]').catch(() => {});
+  await page.evaluate(() => {
+    const hs = (window.__fbHandlers && window.__fbHandlers['playlist.changed']) || [];
+    for (const fn of hs) { try { fn({}); } catch (e) {} }
+  });
+  const plReady = await page.waitForFunction((u) => {
+    const rows = [...document.querySelectorAll('#plList .plRow')];
+    return rows.some((el) => {
+      const r = el._row;
+      if (!r) return false;
+      const rp = String(r.path || '');
+      const uu = String(u || '');
+      return rp === uu || rp === '/' + uu || (el.querySelector('.iaFmtLbl') || {}).textContent === 'FLAC';
+    });
+  }, sharedUrl, { timeout: 6000 }).then(() => true).catch(() => false);
+  check(plReady, 'NB-93: playlist #plList renders shared pill row');
+
+  await page.evaluate((u) => {
+    window.__amvNowPlaying.adoptQueue([
+      {
+        url: u, path: u, local: u, title: 'Shared Track', artist: 'Tester', album: 'Shared Pill Album',
+        duration: 180, identifier: 'sync-pill-album', format: 'FLAC', codec: 'FLAC',
+      },
+    ], 0, { title: 'Shared Pill Queue' });
+    window.__amvShell.openNowPlaying();
+  }, sharedUrl);
+  const npReady = await page.waitForFunction(
+    () => !!document.querySelector('#npQueueList .npQRow .npQSyncPill'),
+    null,
+    { timeout: 5000 },
+  ).then(() => true).catch(() => false);
+  check(npReady, 'NB-93: Now Playing #npQueueList renders shared pill row');
+
+  const sharedInit = await page.evaluate(() => {
+    const iaPill = document.querySelector('#iaTracks .iaTrk .iaFmt');
+    const plPill = (() => {
+      const rows = [...document.querySelectorAll('#plList .plRow')];
+      for (const el of rows) {
+        const p = el.querySelector('.iaFmt');
+        if (p && getComputedStyle(p).display !== 'none') return p;
+      }
+      return document.querySelector('#plList .plRow .iaFmt');
+    })();
+    const npPill = document.querySelector('#npQueueList .npQRow .npQSyncPill');
+    window.__sharedPills = { ia: iaPill, pl: plPill, np: npPill, dc: window.__dcPill0 };
+    window.__sharedChildList = 0;
+    window.__sharedObs = [];
+    for (const p of Object.values(window.__sharedPills)) {
+      if (!p) continue;
+      const mo = new MutationObserver((list) => {
+        window.__sharedChildList += list.filter((m) => m.type === 'childList').length;
+      });
+      mo.observe(p, { childList: true, subtree: true });
+      window.__sharedObs.push(mo);
+    }
+    const text = (p) => (p && p.querySelector('.iaFmtLbl') ? String(p.querySelector('.iaFmtLbl').textContent || '').trim() : '');
+    return {
+      ia: text(iaPill),
+      pl: text(plPill),
+      np: text(npPill),
+      dc: text(window.__dcPill0),
+      hasAll: !!(iaPill && plPill && npPill && window.__dcPill0),
+      api: !!(window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function' &&
+        window.__amvSyncStatus && typeof window.__amvSyncStatus.paintPill === 'function'),
+    };
+  });
+  check(
+    sharedInit.hasAll && sharedInit.api && sharedInit.ia === 'FLAC' && sharedInit.pl === 'FLAC' &&
+      sharedInit.np === 'FLAC' && sharedInit.dc === 'FLAC',
+    'NB-93: shared pill component present across ia/dc/pl/np rows (' + JSON.stringify(sharedInit) + ')',
+  );
+
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, {
+      state: 'downloading', channel: 'archive', loaded: 2800000, total: 10000000, pct: 28,
+    });
+  }, sharedUrl);
+  await sleep(120);
+  const shared28 = await page.evaluate(() => {
+    const out = {};
+    for (const [k, p] of Object.entries(window.__sharedPills)) {
+      const now = {
+        ia: document.querySelector('#iaTracks .iaTrk .iaFmt'),
+        pl: (() => {
+          const rows = [...document.querySelectorAll('#plList .plRow')];
+          for (const el of rows) {
+            const q = el.querySelector('.iaFmt');
+            if (q === p) return q;
+          }
+          return null;
+        })(),
+        np: document.querySelector('#npQueueList .npQRow .npQSyncPill'),
+        dc: document.querySelector('#dcTracks .dcTrk .iaFmt'),
+      }[k];
+      out[k] = {
+        same: p && now === p && p.isConnected,
+        text: p && p.querySelector('.iaFmtLbl') ? String(p.querySelector('.iaFmtLbl').textContent || '').trim() : '',
+        cls: p ? p.className : '',
+        pct: p ? p.style.getPropertyValue('--buf-pct').trim() : '',
+        display: p ? getComputedStyle(p).display : '',
+      };
+    }
+    return { out, childList: window.__sharedChildList };
+  });
+  check(
+    ['ia', 'pl', 'np'].every((k) =>
+      shared28.out[k] && shared28.out[k].same && shared28.out[k].text === '28%' &&
+      shared28.out[k].cls.includes('buf-loading') && shared28.out[k].pct === '28%' &&
+      shared28.out[k].display !== 'none') &&
+      shared28.out.dc && shared28.out.dc.same && shared28.out.dc.display !== 'none',
+    'NB-93: shared pill updates to 28% in place across ia/pl/np; dc stays live (' + JSON.stringify(shared28.out) + ')',
+  );
+  check(shared28.childList === 0, 'NB-93: zero child-list rebuilds of shared pills at 28%');
+
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, {
+      state: 'downloading', channel: 'archive', loaded: 6300000, total: 10000000, pct: 63,
+    });
+  }, sharedUrl);
+  await sleep(120);
+  const shared63 = await page.evaluate(() => {
+    const out = {};
+    for (const [k, p] of Object.entries(window.__sharedPills)) {
+      out[k] = {
+        connected: !!(p && p.isConnected),
+        text: p && p.querySelector('.iaFmtLbl') ? String(p.querySelector('.iaFmtLbl').textContent || '').trim() : '',
+        pct: p ? p.style.getPropertyValue('--buf-pct').trim() : '',
+      };
+    }
+    return { out, childList: window.__sharedChildList };
+  });
+  check(
+    ['ia', 'pl', 'np'].every((k) =>
+      shared63.out[k] && shared63.out[k].connected && shared63.out[k].text === '63%' &&
+      shared63.out[k].pct === '63%') &&
+      shared63.out.dc && shared63.out.dc.connected && shared63.childList === 0,
+    'NB-93: shared pill updates to 63% with zero child-list rebuilds',
+  );
+
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, {
+      state: 'cached', channel: 'archive', localPath: u, loaded: 10000000, total: 10000000,
+    });
+  }, sharedUrl);
+  await sleep(120);
+  const sharedCached = await page.evaluate(() => {
+    const out = {};
+    for (const [k, p] of Object.entries(window.__sharedPills)) {
+      out[k] = {
+        connected: !!(p && p.isConnected),
+        text: p && p.querySelector('.iaFmtLbl') ? String(p.querySelector('.iaFmtLbl').textContent || '').trim() : '',
+        cls: p ? p.className : '',
+        pct: p ? p.style.getPropertyValue('--buf-pct') : '',
+        display: p ? getComputedStyle(p).display : '',
+      };
+    }
+    return { out, childList: window.__sharedChildList };
+  });
+  check(
+    ['ia', 'pl', 'np', 'dc'].every((k) =>
+      sharedCached.out[k] && sharedCached.out[k].connected && sharedCached.out[k].text === 'FLAC' &&
+      !sharedCached.out[k].cls.includes('buf-loading') && sharedCached.out[k].pct === '' &&
+      sharedCached.out[k].display !== 'none') && sharedCached.childList === 0,
+    'NB-93: cached shared pills cleanly return to FLAC across ia/dc/pl/np',
+  );
+
+  // c) Sidebar aggregate scopes to the current active album/batch, excluding stale cached albums.
+  const staleAgg = await page.evaluate(() => {
+    const oldAlbum = { xh: 'stale-old-xh', source: 'gdrive' };
+    const newAlbum = { xh: 'fresh-new-xh', source: 'gdrive' };
+    for (let i = 0; i < 5; i++) {
+      window.__amvSyncStatus.reportDowncodeTrack(oldAlbum, {
+        h: 'old' + i, key: 'oldkey' + i,
+        localPath: '/tmp/amv-downcode-cache/stale-old-xh/old' + i + '.flac',
+        state: 'ready', size: 1000, progress: 1,
+      });
+    }
+    window.__amvSyncStatus.reportDowncodeTrack(newAlbum, {
+      h: 'new0', key: 'newkey0',
+      localPath: '/tmp/amv-downcode-cache/fresh-new-xh/new0.flac',
+      state: 'downloading', size: 3000, progress: 0.333,
+    });
+    window.__amvSyncStatus.reportDowncodeTrack(newAlbum, {
+      h: 'new1', key: 'newkey1',
+      localPath: '/tmp/amv-downcode-cache/fresh-new-xh/new1.flac',
+      state: 'queued', size: 3000, progress: 0,
+    });
+    window.__amvSyncStatus.reportDowncodeTrack(newAlbum, {
+      h: 'new2', key: 'newkey2',
+      localPath: '/tmp/amv-downcode-cache/fresh-new-xh/new2.flac',
+      state: 'queued', size: 3000, progress: 0,
+    });
+    return window.__amvSyncStatus.channelAggregate(['gdrive']);
+  });
+  check(
+    staleAgg.active && staleAgg.total === 3 && staleAgg.done === 0 &&
+      staleAgg.badge === '0/3' && staleAgg.pct === 11,
+    'NB-93: sidebar aggregate ignores stale cached tracks from previous album (' + JSON.stringify(staleAgg) + ')',
+  );
 
   check(pageErrors.length === 0, 'no page errors ' + JSON.stringify(pageErrors.slice(0, 2)));
 

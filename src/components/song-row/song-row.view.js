@@ -17,18 +17,48 @@
     return String(t.local || t.absolutePath || t.path || t.url || t.name || '');
   }
 
+  function resolveOriginalUrl(p) {
+    let u = String(p || '');
+    if (typeof getOriginalUrl === 'function') u = getOriginalUrl(u) || u;
+    return u;
+  }
+
+  function targetVariant(t) {
+    if (!t) return null;
+    const paths = [t.url, t.local, t.absolutePath, t.path, t.name].filter(Boolean);
+    for (const p of paths) {
+      const u = resolveOriginalUrl(p);
+      if (!/^https?:\/\//i.test(u)) continue;
+      if (typeof iaQualityPlan === 'function') {
+        try {
+          const plan = iaQualityPlan(u);
+          if (plan && plan.target) return plan.target;
+        } catch (e) {}
+      }
+      break;
+    }
+    return null;
+  }
+
   function formatOf(t) {
     if (!t) return '';
+    const target = targetVariant(t);
     const name = pathOf(t);
-    const fmt = t.format || t.codec || t.fmt || '';
-    if (typeof iaFmtLabel === 'function' && (name || fmt)) {
+    const fmt = t.targetFormat || t.format || t.codec || t.fmt || (target && target.format) || '';
+    if (typeof iaFmtLabel === 'function' && (name || fmt || (target && target.name))) {
       try {
-        const label = String(iaFmtLabel({ name: name || 'x', format: fmt }) || '').trim();
+        const label = String(iaFmtLabel({ name: (target && target.name) || name || 'x', format: fmt }) || '').trim();
         if (label) return label;
       } catch (e) {}
     }
     const raw = String(fmt || '').trim().toUpperCase();
-    if (raw) return raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+    if (raw) {
+      const tok = raw.split(/[\s/·-]+/)[0].replace(/[^A-Z0-9]/g, '');
+      if (/\bISO\b/.test(raw)) return 'ISO';
+      if (tok === 'DSDIFF' || tok === 'DFF') return 'DFF';
+      if (tok === 'SACD') return 'DSD';
+      return tok;
+    }
     const m = /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(name.split('|')[0]);
     return m ? m[1].toUpperCase() : '';
   }
@@ -107,51 +137,57 @@
       thumb.classList.add('noArt');
       thumb.classList.remove('hasArt');
     });
-    img.src = thumbs.get(key) || url;
+    const cachedThumb = thumbs.get(key);
+    if (cachedThumb) img.src = cachedThumb;
+    else if (window.__amvArtCache && typeof window.__amvArtCache.applyToImg === 'function' &&
+      window.__amvArtCache.isCacheable(url)) {
+      window.__amvArtCache.applyToImg(img, url);
+    } else img.src = url;
     thumb.appendChild(img);
   }
 
   function statusUrl(t) {
     if (!t) return '';
-    return String(t.url || t.local || t.absolutePath || t.path || '');
+    if (typeof t === 'string') return String(t);
+    if (t._statusUrl) return String(t._statusUrl);
+    if (typeof syncStatusTrackMeta === 'function' && typeof syncStatusRemoteUrlFor === 'function') {
+      const meta = syncStatusTrackMeta(t);
+      const remote = syncStatusRemoteUrlFor(t, meta);
+      if (remote) return remote;
+      if (meta && meta.dcXh != null && meta.dcH != null) return 'dc:' + String(meta.dcXh) + ':' + String(meta.dcH);
+      if (meta && meta.localPath) return String(meta.localPath);
+    }
+    const target = targetVariant(t);
+    if (target && target.url) return String(target.url);
+    const raw = String(t.url || t.local || t.absolutePath || t.path || '');
+    let u = resolveOriginalUrl(raw);
+    if (/^https?:\/\//i.test(u)) return u;
+    if (t.url && /^https?:\/\//i.test(t.url)) return String(t.url);
+    return raw;
   }
 
   function paintStatus(pill, t) {
     if (!pill) return;
+    if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, t);
+      return;
+    }
     const fmt = formatOf(t);
-    const url = statusUrl(t);
     pill._fmt = fmt;
     pill._bufLabel = fmt;
-    pill._bufUrl = url;
-    let state = 'idle';
-    try {
-      if (url && window.__amvSyncStatus && typeof window.__amvSyncStatus.displayForUrl === 'function') {
-        const st = window.__amvSyncStatus.displayForUrl(url);
-        state = (st && st.state) || 'idle';
-      }
-    } catch (e) {}
-    const active = state && state !== 'idle';
-    if (!fmt && !active) {
+    pill._bufUrl = statusUrl(t);
+    if (!fmt) {
       pill.style.display = 'none';
       return;
     }
     pill.style.display = '';
-    if (!pill.querySelector('.iaFmtLbl')) {
-      pill.textContent = '';
-      const fill = document.createElement('span');
-      fill.className = 'bufFill';
-      const lbl = document.createElement('span');
+    let lbl = pill.querySelector('.iaFmtLbl');
+    if (!lbl) {
+      lbl = document.createElement('span');
       lbl.className = 'iaFmtLbl';
-      pill.appendChild(fill);
       pill.appendChild(lbl);
     }
-    const lbl = pill.querySelector('.iaFmtLbl');
-    if (active && typeof syncStatusPaintPill === 'function') {
-      syncStatusPaintPill(pill, url);
-      return;
-    }
-    pill.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-    if (lbl && lbl.textContent !== fmt) lbl.textContent = fmt;
+    if (lbl.textContent !== fmt) lbl.textContent = fmt;
     if (pill.title !== fmt) pill.title = fmt;
   }
 

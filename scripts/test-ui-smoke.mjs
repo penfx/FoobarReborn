@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runNb82Checks } from './nb82-playlist-search.helper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', 'webview-ui', 'AppleMusicVinyl');
@@ -168,6 +169,12 @@ function mockInit(opts) {
         return { success: true, guid: state.activeGuid };
       }
       if (method === 'playlist.getPlaying') return { success: true, guid: state.activeGuid, index: 0 };
+      if (method === 'playlist.create') {
+        const name = params.name || 'Playlist';
+        let p = state.playlists.find((x) => x.name === name);
+        if (!p) { p = { guid: 'pl-np-' + (state.playlists.length + 1), name, tracks: [] }; state.playlists.push(p); }
+        return { success: true, guid: p.guid };
+      }
       if (method === 'library.getStats') return { success: true, count: 5 };
       if (method === 'file.mkdir' || method === 'file.write') { if (params.path && typeof params.content === 'string') vfs[params.path] = params.content; return { success: true }; }
       if (method === 'file.delete') { if (params.path) delete vfs[params.path]; return { success: true }; }
@@ -190,7 +197,19 @@ function mockInit(opts) {
         }
         return { success: true, exitCode: 0, stdout: 'Python 3.12.0' };
       }
-      if (method === 'http.get') return { success: false, error: 'mock' };
+      if (method === 'http.get') {
+        const u = String(params.url || '');
+        if (u.includes('archive.org/metadata/arrival-ia')) {
+          return { success: true, status: 200, body: JSON.stringify({
+            metadata: { identifier: 'arrival-ia', title: 'Arrival', creator: 'ABBA', year: '1976', mediatype: 'audio' },
+            files: [
+              { name: '01 - Dancing Queen.mp3', source: 'original', format: 'VBR MP3', track: '1', length: '230', size: '4600000', title: 'Dancing Queen' },
+              { name: 'cover.jpg', source: 'original', format: 'JPEG', size: '51000' },
+            ],
+          }) };
+        }
+        return { success: false, error: 'mock' };
+      }
       return { success: true };
     },
     on(ev, cb) { if (!state.listeners[ev]) state.listeners[ev] = []; state.listeners[ev].push(cb); },
@@ -426,6 +445,17 @@ async function run() {
   ok(html.includes('#libBarVolMount #libClone_volTrack'), 'static: cloned volume slider CSS rule present');
   ok(html.includes('dcTrackFmt'), 'static: Downcode dcTrackFmt helper present');
   ok(html.includes('fm._bufLabel = fmtLabel'), 'static: Downcode sets fm._bufLabel');
+  ok(html.includes('const PL_MAX_CONCURRENT = 10'), 'NB-81 static: playlist download pool cap is 10');
+  ok(html.includes('const DC_MAX_PARALLEL = 10'), 'NB-81 static: Downcode download pool cap is 10');
+  ok(html.includes('const BUF_MAX_CONCURRENT = 10') && html.includes('const BUF_BATCH_SIZE = 10'), 'NB-81 static: Archive.org prefetch/cache concurrency is 10');
+  ok(html.includes('id="plDlSummary"') && html.includes('function plUpdateDownloadSummary'), 'NB-81 static: playlist download summary UI present');
+  ok(html.includes('function plStageAddItems') && html.includes('function plFlushStaged'), 'NB-81 static: staged pending playlist rows present');
+  ok(html.includes('id="dcPassBox"') && html.includes('id="dcPassInput"') && /\bid="dcPassInput"[^>]*\btype="password"/.test(html), 'NB-85 static: inline ZIP password prompt markup (#dcPassBox + password input)');
+  ok(html.includes('id="dcPassEye"') && html.includes('id="dcPassSubmit"') && html.includes('id="dcPassCancel"') && html.includes('id="dcPassErr"'), 'NB-85 static: ZIP prompt eye toggle, Unlock, Cancel and error slot present');
+  ok(html.includes('id="dcArchives"') && html.includes('dcZipRow') && html.includes('dcOpenGdriveZip'), 'NB-85 static: Drive folder ZIP rows + opener present');
+  ok(html.includes("'dc.zipWrongPassword'") && html.includes("'dc.zipAesUnsupported'") && html.includes("'dc.zipPasswordTitle'") && html.includes("'dc.zipUnlock'"), 'NB-85 static: VI/EN ZIP password i18n keys present');
+  ok(!html.includes('requires 7-Zip') && !html.includes('cần cài 7-Zip (7z) để giải nén'), 'NB-85 static: no 7-Zip requirement message for ZIP AES');
+  ok(html.includes('needPassword') && html.includes('badPassword') && html.includes('zip_aes_unsupported'), 'NB-85 static: ZIP password status protocol wired in helper + UI');
   ok(html.includes('position: fixed;'), 'static: #npShell fixed full-viewport sheet');
 
   const srv = createServer((req, res) => {
@@ -558,6 +588,17 @@ async function run() {
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
     ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
     ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+    const dcPassUi = await page.evaluate(() => {
+      const box = document.getElementById('dcPassBox');
+      const inp = document.getElementById('dcPassInput');
+      return {
+        exists: !!box, hidden: !!(box && box.hidden), type: inp ? inp.type : '',
+        eye: !!document.getElementById('dcPassEye'), submit: !!document.getElementById('dcPassSubmit'), cancel: !!document.getElementById('dcPassCancel'),
+        archives: !!document.getElementById('dcArchives'),
+      };
+    });
+    ok(dcPassUi.exists && dcPassUi.hidden && dcPassUi.type === 'password' && dcPassUi.eye && dcPassUi.submit && dcPassUi.cancel, 'NB-85 UI: ZIP password prompt hidden by default with password input + controls', JSON.stringify(dcPassUi));
+    ok(dcPassUi.archives, 'NB-85 UI: Downcode folder archive container present');
 
     if (SHOT_DIR) {
       await page.screenshot({ path: join(SHOT_DIR, 'nb76-downcode-fmt.png') });
@@ -582,7 +623,7 @@ async function run() {
       const np = document.getElementById('npShell');
       const cs = getComputedStyle(np);
       const r = np.getBoundingClientRect();
-      return { position: cs.position, transitionProperty: cs.transitionProperty, transitionDuration: cs.transitionDuration, top: Math.round(r.top), vh: window.innerHeight };
+      return { position: cs.position, transitionProperty: cs.transitionProperty, transitionDuration: cs.transitionDuration, top: Math.round(r.top), rawTop: r.top, vh: window.innerHeight };
     });
     ok(closedSheet.position === 'fixed', 'Bug4: #npShell is position: fixed', closedSheet.position);
     ok(closedSheet.transitionProperty.includes('transform'), 'Bug4: #npShell transition-property includes transform', closedSheet.transitionProperty);
@@ -590,15 +631,19 @@ async function run() {
     ok(closedSheet.top >= closedSheet.vh - 2, 'Bug4: closed #npShell off-screen at bottom', JSON.stringify(closedSheet));
 
     await page.click('#libBarStageBtn');
-    await sleep(90);
-    const midUp = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
-    await sleep(500);
-    const openSheet = await page.evaluate(() => ({
-      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
-      stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
-    }));
+    await sleep(280);
+    const midUp = await page.evaluate(() => document.getElementById('npShell').getBoundingClientRect().top);
+    await sleep(1000);
+    const openSheet = await page.evaluate(() => {
+      const r = document.getElementById('npShell').getBoundingClientRect();
+      return {
+        top: Math.round(r.top),
+        rawTop: r.top,
+        stageMode: document.getElementById('app').classList.contains('amv-stage-mode'),
+      };
+    });
     ok(openSheet.stageMode && openSheet.top === 0, 'Bug4: opened #npShell slides to top === 0', JSON.stringify(openSheet));
-    ok(midUp > 0 && midUp < closedSheet.vh, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' vh=' + closedSheet.vh);
+    ok(midUp > openSheet.rawTop && midUp < closedSheet.rawTop, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' start=' + closedSheet.rawTop + ' end=' + openSheet.rawTop);
 
     // SECTION 4: Bug 1, 2, 3 — Now Playing Queue open/closed, Artwork, No idle '...', No overlap
     await sleep(250);
@@ -648,7 +693,7 @@ async function run() {
     }
 
     await page.click('#npQueueToggleBtn');
-    await sleep(450);
+    await sleep(1000);
     const qClosedCheck = await page.evaluate(() => {
       const panel = document.getElementById('npQueuePanel');
       const stage = document.getElementById('stage');
@@ -683,7 +728,7 @@ async function run() {
           const p = document.getElementById('npQueuePanel');
           if (p.classList.contains('open') !== wantOpen) document.getElementById('npQueueToggleBtn').click();
         }, open);
-        await sleep(250);
+        await sleep(1000);
         const geo = await page.evaluate(() => ({
           stageTop: Math.round(document.getElementById('stage').getBoundingClientRect().top),
           art: document.getElementById('artModeSwitch').getBoundingClientRect(),
@@ -698,16 +743,136 @@ async function run() {
     await page.setViewportSize({ width: 1280, height: 800 });
     await sleep(100);
     await page.click('#npCollapseBtn');
-    await sleep(90);
-    const midDown = await page.evaluate(() => Math.round(document.getElementById('npShell').getBoundingClientRect().top));
-    await sleep(500);
-    const afterDown = await page.evaluate(() => ({
-      libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
-      top: Math.round(document.getElementById('npShell').getBoundingClientRect().top),
-      vh: window.innerHeight,
-    }));
-    ok(midDown > 0 && midDown < 800, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown);
+    await sleep(280);
+    const midDown = await page.evaluate(() => document.getElementById('npShell').getBoundingClientRect().top);
+    await sleep(1000);
+    const afterDown = await page.evaluate(() => {
+      const r = document.getElementById('npShell').getBoundingClientRect();
+      return {
+        libMode: document.getElementById('app').classList.contains('amv-lib-mode'),
+        top: Math.round(r.top),
+        rawTop: r.top,
+        vh: window.innerHeight,
+      };
+    });
+    ok(midDown > openSheet.rawTop && midDown < afterDown.rawTop, 'Bug4: slide-DOWN animates smoothly through mid-viewport', 'midDown=' + midDown + ' start=' + openSheet.rawTop + ' end=' + afterDown.rawTop);
     ok(afterDown.libMode && afterDown.top >= afterDown.vh - 2, 'Bug4: collapse returns to amv-lib-mode with #npShell off-screen', JSON.stringify(afterDown));
+
+    // SECTION 4b: NB-87 choreographed Library <-> Now Playing transition
+    {
+      const shotDir87 = process.env.NB87_SHOT_DIR || '';
+      await page.evaluate(() => { window.__amvShell.closeNowPlaying(); });
+      await sleep(1100);
+      const r87 = () => page.evaluate(() => {
+        const rect = (id) => {
+          const el = document.getElementById(id);
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return { x: b.left, y: b.top, w: b.width, h: b.height, right: b.right, bottom: b.bottom };
+        };
+        const op = (id) => { const el = document.getElementById(id); return el ? parseFloat(getComputedStyle(el).opacity) : -1; };
+        const st = document.getElementById('stage');
+        const sb = st ? st.getBoundingClientRect() : null;
+        return {
+          nav: rect('libNav'), main: rect('libMain'), bar: rect('libPlayerBar'), np: rect('npShell'),
+          navOp: op('libNav'), mainOp: op('libMain'), barOp: op('libPlayerBar'), npOp: op('npShell'),
+          stage: sb ? { top: sb.top, height: sb.height } : null,
+          vw: window.innerWidth, vh: window.innerHeight,
+          scrollW: document.documentElement.scrollWidth,
+        };
+      });
+      const base87 = await r87();
+      ok(base87.np && base87.np.y >= base87.vh - 2, 'NB-87: starts with #npShell parked below viewport', JSON.stringify(base87.np));
+
+      await page.click('#libBarArtBtn');
+      await sleep(280);
+      const midOpen = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-open.png') });
+      ok(midOpen.nav && midOpen.nav.x < 0, 'NB-87: mid-open #libNav slides out left (x < 0)', JSON.stringify(midOpen.nav));
+      ok(midOpen.main && midOpen.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-open #libMain slides out right', JSON.stringify({ base: base87.main, mid: midOpen.main }));
+      ok(midOpen.np && midOpen.np.y > 0 && midOpen.np.y < midOpen.vh, 'NB-87: mid-open #npShell rises from bottom', JSON.stringify(midOpen.np));
+      ok(midOpen.bar && midOpen.bar.y > base87.bar.y + 0.5 && midOpen.barOp < 1, 'NB-87: mid-open #libPlayerBar slides down + fades', JSON.stringify({ base: base87.bar, mid: midOpen.bar, op: midOpen.barOp }));
+      ok(midOpen.navOp < 1 && midOpen.mainOp < 1 && midOpen.npOp > 0, 'NB-87: mid-open parts fade while sheet fades in', JSON.stringify({ nav: midOpen.navOp, main: midOpen.mainOp, np: midOpen.npOp }));
+
+      await sleep(1100);
+      const openDone = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-open-done.png') });
+      ok(Math.round(openDone.np.y) === 0, 'NB-87: opened #npShell rests at top 0', JSON.stringify(openDone.np));
+      ok(openDone.stage && Math.abs(openDone.stage.top) <= 16 && openDone.stage.height >= openDone.vh - 40, 'NB-87: opened #stage locked at top and full height', JSON.stringify(openDone.stage));
+      ok(openDone.scrollW <= openDone.vw, 'NB-87: opened has no horizontal overflow (' + openDone.scrollW + ' <= ' + openDone.vw + ')');
+
+      await page.click('#npCollapseBtn');
+      await sleep(280);
+      const midClose = await r87();
+      if (shotDir87) await page.screenshot({ path: join(shotDir87, 'nb87-mid-close.png') });
+      ok(midClose.np && midClose.np.y > 0 && midClose.np.y < midClose.vh, 'NB-87: mid-close #npShell slides down', JSON.stringify(midClose.np));
+      ok(midClose.nav && midClose.nav.x < base87.nav.x && midClose.nav.x < 0, 'NB-87: mid-close #libNav returns from left', JSON.stringify(midClose.nav));
+      ok(midClose.main && midClose.main.x > base87.main.x + base87.main.w * 0.04, 'NB-87: mid-close #libMain returns from right', JSON.stringify({ base: base87.main, mid: midClose.main }));
+      ok(midClose.bar && midClose.bar.y > base87.bar.y && midClose.barOp < 1, 'NB-87: mid-close #libPlayerBar returns upward', JSON.stringify({ base: base87.bar, mid: midClose.bar, op: midClose.barOp }));
+
+      await sleep(1100);
+      const closeDone = await page.evaluate(() => {
+        const rect = (id) => {
+          const el = document.getElementById(id);
+          const b = el.getBoundingClientRect();
+          return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 };
+        };
+        const ids = ['libNav', 'libMain', 'libPlayerBar'];
+        const out = { vw: window.innerWidth, scrollW: document.documentElement.scrollWidth, parts: {} };
+        for (const id of ids) {
+          const el = document.getElementById(id);
+          const r = rect(id);
+          const h = document.elementFromPoint(r.cx, r.cy);
+          out.parts[id] = { x: r.x, y: r.y, w: r.w, h: r.h, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+        }
+        return out;
+      });
+      const basePart = (id) => (id === 'libNav' ? base87.nav : id === 'libMain' ? base87.main : base87.bar);
+      for (const id of ['libNav', 'libMain', 'libPlayerBar']) {
+        const a = closeDone.parts[id], b0 = basePart(id);
+        ok(Math.abs(a.x - b0.x) <= 1 && Math.abs(a.y - b0.y) <= 1 && Math.abs(a.w - b0.w) <= 1 && Math.abs(a.h - b0.h) <= 1, 'NB-87: close restores #' + id + ' geometry', JSON.stringify({ base: b0, done: a }));
+        ok(a.op === 1, 'NB-87: close restores #' + id + ' opacity 1 (' + a.op + ')');
+        ok(a.hit, 'NB-87: close leaves #' + id + ' clickable (elementFromPoint)');
+      }
+      ok(closeDone.scrollW <= closeDone.vw, 'NB-87: closed library has no horizontal overflow (' + closeDone.scrollW + ' <= ' + closeDone.vw + ')');
+
+      // Rapid toggle: interrupt CSS transitions repeatedly; UI must settle cleanly without errors.
+      const errStart = pageErrors.length + consoleErrors.length;
+      await page.evaluate(async () => {
+        const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+        const s = window.__amvShell;
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying();
+      });
+      await sleep(1200);
+      const rapidStage = await r87();
+      ok(Math.abs(rapidStage.np.y) <= 1 && Math.abs(rapidStage.stage.top) <= 16 && rapidStage.stage.height >= rapidStage.vh - 40, 'NB-87: rapid toggle settles cleanly on Player', JSON.stringify({ np: rapidStage.np, stage: rapidStage.stage }));
+      ok(rapidStage.navOp === 0 && rapidStage.mainOp === 0 && rapidStage.barOp === 0 && rapidStage.npOp === 1, 'NB-87: rapid toggle Player parts fully offscreen/faded', JSON.stringify({ nav: rapidStage.navOp, main: rapidStage.mainOp, bar: rapidStage.barOp, np: rapidStage.npOp }));
+      await page.evaluate(async () => {
+        const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+        const s = window.__amvShell;
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying(); await wait(45);
+        s.openNowPlaying(); await wait(45);
+        s.closeNowPlaying();
+      });
+      await sleep(1200);
+      const rapidLib = await page.evaluate(() => {
+        const parts = ['libNav', 'libMain', 'libPlayerBar'].map((id) => {
+          const el = document.getElementById(id), b = el.getBoundingClientRect();
+          const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return { id, x: b.left, y: b.top, op: parseFloat(getComputedStyle(el).opacity), hit: !!(h && (el === h || el.contains(h))) };
+        });
+        const np = document.getElementById('npShell');
+        return { parts, npTop: Math.round(np.getBoundingClientRect().top), vh: window.innerHeight, lib: document.getElementById('app').classList.contains('amv-lib-mode') };
+      });
+      ok(rapidLib.lib && rapidLib.npTop >= rapidLib.vh - 2 && rapidLib.parts.every((p) => p.op === 1 && p.hit), 'NB-87: rapid toggle settles cleanly back on Library', JSON.stringify(rapidLib));
+      ok(pageErrors.length + consoleErrors.length === errStart, 'NB-87: rapid toggle has zero pageerror/console.error');
+    }
 
     // SECTION 5: NB-77 Chrome E2E — clicking an offset Now Playing queue row plays the exact displayed track
     {
@@ -944,6 +1109,273 @@ async function run() {
       await stopSyncPoll(p79);
       await ctx79.close();
     }
+
+    // SECTION 8: NB-80 — Library player bar sleep timer (Hẹn giờ tắt nhạc)
+    {
+      const ctxS = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await ctxS.addInitScript(queueClickMockInit);
+      const ps = await ctxS.newPage();
+      const errsS = [], conErrS = [];
+      ps.on('pageerror', (e) => errsS.push(String(e.message || e)));
+      ps.on('console', (msg) => {
+        if (msg.type() !== 'error') return;
+        const t = msg.text();
+        if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErrS.push(t);
+      });
+      await ps.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await ps.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+      await sleep(2300);
+
+      const hasTxt = (s) => typeof s === 'string' && /^\d{1,2}:\d{2}(:\d{2})?$/.test(s);
+      const snapSleep = () => ps.evaluate(() => {
+        const g = (id) => document.getElementById(id);
+        const txt = (id) => (g(id) ? String(g(id).textContent || '').trim() : '');
+        return {
+          barExists: !!g('libBarSleepBtn'),
+          barInBar: !!(g('libBarSleepBtn') && g('libBarSleepBtn').closest('#libPlayerBar')),
+          barVisible: !!(g('libBarSleepBtn') && g('libBarSleepBtn').offsetParent !== null && g('libBarSleepBtn').getBoundingClientRect().width > 0),
+          barOn: !!(g('libBarSleepBtn') && g('libBarSleepBtn').classList.contains('on')),
+          barTxt: txt('libBarSleepTxt'),
+          stageOn: !!(g('sleepBtn') && g('sleepBtn').classList.contains('on')),
+          stageTxt: txt('sleepTxt'),
+          libPopOpen: !!(g('libBarSleepPop') && g('libBarSleepPop').classList.contains('open')),
+          stagePopOpen: !!(g('sleepPop') && g('sleepPop').classList.contains('open')),
+          stored: (() => { try { return parseInt(localStorage.getItem('sleepTimerEndTs') || '0', 10) || 0; } catch (e) { return 0; } })(),
+        };
+      });
+      const clickId = (id) => ps.evaluate((x) => { const b = document.getElementById(x); if (b) b.click(); }, id);
+      const clickSel = (sel) => ps.evaluate((s) => { const b = document.querySelector(s); if (b) b.click(); }, sel);
+
+      const s0 = await snapSleep();
+      ok(s0.barExists && s0.barInBar && s0.barVisible, 'NB-80: sleep timer button visible in #libPlayerBar');
+
+      for (const vw of [900, 1280, 1440]) {
+        await ps.setViewportSize({ width: vw, height: 800 });
+        await sleep(220);
+        const geoV = await ps.evaluate(() => {
+          const r = (id) => { const el = document.getElementById(id); if (!el) return null; const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+          const bar = document.getElementById('libPlayerBar');
+          const kids = bar ? [...bar.children].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0) : [];
+          let overlap = false;
+          for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+            const a = kids[i], b = kids[j];
+            if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlap = true;
+          }
+          const meta = document.querySelector('.libBarMeta');
+          return { lang: r('langSwitch'), ver: r('amvVersion'), btn: r('libBarSleepBtn'), bar: r('libPlayerBar'), vw: window.innerWidth, vh: window.innerHeight, overlap, metaW: meta ? meta.getBoundingClientRect().width : 0 };
+        });
+        ok(geoV.lang && geoV.lang.l >= -0.5 && geoV.lang.r <= geoV.vw + 0.5 && geoV.lang.t >= -0.5 && geoV.lang.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: VI/EN switch fully inside viewport', JSON.stringify(geoV.lang));
+        ok(geoV.ver && geoV.ver.l >= -0.5 && geoV.ver.r <= geoV.vw + 0.5 && geoV.ver.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: version badge inside viewport', JSON.stringify(geoV.ver));
+        ok(geoV.btn && geoV.btn.w > 0 && geoV.btn.r <= geoV.vw + 0.5 && geoV.btn.b <= geoV.vh + 0.5, 'NB-80 ' + vw + 'px: bar sleep button visible inside viewport', JSON.stringify(geoV.btn));
+        ok(!geoV.overlap && geoV.metaW >= 120, 'NB-80 ' + vw + 'px: bar controls do not overlap and track meta stays readable', JSON.stringify({ overlap: geoV.overlap, metaW: geoV.metaW }));
+      }
+      await ps.setViewportSize({ width: 1280, height: 800 });
+      await sleep(150);
+
+      await clickId('libBarSleepBtn');
+      await sleep(200);
+      const popGeo = await ps.evaluate(() => {
+        const pop = document.getElementById('libBarSleepPop');
+        const bar = document.getElementById('libPlayerBar');
+        if (!pop || !bar) return { missing: true };
+        const r = pop.getBoundingClientRect();
+        const br = bar.getBoundingClientRect();
+        const items = [...pop.querySelectorAll('.spChip, #libBarSleepCustom, #libBarSleepSet')];
+        const hits = items.map((el) => {
+          const b = el.getBoundingClientRect();
+          if (!(b.width > 0 && b.height > 0)) return false;
+          const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return !!(top && pop.contains(top));
+        });
+        const cs = getComputedStyle(pop);
+        return {
+          open: pop.classList.contains('open'),
+          rect: { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height },
+          barTop: br.top, vw: window.innerWidth, vh: window.innerHeight,
+          hits, chipCount: pop.querySelectorAll('.spChip').length,
+          hasCustom: !!pop.querySelector('#libBarSleepCustom'),
+          hasSet: !!pop.querySelector('#libBarSleepSet'),
+          pos: cs.position, z: parseInt(cs.zIndex, 10) || 0,
+          shellZ: parseInt(getComputedStyle(document.getElementById('libShell')).zIndex, 10) || 0,
+        };
+      });
+      ok(popGeo.open && !popGeo.missing, 'NB-80: clicking bar sleep button opens popover');
+      ok(popGeo.rect && popGeo.rect.l >= -0.5 && popGeo.rect.t >= -0.5 && popGeo.rect.r <= popGeo.vw + 0.5 && popGeo.rect.b <= popGeo.vh + 0.5, 'NB-80: popover fully inside viewport', JSON.stringify(popGeo.rect));
+      ok(popGeo.rect && popGeo.rect.b <= popGeo.barTop + 1, 'NB-80: popover opens upward above #libPlayerBar', JSON.stringify({ popBottom: popGeo.rect && popGeo.rect.b, barTop: popGeo.barTop }));
+      ok(Array.isArray(popGeo.hits) && popGeo.hits.length === 8 && popGeo.hits.every(Boolean), 'NB-80: popover items hit-test unclipped (elementFromPoint)', JSON.stringify(popGeo.hits));
+      ok(popGeo.chipCount === 6 && popGeo.hasCustom && popGeo.hasSet, 'NB-80: popover has same 6 presets + custom input + Set');
+      ok(popGeo.pos === 'fixed' && popGeo.z > popGeo.shellZ, 'NB-80: popover z-index above #libShell', JSON.stringify({ pos: popGeo.pos, z: popGeo.z, shellZ: popGeo.shellZ }));
+
+      await clickSel('#libBarSleepPop .spChip[data-min="15"]');
+      await sleep(350);
+      const s1 = await snapSleep();
+      ok(s1.barOn && hasTxt(s1.barTxt), 'NB-80: selecting 15 min activates bar sleep timer countdown (' + s1.barTxt + ')');
+      ok(s1.stageOn && hasTxt(s1.stageTxt), 'NB-80: bar selection immediately updates stage sleep button (' + s1.stageTxt + ')');
+      ok(!s1.libPopOpen && s1.stored > Date.now(), 'NB-80: selecting preset persists timer and closes popover');
+
+      await sleep(1100);
+      const s1b = await snapSleep();
+      ok(s1b.barOn && hasTxt(s1b.barTxt) && hasTxt(s1b.stageTxt) && s1b.stored === s1.stored, 'NB-80: countdown keeps ticking on both surfaces (' + s1b.barTxt + ' / ' + s1b.stageTxt + ')');
+
+      await clickId('libBarSleepBtn');
+      await sleep(160);
+      const cancelVisible = await ps.evaluate(() => {
+        const c = document.getElementById('libBarSleepCancel');
+        if (!c) return false;
+        const b = c.getBoundingClientRect();
+        return getComputedStyle(c).display !== 'none' && b.width > 0 && b.height > 0;
+      });
+      ok(cancelVisible, 'NB-80: cancel action visible in bar menu while timer active');
+      await clickId('libBarSleepCancel');
+      await sleep(220);
+      const s2 = await snapSleep();
+      ok(!s2.barOn && s2.barTxt === '' && !s2.stageOn && s2.stageTxt === '' && s2.stored === 0, 'NB-80: cancelling from bar clears bar + stage timers', JSON.stringify(s2));
+
+      // custom input validation + setting from bar menu
+      await clickId('libBarSleepBtn');
+      await sleep(140);
+      await ps.evaluate(() => { const i = document.getElementById('libBarSleepCustom'); if (i) i.value = 'abc'; });
+      await clickId('libBarSleepSet');
+      await sleep(140);
+      const badCustom = await ps.evaluate(() => !!(document.getElementById('libBarSleepErr') && document.getElementById('libBarSleepErr').classList.contains('show')));
+      ok(badCustom, 'NB-80: invalid custom hours shows validation error');
+      await ps.evaluate(() => { const i = document.getElementById('libBarSleepCustom'); if (i) i.value = '1.5'; });
+      await clickId('libBarSleepSet');
+      await sleep(280);
+      const sCustom = await snapSleep();
+      ok(sCustom.barOn && hasTxt(sCustom.barTxt) && !sCustom.libPopOpen, 'NB-80: custom hours from bar menu sets timer (' + sCustom.barTxt + ')');
+      await clickId('libBarSleepBtn');
+      await sleep(120);
+      await clickId('libBarSleepCancel');
+      await sleep(200);
+
+      // i18n: English labels + data-i18n switching
+      await clickId('libBarSleepBtn');
+      await sleep(140);
+      await ps.evaluate(() => { if (window.__amvLang && window.__amvLang.set) window.__amvLang.set('en'); });
+      await sleep(140);
+      const enTxt = await ps.evaluate(() => ({
+        title: (document.querySelector('#libBarSleepPop .spTitle span') || {}).textContent || '',
+        first: (document.querySelector('#libBarSleepPop .spChip') || {}).textContent || '',
+        cancel: (document.getElementById('libBarSleepCancel') || {}).textContent || '',
+        btnTitle: (document.getElementById('libBarSleepBtn') || {}).title || '',
+      }));
+      ok(/Sleep timer/i.test(enTxt.title) && /15 min/i.test(enTxt.first) && /Cancel timer/i.test(enTxt.cancel) && /Sleep timer/i.test(enTxt.btnTitle), 'NB-80: bar sleep menu + button localized in English', JSON.stringify(enTxt));
+      await ps.evaluate(() => { if (window.__amvLang && window.__amvLang.set) window.__amvLang.set('vi'); });
+      await sleep(120);
+      await clickId('libBarSleepBtn');
+      await sleep(140);
+
+      // reverse direction: start/cancel from stage updates the bar
+      await ps.evaluate(() => window.__amvShell.openNowPlaying());
+      await sleep(700);
+      await clickId('sleepBtn');
+      await sleep(160);
+      await clickSel('#sleepPop .spChip[data-min="30"]');
+      await sleep(350);
+      const s3 = await snapSleep();
+      ok(s3.stageOn && hasTxt(s3.stageTxt) && s3.barOn && hasTxt(s3.barTxt), 'NB-80: starting from #stage updates bar sleep button + countdown (' + s3.barTxt + ')');
+      ok(!s3.stagePopOpen && !s3.libPopOpen, 'NB-80: starting from stage closes menus');
+      await clickId('sleepBtn');
+      await sleep(150);
+      await clickId('sleepCancel');
+      await sleep(220);
+      const s4 = await snapSleep();
+      ok(!s4.stageOn && s4.stageTxt === '' && !s4.barOn && s4.barTxt === '' && s4.stored === 0, 'NB-80: cancelling from #stage clears bar + stage timers', JSON.stringify(s4));
+
+      await ps.evaluate(() => window.__amvShell.closeNowPlaying());
+      await sleep(700);
+
+      // opening one sleep menu closes the other
+      await clickId('libBarSleepBtn');
+      await sleep(150);
+      await clickId('sleepBtn');
+      await sleep(200);
+      const sEx = await snapSleep();
+      ok(!sEx.libPopOpen && sEx.stagePopOpen, 'NB-80: opening stage sleep menu closes bar sleep menu');
+      await ps.keyboard.press('Escape');
+      await sleep(160);
+      const sEscStage = await snapSleep();
+      ok(!sEscStage.stagePopOpen && !sEscStage.libPopOpen, 'NB-80: Escape closes open sleep menu');
+      await clickId('sleepBtn');
+      await sleep(100);
+      await clickId('sleepBtn');
+      await sleep(100);
+
+      // outside click closes bar menu
+      await clickId('libBarSleepBtn');
+      await sleep(160);
+      const outOpen = (await snapSleep()).libPopOpen;
+      await ps.mouse.click(120, 120);
+      await sleep(180);
+      const outClosed = await snapSleep();
+      ok(outOpen && !outClosed.libPopOpen, 'NB-80: outside click closes bar sleep menu');
+
+      // Escape closes bar menu
+      await clickId('libBarSleepBtn');
+      await sleep(160);
+      const escOpen = (await snapSleep()).libPopOpen;
+      await ps.keyboard.press('Escape');
+      await sleep(180);
+      const escClosed = await snapSleep();
+      ok(escOpen && !escClosed.libPopOpen, 'NB-80: Escape closes bar sleep menu');
+
+      // persisted timer renders on bar at load (re-seed after the mock init clears localStorage)
+      await ctxS.addInitScript(() => {
+        try { localStorage.setItem('sleepTimerEndTs', String(Date.now() + 15 * 60000)); } catch (e) {}
+      });
+      await ps.reload({ waitUntil: 'domcontentloaded' });
+      await ps.waitForFunction(() => !!(window.__amvShell && window.__amvNowPlaying && window.__amvNb65 && window.__amvQueue), null, { timeout: 30000 });
+      await sleep(1900);
+      const s5 = await snapSleep();
+      ok(s5.barOn && hasTxt(s5.barTxt) && s5.stageOn && hasTxt(s5.stageTxt), 'NB-80: persisted sleep timer renders on bar + stage at load (' + s5.barTxt + ')');
+      await ps.evaluate(() => { try { localStorage.removeItem('sleepTimerEndTs'); } catch (e) {} });
+
+      ok(errsS.length === 0, 'NB-80: zero pageerrors (' + errsS.join(' | ') + ')');
+      ok(conErrS.length === 0, 'NB-80: zero console.errors (' + conErrS.join(' | ') + ')');
+      await ctxS.close();
+    }
+
+    // SECTION 7: NB-81 Add to playlist → Create immediately shows pending row + status + summary
+    await page.click('[data-lib-nav="online-ia"]');
+    await sleep(220);
+    await page.fill('#iaSearch', 'https://archive.org/details/arrival-ia');
+    await page.press('#iaSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#iaTracks .iaTrk').length >= 1, null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => { const b = document.getElementById('iaAddAll'); if (b) b.click(); });
+    await page.waitForFunction(() => document.getElementById('addPlPicker').classList.contains('open'), null, { timeout: 4000 }).catch(() => {});
+    await page.fill('#apNewInput', 'Smoke Mix');
+    await page.click('#apNewOk');
+    await page.waitForFunction(() => {
+      const row = document.querySelector('#plList .plRow');
+      return !!(row && row.style.display !== 'none' && row._row && row._row._staged);
+    }, null, { timeout: 4000 }).catch(() => {});
+    const smokeDl = await page.evaluate(() => {
+      const visible = [...document.querySelectorAll('#plList .plRow')].filter((el) => el.style.display !== 'none' && el._row);
+      const row = visible[0] || null;
+      const pill = row ? row.querySelector('.iaFmt') : null;
+      const summary = document.getElementById('plDlSummary');
+      return {
+        pickerClosed: !document.getElementById('addPlPicker').classList.contains('open'),
+        created: window.__mock.playlists.some((p) => p.name === 'Smoke Mix'),
+        rows: visible.length,
+        staged: !!(row && row._row && row._row._staged),
+        pill: pill ? (pill.textContent || '').trim() : '',
+        pillShown: !!(pill && getComputedStyle(pill).display !== 'none'),
+        summary: summary ? (summary.textContent || '').trim() : '',
+        summaryShown: !!(summary && getComputedStyle(summary).display !== 'none'),
+        viewName: (document.getElementById('plPickName') || {}).textContent || '',
+        err: (document.getElementById('apErr') || {}).textContent || '',
+      };
+    });
+    ok(smokeDl.pickerClosed && smokeDl.created, 'NB-81 smoke: Create closes popover and creates playlist', JSON.stringify(smokeDl));
+    ok(smokeDl.staged && smokeDl.rows === 1, 'NB-81 smoke: new playlist immediately shows staged album track row', JSON.stringify(smokeDl));
+    ok(smokeDl.pillShown && smokeDl.pill.length > 0 && /(Chờ|Queued|…|%|Lỗi|Error|FLAC)/.test(smokeDl.pill), 'NB-81 smoke: staged row shows live download status pill', JSON.stringify(smokeDl));
+    ok(smokeDl.summaryShown && /(Đang tải|Đã tải|Downloading|Downloaded)/.test(smokeDl.summary), 'NB-81 smoke: playlist download summary visible', JSON.stringify(smokeDl));
+    ok(smokeDl.viewName.includes('Smoke Mix'), 'NB-81 smoke: playlist view switches to created playlist', smokeDl.viewName);
+
+    // SECTION 8: NB-82 — removed filter pill bar, scoped search, sidebar nav incl. Local Files
+    await runNb82Checks(browser, baseUrl, ok, { shotPath: process.env.NB82_SHOT || '' });
 
     await ctx.close();
   } finally {

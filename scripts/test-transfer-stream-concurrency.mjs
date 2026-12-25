@@ -3,7 +3,7 @@
 //  - background transfer downloads wait while a proxy stream watch is active
 //  - after the stream finishes they run one at a time (max 1 CDN job)
 //  - queued transfer waiters are cancelled cleanly on cancel/album switch
-//  - Google Drive downloads keep DC_MAX_PARALLEL (3) concurrency
+//  - Google Drive downloads keep DC_MAX_PARALLEL (10) concurrency
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, mkdirSync as mkdirP } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -219,20 +219,20 @@ for (let i = 0; i < 30; i++) {
 }
 check(info2.streamActive === false && host.spawns.length === 0, 'cancelled waiters stay cancelled after stream ends');
 
-// ---- Scenario 3: Google Drive downloads keep DC_MAX_PARALLEL=3 ----
+// ---- Scenario 3: Google Drive / Downcode downloads keep DC_MAX_PARALLEL=10 ----
 host.spawns = []; host.maxActive = 0; host.active = 0;
 await page.evaluate(({ tmp }) => {
   const mk = (h) => ({ kind: 'track', h, key: '', size: 100, localPath: tmp + '/cache/' + h + '.bin', state: 'idle', progress: 0, err: '', title: h, gdrive: { mode: 'file', id: 'fid_' + h, resourceKey: '' } });
-  const album = { xh: 'gdrive-GD', gdriveId: 'GD', source: 'gdrive', tracks: ['g1', 'g2', 'g3'].map(mk), cover: null };
+  const album = { xh: 'gdrive-GD', gdriveId: 'GD', source: 'gdrive', tracks: ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12'].map(mk), cover: null };
   window.__tc3 = { album, res: [] };
   for (const it of album.tracks) window.__amvNb65.dcDownload(album, it).then((cp) => window.__tc3.res.push({ h: it.h, cp }));
 }, { tmp: TMP });
-for (let i = 0; i < 40; i++) {
+for (let i = 0; i < 80; i++) {
   await sleep(100);
-  if ((await page.evaluate(() => window.__tc3.res.length)) === 3) break;
+  if ((await page.evaluate(() => window.__tc3.res.length)) === 12) break;
 }
 const res3 = await page.evaluate(() => window.__tc3.res.slice());
-check(res3.length === 3 && res3.every((r) => r.cp) && host.maxActive === 3, 'Google Drive keeps 3 parallel downloads (maxActive=' + host.maxActive + ')');
+check(res3.length === 12 && res3.every((r) => r.cp) && host.maxActive === 10, 'Google Drive keeps up to 10 parallel downloads (maxActive=' + host.maxActive + ')');
 check(errors.length === 0, 'no page errors ' + JSON.stringify(errors.slice(0, 3)));
 
 await browser.close();

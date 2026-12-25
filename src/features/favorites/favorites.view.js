@@ -316,30 +316,48 @@
     if (!el || !r) return;
     ensurePlRowBufPill(el);
     const br = el.querySelector('.br');
-    const u = getOriginalUrl(String(r.absolutePath || r.path || ''));
-    if (isRemotePath(u)) {
+    const statusUrl = String(r._statusUrl || r._remoteUrl || '');
+    let u = getOriginalUrl(String(r.absolutePath || r.path || ''));
+    if (!isRemotePath(u) && statusUrl && isRemotePath(statusUrl)) u = statusUrl;
+    const pill = el._bufFmt;
+    if (pill) pill.classList.toggle('plDlPill', !!r._staged);
+    const remote = isRemotePath(u);
+    let lbl = '';
+    if (remote) {
       el._bufUrl = u;
       let fn = '';
       try { fn = iaDecode(u.split('?')[0].split('/').pop()); } catch (e) { fn = ''; }
       const am = archiveMetaFor(u);
-      const lbl = iaFmtLabel({ name: fn || u, format: (am && am.format) || '' });
-      el._bufFmt._bufLabel = lbl;
-      el._bufFmt._size = (am && am.size) || 0;
-      const fmLbl = el._bufFmt.querySelector('.iaFmtLbl');
-      if (fmLbl && fmLbl.textContent !== lbl) fmLbl.textContent = lbl;
-      el._bufFmt.style.display = '';
-      if (br) br.classList.add('hasBufFmt');
-      paintBufPill(el._bufFmt, u);
-    } else if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
-      el._bufUrl = u;
-      window.__amvSongRow.paintStatus(el._bufFmt, r);
-      if (br) br.classList.toggle('hasBufFmt', el._bufFmt.style.display !== 'none');
+      lbl = (r._staged && r.format) || iaFmtLabel({ name: fn || u, format: (am && am.format) || r.format || '' });
+      if (pill) pill._size = (am && am.size) || r.size || 0;
     } else {
-      el._bufUrl = '';
-      el._bufFmt.style.display = 'none';
-      el._bufFmt.classList.remove('buf-ready', 'buf-loading', 'buf-indet');
-      if (br) br.classList.remove('hasBufFmt');
+      el._bufUrl = statusUrl || r.absolutePath || r.path || '';
+      lbl = r.format || r.codec || '';
+      if (!lbl && window.__amvSongRow && typeof window.__amvSongRow.formatOf === 'function') {
+        try { lbl = window.__amvSongRow.formatOf(r) || ''; } catch (e) {}
+      }
+      if (pill) pill._size = r.size || 0;
     }
+    if (!pill) return;
+    const subject = Object.assign({}, r, {
+      url: remote ? u : '',
+      remoteUrl: remote ? u : '',
+      localPath: r.absolutePath || r.path || r.localPath || '',
+      format: lbl || r.format || '',
+      dcXh: r.dcXh != null ? r.dcXh : (r._dcAlbum && r._dcAlbum.xh != null ? r._dcAlbum.xh : undefined),
+      dcH: r.dcH != null ? r.dcH : (r._dcTrack && r._dcTrack.h != null ? r._dcTrack.h : undefined),
+      dcKey: r.dcKey != null ? r.dcKey : (r._dcTrack && r._dcTrack.key != null ? r._dcTrack.key : undefined),
+    });
+    if (window.__amvSongRow && typeof window.__amvSongRow.paintStatus === 'function') {
+      window.__amvSongRow.paintStatus(pill, subject);
+    } else if (typeof syncStatusPaintPill === 'function') {
+      syncStatusPaintPill(pill, subject);
+    } else {
+      pill.style.display = lbl ? '' : 'none';
+      const fmLbl = pill.querySelector('.iaFmtLbl');
+      if (fmLbl && lbl) fmLbl.textContent = lbl;
+    }
+    if (br) br.classList.toggle('hasBufFmt', pill.style.display !== 'none');
   }
   function ensureRowActs(el) {
     if (el._favBtn) return;
@@ -419,11 +437,16 @@
     const dur = track && typeof track.duration === 'number' ? track.duration
       : (restored && lt && typeof lt.duration === 'number' ? lt.duration : (time.dur || 0));
     const badgeFmt = (restored && lt && Array.isArray(lt.badges) && lt.badges[0] && lt.badges[0].t && !/^ARCHIVE\.ORG$/i.test(lt.badges[0].t)) ? lt.badges[0].t : '';
+    const rawFmt = String(codec || badgeFmt || '').trim();
+    let favFmt = rawFmt.toUpperCase();
+    if (rawFmt && typeof iaFmtLabel === 'function') {
+      try { favFmt = String(iaFmtLabel({ name: outPath || 'x', format: rawFmt }) || favFmt).toUpperCase(); } catch (e) {}
+    }
     return {
       key: currentKey(), path: outPath, subsong: subOut,
       title: decodeDisplayText(title || rawTrackTitle || ''), artist: decodeDisplayText(artist || albumArtist || ''), album: decodeDisplayText(album || ''),
       duration: dur,
-      format: (codec || badgeFmt || '').toUpperCase(),
+      format: favFmt,
       source: remote ? 'archive' : 'local',
       coverUrl: am ? (am.coverUrl || '') : '', archiveIdentifier: am ? (am.identifier || '') : '',
       addedAt: Date.now(),
@@ -497,22 +520,20 @@
   const favPlayAll = $('favPlayAll'), favFootL = $('favFootL'), favFootR = $('favFootR'), favToolsL = $('favToolsL');
   const favClearBtn = $('favClearAll');
   function setFavMode(on, persist) {
-    const wasFav = favMode;
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
+    } catch (e) {}
     favMode = !!on;
     if (favMode) {
       pl.allMode = false;
-      pl.pinnedPill = false;
-      if (!wasFav || pl.source === 'fav') {
-        pl.source = 'all';
-        try { localStorage.setItem(SRC_FILTER_KEY, 'all'); } catch (e) {}
-      }
+      pl.source = 'all';
     }
     if (plClearCtl) plClearCtl.reset();
     if (favClearCtl) favClearCtl.reset();
     sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     if (persist !== false) { try { localStorage.setItem('amv.favMode', favMode ? '1' : '0'); } catch (e) {} }
     searchInput.placeholder = favMode ? T('search.favPlaceholder') : T('search.placeholder');
-    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); }
+    if (favMode) { searchInput.value = ''; searchClear.classList.remove('show'); syncGlobalSearchMirror(); }
     else { pl.query = searchInput.value || ''; }
     updatePickerLabel();
     renderPlaylistMenu();
@@ -562,10 +583,13 @@
     const rawKey = [f.title || '', f.artist || '', f.album || '', f.path || ''].join('\u0001');
     if (f._searchKey !== rawKey) {
       f._searchKey = rawKey;
+      const p = String(f.path || '');
       f._search = foldText([
-        decodeDisplayText(f.title || fileTitle(f.path || '')),
+        decodeDisplayText(f.title || fileTitle(p)),
         decodeDisplayText(f.artist || ''),
         decodeDisplayText(f.album || ''),
+        searchFileName(p),
+        fileTitle(p),
       ].join(' '));
     }
     const s = f._search;
@@ -684,7 +708,6 @@
     favFootL.textContent = filtered ? T('playlist.foot', { shown: view.length, total: favorites.length }) : T('playlist.count', { n: favorites.length });
     favFootR.textContent = mins > 0 ? (mins >= 60 ? T('common.durHours', { h: Math.floor(mins / 60), m: (mins % 60) }) : T('common.durMins', { m: mins })) : '';
     if (favClearCtl) favClearCtl.setEnabled(favorites.length);
-    updateSourcePills();
     updatePickerLabel();
     if (typeof syncStatusHydrate === 'function') syncStatusHydrate();
   }
@@ -923,7 +946,21 @@
   window.addEventListener('blur', closeRowCtxMenu);
   favList.addEventListener('scroll', closeRowCtxMenu);
 
+  window.__amvRowActions = {
+    makeFavBtn,
+    makeAddBtn,
+    paintFavBtn,
+    favKeyOf,
+    favEntryFromLibRow,
+    showToast,
+    addItemFromPlaylistRow,
+    openAddToPlaylist,
+  };
+
   function refreshFavUI() {
+    try {
+      if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.refreshFavMarks === 'function') window.__amvLibraryBrowse.refreshFavMarks();
+    } catch (e) {}
     if (favMode) renderFavList();
     else applyFilter();
     updateIaFavMarks();

@@ -21,7 +21,7 @@
 <div id="app" class="amv-lib-mode">
   <div id="libShell">
     <nav id="libNav" class="glass" aria-label="Library navigation" data-i18n-aria-label="shell.navAria">
-      <div class="libNavBrand" data-i18n="shell.brand">AMV</div>
+      <div class="libNavBrand" data-i18n="shell.brand">UT NINH - AUDIO</div>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
         <button type="button" class="libNavBtn on" data-lib-nav="lib-all"><span class="libNavLblTxt" data-i18n="shell.allTracks">All Tracks</span></button>
@@ -38,13 +38,16 @@
       </section>
       <section class="libNavSec">
         <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
-        <button type="button" class="libNavBtn" data-lib-nav="online-ia"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="online-dc"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-lib-dl-ch="archive"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
+        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-lib-dl-ch="downcode,gdrive,transfer.it"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
       </section>
       <section class="libNavSec libNavSecPlaylists">
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
         <div id="libNavPlaylists" class="libNavPlList"></div>
       </section>
+      <div class="libNavFoot">
+        <button type="button" id="libNavSettings" class="libNavBtn" data-i18n="settings.open">Cài đặt</button>
+      </div>
     </nav>
     <main id="libMain" class="libMain">
       <header id="libTopBar" class="glass">
@@ -65,6 +68,7 @@
           </div>
         </div>
       </header>
+      <div id="libBrowse" class="glass libBrowsePane" hidden aria-hidden="true"></div>
   <aside id="side" class="glass libSidePane">
     <div id="sideHead">
       <div id="sideTabs">
@@ -80,19 +84,31 @@
         </button>
         <div id="plMenu"></div>
       </div>
-      <div id="searchWrap">
-        <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
-        <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
-      </div>
-      <div id="srcFilter" role="group" aria-label="Lọc theo nguồn nhạc" data-i18n-aria-label="filter.label">
-        <button class="srcPill on" type="button" data-src="all" aria-pressed="true" title="Tất cả nguồn nhạc" data-i18n-title="filter.allTitle"><span data-i18n="filter.all">Tất cả</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="fav" aria-pressed="false" title="Bài có trong Yêu thích" data-i18n-title="filter.favTitle"><span data-i18n="filter.fav">Yêu thích</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="local" aria-pressed="false" title="File nhạc trên máy" data-i18n-title="filter.localTitle"><span data-i18n="filter.local">Máy</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="archive" aria-pressed="false" title="Nhạc từ Archive.org" data-i18n-title="filter.archiveTitle"><span data-i18n="filter.archive">Archive.org</span><span class="srcCnt">0</span></button>
-        <button class="srcPill" type="button" data-src="downcode" aria-pressed="false" title="Nhạc từ Downcode" data-i18n-title="filter.downcodeTitle"><span data-i18n="filter.downcode">Downcode</span><span class="srcCnt">0</span></button>
+      <div id="plSearchRow">
+        <div id="searchWrap">
+          <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="searchInput" type="text" placeholder="Tìm bài hát, ca sĩ..." data-i18n-placeholder="search.placeholder" spellcheck="false" autocomplete="off">
+          <button id="searchClear" type="button" title="Xoá tìm kiếm" data-i18n-title="search.clear">&#10005;</button>
+        </div>
+        <div id="plAddLocalWrap">
+          <button id="plAddLocalBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="plAddLocalMenu" title="Thêm file hoặc thư mục nhạc" data-i18n-title="localImport.buttonTitle">
+            <svg class="plAddIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3l1.6 1.8h6.4A1.5 1.5 0 0 1 17 7.3v7.2A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 9v4M8 11h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="plAddLbl" data-i18n="localImport.button">+ Thêm file / thư mục</span>
+          </button>
+          <div id="plAddLocalMenu" class="glass" role="menu" aria-hidden="true" aria-label="Thêm file / thư mục" data-i18n-aria-label="localImport.menuAria">
+            <button type="button" class="plAddMenuItem" data-local-import="files" role="menuitem">
+              <span class="plAddMenuIco" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5.5 3.5h6l3.5 3.5v9a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1v-11.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M11.5 3.5V7H15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 10v4M8 12h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+              <span class="plAddMenuTxt" data-i18n="localImport.addFiles">Thêm file nhạc…</span>
+            </button>
+            <button type="button" class="plAddMenuItem" data-local-import="folder" role="menuitem">
+              <span class="plAddMenuIco" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3l1.6 1.8h6.4A1.5 1.5 0 0 1 17 7.3v7.2A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+              <span class="plAddMenuTxt" data-i18n="localImport.addFolder">Thêm thư mục nhạc…</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
+    <div id="plDlSummary" class="plDlSummary" role="status" aria-live="polite" aria-hidden="true"></div>
     <div id="plCols"><span class="cIdx">#</span><span class="cTitle" data-i18n="cols.track">Bài hát</span><span class="cBr" data-i18n="cols.bitrate">Bitrate</span><span class="cLen" data-i18n="cols.time">Dài</span></div>
     <div id="plListWrap">
       <div id="plList"><div id="plSpacer"></div><div id="plEmpty" data-i18n="empty.playlist">Playlist trống</div></div>
@@ -166,7 +182,7 @@
       <div id="dcSubMain" class="panelSubView show">
       <div id="dcSearchWrap">
         <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4 2.5 8l3 4M10.5 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive..." data-i18n-placeholder="dc.placeholder" spellcheck="false" autocomplete="off">
+        <input id="dcCode" type="text" placeholder="Nhập mã (4078-8734) hoặc dán link Drive / transfer.it..." data-i18n-placeholder="dc.placeholder" spellcheck="false" autocomplete="off">
         <button id="dcClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
       </div>
       <div id="dcToolRow">
@@ -178,7 +194,30 @@
         <div id="dcHomeView" class="dcView show">
           <div class="iaMsg" data-i18n-html="dc.homeHint">Nhập mã code (ví dụ <b>4078-8734</b>) rồi bấm <b>Xem nội dung</b> để giải mã link.</div>
         </div>
-        <div id="dcMsgView" class="dcView"><div id="dcMsg"></div></div>
+        <div id="dcMsgView" class="dcView">
+          <div id="dcMsg"></div>
+          <div id="dcPassBox" class="dcPassBox" hidden>
+            <div class="dcPassHead">
+              <span class="dcPassIco" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+              <div class="dcPassTitles">
+                <div class="dcPassTitle" id="dcPassTitle" data-i18n="dc.zipPasswordTitle">Giải nén ZIP có mật khẩu</div>
+                <div class="dcPassFile" id="dcPassFile"></div>
+              </div>
+            </div>
+            <div class="dcPassRow">
+              <div class="dcPassInputWrap">
+                <input id="dcPassInput" type="password" placeholder="Nhập mật khẩu ZIP..." data-i18n-placeholder="dc.zipPasswordPlaceholder" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                <button id="dcPassEye" type="button" title="Hiện mật khẩu" data-i18n-title="dc.zipShowPassword" aria-label="Hiện mật khẩu" data-i18n-aria-label="dc.zipShowPassword">
+                  <svg class="eyeOn" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+                  <svg class="eyeOff" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3.2 3.2l13.6 13.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <button id="dcPassSubmit" class="iaBtn glass primary" type="button" data-i18n="dc.zipUnlock">Giải nén</button>
+              <button id="dcPassCancel" class="iaBtn glass" type="button" data-i18n="dc.zipCancel">Hủy</button>
+            </div>
+            <div id="dcPassErr" class="dcPassErr" role="alert" aria-live="polite"></div>
+          </div>
+        </div>
         <div id="dcItemView" class="dcView">
           <div id="dcLinkCard"></div>
           <div class="iaHead">
@@ -194,6 +233,7 @@
               </div>
             </div>
           </div>
+          <div id="dcArchives" class="dcArchives" hidden></div>
           <div id="dcTracks" class="iaScroll"></div>
         </div>
       </div>
@@ -236,17 +276,19 @@
       </div>
       <button type="button" id="libBarFav" class="libBarIconBtn" title="Favorite" data-i18n-title="fav.add" aria-label="Favorite" data-i18n-aria-label="fav.add">&#9825;</button>
       <div class="libBarTransport" id="libBarTransport"></div>
+      <button type="button" id="libBarSleepBtn" class="libBarIconBtn libBarSleepBtn" title="Hẹn giờ tắt nhạc" data-i18n-title="sleep.title" aria-label="Hẹn giờ tắt nhạc" data-i18n-aria-label="sleep.title" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span id="libBarSleepTxt" class="libBarSleepTxt"></span></button>
       <button type="button" id="libBarQueue" class="libBarIconBtn" title="Queue" data-i18n-title="shell.queueToggle">&#9776;</button>
       <button type="button" id="libBarOutDev" class="libBarOutBtn" title="Output device" data-i18n-title="od.label"><span id="libBarOutName"></span></button>
       <div class="libBarVol" id="libBarVolMount"></div>
       <button type="button" id="libBarStageBtn" class="libBarIconBtn" title="Expand Now Playing" data-i18n-title="shell.openStage">&#8593;</button>
-      <div class="libBarChrome" id="libBarChrome">
-        <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
-          <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
-        </button>
-        <div id="amvVersion" aria-hidden="true"></div>
-      </div>
     </footer>
+  </div>
+  <div class="libBarChrome" id="libBarChrome">
+    <button id="amvUpdateBtn" type="button" data-i18n="ota.update" data-i18n-title="ota.updateTitle">Cập nhật</button>
+    <button id="langSwitch" type="button" title="Chuyển sang English" aria-label="Ngôn ngữ / Language" data-lang="vi">
+      <span class="langOpt on" data-lang-opt="vi">VI</span><span class="langOpt" data-lang-opt="en">EN</span>
+    </button>
+    <div id="amvVersion" aria-hidden="true"></div>
   </div>
   <div id="npShell" class="npShell" aria-hidden="true">
     <div class="npStageToolbar glass" role="toolbar" aria-label="Now Playing" data-i18n-aria-label="shell.nowPlayingToolbar">
@@ -435,9 +477,46 @@
     </div>
   </div>
 </div>
+<div id="libPlModal" class="libPlModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="libPlModalTitle">
+  <div class="libPlModalBackdrop" id="libPlModalBackdrop" tabindex="-1"></div>
+  <div class="libPlModalCard glass">
+    <h2 id="libPlModalTitle" class="libPlModalTitle"></h2>
+    <p id="libPlModalMsg" class="libPlModalMsg" hidden></p>
+    <input id="libPlModalInput" class="libPlModalInput" type="text" maxlength="120" spellcheck="false" autocomplete="off">
+    <div id="libPlModalErr" class="libPlModalErr" role="alert"></div>
+    <div class="libPlModalActs">
+      <button type="button" id="libPlModalCancel" class="libPlModalBtn"></button>
+      <button type="button" id="libPlModalOk" class="libPlModalBtn primary"></button>
+    </div>
+  </div>
+</div>
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
 <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
 <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
+<div id="musicCachePanel" class="glass" role="dialog" aria-labelledby="musicCacheTitle" hidden>
+  <div class="mcHead">
+    <div id="musicCacheTitle" class="mcTitle" data-i18n="cache.title">Cache nhạc</div>
+    <button type="button" id="musicCacheClose" class="mcClose" title="Đóng" data-i18n-title="common.close">×</button>
+  </div>
+  <p id="musicCacheDesc" data-i18n="cache.desc">Cache nhạc lưu bài đã tải để lần sau phát nhanh hơn, không tải lại. File nằm trên ổ đĩa máy bạn.</p>
+  <p id="musicCacheWhy" data-i18n="cache.why">Mặc định cache ở thư mục hồ sơ người dùng, tối đa 10 GB. Ổ hệ thống đầy thì nên chuyển sang ổ khác. Máy ít chỗ thì hạ giới hạn; nghe nhiều album lossless thì nâng lên.</p>
+  <p id="musicCacheEvict" data-i18n="cache.evict">Khi tổng file trong buffer + downcode vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.</p>
+  <label class="mcLbl" for="musicCachePath" data-i18n="cache.folder">Thư mục</label>
+  <input id="musicCachePath" type="text" readonly spellcheck="false" autocomplete="off">
+  <button type="button" id="musicCachePick" data-i18n="cache.pick">Chọn thư mục…</button>
+  <div id="musicCacheUsage">0 / 10 GB</div>
+  <div class="mcChips">
+    <button type="button" id="musicCacheLimit5">5 GB</button>
+    <button type="button" id="musicCacheLimit10" class="on">10 GB</button>
+    <button type="button" id="musicCacheLimit20">20 GB</button>
+  </div>
+  <div class="mcCustom">
+    <input id="musicCacheCustom" type="text" inputmode="decimal" placeholder="Số GB" data-i18n-placeholder="cache.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button type="button" id="musicCacheApply" data-i18n="cache.apply">Áp dụng</button>
+  </div>
+  <button type="button" id="musicCacheReset" data-i18n="cache.reset">Mặc định</button>
+  <div id="musicCacheErr" hidden></div>
+</div>
 <div id="sleepPop" class="glass">
   <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
   <div id="sleepRemain"></div>
@@ -455,4 +534,22 @@
   </div>
   <div id="sleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
   <button id="sleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
+</div>
+<div id="libBarSleepPop" class="glass" role="dialog" aria-label="Hẹn giờ tắt nhạc" data-i18n-aria-label="sleep.title">
+  <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
+  <div id="libBarSleepRemain"></div>
+  <div class="spChips">
+    <button class="spChip" type="button" data-min="15" data-i18n="sleep.min15">15 phút</button>
+    <button class="spChip" type="button" data-min="30" data-i18n="sleep.min30">30 phút</button>
+    <button class="spChip" type="button" data-min="60" data-i18n="sleep.h1">1 tiếng</button>
+    <button class="spChip" type="button" data-min="180" data-i18n="sleep.h3">3 tiếng</button>
+    <button class="spChip" type="button" data-min="300" data-i18n="sleep.h5">5 tiếng</button>
+    <button class="spChip" type="button" data-min="360" data-i18n="sleep.h6">6 tiếng</button>
+  </div>
+  <div class="spCustom">
+    <input id="libBarSleepCustom" type="text" inputmode="decimal" placeholder="Số tiếng (vd: 1.5, 2)" data-i18n-placeholder="sleep.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button id="libBarSleepSet" type="button" data-i18n="sleep.set">Đặt</button>
+  </div>
+  <div id="libBarSleepErr" data-i18n="sleep.err">Nhập số tiếng hợp lệ, ví dụ 1.5</div>
+  <button id="libBarSleepCancel" type="button" data-i18n="sleep.cancel">Hủy hẹn giờ</button>
 </div>

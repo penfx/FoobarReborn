@@ -272,6 +272,17 @@
   }
   #amvToast .tAct:hover { background: rgba(255,255,255,.26); }
 
+  #amvUpdateBtn {
+    position: fixed; right: 92px; bottom: 4px; z-index: 36;
+    height: 22px; padding: 0 9px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 10px; font-weight: 700; letter-spacing: .02em;
+    color: rgba(255,255,255,.82);
+    background: rgba(255,255,255,.10);
+    border: 1px solid rgba(255,255,255,.22);
+  }
+  #amvUpdateBtn:hover { background: rgba(255,255,255,.18); color: #fff; }
+  #amvUpdateBtn:disabled { opacity: .55; cursor: default; }
+  #amvUpdateBtn[data-busy="1"] { pointer-events: none; }
   /* Version badge (bottom-right; tap to check for updates) */
   #amvVersion {
     position: fixed; right: 10px; bottom: 8px; z-index: 35;
@@ -283,7 +294,7 @@
   #amvVersion:hover { color: rgba(255,255,255,.52); }
   /* VI | EN language toggle pill, tucked just left of the version badge */
   #langSwitch {
-    position: fixed; right: 90px; bottom: 3px; z-index: 36;
+    position: fixed; right: 158px; bottom: 3px; z-index: 36;
     display: inline-flex; align-items: center; gap: 2px;
     height: 24px; box-sizing: border-box; margin: 0; padding: 2px;
     border: 1px solid rgba(255,255,255,.26); border-radius: 999px;
@@ -356,6 +367,25 @@
     background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28);
   }
   #amvOtaPill .otaReload:hover { background: rgba(255,255,255,.30); }
+  #amvSetupPill {
+    position: fixed; top: 14px; left: 50%; transform: translate(-50%, 0);
+    z-index: 121; display: none; align-items: center; gap: 10px;
+    max-width: calc(100vw - 28px); box-sizing: border-box;
+    padding: 8px 9px 8px 14px; border-radius: 999px;
+    color: #fff; font-size: 12.5px; font-weight: 600;
+    background: linear-gradient(155deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.07) 48%, rgba(255,255,255,.10) 100%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(190%);
+    border: 1px solid rgba(255,255,255,.24);
+  }
+  #amvSetupPill.show { display: inline-flex; }
+  #amvSetupPill.err { border-color: rgba(255,140,160,.55); color: #ffd0d8; }
+  #amvSetupPill .setupMsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #amvSetupPill .setupReload {
+    flex: none; height: 26px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 11.5px; font-weight: 700; color: #fff;
+    background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28);
+  }
   #amvOtaPill .otaClose {
     flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; cursor: pointer;
     font: inherit; font-size: 16px; line-height: 1; color: rgba(255,255,255,.78);
@@ -450,6 +480,7 @@
   .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; }
   .iaFmt.buf-ready { color: #d1fae5; border-color: rgba(52,211,153,.8); background: rgba(52,211,153,.18); box-shadow: 0 0 7px rgba(52,211,153,.4); }
   .iaFmt.buf-loading { color: #cffafe; border-color: rgba(103,232,249,.8); background: rgba(103,232,249,.16); animation: bufPillPulse 1.4s ease-in-out infinite; }
+  .iaFmt.buf-error { color: #ffd0d8; border-color: rgba(255,90,115,.75); background: rgba(255,90,115,.18); }
   @keyframes bufPillPulse { 0%, 100% { box-shadow: 0 0 2px rgba(103,232,249,.25); opacity: .8; } 50% { box-shadow: 0 0 9px rgba(103,232,249,.65); opacity: 1; } }
   /* (format/source notes are styled as quiet inline spec text under #badges) */
 

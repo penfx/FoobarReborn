@@ -20,8 +20,10 @@
     "src/components/mini-cd/mini-cd.css",
     "src/features/archive/archive-gallery.css",
     "src/features/library-shell/library-shell.css",
+    "src/features/library-shell/library-browse.css",
     "src/features/now-playing/now-playing.css",
     "src/components/marquee/marquee.css",
+    "src/features/music-cache/music-cache-settings.css",
     "src/components/song-row/song-row.css"
   ],
   "mainScript": [
@@ -33,9 +35,12 @@
     "src/components/song-row/song-row.view.js",
     "src/features/playlist/playlist.view.js",
     "src/features/playlist/custom-playlists.view.js",
+    "src/features/playlist/local-import.view.js",
     "src/components/player-controls/player-controls.view.js",
     "src/features/archive/archive.logic.js",
     "src/features/platform/platform.logic.js",
+    "src/features/music-cache/music-cache.logic.js",
+    "src/features/artwork/art-cache.logic.js",
     "src/features/downcode/downcode.logic.js",
     "src/features/favorites/favorites.view.js",
     "src/features/sleep-timer/sleep-timer.view.js",
@@ -54,7 +59,10 @@
     "src/features/history/history.view.js",
     "src/features/now-playing/now-playing.logic.js",
     "src/features/now-playing/now-playing.view.js",
+    "src/features/library-shell/library-browse.logic.js",
+    "src/features/library-shell/library-browse.view.js",
     "src/features/library-shell/library-shell.view.js",
+    "src/features/music-cache/music-cache-settings.view.js",
     "src/components/marquee/marquee.view.js"
   ],
   "otaScript": [

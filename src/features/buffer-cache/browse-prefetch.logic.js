@@ -103,6 +103,7 @@
 
   function bufPump() {
     if (!amvCacheOn()) { bufQueued.length = 0; return; }
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
     if (!amvPrefetchOn()) {
       // prefetch off: only the playing track's HQ upgrade download may run
       for (let i = bufQueued.length - 1; i >= 0; i--) if (!(bufQueued[i].lane === 'priority' || bufQueued[i].priority)) bufQueued.splice(i, 1);
@@ -136,6 +137,10 @@
     bufPaintIndicators();
   }
   async function bufStart(job) {
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+      if (job && job.key && !bufQueued.some((q) => q && q.key === job.key)) bufQueued.push(job);
+      return;
+    }
     if (!amvCacheOn()) return;
     if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return;
     if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
@@ -172,7 +177,7 @@
     if (!bufIsLive(entry)) return;
     let sp = null;
     try {
-      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
+      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
       sp = await entry.spawnPromise;
     } catch (e) { sp = null; }
     if (entry.aborted || !bufIsLive(entry)) {
@@ -323,7 +328,7 @@
       }
     }
     bufWindowKeys = win;
-    // plan rolling batches of 5 through the whole current album
+    // plan rolling batches of 10 through the whole current album
     bufUpdateAlbumPlan(seq);
     bufWindowStale = false;
     bufPump();
@@ -409,7 +414,7 @@
   async function bufFileStat(nm, e) {
     let size = Number(e && e.size), modified = Number(e && e.modified) || 0;
     if (!(Number.isFinite(size) && size > 0) || !modified) {
-      const gi = await call('file.getInfo', { path: BUF_DIR + '/' + nm });
+      const gi = await call('file.getInfo', { path: bufDir() + '/' + nm });
       if (gi && gi.exists) {
         if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
         if (!modified) modified = Number(gi.modified) || 0;
@@ -422,7 +427,7 @@
     if (bufEvictBusy) return;
     bufEvictBusy = true;
     try {
-      const ls = await call('file.list', { path: BUF_DIR });
+      const ls = await call('file.list', { path: bufDir() });
       const entries = bufNormEntries(ls);
       const files = [];
       // stale .part / .pid files older than 1 hour
@@ -430,7 +435,7 @@
         const nm = e.name;
         if (/\.(part|pid|abort)$/i.test(nm)) {
           const st = await bufFileStat(nm, e);
-          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: BUF_DIR + '/' + nm, moveToTrash: false });
+          if (st.modified && Date.now() - st.modified > 3600000) await call('file.delete', { path: bufDir() + '/' + nm, moveToTrash: false });
           continue;
         }
         const st = await bufFileStat(nm, e);
@@ -442,7 +447,7 @@
         files.push({ nm, k, size, at: (rec && rec.cachedAt) || st.modified || 0 });
       }
       let totalBytes = files.reduce((a, f) => a + f.size, 0);
-      if (totalBytes <= BUF_MAX_BYTES) return;
+      const maxBytes = (typeof bufMaxBytes === 'function') ? bufMaxBytes() : (5 * 1024 * 1024 * 1024);
       const curRaw = track ? String(track.absolutePath || track.path || '') : '';
       const curName = isBufPath(curRaw) ? bufBase(curRaw) : '';
       // protect the playing track, the current FLAC batch, the opened album's browse prefetch and all running/queued jobs
@@ -455,15 +460,35 @@
       if (bufBrowse.id) for (const k of bufBrowse.keys) protectedKeys.add(k);
       for (const q of bufQueued) if (q && q.key) protectedKeys.add(q.key);
       for (const r of bufRunning.values()) if (r && r.key) protectedKeys.add(r.key);
+      const runSharedEvict = async () => {
+        if (typeof amvMusicCacheEvict !== 'function') return;
+        const runningPaths = [...bufRunning.values()].map((r) => r && r.cachePath).filter(Boolean);
+        const windowPaths = [];
+        try {
+          for (const k of bufWindowKeys) {
+            const url = bufMap.byUrl[k] && bufMap.byUrl[k].url;
+            const cp = (bufMap.byUrl[k] && bufMap.byUrl[k].cachePath) || (url && typeof bufCachePathFor === 'function' ? bufCachePathFor(url) : '');
+            if (cp) windowPaths.push(cp);
+          }
+        } catch (e) {}
+        await amvMusicCacheEvict({ playingPath: curRaw, runningPaths, windowPaths });
+      };
+      if (totalBytes <= maxBytes) {
+        await runSharedEvict();
+        return;
+      }
       const cand = files.filter((c) => c.nm !== curName && !(c.k && (bufWindowKeys.has(c.k) || protectedKeys.has(c.k))) && ![...bufRunning.values()].some((r) => bufBase(r.cachePath) === c.nm));
       cand.sort((a, b) => a.at - b.at);
       const victims = [];
       for (const c of cand) {
-        if (totalBytes <= BUF_MAX_BYTES) break;
+        if (totalBytes <= maxBytes) break;
         victims.push(c);
         totalBytes -= c.size;
       }
-      if (!victims.length) return;
+      if (!victims.length) {
+        await runSharedEvict();
+        return;
+      }
       const names = new Set(victims.map((v) => v.nm));
       const all = await call('playlist.getAll');
       const lists = all && Array.isArray(all.playlists) ? all.playlists : [];
@@ -478,7 +503,7 @@
         }
       }
       for (const v of victims) {
-        await call('file.delete', { path: BUF_DIR + '/' + v.nm, moveToTrash: false });
+        await call('file.delete', { path: bufDir() + '/' + v.nm, moveToTrash: false });
         bufReady.delete(v.nm);
         const url = bufMap.byCache[v.nm];
         delete bufMap.byCache[v.nm];
@@ -486,6 +511,7 @@
       }
       saveBufMap();
       bufPaintIndicators();
+      await runSharedEvict();
     } finally { bufEvictBusy = false; }
   }
   // LRU touch: a cached file that is played is marked as recently used
@@ -510,7 +536,7 @@
   async function bufPlayPlaylistRow(guid, index) {
     try {
       if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptPlaylist === 'function') {
-        window.__amvNowPlaying.adoptPlaylist(guid, index).catch(() => {});
+        await window.__amvNowPlaying.adoptPlaylist(guid, index, undefined, { deferPrune: true, targetIndex: true }).catch(() => {});
       }
     } catch (e) {}
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
@@ -573,32 +599,6 @@
     const job = bufRunning.get(rk);
     return job ? job.url : getOriginalUrl(url);
   }
-  // Buffer state is shown on the row's format pill (no separate dot).
-  function paintBufPill(pill, url) {
-    if (!pill) return;
-    const st = url ? bufStateForUrl(url) : '';
-    pill.classList.toggle('buf-ready', st === 'ready');
-    pill.classList.toggle('buf-loading', st === 'loading');
-    const lbl = pill.querySelector('.iaFmtLbl');
-    const base = pill._bufLabel || (lbl ? lbl.textContent : pill.textContent);
-    if (st === 'ready') pill.title = T('buf.bufferedTitle');
-    else if (st === 'loading') {
-      const ru = bufRunningUrlFor(url);
-      const pct = bufProgressPct(ru, iaKey(ru) === iaKey(getOriginalUrl(url)) ? (pill._size || 0) : 0);
-      const txt = pct === null ? '…' : pct + '%';
-      const label = pct === null ? T('buf.loadingEllipsis') : T('buf.downloadingPct', { pct: pct });
-      if (lbl && lbl.textContent !== label) lbl.textContent = label;
-      pill.style.setProperty('--buf-pct', (pct === null ? 0 : pct) + '%');
-      pill.classList.toggle('buf-indet', pct === null);
-      pill.title = T('buf.preBuffering', { txt: txt });
-      bufEnsureProgressPoll();
-      return;
-    }
-    else if (pill.dataset.bufTitle !== undefined) { if (pill.dataset.bufTitle) pill.title = pill.dataset.bufTitle; else pill.removeAttribute('title'); }
-    if (lbl && lbl.textContent !== base) lbl.textContent = base;
-    pill.style.removeProperty('--buf-pct');
-    pill.classList.remove('buf-indet');
-  }
   // ---- live progress of background pre-buffer downloads (.part size / expected size) ----
   const bufProgress = new Map(); // urlKey -> bytes downloaded so far
   function bufExpectedSize(url, hint) {
@@ -637,26 +637,6 @@
       }
       bufPaintIndicators();
     }, 280);
-  }
-  function bufPaintIndicators() {
-    for (const d of document.querySelectorAll('.bufDot')) d.remove(); // clean up any legacy dots
-    for (const el of iaTracks.querySelectorAll('.iaTrk')) {
-      const t = ia.item && ia.item.tracks[parseInt(el.dataset.i, 10)];
-      if (!t) continue;
-      paintBufPill(el.querySelector('.iaFmt'), t.url);
-    }
-    for (const el of favList.querySelectorAll('.favRow')) {
-      const pill = el.querySelector('.iaFmt');
-      if (!pill) continue; // no format pill: show nothing
-      paintBufPill(pill, el._bufUrl || '');
-    }
-    for (const el of rowPool) {
-      const pill = el._bufFmt || el.querySelector('.iaFmt');
-      if (!pill) continue;
-      const u = el._bufUrl || (el._row ? getOriginalUrl(el._row.absolutePath || el._row.path || '') : '');
-      paintBufPill(pill, u && isRemotePath(u) ? u : '');
-    }
-    updateBufBadge();
   }
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');

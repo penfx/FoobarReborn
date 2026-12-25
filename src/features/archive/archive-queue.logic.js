@@ -16,6 +16,15 @@
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
     if (!amvCacheOn()) return Promise.resolve(null);
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+      return new Promise((resolve) => {
+        const iv = setInterval(() => {
+          if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
+          clearInterval(iv);
+          resolve(aqDownload(url, expectedSize, onProgress, reqId));
+        }, 120);
+      });
+    }
     const k = iaKey(url);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
@@ -28,10 +37,19 @@
     const token = bufTokenFor(gen);
     const rec = { aborted: false, entry: null, promise: null };
     const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec };
-    rec.entry = entry;
-    bufRunning.set(k, entry);
-    bufPaintIndicators();
     const job = (async () => {
+      // Playlist/background downloads share the same global cap as background prefetch;
+      // playback calls pass a numeric reqId and bypass the gate (priority lane).
+      if (reqId === null || reqId === undefined) {
+        const waitStart = Date.now();
+        while (!rec.aborted && bufRunning.size >= BUF_MAX_CONCURRENT && Date.now() - waitStart < 1800000) {
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        if (rec.aborted) return null;
+      }
+      rec.entry = entry;
+      bufRunning.set(k, entry);
+      bufPaintIndicators();
       if (await bufIsReady(url)) {
         if (!bufIsLive(entry)) return null;
         bufRunning.delete(k);
@@ -45,7 +63,7 @@
       if (!bufIsLive(entry)) return null;
       let sp = null;
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', BUF_DIR, name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
         sp = await entry.spawnPromise;
       } catch (e) { sp = null; }
       if (!bufIsLive(entry)) return null;

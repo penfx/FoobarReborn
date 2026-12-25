@@ -20,6 +20,13 @@ import {
   sha256Fallback,
   sha256HexPreferFallback,
   isWindowsPlatform,
+  normalizeUpdateMode,
+  profileDirFromIndexPath,
+  shellQuote,
+  buildManualUpdateLaunch,
+  bundledPythonPath,
+  setupProgressPath,
+  needsWindowsPythonRepair,
 } from './amv-ota-core.mjs';
 
 function testVersionCompare() {
@@ -91,6 +98,94 @@ function testAtomicWrite() {
   assert.ok(!existsSync(pending));
 }
 
+function testUpdateMode() {
+  assert.equal(normalizeUpdateMode('manual'), 'manual');
+  assert.equal(normalizeUpdateMode('AUTO'), 'auto');
+  assert.equal(normalizeUpdateMode(''), 'auto');
+  assert.equal(normalizeUpdateMode(undefined), 'auto');
+  assert.equal(normalizeUpdateMode('nope'), 'auto');
+}
+
+function testProfileDirFromIndexPath() {
+  assert.equal(
+    profileDirFromIndexPath('/Users/demo/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html'),
+    '/Users/demo/Library/foobar2000-v2',
+  );
+  assert.equal(
+    profileDirFromIndexPath('/Users/demo/Library/foobar2000-v2/foo_ui_panels/webview-ui/AppleMusicVinyl/index.html'),
+    '/Users/demo/Library/foobar2000-v2',
+  );
+  assert.equal(
+    profileDirFromIndexPath('C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2\\AppleMusicCD\\webview-ui\\AppleMusicVinyl\\index.html'),
+    'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2',
+  );
+  assert.equal(profileDirFromIndexPath('/tmp/index.html'), '');
+}
+
+function testBundledPythonHelpers() {
+  assert.equal(
+    bundledPythonPath('C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2'),
+    'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2\\amv-python\\python.exe',
+  );
+  assert.equal(
+    setupProgressPath('/Users/demo/Library/foobar2000-v2'),
+    '/Users/demo/Library/foobar2000-v2/amv-python/progress.json',
+  );
+  assert.equal(needsWindowsPythonRepair({ isWin: true, embedOk: false }), true);
+  assert.equal(needsWindowsPythonRepair({ isWin: true, embedOk: true }), false);
+  assert.equal(needsWindowsPythonRepair({ isWin: false, embedOk: false }), false);
+}
+
+function testInstallPs1EmbedsPython() {
+  const ps1 = readFileSync(new URL('../install.ps1', import.meta.url), 'utf8');
+  assert.match(ps1, /python-3\.14\.11-embed-amd64\.zip/);
+  assert.match(ps1, /52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964/);
+  assert.match(ps1, /amv-python/);
+  assert.match(ps1, /progress\.json/);
+}
+
+function testBuiltHtmlHasUpdateFlow() {
+  const html = readFileSync(new URL('../webview-ui/AppleMusicVinyl/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="amvUpdateBtn"/);
+  assert.match(html, /normalizeUpdateMode/);
+  assert.match(html, /runUserUpdate/);
+  assert.match(html, /__amvRowActions\.showToast/);
+  assert.match(html, /mode: "manual"|mode === 'manual'|normalizeUpdateMode/);
+  assert.match(html, /amvSetupPill/);
+  assert.match(html, /progress\.json/);
+  assert.match(html, /needsWindowsPythonRepair/);
+}
+
+function testManifestScriptWritesMode() {
+  const sh = readFileSync(new URL('./update-ota-manifest.sh', import.meta.url), 'utf8');
+  assert.match(sh, /"mode": "\$ESC_MODE"/);
+  assert.match(sh, /OTA_MODE/);
+}
+
+function testManualLaunchCommands() {
+  const mac = buildManualUpdateLaunch({
+    isWin: false,
+    profileDir: '/Users/demo/Library/foobar2000-v2',
+    statusDir: '/Users/demo/Library/foobar2000-v2/amv-downcode-status',
+  });
+  assert.equal(mac.executable, '/usr/bin/open');
+  assert.ok(mac.commandFile.endsWith('.command'));
+  assert.match(mac.commandBody, /FOOBAR_DIR='\/Users\/demo\/Library\/foobar2000-v2'/);
+  assert.match(mac.commandBody, /install\.sh/);
+
+  const win = buildManualUpdateLaunch({
+    isWin: true,
+    profileDir: 'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2',
+    statusDir: 'C:\\Users\\Public\\amv-downcode-status',
+  });
+  assert.equal(win.executable, 'powershell.exe');
+  const joined = win.args.join(' ');
+  assert.match(joined, /Start-Process/);
+  assert.match(joined, /FoobarDir/);
+  assert.match(joined, /foobar2000-v2/);
+  assert.equal(shellQuote('D:\\fb dir', true), "'D:\\fb dir'");
+}
+
 async function run() {
   testVersionCompare();
   testThrottlePolicy();
@@ -98,6 +193,13 @@ async function run() {
   testPathResolution();
   testCacheBust();
   testAtomicWrite();
+  testUpdateMode();
+  testProfileDirFromIndexPath();
+  testBundledPythonHelpers();
+  testInstallPs1EmbedsPython();
+  testManualLaunchCommands();
+  testManifestScriptWritesMode();
+  testBuiltHtmlHasUpdateFlow();
   console.log('test-ota: all passed');
 }
 
