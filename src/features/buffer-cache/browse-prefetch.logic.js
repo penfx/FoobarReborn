@@ -103,6 +103,7 @@
 
   function bufPump() {
     if (!amvCacheOn()) { bufQueued.length = 0; return; }
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
     if (!amvPrefetchOn()) {
       // prefetch off: only the playing track's HQ upgrade download may run
       for (let i = bufQueued.length - 1; i >= 0; i--) if (!(bufQueued[i].lane === 'priority' || bufQueued[i].priority)) bufQueued.splice(i, 1);
@@ -136,6 +137,10 @@
     bufPaintIndicators();
   }
   async function bufStart(job) {
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+      if (job && job.key && !bufQueued.some((q) => q && q.key === job.key)) bufQueued.push(job);
+      return;
+    }
     if (!amvCacheOn()) return;
     if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return;
     if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;

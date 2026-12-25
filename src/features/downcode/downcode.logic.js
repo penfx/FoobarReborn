@@ -5047,6 +5047,15 @@ if __name__ == '__main__':
   }
   function dcDownloadFileDirect(album, item, opts, rootTried) {
     if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+      return new Promise((resolve) => {
+        const iv = setInterval(() => {
+          if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
+          clearInterval(iv);
+          resolve(dcDownloadFileDirect(album, item, opts, rootTried));
+        }, 120);
+      });
+    }
     if (amvIsWindowsPlatform() && !_amvWinStatusRoot && !rootTried) {
       return amvWinResolveTempStatusRoot().then(() => dcDownloadFileDirect(album, item, opts, true));
     }

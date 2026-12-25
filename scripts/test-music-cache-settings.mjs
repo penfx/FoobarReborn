@@ -31,6 +31,9 @@ function mockInit() {
       if (m === 'file.getInfo') {
         if (path === '%profile%' || path === '%profile%/') return { success: true, exists: true, path: '/Users/test', isDirectory: true };
         const n = norm(path);
+        if (window.__missingRoot && (n === window.__missingRoot || n.indexOf(window.__missingRoot + '/') === 0)) {
+          return { success: true, exists: false, size: 0 };
+        }
         if (vfs[n] != null) return { success: true, exists: true, path: n, size: vfs[n].size || String(vfs[n].content || '').length, modified: vfs[n].modified || Date.now(), isDirectory: false };
         if (dirs[n]) return { success: true, exists: true, path: n, isDirectory: true, size: 0 };
         return { success: true, exists: false, size: 0 };
@@ -41,6 +44,7 @@ function mockInit() {
       }
       if (m === 'file.mkdir') { ensureDir(path); return done; }
       if (m === 'file.write') {
+        if (window.__writeFail) return { success: false, error: 'write failed' };
         const n = norm(path);
         ensureDir(parent(n));
         vfs[n] = { content: String(p.content || ''), size: String(p.content || '').length, modified: Date.now() };
@@ -327,6 +331,82 @@ function seedLegacy() {
     movedBuf: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/aa.flac'],
   }));
   ok(snap.oldBuf === true && snap.movedBuf === false, 'failed migrate keeps legacy files', JSON.stringify(snap));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  await page.evaluate(() => {
+    const buf = String(window.__amvMusicCache.bufDir()).replace(/\\/g, '/');
+    window.__vfs[buf + '/keep.flac'] = { content: 'k', size: 4, modified: Date.now() };
+    window.__dirs['/Volumes'] = true;
+    window.__dirs['/Volumes/Music'] = true;
+  });
+  const moved = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.moveRoot('/Volumes/Music/amv-music-cache'); }
+    catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  const snap = await page.evaluate(() => ({
+    root: window.__amvMusicCache.root(),
+    newFile: !!window.__vfs['/Volumes/Music/amv-music-cache/buffer/keep.flac'],
+    oldFile: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/keep.flac'],
+    oldRoot: !!window.__dirs['/Users/test/cache/amv-music-cache'],
+    saved: localStorage.getItem('amv.musicCache.v1'),
+  }));
+  ok(moved && moved.ok === true, 'moveRoot succeeds', JSON.stringify(moved));
+  ok(/\/Volumes\/Music\/amv-music-cache$/.test(String(snap.root || '').replace(/\\/g, '/')), 'moveRoot updates root', JSON.stringify(snap));
+  ok(snap.newFile === true, 'moveRoot moves files', JSON.stringify(snap));
+  ok(snap.oldFile === false, 'moveRoot removes old files', JSON.stringify(snap));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  const same = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.moveRoot(window.__amvMusicCache.root()); }
+    catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(same && same.ok === false && same.errorKey === 'cache.sameRoot', 'moveRoot rejects same root', JSON.stringify(same));
+  await page.evaluate(() => { window.__freeKb = 100 * 1024; });
+  const low = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.moveRoot('/Volumes/Music/amv-music-cache'); }
+    catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  ok(low && low.ok === false && low.errorKey === 'cache.freeLow', 'moveRoot rejects low free space', JSON.stringify(low));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  await page.evaluate(() => {
+    const buf = String(window.__amvMusicCache.bufDir()).replace(/\\/g, '/');
+    window.__vfs[buf + '/keep.flac'] = { content: 'k', size: 4, modified: Date.now() };
+    window.__writeFail = true;
+  });
+  const fail = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.moveRoot('/Volumes/Other/amv-music-cache'); }
+    catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  const snap = await page.evaluate(() => ({
+    root: window.__amvMusicCache.root(),
+    oldFile: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/keep.flac'],
+  }));
+  ok(fail && fail.ok === false, 'moveRoot fails when write fails', JSON.stringify(fail));
+  ok(/\/Users\/test\/cache\/amv-music-cache$/.test(String(snap.root || '').replace(/\\/g, '/')), 'write fail keeps old root', JSON.stringify(snap));
+  ok(snap.oldFile === true, 'write fail keeps old files', JSON.stringify(snap));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  await page.evaluate(() => { window.__missingRoot = String(window.__amvMusicCache.root()).replace(/\\/g, '/'); });
+  const miss = await page.evaluate(async () => {
+    try { return await window.__amvMusicCache.moveRoot('/Volumes/Music/amv-music-cache'); }
+    catch (e) { return { err: String(e && e.message || e) }; }
+  });
+  const root = await page.evaluate(() => window.__amvMusicCache.root());
+  ok(miss && miss.ok === false && miss.errorKey === 'cache.driveMissing', 'moveRoot reports missing drive', JSON.stringify(miss));
+  ok(/\/Users\/test\/cache\/amv-music-cache$/.test(String(root || '').replace(/\\/g, '/')), 'missing drive keeps config root', String(root));
   await page.context().close();
 }
 

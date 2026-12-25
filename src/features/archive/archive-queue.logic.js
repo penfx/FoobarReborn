@@ -16,6 +16,15 @@
   // Download url into cache (deduplicated). onProgress(got, total).
   function aqDownload(url, expectedSize, onProgress, reqId) {
     if (!amvCacheOn()) return Promise.resolve(null);
+    if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+      return new Promise((resolve) => {
+        const iv = setInterval(() => {
+          if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
+          clearInterval(iv);
+          resolve(aqDownload(url, expectedSize, onProgress, reqId));
+        }, 120);
+      });
+    }
     const k = iaKey(url);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
