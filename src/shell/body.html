@@ -21,32 +21,34 @@
 <div id="app" class="amv-lib-mode">
   <div id="libShell">
     <nav id="libNav" class="glass" aria-label="Library navigation" data-i18n-aria-label="shell.navAria">
-      <div class="libNavBrand" data-i18n="shell.brand">UT NINH - AUDIO</div>
-      <section class="libNavSec">
-        <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
-        <button type="button" class="libNavBtn on" data-lib-nav="lib-all"><span class="libNavLblTxt" data-i18n="shell.allTracks">All Tracks</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-albums"><span class="libNavLblTxt" data-i18n="shell.albums">Albums</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-artists"><span class="libNavLblTxt" data-i18n="shell.artists">Artists</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="lib-local"><span class="libNavLblTxt" data-i18n="shell.localFiles">Local Files</span></button>
-      </section>
-      <section class="libNavSec">
-        <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-history"><span class="libNavLblTxt" data-i18n="shell.recentlyPlayed">Recently Played</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-top"><span class="libNavLblTxt" data-i18n="shell.mostPlayed">Most Played</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-fav"><span class="libNavLblTxt" data-i18n="shell.favorites">Favorites</span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="smart-new"><span class="libNavLblTxt" data-i18n="shell.recentlyAdded">Recently Added</span></button>
-      </section>
-      <section class="libNavSec">
-        <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
-        <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-lib-dl-ch="archive"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
-        <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-lib-dl-ch="downcode,gdrive,transfer.it"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
-      </section>
-      <section class="libNavSec libNavSecPlaylists">
-        <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
-        <div id="libNavPlaylists" class="libNavPlList"></div>
-      </section>
+      <div class="libNavScroll">
+        <div class="libNavBrand" data-i18n="shell.brand">UT NINH - AUDIO</div>
+        <section class="libNavSec">
+          <div class="libNavLbl" data-i18n="shell.secLibrary">LIBRARY</div>
+          <button type="button" class="libNavBtn on" data-lib-nav="lib-all"><span class="libNavLblTxt" data-i18n="shell.allTracks">All Tracks</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="lib-albums"><span class="libNavLblTxt" data-i18n="shell.albums">Albums</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="lib-artists"><span class="libNavLblTxt" data-i18n="shell.artists">Artists</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="lib-local"><span class="libNavLblTxt" data-i18n="shell.localFiles">Local Files</span></button>
+        </section>
+        <section class="libNavSec">
+          <div class="libNavLbl" data-i18n="shell.secSmart">SMART</div>
+          <button type="button" class="libNavBtn" data-lib-nav="smart-history"><span class="libNavLblTxt" data-i18n="shell.recentlyPlayed">Recently Played</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="smart-top"><span class="libNavLblTxt" data-i18n="shell.mostPlayed">Most Played</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="smart-fav"><span class="libNavLblTxt" data-i18n="shell.favorites">Favorites</span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="smart-new"><span class="libNavLblTxt" data-i18n="shell.recentlyAdded">Recently Added</span></button>
+        </section>
+        <section class="libNavSec">
+          <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
+          <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-lib-dl-ch="archive"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-lib-dl-ch="downcode,gdrive,transfer.it"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
+        </section>
+        <section class="libNavSec libNavSecPlaylists">
+          <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
+          <div id="libNavPlaylists" class="libNavPlList"></div>
+        </section>
+      </div>
       <div class="libNavFoot">
-        <button type="button" id="libNavSettings" class="libNavBtn" data-i18n="settings.open">Cài đặt</button>
+        <button type="button" id="libNavSettings" class="libNavBtn"><span class="libNavLblTxt" data-i18n="settings.open">Cài đặt</span></button>
       </div>
     </nav>
     <main id="libMain" class="libMain">

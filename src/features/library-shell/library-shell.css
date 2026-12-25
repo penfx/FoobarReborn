@@ -27,11 +27,23 @@
     grid-area: nav;
     display: flex;
     flex-direction: column;
-    gap: var(--amv-space-15);
-    padding: var(--amv-space-35) var(--amv-space-25);
+    gap: 0;
+    min-height: 0;
+    padding: 0;
     border-radius: var(--amv-radius-px-20);
-    overflow: hidden auto;
+    overflow: hidden;
     background: linear-gradient(165deg, var(--amv-rgba-36), var(--amv-rgba-11));
+  }
+  .libNavScroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--amv-space-15);
+    padding: var(--amv-space-35) var(--amv-space-25) var(--amv-space-15);
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .libNavBrand {
     font-size: var(--amv-font-115);
@@ -44,8 +56,17 @@
     margin-bottom: var(--amv-space-1);
   }
   .libNavSec { display: flex; flex-direction: column; gap: var(--amv-space-05); margin-bottom: var(--amv-space-2); }
-  .libNavSecPlaylists { flex: 1 1 auto; min-height: 0; }
-  .libNavFoot { margin-top: auto; padding-top: var(--amv-space-2); border-top: 1px solid var(--amv-white-a08); }
+  .libNavSecPlaylists { flex: 0 0 auto; margin-bottom: 0; }
+  .libNavFoot {
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 1;
+    padding: var(--amv-space-2) var(--amv-space-25) var(--amv-space-25);
+    border-top: 1px solid var(--amv-white-a14);
+    background: var(--amv-rgba-11);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+  }
   .libNavLbl, .libNavLblRow .libNavLbl {
     font-size: var(--amv-font-10);
     font-weight: 700;

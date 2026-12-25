@@ -96,6 +96,11 @@ function mockInit(opts) {
     { guid: 'pl-archive', name: 'Danh sách Archive.org', tracks: [t5, t2] },
     { guid: 'pl-quan', name: 'Quán', tracks: [t4, t1] },
   ];
+  if (opts && opts.manyPlaylists) {
+    for (let i = 1; i <= opts.manyPlaylists; i++) {
+      playlists.push({ guid: 'pl-many-' + i, name: 'Playlist ' + String(i).padStart(2, '0') + ' - Tuyển tập', tracks: [] });
+    }
+  }
   const vfs = {};
   const state = {
     playlists, activeGuid: 'pl-archive', current: t1, playState: 'playing',
@@ -1374,7 +1379,122 @@ async function run() {
     ok(smokeDl.summaryShown && /(Đang tải|Đã tải|Downloading|Downloaded)/.test(smokeDl.summary), 'NB-81 smoke: playlist download summary visible', JSON.stringify(smokeDl));
     ok(smokeDl.viewName.includes('Smoke Mix'), 'NB-81 smoke: playlist view switches to created playlist', smokeDl.viewName);
 
-    // SECTION 8: NB-82 — removed filter pill bar, scoped search, sidebar nav incl. Local Files
+    // SECTION 8: NB-106 — sidebar Settings footer must never overlap playlist rows
+    {
+      const ctxPl = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      await ctxPl.addInitScript(mockInit, { coverA: COVER_A, coverB: COVER_B, manyPlaylists: 14 });
+      const pPl = await ctxPl.newPage();
+      const errsPl = [], conErrPl = [];
+      pPl.on('pageerror', (e) => errsPl.push(String(e.message || e)));
+      pPl.on('console', (msg) => {
+        if (msg.type() !== 'error') return;
+        const t = msg.text();
+        if (!/ERR_NAME_NOT_RESOLVED|archive\.org|fonts\.g|gstatic|404/i.test(t)) conErrPl.push(t);
+      });
+      await pPl.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await pPl.waitForFunction(() => !!(window.__amvShell && document.querySelectorAll('#libNavPlaylists .libNavPlRow').length >= 12), null, { timeout: 30000 });
+      await sleep(700);
+
+      const measureSidebar = () => pPl.evaluate(() => {
+        const btn = document.getElementById('libNavSettings');
+        const ico = btn ? btn.querySelector('.libNavIco') : null;
+        const lbl = btn ? btn.querySelector('.libNavLblTxt') : null;
+        const scroller = document.querySelector('#libNav .libNavScroll');
+        const br = btn ? btn.getBoundingClientRect() : null;
+        const ir = ico ? ico.getBoundingClientRect() : null;
+        const sr = scroller ? scroller.getBoundingClientRect() : null;
+        const ics = ico ? getComputedStyle(ico) : null;
+        const rows = [...document.querySelectorAll('#libNavPlaylists .libNavPlRow')];
+        const visibleRects = [];
+        for (const row of rows) {
+          const r = row.getBoundingClientRect();
+          const cs = getComputedStyle(row);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || r.width <= 0 || r.height <= 0) continue;
+          if (sr) {
+            const clipped = {
+              left: Math.max(r.left, sr.left), right: Math.min(r.right, sr.right),
+              top: Math.max(r.top, sr.top), bottom: Math.min(r.bottom, sr.bottom),
+            };
+            if (clipped.right <= clipped.left || clipped.bottom <= clipped.top) continue;
+            visibleRects.push({ name: (row.querySelector('.libNavLblTxt') || {}).textContent || '', rect: clipped });
+          } else if (r.bottom > 0 && r.top < innerHeight) {
+            visibleRects.push({ name: (row.querySelector('.libNavLblTxt') || {}).textContent || '', rect: r });
+          }
+        }
+        const overlaps = br ? visibleRects.filter((x) => {
+          const r = x.rect;
+          return !(br.right <= r.left || r.right <= br.left || br.bottom <= r.top || r.bottom <= br.top);
+        }).map((x) => x.name) : [];
+        const hit = br ? document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) : null;
+        return {
+          rowCount: rows.length, visibleRowCount: visibleRects.length,
+          btn: br ? { left: br.left, top: br.top, right: br.right, bottom: br.bottom, width: br.width, height: br.height } : null,
+          overlaps,
+          hitIsBtn: !!(hit && btn && (hit === btn || btn.contains(hit))),
+          hasScroller: !!scroller,
+          scrollTop: scroller ? scroller.scrollTop : -1,
+          maxScroll: scroller ? scroller.scrollHeight - scroller.clientHeight : 0,
+          ico: ico ? { w: ir.width, h: ir.height, visibility: ics.visibility, display: ics.display, opacity: parseFloat(ics.opacity) } : null,
+          label: lbl ? lbl.textContent.trim() : (btn ? btn.textContent.trim() : ''),
+          btnText: btn ? btn.textContent.trim() : '',
+        };
+      });
+
+      const setScroll = (pos) => pPl.evaluate((where) => {
+        const scroller = document.querySelector('#libNav .libNavScroll') || document.getElementById('libNav');
+        if (!scroller) return { scrollTop: -1, maxScroll: -1 };
+        scroller.scrollTop = where === 'bottom' ? scroller.scrollHeight : 0;
+        return { scrollTop: scroller.scrollTop, maxScroll: scroller.scrollHeight - scroller.clientHeight };
+      }, pos);
+
+      for (const vp of [{ width: 1280, height: 720 }, { width: 1280, height: 800 }]) {
+        await pPl.setViewportSize(vp);
+        await sleep(180);
+        for (const where of ['top', 'bottom']) {
+          const sc = await setScroll(where);
+          await sleep(120);
+          const m = await measureSidebar();
+          const tag = 'NB-106 ' + vp.width + 'x' + vp.height + ' ' + where;
+          ok(m.hasScroller, tag + ': sidebar has dedicated scroll container', JSON.stringify(m));
+          ok(m.maxScroll > 0, tag + ': playlist list overflows and scrolls', JSON.stringify({ max: m.maxScroll, top: m.scrollTop }));
+          if (where === 'bottom') ok(sc.scrollTop > 0 && Math.abs(sc.scrollTop - sc.maxScroll) <= 1, tag + ': scrolled to bottom', JSON.stringify(sc));
+          else ok(m.scrollTop === 0, tag + ': scrolled to top', String(m.scrollTop));
+          ok(m.rowCount >= 12 && m.visibleRowCount >= 1, tag + ': 12+ playlist rows rendered with visible rows', JSON.stringify({ rows: m.rowCount, visible: m.visibleRowCount }));
+          ok(m.overlaps.length === 0, tag + ': Settings button overlaps ZERO visible playlist rows', JSON.stringify({ btn: m.btn, overlaps: m.overlaps }));
+          ok(m.ico && m.ico.w >= 12 && m.ico.h >= 12 && m.ico.display !== 'none' && m.ico.visibility !== 'hidden' && m.ico.opacity > 0, tag + ': Settings has visible gear .libNavIco', JSON.stringify(m.ico));
+          ok((m.label === 'Cài đặt' || m.label === 'Settings') && m.btnText === m.label, tag + ': Settings shows gear + label', JSON.stringify({ label: m.label, text: m.btnText }));
+          ok(m.hitIsBtn, tag + ': Settings button center is topmost hit target');
+          if (vp.height === 800) {
+            await pPl.screenshot({ path: where === 'bottom' ? '/tmp/nb106-after-bottom.png' : '/tmp/nb106-after.png' });
+          }
+        }
+      }
+
+      await pPl.setViewportSize({ width: 1280, height: 800 });
+      await sleep(100);
+      await pPl.evaluate(() => window.__amvLang && window.__amvLang.set('en'));
+      await sleep(120);
+      const enState = await measureSidebar();
+      ok(enState.ico && enState.ico.w >= 12 && enState.ico.h >= 12 && enState.label === 'Settings' && enState.btnText === 'Settings', 'NB-106 i18n: EN relabel keeps gear icon', JSON.stringify({ ico: enState.ico, label: enState.label, text: enState.btnText }));
+      await pPl.evaluate(() => window.__amvLang && window.__amvLang.set('vi'));
+      await sleep(120);
+
+      await pPl.click('#libNavSettings');
+      await sleep(350);
+      const settingsOpen = await pPl.evaluate(() => {
+        const panel = document.getElementById('musicCachePanel');
+        if (!panel) return { exists: false, openClass: false, visible: false };
+        const cs = getComputedStyle(panel);
+        const r = panel.getBoundingClientRect();
+        return { exists: true, openClass: panel.classList.contains('open'), visible: cs.visibility !== 'hidden' && cs.display !== 'none' && r.width > 0 && r.height > 0 };
+      });
+      ok(settingsOpen.exists && settingsOpen.openClass && settingsOpen.visible, 'NB-106: clicking Settings opens Settings view', JSON.stringify(settingsOpen));
+      ok(errsPl.length === 0, 'NB-106: zero pageerrors in many-playlists sidebar', errsPl.join(' | '));
+      ok(conErrPl.length === 0, 'NB-106: zero console.errors in many-playlists sidebar', conErrPl.join(' | '));
+      await ctxPl.close();
+    }
+
+    // SECTION 9: NB-82 — removed filter pill bar, scoped search, sidebar nav incl. Local Files
     await runNb82Checks(browser, baseUrl, ok, { shotPath: process.env.NB82_SHOT || '' });
 
     await ctx.close();
