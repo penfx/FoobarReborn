@@ -1,87 +1,87 @@
   /* ---- Player card controls row (balanced 3-column grid) ---- */
-  #ctrlRow { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 8px; }
-  .ctlGroup { display: flex; align-items: center; gap: 8px; }
+  #ctrlRow { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: var(--amv-space-2); }
+  .ctlGroup { display: flex; align-items: center; gap: var(--amv-space-2); }
   .ctl {
-    width: 32px; height: 32px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
+    width: 32px; height: 32px; border-radius: var(--amv-radius-circle); border: 0; padding: 0; cursor: pointer; flex: none;
     display: inline-flex; align-items: center; justify-content: center; position: relative;
-    background: transparent; color: rgba(255,255,255,.78);
+    background: transparent; color: var(--amv-white-a78);
     transition: background .15s ease, color .15s ease, transform .12s ease;
   }
-  .ctl:hover { background: rgba(255,255,255,.12); color: #fff; }
+  .ctl:hover { background: var(--amv-white-a12); color: var(--amv-white); }
   .ctl:active { transform: scale(.92); }
   .ctl svg { width: 18px; height: 18px; display: block; }
   .ctl.on { color: var(--accent2); }
   .ctl.on::after {
-    content: ''; position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;
-    background: var(--accent2); box-shadow: 0 0 6px rgba(var(--accent-rgb), .8);
+    content: ''; position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--amv-radius-circle);
+    background: var(--accent2); box-shadow: 0 0 6px var(--amv-accent-a8);
   }
   #btnPlay {
-    width: 44px; height: 44px; margin: 0 5px; color: #fff;
+    width: 44px; height: 44px; margin: 0 var(--amv-space-px-5); color: var(--amv-white);
     background:
-      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.42) 0%, rgba(255,255,255,.12) 52%, rgba(255,255,255,.05) 100%),
-      linear-gradient(160deg, rgba(255,255,255,.22), rgba(255,255,255,.04));
-    border: 1px solid rgba(255,255,255,.36);
+      radial-gradient(120% 120% at 32% 22%, var(--amv-white-a42) 0%, var(--amv-white-a12) 52%, var(--amv-white-a05) 100%),
+      linear-gradient(160deg, var(--amv-white-a22), var(--amv-white-a04));
+    border: 1px solid var(--amv-white-a36);
     box-shadow:
-      0 6px 18px rgba(0,0,0,.30),
-      0 1px 3px rgba(0,0,0,.22),
-      inset 0 1px 0 rgba(255,255,255,.60),
-      inset 0 -1px 0 rgba(0,0,0,.16);
+      0 6px 18px var(--amv-black-a30),
+      0 1px 3px var(--amv-black-a22),
+      inset 0 1px 0 var(--amv-white-a60),
+      inset 0 -1px 0 var(--amv-black-a16);
     -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%);
   }
   #btnPlay:hover {
     background:
-      radial-gradient(120% 120% at 32% 22%, rgba(255,255,255,.52) 0%, rgba(255,255,255,.16) 52%, rgba(255,255,255,.06) 100%),
-      linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,.06));
+      radial-gradient(120% 120% at 32% 22%, var(--amv-white-a52) 0%, var(--amv-white-a16) 52%, var(--amv-white-a06) 100%),
+      linear-gradient(160deg, var(--amv-white-a28), var(--amv-white-a06));
     box-shadow:
-      0 8px 22px rgba(0,0,0,.32),
-      0 1px 3px rgba(0,0,0,.22),
-      inset 0 1px 0 rgba(255,255,255,.68),
-      inset 0 -1px 0 rgba(0,0,0,.16);
+      0 8px 22px var(--amv-black-a32),
+      0 1px 3px var(--amv-black-a22),
+      inset 0 1px 0 var(--amv-white-a68),
+      inset 0 -1px 0 var(--amv-black-a16);
   }
   #btnPlay svg { width: 21px; height: 21px; }
   #repeatBadge {
-    position: absolute; top: 1px; right: 1px; font-size: 8px; font-weight: 800; line-height: 1; color: var(--accent2);
+    position: absolute; top: 1px; right: 1px; font-size: var(--amv-font-8); font-weight: 800; line-height: 1; color: var(--accent2);
     display: none;
   }
   #btnRepeat.one #repeatBadge { display: block; }
-  .volCol { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: 4px; }
-  #infoLine { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin-top: 8px; min-width: 0; }
+  .volCol { position: relative; z-index: 1; display: flex; justify-content: center; margin-top: var(--amv-space-1); }
+  #infoLine { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--amv-space-15) var(--amv-space-35); margin-top: var(--amv-space-2); min-width: 0; }
   #badges { justify-content: center; min-width: 0; }
-  .volGroup { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .volGroup { display: flex; align-items: center; gap: var(--amv-space-px-7); min-width: 0; }
   #btnMute { width: 28px; height: 28px; }
   #btnMute svg { width: 17px; height: 17px; }
   #btnMute.muted { color: var(--accent2); }
   #volTrack { position: relative; width: 96px; height: 18px; display: flex; align-items: center; cursor: pointer; flex: none; }
   #volBg {
-    position: relative; width: 100%; height: 3px; border-radius: 999px; background: rgba(255,255,255,.15);
-    box-shadow: inset 0 1px 1px rgba(0,0,0,.20); transition: height .14s ease;
+    position: relative; width: 100%; height: 3px; border-radius: var(--amv-radius-pill); background: var(--amv-white-a15);
+    box-shadow: inset 0 1px 1px var(--amv-black-a20); transition: height .14s ease;
   }
   #volTrack:hover #volBg, #volTrack.dragging #volBg { height: 5px; }
-  #volFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(255,255,255,.62), rgba(255,255,255,.92)); }
-  #volTrack.muted #volFill { background: rgba(255,255,255,.30); }
+  #volFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: var(--amv-radius-pill); background: linear-gradient(90deg, var(--amv-white-a62), var(--amv-white-a92)); }
+  #volTrack.muted #volFill { background: var(--amv-white-a30); }
   #volThumb {
-    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45), 0 0 0 3px rgba(255,255,255,.10); opacity: 0; transform: scale(.7);
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: calc(-1 * var(--amv-space-px-5)) 0 0 calc(-1 * var(--amv-space-px-5)); border-radius: var(--amv-radius-circle);
+    background: var(--amv-white); box-shadow: 0 1px 4px var(--amv-black-a45), 0 0 0 3px var(--amv-white-a10); opacity: 0; transform: scale(.7);
     transition: opacity .14s ease, transform .14s ease; pointer-events: none;
   }
   #volTrack:hover #volThumb, #volTrack.dragging #volThumb { opacity: 1; transform: scale(1); }
   #volDb {
-    min-width: 46px; text-align: right; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
-    color: rgba(255,255,255,.58); font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 46px; text-align: right; font-size: var(--amv-font-105); font-weight: 600; letter-spacing: .01em;
+    color: var(--amv-white-a58); font-variant-numeric: tabular-nums; white-space: nowrap;
   }
 
   /* ---- Card width adaptations (container = #info) ---- */
   @container (max-width: 720px) {
-    .volGroup { gap: 6px; }
+    .volGroup { gap: var(--amv-space-15); }
     #volTrack { width: 78px !important; }
   }
   @container (max-width: 580px) {
     #volTrack { width: 60px !important; }
     .ctl { width: 30px; height: 30px; }
-    #btnPlay { width: 38px; height: 38px; margin: 0 3px; }
+    #btnPlay { width: 38px; height: 38px; margin: 0 var(--amv-space-px-3); }
     #btnPlay svg { width: 19px; height: 19px; }
     #btnMute { width: 26px; height: 26px; }
-    #volDb { min-width: 40px; font-size: 10px; }
+    #volDb { min-width: 40px; font-size: var(--amv-font-10); }
   }
 
   /* ---- Left panel source tabs: Playlist | Archive.org | Downcode & G-Drive ---- */

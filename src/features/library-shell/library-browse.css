@@ -3,9 +3,9 @@
     min-height: 0;
     display: none;
     flex-direction: column;
-    gap: 10px;
-    border-radius: 18px;
-    padding: 12px 14px 14px;
+    gap: var(--amv-space-25);
+    border-radius: var(--amv-radius-px-18);
+    padding: var(--amv-space-3) var(--amv-space-35) var(--amv-space-35);
     overflow: hidden;
   }
   #app.amv-browse-mode #libBrowse {
@@ -23,18 +23,18 @@
     max-width: 420px;
     height: 36px;
     box-sizing: border-box;
-    padding: 0 14px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, .08);
-    border: 1px solid rgba(255, 255, 255, .14);
-    color: #fff;
+    padding: 0 var(--amv-space-35);
+    border-radius: var(--amv-radius-px-12);
+    background: var(--amv-white-a08);
+    border: 1px solid var(--amv-white-a14);
+    color: var(--amv-white);
     font: inherit;
-    font-size: 13px;
+    font-size: var(--amv-font-m);
     outline: none;
   }
   .libBrowseSearch:focus {
-    border-color: rgba(var(--accent-rgb), .55);
-    background: rgba(255, 255, 255, .12);
+    border-color: var(--amv-accent-a55);
+    background: var(--amv-white-a12);
   }
   .libBrowseGrid {
     flex: 1 1 auto;
@@ -42,9 +42,9 @@
     overflow: auto;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-    gap: 14px 12px;
+    gap: var(--amv-space-35) var(--amv-space-3);
     align-content: start;
-    padding: 4px 2px 8px;
+    padding: var(--amv-space-1) var(--amv-space-05) var(--amv-space-2);
   }
   .libBrowseGrid.is-empty {
     display: flex;
@@ -57,16 +57,16 @@
     display: none !important;
   }
   .libBrowseEmpty {
-    color: rgba(255, 255, 255, .55);
-    font-size: 14px;
+    color: var(--amv-white-a55);
+    font-size: var(--amv-font-14);
     text-align: center;
-    padding: 24px;
+    padding: var(--amv-space-5);
   }
   .libBrowseCard {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: var(--amv-space-15);
     padding: 0;
     border: none;
     background: transparent;
@@ -79,19 +79,19 @@
   .libBrowseCard:hover .libBrowseCover,
   .libBrowseCard:hover .libBrowseAvatar {
     transform: scale(1.02);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+    box-shadow: 0 8px 28px var(--amv-black-a45);
   }
   .libBrowseCover,
   .libBrowseAvatar {
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 12px;
+    border-radius: var(--amv-radius-px-12);
     overflow: hidden;
-    background: rgba(255, 255, 255, .08) center/cover no-repeat;
-    border: 1px solid rgba(255, 255, 255, .12);
+    background: var(--amv-white-a08) center/cover no-repeat;
+    border: 1px solid var(--amv-white-a12);
     transition: transform .2s ease, box-shadow .2s ease;
   }
-  .libBrowseAvatar { border-radius: 50%; }
+  .libBrowseAvatar { border-radius: var(--amv-radius-circle); }
   .libBrowseArtImg {
     display: block;
     width: 100%;
@@ -103,18 +103,18 @@
     position: absolute;
     top: 8px;
     right: 8px;
-    font-size: 9px;
+    font-size: var(--amv-font-9);
     font-weight: 800;
     letter-spacing: .04em;
-    padding: 2px 5px;
-    border-radius: 6px;
-    background: rgba(0, 0, 0, .55);
-    color: #fff;
+    padding: var(--amv-space-05) var(--amv-space-px-5);
+    border-radius: var(--amv-radius-s);
+    background: var(--amv-black-a55);
+    color: var(--amv-white);
     pointer-events: none;
   }
   .libBrowseCardAlbum .libBrowseFmt { right: auto; left: 8px; }
   .libBrowseCardTitle {
-    font-size: 13px;
+    font-size: var(--amv-font-m);
     font-weight: 700;
     line-height: 1.25;
     display: -webkit-box;
@@ -123,85 +123,85 @@
     overflow: hidden;
   }
   .libBrowseCardSub {
-    font-size: 12px;
-    color: rgba(255, 255, 255, .55);
+    font-size: var(--amv-font-s);
+    color: var(--amv-white-a55);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .libBrowseCardMeta {
-    font-size: 11px;
-    color: rgba(255, 255, 255, .45);
+    font-size: var(--amv-font-xs);
+    color: var(--amv-white-a45);
   }
   .libBrowseDetail {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 12px 14px 16px;
-    border-radius: 16px;
-    background: linear-gradient(155deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .035) 55%, rgba(255, 255, 255, .06));
-    border: 1px solid rgba(255, 255, 255, .14);
+    padding: var(--amv-space-3) var(--amv-space-35) var(--amv-space-4);
+    border-radius: var(--amv-radius-l);
+    background: linear-gradient(155deg, var(--amv-white-a10), var(--amv-white-a035) 55%, var(--amv-white-a06));
+    border: 1px solid var(--amv-white-a14);
     -webkit-backdrop-filter: blur(22px) saturate(180%);
     backdrop-filter: blur(22px) saturate(180%);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .12);
+    box-shadow: 0 20px 50px var(--amv-black-a45), 0 4px 14px var(--amv-black-a28), inset 0 1px 0 var(--amv-white-a12);
   }
-  .libBrowseDetail > p:first-child { margin: 0 0 8px; }
+  .libBrowseDetail > p:first-child { margin: 0 0 var(--amv-space-2); }
   .libBrowseBack {
-    font-size: 13px;
+    font-size: var(--amv-font-m);
     font-weight: 600;
-    color: rgba(var(--accent-rgb), .95);
+    color: var(--amv-accent-a95);
     text-decoration: none;
   }
   .libBrowseBack:hover { text-decoration: underline; }
   .libBrowseDetailHead {
     display: flex;
-    gap: 16px;
+    gap: var(--amv-space-4);
     align-items: flex-start;
-    margin: 8px 0 18px;
-    padding: 16px;
-    border-radius: 18px;
-    background: linear-gradient(155deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .06) 55%, rgba(255, 255, 255, .10));
-    border: 1px solid rgba(255, 255, 255, .16);
+    margin: var(--amv-space-2) 0 var(--amv-space-px-18);
+    padding: var(--amv-space-4);
+    border-radius: var(--amv-radius-px-18);
+    background: linear-gradient(155deg, var(--amv-white-a16), var(--amv-white-a06) 55%, var(--amv-white-a10));
+    border: 1px solid var(--amv-white-a16);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
     backdrop-filter: blur(24px) saturate(180%);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, .45), 0 4px 14px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .18);
+    box-shadow: 0 20px 50px var(--amv-black-a45), 0 4px 14px var(--amv-black-a30), inset 0 1px 0 var(--amv-white-a18);
   }
   .libBrowseDetailArt {
     width: 140px;
     height: 140px;
     flex: none;
-    border-radius: 14px;
+    border-radius: var(--amv-radius-px-14);
     overflow: hidden;
-    background: rgba(255, 255, 255, .08) center/cover no-repeat;
-    border: 1px solid rgba(255, 255, 255, .14);
-    box-shadow: 0 18px 42px rgba(0, 0, 0, .50), 0 4px 14px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .18);
+    background: var(--amv-white-a08) center/cover no-repeat;
+    border: 1px solid var(--amv-white-a14);
+    box-shadow: 0 18px 42px var(--amv-black-a50), 0 4px 14px var(--amv-black-a35), inset 0 1px 0 var(--amv-white-a18);
   }
-  .libBrowseDetailAvatar { border-radius: 50%; }
+  .libBrowseDetailAvatar { border-radius: var(--amv-radius-circle); }
   .libBrowseDetailInfo h2 {
-    margin: 0 0 4px;
-    font-size: 22px;
+    margin: 0 0 var(--amv-space-1);
+    font-size: var(--amv-font-22);
     font-weight: 800;
   }
   .libBrowseDetailSub,
   .libBrowseDetailMeta {
-    margin: 0 0 8px;
-    font-size: 13px;
-    color: rgba(255, 255, 255, .55);
+    margin: 0 0 var(--amv-space-2);
+    font-size: var(--amv-font-m);
+    color: var(--amv-white-a55);
   }
-  .libBrowsePlayBtn { margin-top: 6px; }
+  .libBrowsePlayBtn { margin-top: var(--amv-space-15); }
   .libBrowseSectionLbl {
-    font-size: 12px;
+    font-size: var(--amv-font-s);
     font-weight: 800;
     letter-spacing: .06em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, .45);
-    margin: 16px 0 8px;
+    color: var(--amv-white-a45);
+    margin: var(--amv-space-4) 0 var(--amv-space-2);
   }
   .libBrowseMiniGrid {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 8px;
+    gap: var(--amv-space-25);
+    margin-bottom: var(--amv-space-2);
   }
   .libBrowseMiniCard {
     width: 100px;
@@ -213,40 +213,40 @@
     font: inherit;
     text-align: left;
   }
-  .libBrowseMiniCard .libBrowseCover { display: block; border-radius: 10px; }
+  .libBrowseMiniCard .libBrowseCover { display: block; border-radius: var(--amv-radius-m); }
   .libBrowseMiniTitle {
     display: block;
-    font-size: 11px;
-    margin-top: 4px;
+    font-size: var(--amv-font-xs);
+    margin-top: var(--amv-space-1);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .libBrowseTrackList { display: flex; flex-direction: column; gap: 2px; }
+  .libBrowseTrackList { display: flex; flex-direction: column; gap: var(--amv-space-05); }
   .libBrowseTrackRow {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--amv-space-25);
     height: 50px;
-    padding: 0 8px 0 6px;
+    padding: 0 var(--amv-space-2) 0 var(--amv-space-15);
     box-sizing: border-box;
-    border-radius: 12px;
+    border-radius: var(--amv-radius-px-12);
     border: 1px solid transparent;
     cursor: pointer;
     transition: background .14s ease;
   }
-  .libBrowseTrackRow:hover { background: rgba(255, 255, 255, .09); }
+  .libBrowseTrackRow:hover { background: var(--amv-white-a09); }
   .libBrowseTrackRow.playing {
-    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
-    border-color: rgba(255, 255, 255, .26);
-    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255, 255, 255, .30);
+    background: linear-gradient(90deg, var(--amv-accent-a40), var(--amv-accent-a16));
+    border-color: var(--amv-white-a26);
+    box-shadow: 0 4px 16px var(--amv-accent-a22), inset 0 1px 0 var(--amv-white-a30);
   }
   .libBrowseTrackRow .idx {
     width: 26px;
     flex: none;
     text-align: center;
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, .48);
+    font-size: var(--amv-font-115);
+    color: var(--amv-white-a48);
     font-variant-numeric: tabular-nums;
     position: relative;
     height: 26px;
@@ -258,9 +258,9 @@
     display: none;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, .20);
-    color: #fff;
+    border-radius: var(--amv-radius-circle);
+    background: var(--amv-white-a20);
+    color: var(--amv-white);
     cursor: pointer;
   }
   .libBrowseTrackRow .idx .playMini svg { width: 11px; height: 11px; }
@@ -274,11 +274,11 @@
     width: 38px;
     height: 38px;
     flex: none;
-    border-radius: 7px;
+    border-radius: var(--amv-radius-px-7);
     overflow: hidden;
     position: relative;
-    background: rgba(255, 255, 255, .08);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .12);
+    background: var(--amv-white-a08);
+    box-shadow: 0 1px 4px var(--amv-black-a35), inset 0 0 0 1px var(--amv-white-a12);
   }
   .libBrowseTrackRow .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .libBrowseTrackRow .thumb .ph {
@@ -287,47 +287,47 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: rgba(255, 255, 255, .30);
-    font-size: 16px;
+    color: var(--amv-white-a30);
+    font-size: var(--amv-font-16);
   }
   .libBrowseTrackRow .meta { flex: 1; min-width: 0; }
   .libBrowseTrackRow .tt {
-    font-size: 13px;
+    font-size: var(--amv-font-m);
     font-weight: 600;
-    color: #fff;
+    color: var(--amv-white);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .libBrowseTrackRow .ar {
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, .60);
+    font-size: var(--amv-font-115);
+    color: var(--amv-white-a60);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin-top: 1px;
+    margin-top: var(--amv-space-px-1);
   }
-  .libBrowseTrackRow.playing .ar { color: rgba(255, 255, 255, .82); }
+  .libBrowseTrackRow.playing .ar { color: var(--amv-white-a82); }
   .libBrowseTrackRow .iaFmt {
     width: 54px;
     flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 10px;
-    padding: 2px 5px;
+    font-size: var(--amv-font-10);
+    padding: var(--amv-space-05) var(--amv-space-px-5);
     text-align: center;
     white-space: nowrap;
     overflow: hidden;
     line-height: 1.2;
   }
-  .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: 10px; font-weight: 700; letter-spacing: -0.02em; }
+  .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: var(--amv-font-10); font-weight: 700; letter-spacing: -0.02em; }
   .libBrowseTrackRow .ln {
     width: 42px;
     flex: none;
     text-align: right;
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, .66);
+    font-size: var(--amv-font-115);
+    color: var(--amv-white-a66);
     font-variant-numeric: tabular-nums;
   }
   .libBrowseTrackRow .rowAct { opacity: .55; }

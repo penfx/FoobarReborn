@@ -1,12 +1,12 @@
   /* Now Playing queue rows (stage left panel) — sync pills use global .iaFmt / .bufFill */
-  .npQRow .npQIdx { position: relative; font-size: 11px; color: rgba(255, 255, 255, .45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
-  .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: 2px; height: 14px; }
+  .npQRow .npQIdx { position: relative; font-size: var(--amv-font-xs); color: var(--amv-white-a45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
+  .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: var(--amv-space-05); height: 14px; }
   .npQRow.playing .npQIdx .eq { display: inline-flex; }
-  .npQRow .npQIdx .eq i { display: block; width: 3px; height: 6px; border-radius: 2px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.6); animation: npQEq .9s ease-in-out infinite alternate; }
+  .npQRow .npQIdx .eq i { display: block; width: 3px; height: 6px; border-radius: var(--amv-radius-px-2); background: var(--amv-white); box-shadow: 0 0 6px var(--amv-white-a6); animation: npQEq .9s ease-in-out infinite alternate; }
   .npQRow .npQIdx .eq i:nth-child(2) { animation-delay: -.3s; }
   .npQRow .npQIdx .eq i:nth-child(3) { animation-delay: -.6s; }
   @keyframes npQEq { from { height: 4px; } to { height: 14px; } }
-  .npQRow .npQDur { font-size: 11px; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
+  .npQRow .npQDur { font-size: var(--amv-font-xs); color: var(--amv-white-a55); font-variant-numeric: tabular-nums; }
 
   /* Queue cover art + music-note fallback */
   .npQRow .npQThumb {
@@ -15,7 +15,7 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    background: rgba(255, 255, 255, .08);
+    background: var(--amv-white-a08);
   }
   .npQRow .npQThumb img {
     width: 100%;
@@ -31,8 +31,8 @@
     align-items: center;
     justify-content: center;
     pointer-events: none;
-    color: rgba(255, 255, 255, .46);
-    background: linear-gradient(145deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .04));
+    color: var(--amv-white-a46);
+    background: linear-gradient(145deg, var(--amv-white-a12), var(--amv-white-a04));
   }
   .npQRow .npQThumb .npQThumbPh svg { width: 18px; height: 18px; display: block; }
   .npQRow .npQThumb.hasArt .npQThumbPh { display: none; }
@@ -47,8 +47,8 @@
     max-width: 64px;
     flex: none;
     white-space: nowrap;
-    font-size: 10px;
-    padding: 2px 5px;
+    font-size: var(--amv-font-10);
+    padding: var(--amv-space-05) var(--amv-space-px-5);
     line-height: 1.25;
     text-align: center;
   }
@@ -60,12 +60,12 @@
     white-space: nowrap;
   }
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
-  .npQRow .npQSyncPill.npQSyncFmt { color: rgba(255, 255, 255, .82); }
-  .npQSec { display: flex; align-items: baseline; gap: 8px; padding: 12px 8px 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
+  .npQRow .npQSyncPill.npQSyncFmt { color: var(--amv-white-a82); }
+  .npQSec { display: flex; align-items: baseline; gap: var(--amv-space-2); padding: var(--amv-space-3) var(--amv-space-2) var(--amv-space-1); font-size: var(--amv-font-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--amv-white-a55); }
   .npQSec > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .npQSecNote { font-weight: 500; text-transform: none; letter-spacing: 0; }
   .npQSec .npQueueClear { text-transform: none; }
-  .npQEmpty { padding: 6px 8px 10px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .npQEmpty { padding: var(--amv-space-15) var(--amv-space-2) var(--amv-space-25); font-size: var(--amv-font-s); color: var(--amv-white-a45); }
   .npQRow.npQUser { cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
-  .npQRow.dragging { opacity: .6; background: rgba(255, 255, 255, .12); }
+  .npQRow.dragging { opacity: .6; background: var(--amv-white-a12); }
   .npQRow:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }

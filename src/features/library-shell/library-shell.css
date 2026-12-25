@@ -18,8 +18,8 @@
     grid-template-areas:
       "nav main"
       "nav player";
-    gap: 10px;
-    padding: 12px 12px 10px;
+    gap: var(--amv-gap-shell);
+    padding: var(--amv-inset-shell) var(--amv-inset-shell) var(--amv-space-25);
     box-sizing: border-box;
     height: 100%;
   }
@@ -27,57 +27,57 @@
     grid-area: nav;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 14px 10px;
-    border-radius: 20px;
+    gap: var(--amv-space-15);
+    padding: var(--amv-space-35) var(--amv-space-25);
+    border-radius: var(--amv-radius-px-20);
     overflow: hidden auto;
-    background: linear-gradient(165deg, rgba(32, 30, 38, .82), rgba(16, 14, 20, .88));
+    background: linear-gradient(165deg, var(--amv-rgba-36), var(--amv-rgba-11));
   }
   .libNavBrand {
-    font-size: 11.5px;
+    font-size: var(--amv-font-115);
     font-weight: 800;
     letter-spacing: .04em;
     white-space: nowrap;
-    color: rgba(255, 255, 255, .92);
-    padding: 4px 6px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, .08);
-    margin-bottom: 4px;
+    color: var(--amv-white-a92);
+    padding: var(--amv-space-1) var(--amv-space-15) var(--amv-space-3);
+    border-bottom: 1px solid var(--amv-white-a08);
+    margin-bottom: var(--amv-space-1);
   }
-  .libNavSec { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .libNavSec { display: flex; flex-direction: column; gap: var(--amv-space-05); margin-bottom: var(--amv-space-2); }
   .libNavSecPlaylists { flex: 1 1 auto; min-height: 0; }
-  .libNavFoot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
+  .libNavFoot { margin-top: auto; padding-top: var(--amv-space-2); border-top: 1px solid var(--amv-white-a08); }
   .libNavLbl, .libNavLblRow .libNavLbl {
-    font-size: 10px;
+    font-size: var(--amv-font-10);
     font-weight: 700;
     letter-spacing: .14em;
-    color: rgba(255, 255, 255, .42);
-    padding: 8px 10px 4px;
+    color: var(--amv-white-a42);
+    padding: var(--amv-space-2) var(--amv-space-25) var(--amv-space-1);
   }
-  .libNavLblRow { display: flex; align-items: center; justify-content: space-between; padding-right: 6px; }
+  .libNavLblRow { display: flex; align-items: center; justify-content: space-between; padding-right: var(--amv-space-15); }
   .libNavPlNew {
-    width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .18);
-    background: rgba(255, 255, 255, .08); color: #fff; cursor: pointer; font-size: 16px; line-height: 1;
+    width: 26px; height: 26px; border-radius: var(--amv-radius-px-8); border: 1px solid var(--amv-white-a18);
+    background: var(--amv-white-a08); color: var(--amv-white); cursor: pointer; font-size: var(--amv-font-16); line-height: 1;
   }
-  .libNavPlNew:hover { background: rgba(255, 255, 255, .16); }
+  .libNavPlNew:hover { background: var(--amv-white-a16); }
   .libNavBtn {
     position: relative;
-    display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
-    border: 0; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer;
-    background: transparent; color: rgba(255, 255, 255, .82); font: inherit; font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; gap: var(--amv-space-25); width: 100%; box-sizing: border-box;
+    border: 0; border-radius: var(--amv-radius-m); padding: var(--amv-space-2) var(--amv-space-25); text-align: left; cursor: pointer;
+    background: transparent; color: var(--amv-white-a82); font: inherit; font-size: var(--amv-font-m); font-weight: 600;
     transition: background .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
   }
   .libNavBtn .libNavIco {
-    width: 18px; height: 18px; flex: none; opacity: .72; color: rgba(255, 255, 255, .88);
+    width: 18px; height: 18px; flex: none; opacity: .72; color: var(--amv-white-a88);
     transition: opacity .18s ease, color .18s ease;
   }
   .libNavBtn .libNavLblTxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .libNavBtn:hover { background: rgba(255, 255, 255, .10); color: #fff; transform: translateX(1px); }
+  .libNavBtn:hover { background: var(--amv-white-a10); color: var(--amv-white); transform: translateX(1px); }
   .libNavBtn:hover .libNavIco { opacity: 1; }
   .libNavBtn.on {
-    background: rgba(var(--accent-rgb), .26);
-    color: #fff;
+    background: var(--amv-accent-a26);
+    color: var(--amv-white);
     font-weight: 700;
-    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .55), 0 2px 10px rgba(var(--accent-rgb), .14);
+    box-shadow: inset 0 0 0 1px var(--amv-accent-a55), 0 2px 10px var(--amv-accent-a14);
   }
   .libNavBtn.on::before {
     content: '';
@@ -86,19 +86,19 @@
     top: 6px;
     bottom: 6px;
     width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--accent, #fa465f);
-    box-shadow: 0 0 8px rgba(var(--accent-rgb), .55);
+    border-radius: 0 var(--amv-radius-px-3) var(--amv-radius-px-3) 0;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--amv-accent-a55);
   }
-  .libNavBtn.on .libNavLblTxt { color: #fff; }
-  .libNavBtn.on .libNavIco { opacity: 1; color: #fff; }
+  .libNavBtn.on .libNavLblTxt { color: var(--amv-white); }
+  .libNavBtn.on .libNavIco { opacity: 1; color: var(--amv-white); }
   .libNavBtn .libNavDlPct {
     flex: none;
-    font-size: 10px;
+    font-size: var(--amv-font-10);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: .02em;
-    color: rgba(56, 189, 248, .96);
+    color: var(--amv-rgba-51);
     min-width: 0;
     max-width: 0;
     opacity: 0;
@@ -108,7 +108,7 @@
   .libNavBtn.libNav-dl-active .libNavDlPct {
     max-width: 44px;
     opacity: 1;
-    margin-left: 2px;
+    margin-left: var(--amv-space-05);
   }
   .libNavBtn .libNavDlBar {
     position: absolute;
@@ -116,8 +116,8 @@
     right: 10px;
     bottom: 4px;
     height: 2px;
-    border-radius: 2px;
-    background: rgba(255, 255, 255, .1);
+    border-radius: var(--amv-radius-px-2);
+    background: var(--amv-white-a1);
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
@@ -129,29 +129,29 @@
     height: 100%;
     width: 0%;
     border-radius: inherit;
-    background: linear-gradient(90deg, rgba(56, 189, 248, .88), rgba(56, 189, 248, .42));
+    background: linear-gradient(90deg, var(--amv-rgba-50), var(--amv-rgba-47));
     transition: width .28s linear;
   }
   .libNavBtn.on.libNav-dl-active .libNavDlBar > i {
-    background: linear-gradient(90deg, rgba(var(--accent-rgb), .92), rgba(56, 189, 248, .5));
+    background: linear-gradient(90deg, var(--amv-accent-a92), var(--amv-rgba-49));
   }
-  .libNavPlList { display: flex; flex-direction: column; gap: 2px; height: auto; max-height: none; overflow: visible; }
+  .libNavPlList { display: flex; flex-direction: column; gap: var(--amv-space-05); height: auto; max-height: none; overflow: visible; }
   .libNavPlRow {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--amv-space-05);
     min-width: 0;
-    border-radius: 10px;
+    border-radius: var(--amv-radius-m);
   }
   .libNavPlRow:hover,
-  .libNavPlRow:focus-within { background: rgba(255, 255, 255, .06); }
+  .libNavPlRow:focus-within { background: var(--amv-white-a06); }
   .libNavPlRow .libNavBtn { flex: 1 1 auto; min-width: 0; }
   .libNavPlActs {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--amv-space-05);
     flex: none;
-    padding-right: 4px;
+    padding-right: var(--amv-space-1);
     opacity: 0;
     pointer-events: none;
     transition: opacity .16s ease;
@@ -166,18 +166,18 @@
     height: 24px;
     padding: 0;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--amv-radius-px-7);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, .08);
-    color: rgba(255, 255, 255, .82);
+    background: var(--amv-white-a08);
+    color: var(--amv-white-a82);
     transition: background .14s ease, color .14s ease, transform .14s ease;
   }
   .libNavPlAct svg { width: 14px; height: 14px; display: block; }
-  .libNavPlAct:hover { background: rgba(255, 255, 255, .18); color: #fff; transform: scale(1.04); }
-  .libNavPlDel:hover { background: rgba(var(--accent-rgb), .32); color: #fff; }
+  .libNavPlAct:hover { background: var(--amv-white-a18); color: var(--amv-white); transform: scale(1.04); }
+  .libNavPlDel:hover { background: var(--amv-accent-a32); color: var(--amv-white); }
 
   .libPlModal {
     position: fixed;
@@ -186,7 +186,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: var(--amv-space-4);
     box-sizing: border-box;
     opacity: 0;
     visibility: hidden;
@@ -202,7 +202,7 @@
   .libPlModalBackdrop {
     position: absolute;
     inset: 0;
-    background: rgba(8, 6, 12, .58);
+    background: var(--amv-rgba-54);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
   }
@@ -210,53 +210,53 @@
     position: relative;
     z-index: 1;
     width: min(400px, 100%);
-    padding: 18px 18px 16px;
-    border-radius: 20px;
+    padding: var(--amv-space-px-18) var(--amv-space-px-18) var(--amv-space-4);
+    border-radius: var(--amv-radius-px-20);
     box-sizing: border-box;
-    background: linear-gradient(155deg, rgba(48, 44, 56, .94), rgba(18, 16, 22, .96));
-    box-shadow: 0 22px 48px rgba(0, 0, 0, .52), inset 0 1px 0 rgba(255, 255, 255, .12);
+    background: linear-gradient(155deg, var(--amv-rgba-40), var(--amv-rgba-13));
+    box-shadow: 0 22px 48px var(--amv-black-a52), inset 0 1px 0 var(--amv-white-a12);
     transform: translate3d(0, 12px, 0) scale(.98);
     transition: transform .22s cubic-bezier(.2, 1, .3, 1);
   }
   .libPlModal.open .libPlModalCard { transform: translate3d(0, 0, 0) scale(1); }
   .libPlModalTitle {
-    margin: 0 0 12px;
+    margin: 0 0 var(--amv-space-3);
     font: inherit;
-    font-size: 17px;
+    font-size: var(--amv-font-17);
     font-weight: 800;
     letter-spacing: .01em;
-    color: #fff;
+    color: var(--amv-white);
   }
   .libPlModalMsg {
-    margin: 0 0 14px;
-    font-size: 13px;
+    margin: 0 0 var(--amv-space-35);
+    font-size: var(--amv-font-m);
     line-height: 1.45;
-    color: rgba(255, 255, 255, .78);
+    color: var(--amv-white-a78);
   }
   .libPlModalInput {
     width: 100%;
     height: 40px;
     box-sizing: border-box;
-    padding: 0 12px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, .18);
-    background: rgba(255, 255, 255, .08);
-    color: #fff;
+    padding: 0 var(--amv-space-3);
+    border-radius: var(--amv-radius-px-12);
+    border: 1px solid var(--amv-white-a18);
+    background: var(--amv-white-a08);
+    color: var(--amv-white);
     font: inherit;
-    font-size: 14px;
+    font-size: var(--amv-font-14);
     outline: none;
     -webkit-user-select: text;
     user-select: text;
   }
-  .libPlModalInput:focus { border-color: rgba(var(--accent-rgb), .6); background: rgba(255, 255, 255, .12); }
+  .libPlModalInput:focus { border-color: var(--amv-accent-a6); background: var(--amv-white-a12); }
   .libPlModalInput[hidden],
   .libPlModalMsg[hidden] { display: none !important; }
   .libPlModalErr {
     min-height: 0;
-    margin-top: 8px;
-    font-size: 12px;
+    margin-top: var(--amv-space-2);
+    font-size: var(--amv-font-s);
     font-weight: 600;
-    color: #ff9aab;
+    color: var(--amv-danger);
     opacity: 0;
     max-height: 0;
     overflow: hidden;
@@ -266,31 +266,31 @@
   .libPlModalActs {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    margin-top: 16px;
+    gap: var(--amv-space-2);
+    margin-top: var(--amv-space-4);
   }
   .libPlModalBtn {
     height: 34px;
-    padding: 0 14px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, .2);
-    background: rgba(255, 255, 255, .08);
-    color: #fff;
+    padding: 0 var(--amv-space-35);
+    border-radius: var(--amv-radius-m);
+    border: 1px solid var(--amv-white-a2);
+    background: var(--amv-white-a08);
+    color: var(--amv-white);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--amv-font-s);
     font-weight: 700;
     cursor: pointer;
     transition: background .14s ease, border-color .14s ease;
   }
-  .libPlModalBtn:hover { background: rgba(255, 255, 255, .16); }
+  .libPlModalBtn:hover { background: var(--amv-white-a16); }
   .libPlModalBtn.primary {
-    border-color: rgba(var(--accent-rgb), .55);
-    background: linear-gradient(155deg, rgba(var(--accent-rgb), .92), rgba(var(--accent-rgb), .58));
+    border-color: var(--amv-accent-a55);
+    background: linear-gradient(155deg, var(--amv-accent-a92), var(--amv-accent-a58));
   }
   .libPlModalBtn.primary:hover { filter: brightness(1.06); }
   .libPlModalBtn.danger {
-    border-color: rgba(var(--accent-rgb), .65);
-    background: linear-gradient(155deg, rgba(var(--accent-rgb), .95), rgba(var(--accent-rgb), .62));
+    border-color: var(--amv-accent-a65);
+    background: linear-gradient(155deg, var(--amv-accent-a95), var(--amv-accent-a62));
   }
   .libPlModalBtn:disabled { opacity: .55; cursor: default; }
   #libNav { position: relative; }
@@ -300,64 +300,64 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--amv-space-2);
   }
   #libTopBar {
     flex: 0 0 auto;
-    border-radius: 18px;
-    padding: 10px 14px;
+    border-radius: var(--amv-radius-px-18);
+    padding: var(--amv-space-25) var(--amv-space-35);
     display: none !important;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--amv-space-25);
     transition: opacity .22s ease, max-height .28s ease, padding .28s ease;
     max-height: 200px;
     overflow: hidden;
   }
   .libViewIcon.hasIco {
-    background: rgba(var(--accent-rgb), .18);
-    border-color: rgba(var(--accent-rgb), .35);
+    background: var(--amv-accent-a18);
+    border-color: var(--amv-accent-a35);
     display: flex; align-items: center; justify-content: center;
   }
   .libViewIcon.hasIco svg { width: 22px; height: 22px; opacity: .9; }
   .libGlobalSearchWrap { position: relative; }
   .libGlobalSearchWrap .mag {
     position: absolute; left: 12px; top: 50%; margin-top: -8px; width: 16px; height: 16px;
-    color: rgba(255, 255, 255, .5); pointer-events: none;
+    color: var(--amv-white-a5); pointer-events: none;
   }
   #libGlobalSearch {
-    width: 100%; height: 36px; box-sizing: border-box; padding: 0 72px 0 38px; border-radius: 12px;
-    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
-    color: #fff; font: inherit; font-size: 13px; outline: none; -webkit-user-select: text; user-select: text;
+    width: 100%; height: 36px; box-sizing: border-box; padding: 0 var(--amv-space-px-72) 0 var(--amv-space-px-38); border-radius: var(--amv-radius-px-12);
+    background: var(--amv-white-a08); border: 1px solid var(--amv-white-a14);
+    color: var(--amv-white); font: inherit; font-size: var(--amv-font-m); outline: none; -webkit-user-select: text; user-select: text;
   }
-  #libGlobalSearch:focus { border-color: rgba(var(--accent-rgb), .55); background: rgba(255, 255, 255, .12); }
+  #libGlobalSearch:focus { border-color: var(--amv-accent-a55); background: var(--amv-white-a12); }
   .libSearchKbd {
     position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-    font-size: 10px; font-weight: 700; color: rgba(255, 255, 255, .45); padding: 2px 6px; border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .22);
+    font-size: var(--amv-font-10); font-weight: 700; color: var(--amv-white-a45); padding: var(--amv-space-05) var(--amv-space-15); border-radius: var(--amv-radius-s);
+    border: 1px solid var(--amv-white-a14); background: var(--amv-black-a22);
   }
-  .libViewHead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .libViewHead { display: flex; align-items: center; gap: var(--amv-space-3); min-width: 0; }
   .libViewIcon {
-    width: 44px; height: 44px; border-radius: 12px; flex: none;
-    background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .14);
+    width: 44px; height: 44px; border-radius: var(--amv-radius-px-12); flex: none;
+    background: var(--amv-white-a10); border: 1px solid var(--amv-white-a14);
   }
   .libViewTitles { flex: 1; min-width: 0; }
-  .libViewTitle { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .libViewMeta { font-size: 12px; color: rgba(255, 255, 255, .55); margin-top: 2px; }
-  .libViewActs { display: flex; gap: 8px; flex: none; }
+  .libViewTitle { font-size: var(--amv-font-17); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .libViewMeta { font-size: var(--amv-font-s); color: var(--amv-white-a55); margin-top: var(--amv-space-05); }
+  .libViewActs { display: flex; gap: var(--amv-space-2); flex: none; }
   .libPillBtn {
-    height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18);
-    background: rgba(255, 255, 255, .08); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    height: 32px; padding: 0 var(--amv-space-35); border-radius: var(--amv-radius-pill); border: 1px solid var(--amv-white-a18);
+    background: var(--amv-white-a08); color: var(--amv-white); font: inherit; font-size: var(--amv-font-s); font-weight: 700; cursor: pointer;
   }
   .libPillBtn.primary {
-    background: linear-gradient(140deg, rgba(var(--accent-rgb), .9), rgba(var(--accent-rgb), .55));
-    border-color: rgba(255, 255, 255, .22);
+    background: linear-gradient(140deg, var(--amv-accent-a9), var(--amv-accent-a55));
+    border-color: var(--amv-white-a22);
   }
   #side.libSidePane {
     flex: 1 1 auto;
     width: 100% !important;
     min-height: 0;
     height: auto;
-    border-radius: 18px;
+    border-radius: var(--amv-radius-px-18);
   }
   #sideTabs {
     position: absolute;
@@ -373,9 +373,9 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto auto auto;
     align-items: center;
-    gap: 10px;
-    padding: 8px 14px;
-    border-radius: 18px;
+    gap: var(--amv-space-25);
+    padding: var(--amv-space-2) var(--amv-space-35);
+    border-radius: var(--amv-radius-px-18);
     min-height: 72px;
   }
   /* Reserve the last bar column for the floating language/version chrome. */
@@ -393,7 +393,7 @@
     flex-direction: column;
     align-items: flex-end;
     justify-content: center;
-    gap: 4px;
+    gap: var(--amv-space-1);
     padding-left: 0;
     pointer-events: none;
   }
@@ -409,32 +409,32 @@
     pointer-events: auto;
   }
   #app.amv-lib-mode .libBarChrome #langSwitch { height: 22px; min-height: 22px; }
-  #app.amv-lib-mode .libBarChrome #amvVersion { font-size: 9px; }
+  #app.amv-lib-mode .libBarChrome #amvVersion { font-size: var(--amv-font-9); }
   .libBarArtBtn {
-    display: flex; align-items: center; gap: 6px; border: 0; padding: 0; cursor: pointer;
+    display: flex; align-items: center; gap: var(--amv-space-15); border: 0; padding: 0; cursor: pointer;
     background: transparent; color: inherit;
   }
   .libBarThumb {
-    width: 52px; height: 52px; border-radius: 10px; background: rgba(255, 255, 255, .12) center/cover no-repeat;
-    border: 1px solid rgba(255, 255, 255, .16); flex: none;
+    width: 52px; height: 52px; border-radius: var(--amv-radius-m); background: var(--amv-white-a12) center/cover no-repeat;
+    border: 1px solid var(--amv-white-a16); flex: none;
   }
-  .libBarExpand { font-size: 14px; color: rgba(255, 255, 255, .6); }
+  .libBarExpand { font-size: var(--amv-font-14); color: var(--amv-white-a6); }
   .libBarMeta { min-width: 0; cursor: pointer; }
-  .libBarTitle { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .libBarSub { font-size: 12px; color: rgba(255, 255, 255, .62); display: flex; gap: 8px; align-items: center; }
+  .libBarTitle { font-size: var(--amv-font-14); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .libBarSub { font-size: var(--amv-font-s); color: var(--amv-white-a62); display: flex; gap: var(--amv-space-2); align-items: center; }
   .libBarFmt {
-    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
-    background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .88);
+    font-size: var(--amv-font-10); font-weight: 700; padding: var(--amv-space-05) var(--amv-space-15); border-radius: var(--amv-radius-s);
+    background: var(--amv-white-a12); color: var(--amv-white-a88);
   }
   .libBarIconBtn, .libBarOutBtn {
-    border: 0; border-radius: 10px; cursor: pointer; background: rgba(255, 255, 255, .08);
-    color: rgba(255, 255, 255, .85); font-size: 14px; padding: 6px 10px;
+    border: 0; border-radius: var(--amv-radius-m); cursor: pointer; background: var(--amv-white-a08);
+    color: var(--amv-white-a85); font-size: var(--amv-font-14); padding: var(--amv-space-15) var(--amv-space-25);
   }
-  .libBarOutBtn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 11px; }
-  .libBarTransport { display: flex; align-items: center; gap: 4px; justify-content: center; }
+  .libBarOutBtn { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--amv-font-xs); }
+  .libBarTransport { display: flex; align-items: center; gap: var(--amv-space-1); justify-content: center; }
   .libBarTransport .ctl { width: 34px; height: 34px; }
   #libBarVolMount { display: flex; align-items: center; min-width: 0; }
-  #libBarVolMount .volGroup { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #libBarVolMount .volGroup { display: flex; align-items: center; gap: var(--amv-space-15); min-width: 0; }
   #libBarVolMount #libClone_btnMute { width: 30px; height: 30px; flex: none; }
   #libBarVolMount #libClone_btnMute svg { width: 17px; height: 17px; display: block; }
   #libBarVolMount #libClone_btnMute.muted { color: var(--accent2); }
@@ -443,27 +443,27 @@
     display: flex; align-items: center; cursor: pointer; flex: none; touch-action: none;
   }
   #libBarVolMount #libClone_volBg {
-    position: relative; width: 100%; height: 4px; border-radius: 999px;
-    background: rgba(255, 255, 255, .22); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .20);
+    position: relative; width: 100%; height: 4px; border-radius: var(--amv-radius-pill);
+    background: var(--amv-white-a22); box-shadow: inset 0 1px 1px var(--amv-black-a20);
     transition: height .14s ease;
   }
   #libBarVolMount #libClone_volTrack:hover #libClone_volBg,
   #libBarVolMount #libClone_volTrack.dragging #libClone_volBg { height: 5px; }
   #libBarVolMount #libClone_volFill {
-    position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
-    background: linear-gradient(90deg, rgba(255, 255, 255, .72), #fff);
+    position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--amv-radius-pill);
+    background: linear-gradient(90deg, var(--amv-white-a72), var(--amv-white));
   }
-  #libBarVolMount #libClone_volTrack.muted #libClone_volFill { background: rgba(255, 255, 255, .30); }
+  #libBarVolMount #libClone_volTrack.muted #libClone_volFill { background: var(--amv-white-a30); }
   #libBarVolMount #libClone_volThumb {
-    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: -5px 0 0 -5px;
-    border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45), 0 0 0 3px rgba(255, 255, 255, .10);
+    position: absolute; top: 50%; left: 100%; width: 10px; height: 10px; margin: calc(-1 * var(--amv-space-px-5)) 0 0 calc(-1 * var(--amv-space-px-5));
+    border-radius: var(--amv-radius-circle); background: var(--amv-white); box-shadow: 0 1px 4px var(--amv-black-a45), 0 0 0 3px var(--amv-white-a10);
     opacity: .85; transform: scale(.88); transition: opacity .14s ease, transform .14s ease; pointer-events: none;
   }
   #libBarVolMount #libClone_volTrack:hover #libClone_volThumb,
   #libBarVolMount #libClone_volTrack.dragging #libClone_volThumb { opacity: 1; transform: scale(1); }
   #libBarVolMount #libClone_volDb {
-    min-width: 46px; text-align: right; font-size: 11px; font-weight: 600; letter-spacing: .01em;
-    color: rgba(255, 255, 255, .62); font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 46px; text-align: right; font-size: var(--amv-font-xs); font-weight: 600; letter-spacing: .01em;
+    color: var(--amv-white-a62); font-variant-numeric: tabular-nums; white-space: nowrap;
   }
 
   /* ==== Full-screen Now Playing Stage (GPU sheet) ==== */
@@ -502,8 +502,8 @@
     grid-template-areas:
       "nav main"
       "nav player";
-    gap: 10px;
-    padding: 12px 12px 10px;
+    gap: var(--amv-gap-shell);
+    padding: var(--amv-inset-shell) var(--amv-inset-shell) var(--amv-space-25);
     box-sizing: border-box;
     height: 100%;
     pointer-events: none;
@@ -537,8 +537,8 @@
     max-height: 100vh;
     grid-template-columns: minmax(0, 0px) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    gap: 10px;
-    padding: 12px;
+    gap: var(--amv-gap-shell);
+    padding: var(--amv-inset-shell);
     box-sizing: border-box;
     overflow: hidden;
     /* Opaque sheet so the library underneath (kept visible for the slide) never shows through. */
@@ -548,7 +548,7 @@
       radial-gradient(ellipse 78% 68% at 24% 18%, rgba(var(--bgc1), .55) 0%, rgba(var(--bgc1), 0) 68%),
       radial-gradient(ellipse 74% 66% at 82% 24%, rgba(var(--bgc2), .45) 0%, rgba(var(--bgc2), 0) 70%),
       radial-gradient(ellipse 84% 62% at 50% 92%, rgba(var(--bgc3), .40) 0%, rgba(var(--bgc3), 0) 72%),
-      #141417;
+      var(--amv-bg);
     transform: translate3d(0, 100%, 0);
     opacity: 0;
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity var(--amv-sheet-dur) var(--amv-sheet-ease), grid-template-columns var(--amv-sheet-dur) var(--amv-sheet-ease);
@@ -576,9 +576,9 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-radius: 20px;
+    border-radius: var(--amv-radius-px-20);
     overflow: hidden;
-    margin-top: 54px;
+    margin-top: var(--amv-space-px-54);
     transition: transform var(--amv-sheet-dur) var(--amv-sheet-ease), opacity calc(var(--amv-sheet-dur) * .85) var(--amv-sheet-ease), visibility 0s linear 0s;
     transform: translate3d(0, 0, 0);
     opacity: 1;
@@ -605,67 +605,67 @@
     z-index: 1;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 12px 8px;
+    gap: var(--amv-space-2);
+    padding: var(--amv-space-3) var(--amv-space-3) var(--amv-space-2);
     min-width: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, .10);
+    border-bottom: 1px solid var(--amv-white-a10);
   }
   .npQTitles { flex: 1 1 auto; min-width: 0; }
-  .npQTitle { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .npQMeta { font-size: 11px; color: rgba(255, 255, 255, .55); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQTitle { font-size: var(--amv-font-l); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQMeta { font-size: var(--amv-font-xs); color: var(--amv-white-a55); margin-top: var(--amv-space-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQueueClear {
     margin-left: auto;
     border: 0;
-    background: rgba(255, 255, 255, .10);
-    color: #fff;
+    background: var(--amv-white-a10);
+    color: var(--amv-white);
     font: inherit;
-    font-size: 11px;
+    font-size: var(--amv-font-xs);
     font-weight: 700;
-    padding: 6px 10px;
-    border-radius: 8px;
+    padding: var(--amv-space-15) var(--amv-space-25);
+    border-radius: var(--amv-radius-px-8);
     cursor: pointer;
   }
   .npQueueList {
     flex: 1 1 auto;
     overflow-y: auto;
-    padding: 6px;
+    padding: var(--amv-space-15);
     min-height: 0;
   }
   .npQRow {
     display: grid;
     grid-template-columns: 28px 36px minmax(0, 1fr) auto;
-    gap: 6px;
+    gap: var(--amv-space-15);
     align-items: center;
-    padding: 6px 8px;
-    border-radius: 12px;
+    padding: var(--amv-space-15) var(--amv-space-2);
+    border-radius: var(--amv-radius-px-12);
     border: 1px solid transparent;
     box-sizing: border-box;
     cursor: pointer;
     min-height: 44px;
     transition: background .14s ease;
   }
-  .npQRow:hover { background: rgba(255, 255, 255, .08); }
-  .npQRow.selected { background: rgba(255, 255, 255, .12); }
+  .npQRow:hover { background: var(--amv-white-a08); }
+  .npQRow.selected { background: var(--amv-white-a12); }
   .npQRow.playing {
-    background: linear-gradient(90deg, rgba(var(--accent-rgb), .40), rgba(var(--accent-rgb), .16));
-    border-color: rgba(255,255,255,.26);
-    box-shadow: 0 4px 16px rgba(var(--accent-rgb), .22), inset 0 1px 0 rgba(255,255,255,.30);
+    background: linear-gradient(90deg, var(--amv-accent-a40), var(--amv-accent-a16));
+    border-color: var(--amv-white-a26);
+    box-shadow: 0 4px 16px var(--amv-accent-a22), inset 0 1px 0 var(--amv-white-a30);
   }
-  .npQRow.playing .npQAr { color: rgba(255,255,255,.82); }
+  .npQRow.playing .npQAr { color: var(--amv-white-a82); }
   .npQRow .npQThumb {
-    width: 36px; height: 36px; border-radius: 8px; overflow: hidden; flex: none;
+    width: 36px; height: 36px; border-radius: var(--amv-radius-px-8); overflow: hidden; flex: none;
     position: relative; display: flex; align-items: center; justify-content: center;
-    background: rgba(255, 255, 255, .08);
+    background: var(--amv-white-a08);
   }
   .npQRow .npQBody { min-width: 0; overflow: hidden; }
-  .npQRow .npQTt { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .npQRow .npQAr { font-size: 11px; color: rgba(255, 255, 255, .58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQRow .npQTt { font-size: var(--amv-font-m); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .npQRow .npQAr { font-size: var(--amv-font-xs); color: var(--amv-white-a58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .npQRow .npQTail {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
+    gap: var(--amv-space-15);
     flex: none;
     min-width: 0;
     white-space: nowrap;
@@ -675,12 +675,12 @@
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQDur { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; flex: none; }
   .npQRow .npQDel {
-    border: 0; background: transparent; color: rgba(255, 255, 255, .45); cursor: pointer; font-size: 18px;
-    width: 28px; height: 28px; border-radius: 8px; line-height: 1; flex: none; justify-self: end;
+    border: 0; background: transparent; color: var(--amv-white-a45); cursor: pointer; font-size: var(--amv-font-18);
+    width: 28px; height: 28px; border-radius: var(--amv-radius-px-8); line-height: 1; flex: none; justify-self: end;
     white-space: nowrap; opacity: 0; transition: opacity .14s ease, background .14s ease, color .14s ease;
   }
   .npQRow:hover .npQDel, .npQRow:focus-within .npQDel { opacity: 1; }
-  .npQRow .npQDel:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+  .npQRow .npQDel:hover { background: var(--amv-white-a12); color: var(--amv-white); }
   .npQRow .npQIdx .eq { display: none; }
   .npQRow.playing .npQIdx .eq { display: inline-flex; }
   .npQRow.playing .npQIdx .npQNum { display: none; }
@@ -692,7 +692,7 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    border-radius: 22px;
+    border-radius: var(--amv-radius-px-22);
     overflow: hidden;
     container-type: inline-size;
   }
@@ -718,49 +718,49 @@
     z-index: 35;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px;
-    border-radius: 14px;
+    gap: var(--amv-space-15);
+    padding: var(--amv-space-1);
+    border-radius: var(--amv-radius-px-14);
   }
   .npToolbarBtn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--amv-space-15);
     border: 0;
-    border-radius: 10px;
-    padding: 0 10px;
+    border-radius: var(--amv-radius-m);
+    padding: 0 var(--amv-space-25);
     height: 36px;
     min-width: 36px;
     cursor: pointer;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--amv-font-m);
     font-weight: 700;
-    color: #fff;
-    background: rgba(255, 255, 255, .10);
+    color: var(--amv-white);
+    background: var(--amv-white-a10);
     transition: background .14s ease, transform .14s ease;
   }
-  .npToolbarBtn:hover { background: rgba(255, 255, 255, .18); }
-  .npCollapseBtn { padding: 0 12px; }
+  .npToolbarBtn:hover { background: var(--amv-white-a18); }
+  .npCollapseBtn { padding: 0 var(--amv-space-3); }
   .npQueueToggleBtn {
     position: relative;
     white-space: nowrap;
-    border: 1px solid rgba(255, 255, 255, .12);
+    border: 1px solid var(--amv-white-a12);
   }
-  .npQueueToggleBtn[aria-expanded="true"] { background: rgba(var(--accent-rgb), .26); border-color: rgba(var(--accent-rgb), .48); }
-  .npQueueToggleBtn[aria-expanded="true"]:hover { background: rgba(var(--accent-rgb), .36); }
+  .npQueueToggleBtn[aria-expanded="true"] { background: var(--amv-accent-a26); border-color: var(--amv-accent-a48); }
+  .npQueueToggleBtn[aria-expanded="true"]:hover { background: var(--amv-accent-a36); }
   .npQueueIco { width: 18px; height: 18px; flex: none; }
   .npQueueBadge {
-    min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
-    border-radius: 999px; font-size: 10px; font-weight: 800; line-height: 18px; text-align: center;
-    background: rgba(var(--accent-rgb), .95); color: #fff;
+    min-width: 18px; height: 18px; padding: 0 var(--amv-space-px-5); box-sizing: border-box;
+    border-radius: var(--amv-radius-pill); font-size: var(--amv-font-10); font-weight: 800; line-height: 18px; text-align: center;
+    background: var(--amv-accent-a95); color: var(--amv-white);
   }
   .npQueueBadge:empty, .npQueueBadge[data-empty="1"] { display: none; }
-  .npQueueToggleLbl { font-size: 12px; font-weight: 700; }
+  .npQueueToggleLbl { font-size: var(--amv-font-s); font-weight: 700; }
   @media (max-width: 959px) {
     #npShell:has(.npQueuePanel.open), #npShell:not(:has(.npQueuePanel.open)) { grid-template-columns: minmax(0, 0px) minmax(0, 1fr); }
     #npShell #npStageWrap { grid-column: 1 / -1; }
     .npQueuePanel, .npQueuePanel:not(.open) { position: absolute; left: 12px; top: 66px; bottom: 12px; width: min(360px, 86vw); margin-top: 0; z-index: 34; }
-    .npQueuePanel.open { background: rgba(22, 20, 26, .96); }
+    .npQueuePanel.open { background: var(--amv-rgba-19); }
     .npQueuePanel:not(.open) { transform: translate3d(-110%, 0, 0); }
   }
   @media (max-width: 720px) { .npQueueToggleLbl { display: none; } }
@@ -773,7 +773,7 @@
     #libNav { display: none; }
   }
   /* ==== NB-74/75: bottom bar clearance (lang now in nav footer in library mode) ==== */
-  #app.amv-lib-mode #libShell { padding-bottom: 10px; }
+  #app.amv-lib-mode #libShell { padding-bottom: var(--amv-space-25); }
   #app.amv-stage-mode .libBarChrome { z-index: 60; }
   #app.amv-stage-mode .libBarChrome #amvUpdateBtn {
     position: fixed; right: 168px; bottom: 8px; z-index: 60;
@@ -787,76 +787,76 @@
   .libBarThumb { position: relative; }
   .libBarThumb:not(.hasArt)::after {
     content: '\266B'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-size: 22px; color: rgba(255, 255, 255, .55);
+    font-size: var(--amv-font-22); color: var(--amv-white-a55);
   }
-  .libBarSeek { display: flex; align-items: center; gap: 8px; margin-top: 5px; min-width: 0; max-width: 520px; }
-  .libBarTime { font-size: 10.5px; color: rgba(255, 255, 255, .6); font-variant-numeric: tabular-nums; flex: none; min-width: 30px; }
+  .libBarSeek { display: flex; align-items: center; gap: var(--amv-space-2); margin-top: var(--amv-space-px-5); min-width: 0; max-width: 520px; }
+  .libBarTime { font-size: var(--amv-font-105); color: var(--amv-white-a6); font-variant-numeric: tabular-nums; flex: none; min-width: 30px; }
   .libBarSeekTrack { position: relative; flex: 1 1 auto; height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; min-width: 60px; }
-  .libBarSeekBg { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .16); }
-  .libBarSeekFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: linear-gradient(90deg, rgba(var(--accent-rgb), .95), rgba(var(--accent-rgb), .65)); }
-  .libBarSeekThumb { position: absolute; top: 50%; left: 0; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s ease; }
+  .libBarSeekBg { position: relative; width: 100%; height: 4px; border-radius: var(--amv-radius-pill); background: var(--amv-white-a16); }
+  .libBarSeekFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: var(--amv-radius-pill); background: linear-gradient(90deg, var(--amv-accent-a95), var(--amv-accent-a65)); }
+  .libBarSeekThumb { position: absolute; top: 50%; left: 0; width: 10px; height: 10px; margin: calc(-1 * var(--amv-space-px-5)) 0 0 calc(-1 * var(--amv-space-px-5)); border-radius: var(--amv-radius-circle); background: var(--amv-white); box-shadow: 0 1px 4px var(--amv-black-a45); opacity: 0; transition: opacity .15s ease; }
   .libBarSeekTrack:hover .libBarSeekThumb { opacity: 1; }
-  #libBarFav.on { color: var(--accent, #fa465f); background: rgba(var(--accent-rgb), .18); }
+  #libBarFav.on { color: var(--accent); background: var(--amv-accent-a18); }
   .libBarSleepBtn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--amv-space-px-5);
     line-height: 1; box-sizing: border-box; flex: none;
   }
   .libBarSleepBtn svg { width: 17px; height: 17px; display: block; flex: none; }
   .libBarSleepBtn .libBarSleepTxt {
-    display: none; font-size: 11px; font-weight: 700; letter-spacing: .01em;
+    display: none; font-size: var(--amv-font-xs); font-weight: 700; letter-spacing: .01em;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .libBarSleepBtn.on {
-    color: #fff; background: rgba(var(--accent-rgb), .28);
-    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .6), 0 0 10px rgba(var(--accent-rgb), .22);
+    color: var(--amv-white); background: var(--amv-accent-a28);
+    box-shadow: inset 0 0 0 1px var(--amv-accent-a6), 0 0 10px var(--amv-accent-a22);
   }
   .libBarSleepBtn.on .libBarSleepTxt { display: inline; }
   #libBarSleepPop {
-    position: fixed; z-index: 96; width: 236px; padding: 12px; border-radius: 18px; box-sizing: border-box;
-    display: none; flex-direction: column; gap: 9px; color: #fff;
-    background: linear-gradient(155deg, rgba(46,42,50,.97), rgba(20,18,24,.98));
-    box-shadow: 0 18px 44px rgba(0,0,0,.5);
+    position: fixed; z-index: 96; width: 236px; padding: var(--amv-space-3); border-radius: var(--amv-radius-px-18); box-sizing: border-box;
+    display: none; flex-direction: column; gap: var(--amv-space-px-9); color: var(--amv-white);
+    background: linear-gradient(155deg, var(--amv-rgba-39), var(--amv-rgba-18));
+    box-shadow: 0 18px 44px var(--amv-black-a5);
   }
   #libBarSleepPop.open { display: flex; }
-  #libBarSleepPop .spTitle { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; }
+  #libBarSleepPop .spTitle { display: flex; align-items: center; gap: var(--amv-space-px-7); font-size: var(--amv-font-m); font-weight: 700; }
   #libBarSleepPop .spTitle svg { width: 15px; height: 15px; color: var(--accent2); }
   #libBarSleepRemain {
-    display: none; font-size: 22px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
-    letter-spacing: .02em; color: #fff; text-shadow: 0 0 14px rgba(var(--accent-rgb), .6);
+    display: none; font-size: var(--amv-font-22); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+    letter-spacing: .02em; color: var(--amv-white); text-shadow: 0 0 14px var(--amv-accent-a6);
   }
   #libBarSleepPop.active #libBarSleepRemain { display: block; }
   #libBarSleepCustom {
-    flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; font: inherit; font-size: 12px;
-    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); color: #fff; outline: none;
+    flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-m); font: inherit; font-size: var(--amv-font-s);
+    background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16); color: var(--amv-white); outline: none;
     -webkit-user-select: text; user-select: text; cursor: text;
   }
-  #libBarSleepCustom:focus { border-color: rgba(var(--accent-rgb), .65); }
+  #libBarSleepCustom:focus { border-color: var(--amv-accent-a65); }
   #libBarSleepSet, #libBarSleepCancel {
-    height: 30px; padding: 0 12px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: #fff;
-    border: 1px solid rgba(255,255,255,.26);
+    height: 30px; padding: 0 var(--amv-space-3); border-radius: var(--amv-radius-m); cursor: pointer; font: inherit; font-size: var(--amv-font-s); font-weight: 700; color: var(--amv-white);
+    border: 1px solid var(--amv-white-a26);
   }
-  #libBarSleepSet { background: linear-gradient(160deg, rgba(var(--accent-rgb), .85), rgba(var(--accent-rgb), .55)); }
-  #libBarSleepCancel { display: none; width: 100%; background: rgba(255,255,255,.10); }
+  #libBarSleepSet { background: linear-gradient(160deg, var(--amv-accent-a85), var(--amv-accent-a55)); }
+  #libBarSleepCancel { display: none; width: 100%; background: var(--amv-white-a10); }
   #libBarSleepPop.active #libBarSleepCancel { display: block; }
-  #libBarSleepErr { display: none; font-size: 11px; color: #ff9aab; }
+  #libBarSleepErr { display: none; font-size: var(--amv-font-xs); color: var(--amv-danger); }
   #libBarSleepErr.show { display: block; }
   @media (max-width: 1320px) {
-    #libPlayerBar { gap: 6px; padding: 8px 10px; }
-    #libPlayerBar .libBarTransport { gap: 2px; }
+    #libPlayerBar { gap: var(--amv-space-15); padding: var(--amv-space-2) var(--amv-space-25); }
+    #libPlayerBar .libBarTransport { gap: var(--amv-space-05); }
     #libPlayerBar .libBarTransport .ctl { width: 30px; height: 30px; }
     #libPlayerBar .libBarOutBtn { max-width: 108px; }
     #libPlayerBar #libBarVolMount #libClone_volTrack { min-width: 64px; width: 64px; }
-    #libPlayerBar #libBarVolMount #libClone_volDb { min-width: 40px; font-size: 10px; }
+    #libPlayerBar #libBarVolMount #libClone_volDb { min-width: 40px; font-size: var(--amv-font-10); }
     #libPlayerBar .libBarChrome { padding-left: 0; }
   }
   @media (max-width: 960px) {
-    #libPlayerBar { gap: 4px; padding: 8px 8px; }
+    #libPlayerBar { gap: var(--amv-space-1); padding: var(--amv-space-2) var(--amv-space-2); }
     #libPlayerBar .libBarTransport .ctl { width: 28px; height: 28px; }
     #libPlayerBar .libBarOutBtn { max-width: 64px; }
     #libPlayerBar #libBarVolMount #libClone_volTrack { min-width: 44px; width: 44px; }
     #libPlayerBar #libBarVolMount #libClone_volDb { display: none; }
     #libPlayerBar .libBarArtBtn .libBarExpand { display: none; }
-    #libPlayerBar .libBarSleepBtn { padding: 6px 8px; }
+    #libPlayerBar .libBarSleepBtn { padding: var(--amv-space-15) var(--amv-space-2); }
   }
   #libBarFmt:empty { display: none; }
   .libBarFmt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: none; }

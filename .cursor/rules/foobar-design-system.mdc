@@ -1,0 +1,40 @@
+---
+description: AppleMusicVinyl design tokens, component reuse, and layout constraints
+alwaysApply: true
+---
+
+# AppleMusicVinyl design system
+
+Lookup: `docs/design-system/MASTER.md`. Spec: `docs/superpowers/specs/2026-12-25-amv-design-system-design.md`.
+
+## Tokens
+
+- Tokens live in `src/core/tokens.css` (first file in manifest `css`).
+- New or edited CSS uses `var(--amv-*)` or runtime vars: `--accent`, `--accent2`, `--accent-rgb`, `--accent2-rgb`, `--c1/2/3`, `--bgc1/2/3`, `--buf-pct`, `--amv-sheet-dur`, `--amv-sheet-ease`, `--np-queue-w`, `--ota-pad`, `--pl-dl-pct`.
+- Do not add hex/`rgb()`/`rgba()` literals in `src/**/*.css` except `tokens.css` and the paint allowlist: `vinyl-disc.css`, `mini-cd.css`, disc selectors in `player-controls.css` (`#disc`, `#fallback`, `.grooves`, `.rim`, `.labelRing`, `.sheen`, `.hole`), and `#000` in lyric masks.
+- `padding`, `margin`, and `gap` use space tokens. No raw `px`. Map 1:1; do not round `10px` to `8px` or `12px`.
+- Centering exceptions already in the skin: thumb/hole margins such as `-5px`, `-15.5%`, `-1.6%`, `-3.5%`.
+
+## Reuse
+
+Before adding UI, reuse an existing class/component. Do not create a new one when one already does the job.
+
+- Glass: `.glass` — do not invent `.amv-card` / `.panel`
+- Marquee: `src/components/marquee/`
+- Rows: `.plRow` `.favRow` `.iaTrk` `.npQRow` `.histRow` `.iaRes` plus `src/components/song-row/`
+- Transport: `.ctl` / player-controls. Row actions: `.rowAct`
+- Pills: `.srcPill` `.iaChip` `.histPill` (keep all three). Format: `.iaFmt`
+- Discs: vinyl-disc, mini-cd
+- Buttons: `.libPillBtn` `.iaBtn` `.cardAct`
+- Segments: `#sideTabs .seg`, `.panelSubTabs .subSeg`, `#artModeSwitch`
+- Search: `#searchInput` `#iaSearch` `#dcCode` `#favSearch` `.histSearchInput` `#libGlobalSearch`
+- Overlays: `#rowCtxMenu` `#addPlPicker` `#sleepPop` `#amvToast` `#iaGallery` `#outDevMenu`
+
+## Layout
+
+- Flow (library, lists, sidebar, player bar, queue): CSS grid/flex. Children that shrink need `min-width: 0; min-height: 0`.
+- Constraint (Now Playing stage): keep `layout()` for `#discWrap`, `#coverWrap`, `#tonearm`, `#info`, `#vus`, `#lyricsOverlay`, `#artModeSwitch`. Do not guess those coordinates in CSS.
+- Do not change existing grid/flex, `z-index`, or breakpoints `960px` / `959px` / `720px` unless the task is a layout change.
+- Absolute positioning stays on existing layers only: background, disc, arm, seek thumb, button badges, overlays.
+- Do not break the UI or let blocks overlap. After UI changes, check 1280×800 and 900×700: library rows stay separate; stage queue/disc/card/VU do not cover each other; toast/version/OTA do not cover transport.
+- New `.css` files must be listed in `src/build.manifest.json`. Run `node scripts/test-design-tokens.mjs`.

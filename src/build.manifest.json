@@ -9,6 +9,7 @@
     "src/core/head-art-mode.js"
   ],
   "css": [
+    "src/core/tokens.css",
     "src/core/base.css",
     "src/components/vinyl-disc/vinyl-disc.css",
     "src/components/player-controls/player-controls.css",

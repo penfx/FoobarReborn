@@ -7,43 +7,43 @@
   width: min(440px, calc(100vw - 32px));
   max-height: min(86vh, 720px);
   overflow: auto;
-  padding: 16px;
-  border-radius: 18px;
+  padding: var(--amv-space-4);
+  border-radius: var(--amv-radius-px-18);
   box-sizing: border-box;
   display: none;
   flex-direction: column;
-  gap: 10px;
-  color: #fff;
-  background: linear-gradient(155deg, rgba(46, 42, 50, .94), rgba(20, 18, 24, .96));
+  gap: var(--amv-space-25);
+  color: var(--amv-white);
+  background: linear-gradient(155deg, var(--amv-rgba-38), var(--amv-rgba-17));
 }
 #musicCachePanel.open { display: flex; }
-#musicCachePanel .mcHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#musicCachePanel .mcTitle { font-size: 15px; font-weight: 750; }
+#musicCachePanel .mcHead { display: flex; align-items: center; justify-content: space-between; gap: var(--amv-space-2); }
+#musicCachePanel .mcTitle { font-size: var(--amv-font-l); font-weight: 750; }
 #musicCacheClose {
-  width: 28px; height: 28px; border: 0; border-radius: 8px; cursor: pointer;
-  background: rgba(255, 255, 255, .10); color: #fff; font-size: 18px; line-height: 1;
+  width: 28px; height: 28px; border: 0; border-radius: var(--amv-radius-px-8); cursor: pointer;
+  background: var(--amv-white-a10); color: var(--amv-white); font-size: var(--amv-font-18); line-height: 1;
 }
-#musicCachePanel p { margin: 0; font-size: 12.5px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
-#musicCachePanel .mcLbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: rgba(255, 255, 255, .55); }
+#musicCachePanel p { margin: 0; font-size: var(--amv-font-125); line-height: 1.45; color: var(--amv-white-a82); }
+#musicCachePanel .mcLbl { font-size: var(--amv-font-xs); font-weight: 700; letter-spacing: .06em; color: var(--amv-white-a55); }
 #musicCachePath {
-  width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border-radius: 10px;
-  font: inherit; font-size: 12px; color: #fff;
-  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16);
+  width: 100%; box-sizing: border-box; height: 32px; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-m);
+  font: inherit; font-size: var(--amv-font-s); color: var(--amv-white);
+  background: var(--amv-white-a08); border: 1px solid var(--amv-white-a16);
   -webkit-user-select: text; user-select: text;
 }
 #musicCachePick, #musicCacheApply, #musicCacheReset, #musicCachePanel .mcChips button {
-  height: 32px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: #fff;
-  border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .10);
+  height: 32px; border-radius: var(--amv-radius-m); cursor: pointer; font: inherit; font-size: var(--amv-font-s); font-weight: 700; color: var(--amv-white);
+  border: 1px solid var(--amv-white-a22); background: var(--amv-white-a10);
 }
-#musicCachePick, #musicCacheApply { background: linear-gradient(160deg, rgba(var(--accent-rgb), .85), rgba(var(--accent-rgb), .55)); }
-#musicCacheUsage { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#musicCachePanel .mcChips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-#musicCachePanel .mcChips button.on { background: rgba(var(--accent-rgb), .55); }
-#musicCachePanel .mcCustom { display: flex; gap: 6px; }
+#musicCachePick, #musicCacheApply { background: linear-gradient(160deg, var(--amv-accent-a85), var(--amv-accent-a55)); }
+#musicCacheUsage { font-size: var(--amv-font-m); font-weight: 700; font-variant-numeric: tabular-nums; }
+#musicCachePanel .mcChips { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--amv-space-15); }
+#musicCachePanel .mcChips button.on { background: var(--amv-accent-a55); }
+#musicCachePanel .mcCustom { display: flex; gap: var(--amv-space-15); }
 #musicCacheCustom {
-  flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 10px; border-radius: 10px;
-  font: inherit; font-size: 12px; color: #fff;
-  background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .16); outline: none;
+  flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-m);
+  font: inherit; font-size: var(--amv-font-s); color: var(--amv-white);
+  background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16); outline: none;
 }
-#musicCacheErr { font-size: 12px; color: #ff9aab; }
+#musicCacheErr { font-size: var(--amv-font-s); color: var(--amv-danger); }
 #musicCacheErr[hidden] { display: none; }

@@ -18,7 +18,7 @@
   html[data-art-mode="cover"] #tonearm { display: none !important; }
   #coverWrap.dimmed { opacity: 0; transform: scale(0.96); }
   #cover {
-    position: absolute; inset: 0; overflow: hidden; border-radius: 22px;
+    position: absolute; inset: 0; overflow: hidden; border-radius: var(--amv-radius-px-22);
     background: radial-gradient(circle at 50% 42%, #25252a 0%, #131315 72%);
     box-shadow:
       0 26px 60px rgba(0,0,0,.58),
@@ -77,7 +77,7 @@
     animation-play-state: paused;
   }
   #coverLight::after {
-    top: -18%; width: 72%; height: 34%; border-radius: 50%;
+    top: -18%; width: 72%; height: 34%; border-radius: var(--amv-radius-circle);
     background: radial-gradient(ellipse at 50% 50%, rgba(255,255,255,.24) 0%, rgba(255,255,255,.08) 45%, rgba(255,255,255,0) 72%);
     filter: blur(8px);
     animation: coverLightFlow 4.4s cubic-bezier(.45,0,.55,1) infinite;

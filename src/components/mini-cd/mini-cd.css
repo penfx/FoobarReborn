@@ -13,14 +13,14 @@
   #miniCd.show .miniPop { opacity: 1; transform: scale(1); }
   #miniCd.out .miniPop { opacity: 0; transform: scale(.62); transition: transform .26s ease, opacity .24s ease; }
   #miniCd .miniDisc {
-    position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0c0c0e;
+    position: absolute; inset: 0; border-radius: var(--amv-radius-circle); overflow: hidden; background: #0c0c0e;
     box-shadow: 0 0 0 1px rgba(255,255,255,.2), inset 0 0 0 1px rgba(0,0,0,.4);
   }
-  #miniCd .miniSpin { position: absolute; inset: 0; border-radius: 50%; /* stationary: the mini CD never spins before playback */ }
-  #miniCd .miniArt, #miniCd .miniFallback { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  #miniCd .miniSpin { position: absolute; inset: 0; border-radius: var(--amv-radius-circle); /* stationary: the mini CD never spins before playback */ }
+  #miniCd .miniArt, #miniCd .miniFallback { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--amv-radius-circle); object-fit: cover; }
   #miniCd .miniArt { display: none; transition: opacity .22s ease; }
   #miniCd .miniFallback {
-    display: flex; align-items: center; justify-content: center; font-size: 18px; color: rgba(255,255,255,.14);
+    display: flex; align-items: center; justify-content: center; font-size: var(--amv-font-18); color: rgba(255,255,255,.14);
     background: radial-gradient(circle at 50% 50%, #2c2c32 0%, #1a1a1d 55%, #0e0e10 100%);
   }
   #miniCd .grooves { background: repeating-radial-gradient(circle at 50% 50%,
@@ -44,7 +44,7 @@
   #miniCd.dock .miniRing { opacity: 0; }
   #miniCd .miniPct {
     position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
-    font-size: 9.5px; font-weight: 700; line-height: 13px; padding: 0 5px; border-radius: 999px;
+    font-size: var(--amv-font-95); font-weight: 700; line-height: 13px; padding: 0 var(--amv-space-px-5); border-radius: var(--amv-radius-pill);
     color: #e0f7ff; background: rgba(10, 24, 34, .62); border: .5px solid rgba(120,225,255,.45);
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-variant-numeric: tabular-nums;
     white-space: nowrap; transition: opacity .18s ease;
