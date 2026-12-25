@@ -1,2 +1,36 @@
   .npQThumb .ph, .thumb .ph { color: var(--amv-white-a46); font-size: var(--amv-font-14); line-height: 1; }
   .npQRow .npQSyncPill.npQSyncFmt, .plRow .iaFmt { display: inline-flex; align-items: center; justify-content: center; }
+  .iaAltFmt {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: calc(var(--amv-space-1) * -1);
+    font-size: var(--amv-font-85);
+    font-weight: 800;
+    letter-spacing: .04em;
+    padding: var(--amv-space-05) var(--amv-space-1);
+    border-radius: var(--amv-radius-s);
+    color: var(--amv-white-a55);
+    background: var(--amv-white-a06);
+    border: 1px solid var(--amv-white-a12);
+    white-space: nowrap;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    transition: color .2s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease;
+  }
+  .iaAltFmt.alt-playing {
+    color: var(--amv-warn);
+    border-color: var(--amv-warn);
+    background: var(--amv-white-a10);
+    animation: iaAltPulse 1.4s ease-in-out infinite;
+  }
+  .iaAltFmt.alt-downloading {
+    color: var(--amv-info-load);
+    border-color: var(--amv-rgba-4);
+    background: var(--amv-rgba-1);
+  }
+  @keyframes iaAltPulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--amv-warn); opacity: .86; }
+    50% { box-shadow: 0 0 6px 0 var(--amv-warn); opacity: 1; }
+  }

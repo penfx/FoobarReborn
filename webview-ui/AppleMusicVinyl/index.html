@@ -3636,6 +3636,40 @@
 #musicCacheErr[hidden] { display: none; }
   .npQThumb .ph, .thumb .ph { color: var(--amv-white-a46); font-size: var(--amv-font-14); line-height: 1; }
   .npQRow .npQSyncPill.npQSyncFmt, .plRow .iaFmt { display: inline-flex; align-items: center; justify-content: center; }
+  .iaAltFmt {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: calc(var(--amv-space-1) * -1);
+    font-size: var(--amv-font-85);
+    font-weight: 800;
+    letter-spacing: .04em;
+    padding: var(--amv-space-05) var(--amv-space-1);
+    border-radius: var(--amv-radius-s);
+    color: var(--amv-white-a55);
+    background: var(--amv-white-a06);
+    border: 1px solid var(--amv-white-a12);
+    white-space: nowrap;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    transition: color .2s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease;
+  }
+  .iaAltFmt.alt-playing {
+    color: var(--amv-warn);
+    border-color: var(--amv-warn);
+    background: var(--amv-white-a10);
+    animation: iaAltPulse 1.4s ease-in-out infinite;
+  }
+  .iaAltFmt.alt-downloading {
+    color: var(--amv-info-load);
+    border-color: var(--amv-rgba-4);
+    background: var(--amv-rgba-1);
+  }
+  @keyframes iaAltPulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--amv-warn); opacity: .86; }
+    50% { box-shadow: 0 0 6px 0 var(--amv-warn); opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -4486,6 +4520,10 @@
       'ia.q.losslessTitle': 'Ưu tiên FLAC / ALAC / WAV / DSD (mặc định)',
       'ia.q.highTitle': 'Ưu tiên MP3 / AAC bitrate cao nhất',
       'ia.q.lightTitle': 'Tiết kiệm dữ liệu: bản nhỏ nhất (64kbps, VBR…)',
+      'ia.alt.playing': 'Đang phát {fmt} (đang tải {target}…)',
+      'ia.alt.downloading': 'Đang tải {fmt} {pct}%',
+      'ia.alt.downloadingIndet': 'Đang tải {fmt}…',
+      'ia.alt.available': 'Có bản {fmt} nhẹ hơn',
       'ia.playAll': 'Phát cả album',
       'ia.addAll': '+ Thêm vào playlist...',
       'ia.imgsTitle': 'Xem ảnh trong album',
@@ -5029,6 +5067,10 @@
       'ia.q.losslessTitle': 'Prefer FLAC / ALAC / WAV / DSD (default)',
       'ia.q.highTitle': 'Prefer the highest-bitrate MP3 / AAC',
       'ia.q.lightTitle': 'Save data: smallest file (64kbps, VBR…)',
+      'ia.alt.playing': 'Playing {fmt} (downloading {target}…)',
+      'ia.alt.downloading': 'Downloading {fmt} {pct}%',
+      'ia.alt.downloadingIndet': 'Downloading {fmt}…',
+      'ia.alt.available': 'Lighter {fmt} version available',
       'ia.playAll': 'Play album',
       'ia.addAll': '+ Add to playlist...',
       'ia.imgsTitle': 'View album photos',
@@ -11583,7 +11625,10 @@ if __name__ == '__main__':
       const fmFill = document.createElement('i'); fmFill.className = 'bufFill'; fm.appendChild(fmFill);
       const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = t.fmt; fm.appendChild(fmLbl);
       fm._bufLabel = t.fmt; fm._size = t.size || 0;
-      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url, path: t.url, format: t.fmt, name: t.name });
+      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, {
+        url: t.url, path: t.url, format: t.fmt, name: t.name,
+        lossless: t.lossless, names: t.names, variants: t.variants, identifier: it.id,
+      });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln'; ln.textContent = fmtLen(t.duration);
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);
@@ -24950,7 +24995,7 @@ except Exception:
   }
 
   function syncStatusEmpty() {
-    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [], batch: '' };
+    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [], batch: '', url: '' };
   }
 
   function syncStatusResolveId(meta) {
@@ -24997,6 +25042,8 @@ except Exception:
     const aliases = syncStatusRegisterAliases(id, syncStatusAliasesFor(meta), prev);
     const batch = String((patch && patch.batch) || metaObj.batch || syncStatusBatchFromMeta(metaObj) || prev.batch || '');
     const next = Object.assign({}, prev, patch || {}, { aliases, at: Date.now(), batch });
+    const reportUrl = metaObj.url || metaObj.remoteUrl || '';
+    if (reportUrl) next.url = String(reportUrl);
     if (next.state === 'downloading') {
       const p = syncStatusPct(next.loaded, next.total);
       next.pct = p === null ? (next.pct || 0) : p;
@@ -25254,6 +25301,233 @@ except Exception:
     return fmt;
   }
 
+  // ---- Secondary lighter-variant tag (.iaAltFmt) beside the primary .iaFmt pill ----
+  // Shown only when a lossless track also has a lighter playable variant (MP3 / OGG / AAC / ...).
+  function syncStatusIsLosslessLabel(fmt) {
+    const f = String(fmt || '').trim().toUpperCase();
+    return f === 'FLAC' || f === 'WAV' || f === 'AIFF' || f === 'ALAC' || f === 'APE' || f === 'WV' || f === 'SHN' || f === 'DSF' || f === 'DFF' || f === 'DSD' || f === 'ISO';
+  }
+
+  function syncStatusVariantIsLossless(v) {
+    if (!v) return false;
+    if (typeof iaIsLossless === 'function') {
+      try { return !!iaIsLossless({ name: v.name || v.url || '', format: v.format || '' }); } catch (e) {}
+    }
+    const s = String((v.name || v.url || '') + ' ' + (v.format || ''));
+    return /\.(?:flac|wav|wave|aif|aiff|aifc|alac|ape|wv|shn|dsf|dff|dsd|iso)(?:[?#\s]|$)/i.test(s) ||
+      /\b(?:flac|alac|lossless|dsf|dff|dsd|sacd)\b/i.test(String(v.format || ''));
+  }
+
+  function syncStatusVariantIsLossyPlayable(v) {
+    if (!v || syncStatusVariantIsLossless(v)) return false;
+    const s = String((v.name || v.url || '') + ' ' + (v.format || ''));
+    if (/\.(?:mp3|ogg|oga|opus|m4a|mp4|aac|wma)(?:[?#\s]|$)/i.test(s)) return true;
+    return /\b(?:mp3|mpeg|ogg|vorbis|opus|aac|m4a|wma)\b/i.test(String(v.format || ''));
+  }
+
+  function syncStatusVariantLabel(v) {
+    if (!v) return '';
+    if (typeof iaFmtLabel === 'function') {
+      try {
+        const l = String(iaFmtLabel({ name: v.name || v.url || 'x', format: v.format || '' }) || '').trim();
+        if (l) return l;
+      } catch (e) {}
+    }
+    const m = /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(String(v.name || v.url || ''));
+    return m ? m[1].toUpperCase() : String(v.format || '').trim().toUpperCase();
+  }
+
+  function syncStatusSubjectUrl(subject) {
+    if (!subject) return '';
+    if (typeof subject === 'string') {
+      let u = subject;
+      if (typeof getOriginalUrl === 'function') { try { u = getOriginalUrl(u) || u; } catch (e) {} }
+      return /^https?:\/\//i.test(u) ? u : '';
+    }
+    if (typeof subject !== 'object') return '';
+    const meta = typeof syncStatusTrackMeta === 'function' ? syncStatusTrackMeta(subject) : null;
+    let u = typeof syncStatusRemoteUrlFor === 'function' ? syncStatusRemoteUrlFor(subject, meta) : '';
+    if (u && /^https?:\/\//i.test(u)) return u;
+    for (const k of ['url', 'remoteUrl', '_remoteUrl', '_statusUrl', 'path', 'local', 'absolutePath']) {
+      const v = subject[k];
+      if (!v) continue;
+      let s = String(v);
+      if (typeof getOriginalUrl === 'function') { try { s = getOriginalUrl(s) || s; } catch (e) {} }
+      if (/^https?:\/\//i.test(s)) return s;
+    }
+    return '';
+  }
+
+  function syncStatusAltInfo(subject, fmt) {
+    const url = syncStatusSubjectUrl(subject);
+    let list = null;
+    if (url && typeof iaVariantsOf === 'function') {
+      try { list = iaVariantsOf(url); } catch (e) { list = null; }
+    }
+    if ((!list || !list.length) && subject && typeof subject === 'object' && Array.isArray(subject.names) && subject.names.length) {
+      const id = subject.identifier || (typeof archiveIdFromUrl === 'function' ? archiveIdFromUrl(url) : '');
+      if (id && typeof iaFileUrl === 'function') {
+        list = subject.names.map((n) => ({ url: iaFileUrl(id, n), name: n, format: '' }));
+      }
+    }
+    let light = null, target = null, lightLabel = '', targetLabel = '';
+    if (list && list.length) {
+      const lossless = list.filter((v) => v && syncStatusVariantIsLossless(v));
+      const lighter = list.filter((v) => v && syncStatusVariantIsLossyPlayable(v));
+      if (!lossless.length || !lighter.length) return null;
+      if (typeof iaPickVariant === 'function') {
+        try { light = iaPickVariant(list, 'light'); } catch (e) { light = null; }
+        try { target = iaPickVariant(list, 'lossless'); } catch (e) { target = null; }
+      }
+      if (!light || !syncStatusVariantIsLossyPlayable(light)) {
+        light = lighter.slice().sort((a, b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity))[0];
+      }
+      if (!target || !syncStatusVariantIsLossless(target)) target = lossless[0];
+      lightLabel = syncStatusVariantLabel(light);
+      targetLabel = syncStatusVariantLabel(target);
+    } else if (subject && typeof subject === 'object' && subject.targetFormat) {
+      const tf = String(subject.targetFormat || '').trim().toUpperCase();
+      const cur = String(subject.format || subject.codec || '').trim().toUpperCase();
+      if (!syncStatusIsLosslessLabel(tf) || !cur || syncStatusIsLosslessLabel(cur)) return null;
+      lightLabel = cur;
+      targetLabel = tf;
+      light = { url: url, name: '', format: cur };
+      target = { url: url, name: '', format: tf };
+    } else {
+      return null;
+    }
+    if (!light || !lightLabel) return null;
+    const primaryFmt = String(fmt || '').trim().toUpperCase();
+    if (primaryFmt && !syncStatusIsLosslessLabel(primaryFmt)) return null;
+    if (!primaryFmt && targetLabel && !syncStatusIsLosslessLabel(targetLabel)) return null;
+    const lightUrl = String(light.url || url || '');
+    const targetUrl = String((target && target.url) || url || '');
+    return {
+      label: lightLabel,
+      targetLabel: targetLabel || 'FLAC',
+      lightUrl,
+      lightKey: typeof iaKey === 'function' ? iaKey(lightUrl) : '',
+      targetUrl,
+      targetKey: typeof iaKey === 'function' ? iaKey(targetUrl) : '',
+      lightSize: Number(light.size) || 0,
+    };
+  }
+
+  function syncStatusRecordForUrl(url) {
+    const key = typeof iaKey === 'function' ? iaKey(url) : '';
+    if (!key) return null;
+    for (const alias of ['ia:' + key, key]) {
+      let id = '';
+      if (typeof syncStatusAliasToId !== 'undefined' && syncStatusAliasToId.get) id = syncStatusAliasToId.get(alias) || '';
+      if (!id && typeof syncStatusRecords !== 'undefined' && syncStatusRecords.has(alias)) id = alias;
+      if (id) {
+        const rec = syncStatusRecords.get(id);
+        if (rec) return rec;
+      }
+    }
+    return null;
+  }
+
+  function syncStatusLivePlayingKey() {
+    let t = null;
+    const live = window.__amvLive;
+    if (live && live.state === 'playing' && live.track) t = live.track;
+    else if (typeof state !== 'undefined' && state === 'playing' && typeof track !== 'undefined' && track) t = track;
+    if (!t) return '';
+    const raw = String(t.absolutePath || t.path || t.handle || t.local || '');
+    if (!raw) return '';
+    let u = raw;
+    if (typeof getOriginalUrl === 'function') { try { u = getOriginalUrl(raw) || raw; } catch (e) {} }
+    return typeof iaKey === 'function' ? iaKey(u) : '';
+  }
+
+  function syncStatusAltState(info) {
+    const liveKey = syncStatusLivePlayingKey();
+    const playingLight = !!(liveKey && info.lightKey && liveKey === info.lightKey);
+    const upgWaiting = typeof upg !== 'undefined' && upg && upg.state === 'waiting' &&
+      (!info.targetKey || (typeof iaKey === 'function' ? iaKey(upg.targetUrl) : '') === info.targetKey) &&
+      (!upg.lowUrl || !info.lightKey || (typeof iaKey === 'function' ? iaKey(upg.lowUrl) : '') === info.lightKey);
+    const sameKey = !!(info.targetKey && info.lightKey && info.targetKey === info.lightKey);
+    const targetRec = syncStatusRecordForUrl(info.targetUrl);
+    const targetRecKey = targetRec && targetRec.url && typeof iaKey === 'function' ? iaKey(targetRec.url) : '';
+    const targetRunning = !sameKey && typeof bufRunning !== 'undefined' && bufRunning && info.targetKey && bufRunning.has(info.targetKey);
+    const targetActive = !!(targetRec && (targetRec.state === 'downloading' || targetRec.state === 'queued'));
+    const targetDownloading = !!(upgWaiting || targetRunning ||
+      (targetActive && (targetRec.channel === 'quality-upgrade' || (!sameKey && (!targetRecKey || targetRecKey === info.targetKey)))));
+    if (playingLight && targetDownloading) {
+      return {
+        state: 'playing',
+        cls: 'alt-playing',
+        label: info.label,
+        title: T('ia.alt.playing', { fmt: info.label, target: info.targetLabel }),
+      };
+    }
+    const lightRec = syncStatusRecordForUrl(info.lightUrl);
+    const lightRecKey = lightRec && lightRec.url && typeof iaKey === 'function' ? iaKey(lightRec.url) : '';
+    const lightRunning = typeof bufRunning !== 'undefined' && bufRunning && info.lightKey && bufRunning.has(info.lightKey);
+    const lightActive = !!(lightRec && (lightRec.state === 'downloading' || lightRec.state === 'queued') &&
+      lightRec.channel !== 'quality-upgrade' && (!lightRecKey || lightRecKey === info.lightKey));
+    if (lightRunning || lightActive) {
+      let pct = null;
+      if (typeof bufProgressPct === 'function' && info.lightUrl) {
+        try { pct = bufProgressPct(info.lightUrl, info.lightSize); } catch (e) { pct = null; }
+      }
+      if (pct === null && lightRec && lightRec.state === 'downloading') {
+        pct = lightRec.pct;
+        if (pct === undefined || pct === null) pct = typeof syncStatusPct === 'function' ? syncStatusPct(lightRec.loaded, lightRec.total) : null;
+      }
+      const hasPct = pct !== null && pct !== undefined && Number.isFinite(Number(pct));
+      const pctN = hasPct ? Math.max(0, Math.min(99, Math.floor(Number(pct)))) : null;
+      return {
+        state: 'downloading',
+        cls: 'alt-downloading',
+        label: pctN !== null ? info.label + ' ' + pctN + '%' : info.label,
+        title: pctN !== null
+          ? T('ia.alt.downloading', { fmt: info.label, pct: pctN })
+          : T('ia.alt.downloadingIndet', { fmt: info.label }),
+      };
+    }
+    return {
+      state: 'available',
+      cls: '',
+      label: info.label,
+      title: T('ia.alt.available', { fmt: info.label }),
+    };
+  }
+
+  function syncStatusPaintAlt(pill, subject, fmt, show) {
+    if (!pill) return;
+    let alt = pill._altFmtEl;
+    if (alt && !alt.isConnected) alt = null;
+    if (!alt) {
+      const sib = pill.nextElementSibling;
+      if (sib && sib.classList && sib.classList.contains('iaAltFmt')) alt = sib;
+    }
+    const info = show ? syncStatusAltInfo(subject, fmt) : null;
+    if (!info) {
+      if (alt) {
+        if (alt.style.display !== 'none') alt.style.display = 'none';
+        syncStatusToggleCls(alt, 'alt-playing', false);
+        syncStatusToggleCls(alt, 'alt-downloading', false);
+      }
+      return;
+    }
+    if (!alt) {
+      alt = document.createElement('span');
+      alt.className = 'iaAltFmt';
+      if (pill.parentNode) pill.parentNode.insertBefore(alt, pill.nextSibling);
+      pill._altFmtEl = alt;
+    }
+    const st = syncStatusAltState(info);
+    if (alt.style.display !== '') alt.style.display = '';
+    syncStatusToggleCls(alt, 'alt-playing', st.cls === 'alt-playing');
+    syncStatusToggleCls(alt, 'alt-downloading', st.cls === 'alt-downloading');
+    syncStatusSetText(alt, st.label);
+    if (alt.title !== st.title) alt.title = st.title;
+    alt._altState = st.state;
+    alt._altFmt = info.label;
+  }
+
   // Shared paint: ONLY updates text/classes/styles/title when changed; never rebuilds innerHTML.
   function syncStatusPaintPill(pill, subject, opts) {
     if (!pill) return 'idle';
@@ -25345,6 +25619,7 @@ except Exception:
       syncStatusToggleCls(pill, 'npQSyncIdle', !show);
       syncStatusToggleCls(pill, 'npQSyncFmt', show && !active);
     }
+    syncStatusPaintAlt(pill, subj, fmt, show);
     pill._bufState = state;
     return state;
   }
@@ -25378,6 +25653,8 @@ except Exception:
         if (!t) continue;
         syncStatusPaintPill(el.querySelector('.iaFmt'), {
           url: t.url, path: t.url, format: t.fmt, name: t.name, size: t.size || 0,
+          lossless: t.lossless, names: t.names, variants: t.variants,
+          identifier: ia.item && ia.item.id,
         });
       }
     }

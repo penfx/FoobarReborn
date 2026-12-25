@@ -1285,7 +1285,10 @@ if __name__ == '__main__':
       const fmFill = document.createElement('i'); fmFill.className = 'bufFill'; fm.appendChild(fmFill);
       const fmLbl = document.createElement('span'); fmLbl.className = 'iaFmtLbl'; fmLbl.textContent = t.fmt; fm.appendChild(fmLbl);
       fm._bufLabel = t.fmt; fm._size = t.size || 0;
-      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, { url: t.url, path: t.url, format: t.fmt, name: t.name });
+      if (window.__amvSongRow) window.__amvSongRow.paintStatus(fm, {
+        url: t.url, path: t.url, format: t.fmt, name: t.name,
+        lossless: t.lossless, names: t.names, variants: t.variants, identifier: it.id,
+      });
       const sz = document.createElement('div'); sz.className = 'sz'; sz.textContent = fmtSize(t.size);
       const ln = document.createElement('div'); ln.className = 'ln'; ln.textContent = fmtLen(t.duration);
       el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln);

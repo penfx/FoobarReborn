@@ -920,6 +920,239 @@ async function tryPlaywright() {
     'NB-93: sidebar aggregate ignores stale cached tracks from previous album (' + JSON.stringify(staleAgg) + ')',
   );
 
+  // ========================================================================
+  // NB-107: secondary lighter-variant tag (MP3 beside FLAC)
+  // ========================================================================
+  const ALT_ID = 'sync-alt-album';
+  host.archiveMetas[ALT_ID] = {
+    metadata: {
+      identifier: ALT_ID, title: 'Alt Format Album', creator: 'Tester',
+      year: '2026', mediatype: 'audio',
+    },
+    files: [
+      { name: '01 - Lossless Track.flac', format: 'Flac', size: '30000000', length: '180', track: '1', title: 'Lossless Track' },
+      { name: '01 - Lossless Track.mp3', format: 'VBR MP3', size: '6000000', length: '180', track: '1', title: 'Lossless Track' },
+      { name: '02 - Only Flac.flac', format: 'Flac', size: '28000000', length: '170', track: '2', title: 'Only Flac' },
+      { name: '03 - Standalone.mp3', format: 'VBR MP3', size: '5000000', length: '160', track: '3', title: 'Standalone' },
+    ],
+  };
+  const altFlac = `https://archive.org/download/${ALT_ID}/01%20-%20Lossless%20Track.flac`;
+  const altMp3 = `https://archive.org/download/${ALT_ID}/01%20-%20Lossless%20Track.mp3`;
+
+  await page.evaluate(() => {
+    try { if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying(); } catch (e) {}
+  });
+  await page.click('[data-lib-nav="online-ia"]').catch(() => {});
+  await sleep(200);
+  await page.fill('#iaSearch', 'https://archive.org/details/' + ALT_ID);
+  await page.press('#iaSearch', 'Enter');
+  const altRowsReady = await page.waitForFunction(
+    () => document.querySelectorAll('#iaTracks .iaTrk').length === 3,
+    null,
+    { timeout: 8000 },
+  ).then(() => true).catch(() => false);
+  check(altRowsReady, 'NB-107: Archive.org album with mixed variants renders 3 rows');
+  await page.evaluate(({ flacUrl, mp3Url }) => {
+    window.__amvSyncStatus.report({ url: mp3Url }, { state: 'idle', channel: 'buffer-cache' });
+    window.__amvSyncStatus.report({ url: flacUrl }, { state: 'idle', channel: 'buffer-cache' });
+  }, { flacUrl: altFlac, mp3Url: altMp3 });
+  await sleep(150);
+
+  const altAvailTitle = await page.evaluate(() => window.__amvLang.t('ia.alt.available', { fmt: 'MP3' }));
+  const altRows = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#iaTracks .iaTrk')];
+    return rows.map((row) => {
+      const pill = row.querySelector('.iaFmt');
+      const lbl = pill && pill.querySelector('.iaFmtLbl');
+      const alt = row.querySelector('.iaAltFmt');
+      return {
+        fmt: lbl ? String(lbl.textContent || '').trim() : '',
+        alt: alt ? String(alt.textContent || '').trim() : '',
+        altCls: alt ? alt.className : '',
+        altTitle: alt ? String(alt.title || '') : '',
+        altDisplay: alt ? getComputedStyle(alt).display : '',
+      };
+    });
+  });
+  check(
+    altRows.length === 3 && altRows[0].fmt === 'FLAC' && altRows[0].alt === 'MP3' &&
+      altRows[0].altDisplay !== 'none' && altRows[0].altTitle === altAvailTitle &&
+      !altRows[0].altCls.includes('alt-playing') && !altRows[0].altCls.includes('alt-downloading'),
+    'NB-107: lossless Archive.org track renders FLAC primary + MP3 secondary pill (' + JSON.stringify(altRows[0]) + ')',
+  );
+  check(
+    altRows[1] && altRows[1].fmt === 'FLAC' && !altRows[1].alt,
+    'NB-107: FLAC-only track renders no secondary pill',
+  );
+  check(
+    altRows[2] && altRows[2].fmt === 'MP3' && !altRows[2].alt,
+    'NB-107: standalone MP3 track renders no secondary pill',
+  );
+  await page.screenshot({ path: '/tmp/nb107-after.png' }).catch(() => {});
+
+  // Playing MP3 preview while FLAC is downloading 35%.
+  host.state = 'playing';
+  host.cur = altMp3;
+  await page.evaluate((mp3Url) => {
+    const t = { path: mp3Url, absolutePath: mp3Url, title: 'Lossless Track', duration: 180 };
+    for (const fn of (window.__fbHandlers['playback:trackChanged'] || [])) { try { fn(t); } catch (e) {} }
+    for (const fn of (window.__fbHandlers['playback:stateChanged'] || [])) { try { fn({ state: 'playing' }); } catch (e) {} }
+  }, altMp3);
+  const altLiveOk = await page.waitForFunction((u) => {
+    const l = window.__amvLive;
+    return !!(l && l.state === 'playing' && l.track && String(l.track.absolutePath || l.track.path || '') === u);
+  }, altMp3, { timeout: 5000 }).then(() => true).catch(() => false);
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'quality-upgrade', loaded: 35, total: 100, pct: 35 });
+  }, altFlac);
+  const altPlayingReady = await page.waitForFunction(() => {
+    const row = document.querySelector('#iaTracks .iaTrk');
+    const lbl = row && row.querySelector('.iaFmtLbl');
+    const alt = row && row.querySelector('.iaAltFmt');
+    return !!(lbl && lbl.textContent.trim() === '35%' && alt && alt.classList.contains('alt-playing'));
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  const altPlayingState = await page.evaluate(() => {
+    const row = document.querySelector('#iaTracks .iaTrk');
+    const pill = row && row.querySelector('.iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    const alt = row && row.querySelector('.iaAltFmt');
+    return {
+      primaryText: lbl ? String(lbl.textContent || '').trim() : '',
+      primaryCls: pill ? pill.className : '',
+      altText: alt ? String(alt.textContent || '').trim() : '',
+      altCls: alt ? alt.className : '',
+      altTitle: alt ? String(alt.title || '') : '',
+      altDisplay: alt ? getComputedStyle(alt).display : '',
+      expectedTitle: window.__amvLang.t('ia.alt.playing', { fmt: 'MP3', target: 'FLAC' }),
+    };
+  });
+  check(
+    altLiveOk && altPlayingReady && altPlayingState.primaryText === '35%' &&
+      altPlayingState.primaryCls.includes('buf-loading') &&
+      altPlayingState.altText === 'MP3' && altPlayingState.altCls.includes('alt-playing') &&
+      altPlayingState.altDisplay !== 'none' && altPlayingState.altTitle === altPlayingState.expectedTitle,
+    'NB-107: playing MP3 while FLAC downloads 35% shows alt-playing + 35% primary (' + JSON.stringify(altPlayingState) + ')',
+  );
+
+  // Zero DOM rebuilds/flicker on sync:status ticks.
+  await page.evaluate(() => {
+    const row = document.querySelector('#iaTracks .iaTrk');
+    window.__altRow = row;
+    window.__altPill = row.querySelector('.iaFmt');
+    window.__altTag = row.querySelector('.iaAltFmt');
+    window.__altChildList = 0;
+    window.__altObs = new MutationObserver((list) => {
+      window.__altChildList += list.filter((m) => m.type === 'childList').length;
+    });
+    window.__altObs.observe(row, { childList: true, subtree: true });
+  });
+  for (const pct of [50, 70]) {
+    await page.evaluate(({ u, pct }) => {
+      window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'quality-upgrade', loaded: pct, total: 100, pct });
+    }, { u: altFlac, pct });
+    await sleep(120);
+  }
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'cached', channel: 'quality-upgrade', loaded: 100, total: 100 });
+  }, altFlac);
+  await sleep(120);
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'quality-upgrade', loaded: 35, total: 100, pct: 35 });
+  }, altFlac);
+  await sleep(150);
+  const altFlicker = await page.evaluate(() => {
+    const row = document.querySelector('#iaTracks .iaTrk');
+    const pill = row && row.querySelector('.iaFmt');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    const alt = row && row.querySelector('.iaAltFmt');
+    return {
+      sameRow: row === window.__altRow && !!(row && row.isConnected),
+      samePill: pill === window.__altPill && !!(pill && pill.isConnected),
+      sameAlt: alt === window.__altTag && !!(alt && alt.isConnected),
+      childList: window.__altChildList,
+      primaryText: lbl ? String(lbl.textContent || '').trim() : '',
+      altText: alt ? String(alt.textContent || '').trim() : '',
+      altCls: alt ? alt.className : '',
+    };
+  });
+  check(
+    altFlicker.sameRow && altFlicker.samePill && altFlicker.sameAlt && altFlicker.childList === 0 &&
+      altFlicker.primaryText === '35%' && altFlicker.altText === 'MP3' && altFlicker.altCls.includes('alt-playing'),
+    'NB-107: secondary pill updates in place with zero child-list rebuilds on sync:status ticks (' + JSON.stringify(altFlicker) + ')',
+  );
+
+  // Lighter file itself downloading -> alt-downloading with %.
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'downloading', channel: 'archive', loaded: 35, total: 100, pct: 35 });
+  }, altMp3);
+  await sleep(150);
+  const altDl = await page.evaluate(() => {
+    const row = document.querySelector('#iaTracks .iaTrk');
+    const alt = row && row.querySelector('.iaAltFmt');
+    return {
+      text: alt ? String(alt.textContent || '').trim() : '',
+      cls: alt ? alt.className : '',
+      title: alt ? String(alt.title || '') : '',
+      expected: window.__amvLang.t('ia.alt.downloading', { fmt: 'MP3', pct: 35 }),
+    };
+  });
+  check(
+    altDl.cls.includes('alt-downloading') && altDl.text === 'MP3 35%' && altDl.title === altDl.expected,
+    'NB-107: lighter MP3 downloading shows alt-downloading with % (' + JSON.stringify(altDl) + ')',
+  );
+  await page.evaluate((u) => {
+    window.__amvSyncStatus.report({ url: u }, { state: 'idle', channel: 'archive' });
+  }, altFlac);
+  await sleep(120);
+
+  // Now Playing queue row.
+  await page.evaluate((u) => {
+    window.__amvNowPlaying.adoptQueue([
+      {
+        url: u, path: u, local: u, title: 'Lossless Track', artist: 'Tester', album: 'Alt Format Album',
+        duration: 180, identifier: 'sync-alt-album', format: 'FLAC', codec: 'FLAC',
+      },
+    ], 0, { title: 'Alt Format Queue' });
+    window.__amvShell.openNowPlaying();
+  }, altFlac);
+  const altNpReady = await page.waitForFunction(() => {
+    const row = document.querySelector('#npQueueList .npQRow');
+    const pill = row && row.querySelector('.npQSyncPill');
+    const lbl = pill && pill.querySelector('.iaFmtLbl');
+    const alt = row && row.querySelector('.iaAltFmt');
+    return !!(lbl && lbl.textContent.trim() === 'FLAC' && alt && alt.textContent.trim() === 'MP3' &&
+      getComputedStyle(alt).display !== 'none');
+  }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  check(altNpReady, 'NB-107: Now Playing #npQueueList shows FLAC + MP3 secondary pill');
+
+  // Playlist row linked to Archive.org item.
+  await page.evaluate(() => {
+    try { if (window.__amvShell && typeof window.__amvShell.closeNowPlaying === 'function') window.__amvShell.closeNowPlaying(); } catch (e) {}
+  });
+  host.np.length = 0;
+  host.np.push(altFlac);
+  await page.click('[data-lib-nav="lib-all"]').catch(() => {});
+  await page.evaluate(() => {
+    const hs = (window.__fbHandlers && window.__fbHandlers['playlist.changed']) || [];
+    for (const fn of hs) { try { fn({}); } catch (e) {} }
+  });
+  const altPlReady = await page.waitForFunction((u) => {
+    const rows = [...document.querySelectorAll('#plList .plRow')];
+    return rows.some((el) => {
+      const r = el._row;
+      if (!r) return false;
+      const rp = String(r.path || '');
+      const uu = String(u || '');
+      const pill = el.querySelector('.iaFmt');
+      const lbl = pill && pill.querySelector('.iaFmtLbl');
+      const alt = el.querySelector('.iaAltFmt');
+      return (rp === uu || rp === '/' + uu || (lbl && lbl.textContent.trim() === 'FLAC')) &&
+        lbl && lbl.textContent.trim() === 'FLAC' && alt && alt.textContent.trim() === 'MP3' &&
+        getComputedStyle(alt).display !== 'none';
+    });
+  }, altFlac, { timeout: 6000 }).then(() => true).catch(() => false);
+  check(altPlReady, 'NB-107: playlist #plList shows FLAC + MP3 secondary pill');
+
   check(pageErrors.length === 0, 'no page errors ' + JSON.stringify(pageErrors.slice(0, 2)));
 
   await browser.close();

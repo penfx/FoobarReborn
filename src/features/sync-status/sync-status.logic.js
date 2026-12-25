@@ -269,7 +269,7 @@
   }
 
   function syncStatusEmpty() {
-    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [], batch: '' };
+    return { state: 'idle', channel: '', pct: 0, loaded: 0, total: 0, localPath: '', message: '', at: 0, aliases: [], batch: '', url: '' };
   }
 
   function syncStatusResolveId(meta) {
@@ -316,6 +316,8 @@
     const aliases = syncStatusRegisterAliases(id, syncStatusAliasesFor(meta), prev);
     const batch = String((patch && patch.batch) || metaObj.batch || syncStatusBatchFromMeta(metaObj) || prev.batch || '');
     const next = Object.assign({}, prev, patch || {}, { aliases, at: Date.now(), batch });
+    const reportUrl = metaObj.url || metaObj.remoteUrl || '';
+    if (reportUrl) next.url = String(reportUrl);
     if (next.state === 'downloading') {
       const p = syncStatusPct(next.loaded, next.total);
       next.pct = p === null ? (next.pct || 0) : p;
