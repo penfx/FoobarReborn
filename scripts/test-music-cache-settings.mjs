@@ -353,6 +353,7 @@ function seedLegacy() {
     window.__vfs[buf + '/keep.flac'] = { content: 'k', size: 4, modified: Date.now() };
     window.__dirs['/Volumes'] = true;
     window.__dirs['/Volumes/Music'] = true;
+    window.__m.playlists[0].tracks = [{ path: buf + '/keep.flac', absolutePath: buf + '/keep.flac', title: 'Keep' }];
   });
   const moved = await page.evaluate(async () => {
     try { return await window.__amvMusicCache.moveRoot('/Volumes/Music/amv-music-cache'); }
@@ -364,11 +365,13 @@ function seedLegacy() {
     oldFile: !!window.__vfs['/Users/test/cache/amv-music-cache/buffer/keep.flac'],
     oldRoot: !!window.__dirs['/Users/test/cache/amv-music-cache'],
     saved: localStorage.getItem('amv.musicCache.v1'),
+    playlist: (window.__m.playlists[0].tracks[0] || {}).path || '',
   }));
   ok(moved && moved.ok === true, 'moveRoot succeeds', JSON.stringify(moved));
   ok(/\/Volumes\/Music\/amv-music-cache$/.test(String(snap.root || '').replace(/\\/g, '/')), 'moveRoot updates root', JSON.stringify(snap));
   ok(snap.newFile === true, 'moveRoot moves files', JSON.stringify(snap));
   ok(snap.oldFile === false, 'moveRoot removes old files', JSON.stringify(snap));
+  ok(/\/Volumes\/Music\/amv-music-cache\/buffer\/keep\.flac$/.test(String(snap.playlist || '').replace(/\\/g, '/')), 'moveRoot rewrites playlist path', JSON.stringify(snap));
   await page.context().close();
 }
 
@@ -444,6 +447,17 @@ function seedLegacy() {
   ok(limit5 === 5 * GB, 'chip 5 GB sets limit', String(limit5));
   const usage = await page.locator('#musicCacheUsage').innerText();
   ok(/\/\s*5\s*GB/.test(usage), 'usage shows new limit', usage);
+  await page.fill('#musicCacheCustom', '7');
+  await page.click('#musicCacheApply');
+  await sleep(300);
+  const limit7 = await page.evaluate(() => window.__amvMusicCache.limitBytes());
+  ok(limit7 === 7 * GB, 'custom GB apply sets limit', String(limit7));
+  await page.fill('#musicCacheCustom', '0.5');
+  await page.click('#musicCacheApply');
+  await sleep(200);
+  const limitBad = await page.evaluate(() => window.__amvMusicCache.limitBytes());
+  const errText = await page.locator('#musicCacheErr').innerText();
+  ok(limitBad === 7 * GB && /1 GB/.test(errText), 'custom below 1 GB is rejected', JSON.stringify({ limitBad, errText }));
   await page.evaluate(() => { window.__amvLang && window.__amvLang.set('en'); });
   await sleep(150);
   const en = await page.locator('#musicCachePanel').innerText();

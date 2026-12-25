@@ -3,7 +3,7 @@
 // Headless Chromium with a mocked foobar2000 bridge; file ops + validator run on the real macOS fs/python3
 // inside an isolated temp dir (/tmp/nb65/mockfs). Download spawns are recorded, not executed.
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, readdirSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from '/Users/utninh/yoga/node_modules/playwright-core/index.mjs';
@@ -12,9 +12,19 @@ const require_src = readFileSync(join(new URL('.', import.meta.url).pathname, '.
 const ROOT = join(new URL('.', import.meta.url).pathname, '..', 'webview-ui', 'AppleMusicVinyl');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FS = '/tmp/nb65/mockfs';
-rmSync(FS, { recursive: true, force: true }); mkdirSync(FS + '/tmp/amv-buffer-cache', { recursive: true });
-const disk = (p) => FS + String(p);
-const mapArg = (a) => (typeof a === 'string' && a.startsWith('/tmp/')) ? disk(a) : a;
+const PROFILE = '/tmp/nb65/profile';
+rmSync(FS, { recursive: true, force: true });
+rmSync(PROFILE, { recursive: true, force: true });
+mkdirSync(FS + '/tmp/amv-buffer-cache', { recursive: true });
+mkdirSync(PROFILE, { recursive: true });
+const disk = (p) => {
+  const s = String(p || '');
+  if (s === '%profile%' || s.startsWith('%profile%/') || s.startsWith('%profile%\\')) {
+    return PROFILE + s.slice('%profile%'.length).replace(/\\/g, '/');
+  }
+  return FS + s;
+};
+const mapArg = (a) => (typeof a === 'string' && (a.startsWith('/tmp/') || a === '%profile%' || a.startsWith('%profile%/'))) ? disk(a) : a;
 const host = { spawns: [], downloads: [], added: [], played: [], proxy: false };
 let pass = 0, fail = 0;
 const check = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m); } };
@@ -34,13 +44,31 @@ page.on('pageerror', (e) => errors.push(String(e)));
 await page.exposeFunction('__hostCall', async (method, params) => {
   params = params || {};
   const ok = (o) => Object.assign({ success: true }, o || {});
-  if (method === 'file.getInfo') { const p = disk(params.path); if (!existsSync(p)) return ok({ exists: false }); const s = statSync(p); return ok({ exists: true, isFile: s.isFile(), size: s.size, modified: s.mtimeMs }); }
+  if (method === 'file.getInfo') {
+    const p = disk(params.path);
+    if (!existsSync(p)) return ok({ exists: false });
+    const s = statSync(p);
+    const abs = (String(params.path) === '%profile%' || String(params.path || '').startsWith('%profile%/')) ? p : String(params.path);
+    return ok({ exists: true, path: abs, isFile: s.isFile(), isDirectory: s.isDirectory(), size: s.size, modified: s.mtimeMs });
+  }
   if (method === 'file.exists') return ok({ exists: params.path === '/usr/bin/curl' || existsSync(disk(params.path)) });
   if (method === 'file.read') { const p = disk(params.path); if (!existsSync(p)) return { success: false }; return ok({ content: readFileSync(p, 'utf8') }); }
   if (method === 'file.delete') { rmSync(disk(params.path), { force: true }); return ok(); }
   if (method === 'file.mkdir') { mkdirSync(disk(params.path), { recursive: true }); return ok(); }
   if (method === 'file.write') { writeFileSync(disk(params.path), params.content || ''); return ok(); }
-  if (method === 'file.list') return ok({ files: [] });
+  if (method === 'file.list') {
+    const p = disk(params.path);
+    if (!existsSync(p)) return ok({ files: [], directories: [] });
+    const files = [];
+    const directories = [];
+    for (const name of readdirSync(p)) {
+      const full = join(p, name);
+      const st = statSync(full);
+      if (st.isDirectory()) directories.push(name);
+      else files.push({ name, path: String(params.path).replace(/\/+$/, '') + '/' + name, size: st.size, modified: st.mtimeMs });
+    }
+    return ok({ files, directories });
+  }
   if (method === 'shell.spawn') {
     const exe = params.executable; const args = (params.args || []).map(String);
     host.spawns.push({ exe, args: args.map((a) => a.slice(0, 60)) });
@@ -85,20 +113,23 @@ const pr = await page.evaluate(async () => [await window.__amvNb65.openStream('h
 check(pr[0] === null && pr[1] === false && !host.proxy, 'strOpenStream -> null, strEnsureProxy -> false, no proxy spawn/http');
 
 // corrupted guard with real files copied from the old cache
-const C = '/tmp/amv-buffer-cache/';
+const SRC = '/tmp/amv-buffer-cache/';
+const C = await page.evaluate(() => window.__amvMusicCache.bufDir().replace(/\\/g, '/') + '/');
 const D = disk(C);
-const MP3_FIXTURE = existsSync(C + '021f175b0bbf3021.mp3')
-  ? C + '021f175b0bbf3021.mp3'
-  : C + (readdirSync(C).find((n) => /\.mp3$/i.test(n)) || '');
-const mp3Fixture = () => {
-  if (!existsSync(MP3_FIXTURE)) throw new Error('missing cached mp3 fixture in ' + C);
-  return MP3_FIXTURE;
+mkdirSync(D, { recursive: true });
+const pickFixture = (ext) => {
+  const hit = readdirSync(SRC).find((n) => n.toLowerCase().endsWith(ext));
+  if (!hit) throw new Error('missing cached ' + ext + ' fixture in ' + SRC);
+  return SRC + hit;
 };
-execFileSync('cp', ['/tmp/amv-buffer-cache/00bd63cb505afdcb.flac', D + 'good.flac']);
-execFileSync('cp', [mp3Fixture(), D + 'good.mp3']);
-execFileSync('cp', ['/tmp/amv-buffer-cache/bf9f7609160581f2.flac', D + 'chunk.flac']);
-execFileSync('cp', ['/tmp/amv-buffer-cache/10. Xuân Yêu Thương - Tuấn Anh.wav', D + 'html.wav']);
-execFileSync('cp', ['/tmp/amv-buffer-cache/3cff5480-769ab009.flac', D + 'mp3asflac.flac']);
+const MP3_FIXTURE = pickFixture('.mp3');
+const FLAC_FIXTURE = pickFixture('.flac');
+const mp3Fixture = () => MP3_FIXTURE;
+copyFileSync(FLAC_FIXTURE, D + 'good.flac');
+copyFileSync(MP3_FIXTURE, D + 'good.mp3');
+writeFileSync(D + 'chunk.flac', readFileSync(FLAC_FIXTURE).subarray(0, 64));
+writeFileSync(D + 'html.wav', '<html>quota exceeded</html>');
+copyFileSync(MP3_FIXTURE, D + 'mp3asflac.flac');
 const g = await page.evaluate(async (C) => ({
   goodFlac: await window.__amvNb65.fileOk(C + 'good.flac'),
   goodMp3: await window.__amvNb65.fileOk(C + 'good.mp3'),
@@ -143,7 +174,8 @@ check(upg && upg.targetUrl === flac('01-a') && upg.state === 'waiting', 'upgrade
 
 // cached MP3 -> play local mp3 + upgrade
 const mp3cp = await page.evaluate((u) => window.__amvNb65.cachePathFor(u), mp3('02-b'));
-execFileSync('cp', [mp3Fixture(), disk(mp3cp)]);
+mkdirSync(disk(mp3cp).replace(/\/[^/]+$/, ''), { recursive: true });
+copyFileSync(mp3Fixture(), disk(mp3cp));
 host.downloads.length = 0; host.played.length = 0;
 await page.evaluate(async (items) => { window.__amvNb65.setQueue(items, 1, 'NB65'); await window.__amvQueue.play(1); }, items);
 await sleep(1500);
@@ -153,7 +185,8 @@ check(host.downloads.includes(flac('02-b')), 'cached MP3: HQ FLAC upgrade downlo
 
 // stale corrupt FLAC cache for track 3 -> rejected, plays direct MP3
 const flac3 = await page.evaluate((u) => window.__amvNb65.cachePathFor(u), flac('03-c'));
-execFileSync('cp', ['/tmp/amv-buffer-cache/bf9f7609160581f2.flac', disk(flac3)]);
+mkdirSync(disk(flac3).replace(/\/[^/]+$/, ''), { recursive: true });
+writeFileSync(disk(flac3), readFileSync(FLAC_FIXTURE).subarray(0, 64));
 host.played.length = 0; host.downloads.length = 0;
 await page.evaluate(async (items) => { window.__amvNb65.setQueue(items, 2, 'NB65'); await window.__amvQueue.play(2); }, items);
 await sleep(1500);
@@ -163,7 +196,8 @@ check(host.played.some((p) => p.path === mp3('03-c')), 'corrupt cached FLAC -> f
 
 // verified HQ cached -> plays local FLAC
 const flac4 = await page.evaluate((u) => window.__amvNb65.cachePathFor(u), flac('04-d'));
-execFileSync('cp', ['/tmp/amv-buffer-cache/00bd63cb505afdcb.flac', disk(flac4)]);
+mkdirSync(disk(flac4).replace(/\/[^/]+$/, ''), { recursive: true });
+copyFileSync(FLAC_FIXTURE, disk(flac4));
 host.played.length = 0;
 await page.evaluate(async (items) => { window.__amvNb65.setQueue(items, 3, 'NB65'); await window.__amvQueue.play(3); }, items);
 await sleep(1500);
