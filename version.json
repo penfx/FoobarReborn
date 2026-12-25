@@ -1,6 +1,7 @@
 {
-  "version": "2026.12.25.2",
-  "sha256": "ebdf0c9cb79eae7b44dca0e1de92d6546fb43d91fc84f877dca14596f9628ec7",
+  "version": "2026.12.25.3",
+  "sha256": "3245b29aa0b8c2704ab4a4538716e9aa1930269d0378c2278e2938bff70312e7",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Đồng bộ hàng đợi Now Playing khớp ngay với mọi nguồn phát (Playlist, File máy, Album, Archive, Downcode)"
+  "notes": "Nút Cập nhật: auto OTA trong app; bản manual mở Terminal hoặc PowerShell với profile đã điền sẵn",
+  "mode": "auto"
 }
