@@ -8316,6 +8316,11 @@
           try {
             if (typeof bufBrowseCancel === 'function' && items.some((x) => !x._dcAlbum)) bufBrowseCancel();
           } catch (e) {}
+          // Cancelling browse prefetch can drop a queued prefetch task for the same URL and
+          // reset its sync status to idle; re-seed staged rows as queued before the first paint.
+          for (const e of batch.entries) {
+            if (e && e.state !== 'ready') { try { plReportEntryQueued(e.item, e); } catch (err) {} }
+          }
           try { await refreshPlaylistList(); } catch (e) {}
           try { await loadPlaylistRows(); } catch (e) {}
           plUpdateDownloadSummary();
@@ -13593,8 +13598,11 @@ if __name__ == '__main__':
   function amvMusicDcDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'downcode'); }
   function amvMusicCacheLimitBytes() { return amvMusicCfg.limitBytes; }
   function amvMusicAbsPath(fi) {
-    const p = fi && (fi.path || fi.absolutePath || fi.fullPath || fi.realPath);
-    return (p && !/%[A-Za-z_]+%/.test(p)) ? String(p).replace(/[/\\]+$/, '') : '';
+    if (!fi) return '';
+    let p = fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '';
+    if (!p && fi.parent && fi.name) p = amvMusicJoin(fi.parent, fi.name);
+    p = String(p || '');
+    return (p && !/%[A-Za-z_]+%/.test(p)) ? p.replace(/[/\\]+$/, '') : '';
   }
   async function amvMusicResolveRoot(raw) {
     let src = String(raw || '').trim();
@@ -13749,11 +13757,16 @@ if __name__ == '__main__':
   }
   async function amvMusicCacheBoot() {
     const loaded = amvMusicCacheLoad();
+    const unresolved = loaded.root;
     const root = await amvMusicResolveRoot(loaded.root);
     amvMusicCfg.root = root;
     try { await call('file.mkdir', { path: root }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(String(unresolved || '')) && root && !/%[A-Za-z_]+%/.test(root)) {
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'buffer'), amvMusicBufDir()); } catch (e) {}
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'downcode'), amvMusicDcDir()); } catch (e) {}
+    }
     try { await amvMusicCacheMigrateLegacy(); } catch (e) {}
     try { await amvMusicCacheEvict(); } catch (e) {}
   }
@@ -13812,10 +13825,11 @@ if __name__ == '__main__':
   async function amvMusicFileStat(path, hint) {
     let size = Number(hint && hint.size);
     let modified = Number(hint && hint.modified) || 0;
-    if (!(Number.isFinite(size) && size >= 0) || !modified) {
+    // Live file.list returns bare names, so a 0 size means the size is still unknown.
+    if (!(Number.isFinite(size) && size > 0) || !modified) {
       const gi = await call('file.getInfo', { path });
       if (gi && gi.exists) {
-        if (!(Number.isFinite(size) && size >= 0)) size = Number(gi.size);
+        if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
         if (!modified) modified = Number(gi.modified) || 0;
       }
     }
@@ -13846,25 +13860,55 @@ if __name__ == '__main__':
     const bytes = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
     return { bytes, files };
   }
+  async function amvMusicFreeOutPath() {
+    let dir = (typeof amvDcStatusRoot === 'function') ? amvDcStatusRoot() : '/tmp/amv-downcode-status';
+    try { await call('file.mkdir', { path: dir }); } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(dir)) {
+      const abs = amvMusicAbsPath(await call('file.getInfo', { path: dir }));
+      if (abs) dir = abs;
+    }
+    return amvMusicJoin(dir, 'amv-cache-free.txt');
+  }
+  function amvMusicSpawnText(sr) {
+    if (!sr) return '';
+    return String(sr.stdout || sr.output || sr.message || sr.text || sr.body || '');
+  }
+  function amvMusicParseDfBytes(text) {
+    const lines = String(text || '').trim().split(/\n/);
+    const last = lines[lines.length - 1] || '';
+    const cols = last.trim().split(/\s+/);
+    const kb = Number(cols[3]);
+    return (Number.isFinite(kb) && kb >= 0) ? kb * 1024 : null;
+  }
   async function amvMusicFreeBytes(root) {
     const target = String(root || amvMusicCfg.root || '');
+    if (!target || /%[A-Za-z_]+%/.test(target)) return 0;
     try {
+      const outPath = await amvMusicFreeOutPath();
+      try { await call('file.write', { path: outPath, content: '' }); } catch (e) {}
+      let text = '';
       if (typeof amvIsWindowsPlatform === 'function' && amvIsWindowsPlatform()) {
         const lit = target.replace(/'/g, "''");
+        const outLit = String(outPath).replace(/'/g, "''");
         const sr = await call('shell.spawn', {
           executable: 'powershell.exe',
-          args: ['-NoProfile', '-Command', "(Get-Item -LiteralPath '" + lit + "').PSDrive.Free"],
+          args: ['-NoProfile', '-Command', "(Get-Item -LiteralPath '" + lit + "').PSDrive.Free | Set-Content -LiteralPath '" + outLit + "' -Encoding ascii"],
           waitForExitMs: 8000,
         });
-        const n = Number(String((sr && sr.stdout) || '').trim());
+        const rd = await call('file.read', { path: outPath });
+        text = (rd && rd.content) || amvMusicSpawnText(sr);
+        const n = Number(String(text).trim().split(/\s+/)[0]);
         if (Number.isFinite(n) && n >= 0) return n;
       } else {
-        const sr = await call('shell.spawn', { executable: '/bin/df', args: ['-kP', target], waitForExitMs: 8000 });
-        const lines = String((sr && sr.stdout) || '').trim().split(/\n/);
-        const last = lines[lines.length - 1] || '';
-        const cols = last.trim().split(/\s+/);
-        const kb = Number(cols[3]);
-        if (Number.isFinite(kb) && kb >= 0) return kb * 1024;
+        const sr = await call('shell.spawn', {
+          executable: '/bin/sh',
+          args: ['-c', 'df -kP "$1" > "$2"', 'amvdf', target, outPath],
+          waitForExitMs: 8000,
+        });
+        const rd = await call('file.read', { path: outPath });
+        text = (rd && rd.content) || amvMusicSpawnText(sr);
+        const bytes = amvMusicParseDfBytes(text);
+        if (bytes != null) return bytes;
       }
     } catch (e) {}
     return 0;
@@ -13981,6 +14025,7 @@ if __name__ == '__main__':
     setLimitBytes: amvMusicCacheSetLimitBytes,
     evict: amvMusicCacheEvict,
     cachePathFor: (u) => (typeof bufCachePathFor === 'function' ? bufCachePathFor(u) : ''),
+    absPath: amvMusicAbsPath,
     dcRoot: () => (typeof amvDcCacheRoot === 'function' ? amvDcCacheRoot() : amvMusicDcDir()),
     isBufPath: (p) => (typeof isBufPath === 'function' ? isBufPath(p) : false),
     moveRoot: (next) => amvMusicCacheMoveRoot(next),
@@ -19612,11 +19657,17 @@ if __name__ == '__main__':
       return amvWinResolveTempStatusRoot().then(() => dcDownloadFileDirect(album, item, opts, true));
     }
     if (item.state === 'ready') return Promise.resolve(item.localPath);
-    if (amvIsWindowsPlatform() && /%[A-Za-z_]+%/.test(String(item.localPath || ''))) {
-      const pm = String(item.localPath).match(/^%(?:profile|TEMP)%[\\/]amv-downcode-cache[\\/](.*)$/i);
-      if (pm) {
-        const cacheRoot = amvDcCacheRoot();
-        if (cacheRoot && !/%[A-Za-z_]+%/.test(cacheRoot)) item.localPath = amvJoinPath(cacheRoot, pm[1]);
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(String(item.localPath || ''))) {
+      const cacheRoot = amvDcCacheRoot();
+      if (cacheRoot && !/%[A-Za-z_]+%/.test(cacheRoot)) {
+        const norm = String(item.localPath).replace(/\\/g, '/');
+        const cut = norm.toLowerCase().lastIndexOf('/downcode/');
+        if (cut >= 0) item.localPath = amvJoinPath(cacheRoot, norm.slice(cut + '/downcode/'.length));
+        else {
+          const pm = norm.match(/^%(?:profile|TEMP)%\/amv-downcode-cache\/(.*)$/i);
+          if (pm) item.localPath = amvJoinPath(cacheRoot, pm[1]);
+        }
       }
     }
     const twKey = album.xh + ':' + item.h;
@@ -22749,7 +22800,14 @@ if __name__ == '__main__':
   function bufCachePathFor(u) {
     const k = iaKey(u);
     const rec = k && bufMap.byUrl[k];
-    if (rec && rec.cachePath) return rec.cachePath;
+    if (rec && rec.cachePath) {
+      const cp = String(rec.cachePath);
+      const dir = String(bufDir() || '');
+      if (/%[A-Za-z_]+%/.test(cp) && dir && !/%[A-Za-z_]+%/.test(dir)) {
+        return dir.replace(/[/\\]+$/, '') + '/' + bufBase(cp);
+      }
+      return cp;
+    }
     return bufDir() + '/' + bufHash(u) + '.' + bufExtOf(u);
   }
   const bufReady = new Set();     // cache file names verified on disk
@@ -24000,8 +24058,8 @@ exit 0
     for (let i = bufQueued.length - 1; i >= 0; i--) {
       if (bufQueued[i] && bufQueued[i].key === key) bufQueued.splice(i, 1);
     }
-    const cp = bufCachePathFor(job.url);
-    const name = bufBase(cp);
+    let cp = bufCachePathFor(job.url);
+    let name = bufBase(cp);
     const gen = ++bufGenSeq;
     const token = bufTokenFor(gen);
     const entry = {
@@ -24014,6 +24072,15 @@ exit 0
     bufPaintIndicators();
     let released = false;
     const rel = () => { if (!released) { released = true; try { release(); } catch (e) {} } };
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+    if (!bufIsLive(entry)) {
+      if (bufRunning.get(key) === entry) bufRunning.delete(key);
+      rel();
+      return false;
+    }
+    cp = bufCachePathFor(job.url);
+    name = bufBase(cp);
+    entry.cachePath = cp;
     try {
       try {
         if (await bufIsReady(job.url)) {
@@ -26322,8 +26389,8 @@ except Exception:
       if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
       return existing.promise;
     }
-    const cp = bufCachePathFor(url);
-    const name = bufBase(cp);
+    let cp = bufCachePathFor(url);
+    let name = bufBase(cp);
     const rec = {
       aborted: false, paused: false, entry: null, promise: null, key: k, url,
       expectedSize, onProgress, reqId, priority: playback, started: false, wakeWaiters: [],
@@ -26371,6 +26438,14 @@ except Exception:
           if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
           if (opts && typeof opts.onStart === 'function') { try { opts.onStart(); } catch (e) {} }
           bufPaintIndicators();
+          try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+          if (!bufIsLive(entry)) {
+            if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+            continue;
+          }
+          cp = bufCachePathFor(url);
+          name = bufBase(cp);
+          entry.cachePath = cp;
           try {
             if (await bufIsReady(url)) {
               if (!bufIsLive(entry)) {
@@ -34657,7 +34732,8 @@ except Exception:
   async function statusRoot() {
     if (isWin()) {
       const fi = await call('file.getInfo', { path: '%profile%' });
-      const prof = fi && (fi.path || fi.absolutePath);
+      const api = window.__amvMusicCache;
+      const prof = api && typeof api.absPath === 'function' ? api.absPath(fi) : (typeof amvMusicAbsPath === 'function' ? amvMusicAbsPath(fi) : (fi && (fi.path || fi.absolutePath)));
       if (prof) return joinPath(prof, 'amv-downcode-status');
     }
     return '/tmp/amv-downcode-status';
@@ -34717,7 +34793,7 @@ except Exception:
   async function resetDefault() {
     const api = window.__amvMusicCache;
     const fi = await call('file.getInfo', { path: '%profile%' });
-    const prof = fi && (fi.path || fi.absolutePath) || '';
+    const prof = (api && typeof api.absPath === 'function' ? api.absPath(fi) : (typeof amvMusicAbsPath === 'function' ? amvMusicAbsPath(fi) : (fi && (fi.path || fi.absolutePath)))) || '';
     const def = prof ? joinPath(joinPath(prof, 'cache'), 'amv-music-cache') : '';
     const cur = String(api.root() || '').replace(/\\/g, '/').replace(/\/+$/, '');
     const want = String(def || '').replace(/\\/g, '/').replace(/\/+$/, '');

@@ -695,6 +695,11 @@
           try {
             if (typeof bufBrowseCancel === 'function' && items.some((x) => !x._dcAlbum)) bufBrowseCancel();
           } catch (e) {}
+          // Cancelling browse prefetch can drop a queued prefetch task for the same URL and
+          // reset its sync status to idle; re-seed staged rows as queued before the first paint.
+          for (const e of batch.entries) {
+            if (e && e.state !== 'ready') { try { plReportEntryQueued(e.item, e); } catch (err) {} }
+          }
           try { await refreshPlaylistList(); } catch (e) {}
           try { await loadPlaylistRows(); } catch (e) {}
           plUpdateDownloadSummary();

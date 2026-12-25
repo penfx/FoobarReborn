@@ -247,8 +247,8 @@
     for (let i = bufQueued.length - 1; i >= 0; i--) {
       if (bufQueued[i] && bufQueued[i].key === key) bufQueued.splice(i, 1);
     }
-    const cp = bufCachePathFor(job.url);
-    const name = bufBase(cp);
+    let cp = bufCachePathFor(job.url);
+    let name = bufBase(cp);
     const gen = ++bufGenSeq;
     const token = bufTokenFor(gen);
     const entry = {
@@ -261,6 +261,15 @@
     bufPaintIndicators();
     let released = false;
     const rel = () => { if (!released) { released = true; try { release(); } catch (e) {} } };
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+    if (!bufIsLive(entry)) {
+      if (bufRunning.get(key) === entry) bufRunning.delete(key);
+      rel();
+      return false;
+    }
+    cp = bufCachePathFor(job.url);
+    name = bufBase(cp);
+    entry.cachePath = cp;
     try {
       try {
         if (await bufIsReady(job.url)) {

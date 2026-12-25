@@ -135,7 +135,8 @@
   async function statusRoot() {
     if (isWin()) {
       const fi = await call('file.getInfo', { path: '%profile%' });
-      const prof = fi && (fi.path || fi.absolutePath);
+      const api = window.__amvMusicCache;
+      const prof = api && typeof api.absPath === 'function' ? api.absPath(fi) : (typeof amvMusicAbsPath === 'function' ? amvMusicAbsPath(fi) : (fi && (fi.path || fi.absolutePath)));
       if (prof) return joinPath(prof, 'amv-downcode-status');
     }
     return '/tmp/amv-downcode-status';
@@ -195,7 +196,7 @@
   async function resetDefault() {
     const api = window.__amvMusicCache;
     const fi = await call('file.getInfo', { path: '%profile%' });
-    const prof = fi && (fi.path || fi.absolutePath) || '';
+    const prof = (api && typeof api.absPath === 'function' ? api.absPath(fi) : (typeof amvMusicAbsPath === 'function' ? amvMusicAbsPath(fi) : (fi && (fi.path || fi.absolutePath)))) || '';
     const def = prof ? joinPath(joinPath(prof, 'cache'), 'amv-music-cache') : '';
     const cur = String(api.root() || '').replace(/\\/g, '/').replace(/\/+$/, '');
     const want = String(def || '').replace(/\\/g, '/').replace(/\/+$/, '');

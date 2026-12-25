@@ -31,8 +31,11 @@
   function amvMusicDcDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'downcode'); }
   function amvMusicCacheLimitBytes() { return amvMusicCfg.limitBytes; }
   function amvMusicAbsPath(fi) {
-    const p = fi && (fi.path || fi.absolutePath || fi.fullPath || fi.realPath);
-    return (p && !/%[A-Za-z_]+%/.test(p)) ? String(p).replace(/[/\\]+$/, '') : '';
+    if (!fi) return '';
+    let p = fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '';
+    if (!p && fi.parent && fi.name) p = amvMusicJoin(fi.parent, fi.name);
+    p = String(p || '');
+    return (p && !/%[A-Za-z_]+%/.test(p)) ? p.replace(/[/\\]+$/, '') : '';
   }
   async function amvMusicResolveRoot(raw) {
     let src = String(raw || '').trim();
@@ -187,11 +190,16 @@
   }
   async function amvMusicCacheBoot() {
     const loaded = amvMusicCacheLoad();
+    const unresolved = loaded.root;
     const root = await amvMusicResolveRoot(loaded.root);
     amvMusicCfg.root = root;
     try { await call('file.mkdir', { path: root }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(String(unresolved || '')) && root && !/%[A-Za-z_]+%/.test(root)) {
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'buffer'), amvMusicBufDir()); } catch (e) {}
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'downcode'), amvMusicDcDir()); } catch (e) {}
+    }
     try { await amvMusicCacheMigrateLegacy(); } catch (e) {}
     try { await amvMusicCacheEvict(); } catch (e) {}
   }
@@ -250,10 +258,11 @@
   async function amvMusicFileStat(path, hint) {
     let size = Number(hint && hint.size);
     let modified = Number(hint && hint.modified) || 0;
-    if (!(Number.isFinite(size) && size >= 0) || !modified) {
+    // Live file.list returns bare names, so a 0 size means the size is still unknown.
+    if (!(Number.isFinite(size) && size > 0) || !modified) {
       const gi = await call('file.getInfo', { path });
       if (gi && gi.exists) {
-        if (!(Number.isFinite(size) && size >= 0)) size = Number(gi.size);
+        if (!(Number.isFinite(size) && size > 0)) size = Number(gi.size);
         if (!modified) modified = Number(gi.modified) || 0;
       }
     }
@@ -284,25 +293,55 @@
     const bytes = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
     return { bytes, files };
   }
+  async function amvMusicFreeOutPath() {
+    let dir = (typeof amvDcStatusRoot === 'function') ? amvDcStatusRoot() : '/tmp/amv-downcode-status';
+    try { await call('file.mkdir', { path: dir }); } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(dir)) {
+      const abs = amvMusicAbsPath(await call('file.getInfo', { path: dir }));
+      if (abs) dir = abs;
+    }
+    return amvMusicJoin(dir, 'amv-cache-free.txt');
+  }
+  function amvMusicSpawnText(sr) {
+    if (!sr) return '';
+    return String(sr.stdout || sr.output || sr.message || sr.text || sr.body || '');
+  }
+  function amvMusicParseDfBytes(text) {
+    const lines = String(text || '').trim().split(/\n/);
+    const last = lines[lines.length - 1] || '';
+    const cols = last.trim().split(/\s+/);
+    const kb = Number(cols[3]);
+    return (Number.isFinite(kb) && kb >= 0) ? kb * 1024 : null;
+  }
   async function amvMusicFreeBytes(root) {
     const target = String(root || amvMusicCfg.root || '');
+    if (!target || /%[A-Za-z_]+%/.test(target)) return 0;
     try {
+      const outPath = await amvMusicFreeOutPath();
+      try { await call('file.write', { path: outPath, content: '' }); } catch (e) {}
+      let text = '';
       if (typeof amvIsWindowsPlatform === 'function' && amvIsWindowsPlatform()) {
         const lit = target.replace(/'/g, "''");
+        const outLit = String(outPath).replace(/'/g, "''");
         const sr = await call('shell.spawn', {
           executable: 'powershell.exe',
-          args: ['-NoProfile', '-Command', "(Get-Item -LiteralPath '" + lit + "').PSDrive.Free"],
+          args: ['-NoProfile', '-Command', "(Get-Item -LiteralPath '" + lit + "').PSDrive.Free | Set-Content -LiteralPath '" + outLit + "' -Encoding ascii"],
           waitForExitMs: 8000,
         });
-        const n = Number(String((sr && sr.stdout) || '').trim());
+        const rd = await call('file.read', { path: outPath });
+        text = (rd && rd.content) || amvMusicSpawnText(sr);
+        const n = Number(String(text).trim().split(/\s+/)[0]);
         if (Number.isFinite(n) && n >= 0) return n;
       } else {
-        const sr = await call('shell.spawn', { executable: '/bin/df', args: ['-kP', target], waitForExitMs: 8000 });
-        const lines = String((sr && sr.stdout) || '').trim().split(/\n/);
-        const last = lines[lines.length - 1] || '';
-        const cols = last.trim().split(/\s+/);
-        const kb = Number(cols[3]);
-        if (Number.isFinite(kb) && kb >= 0) return kb * 1024;
+        const sr = await call('shell.spawn', {
+          executable: '/bin/sh',
+          args: ['-c', 'df -kP "$1" > "$2"', 'amvdf', target, outPath],
+          waitForExitMs: 8000,
+        });
+        const rd = await call('file.read', { path: outPath });
+        text = (rd && rd.content) || amvMusicSpawnText(sr);
+        const bytes = amvMusicParseDfBytes(text);
+        if (bytes != null) return bytes;
       }
     } catch (e) {}
     return 0;
@@ -419,6 +458,7 @@
     setLimitBytes: amvMusicCacheSetLimitBytes,
     evict: amvMusicCacheEvict,
     cachePathFor: (u) => (typeof bufCachePathFor === 'function' ? bufCachePathFor(u) : ''),
+    absPath: amvMusicAbsPath,
     dcRoot: () => (typeof amvDcCacheRoot === 'function' ? amvDcCacheRoot() : amvMusicDcDir()),
     isBufPath: (p) => (typeof isBufPath === 'function' ? isBufPath(p) : false),
     moveRoot: (next) => amvMusicCacheMoveRoot(next),

@@ -5195,11 +5195,17 @@ if __name__ == '__main__':
       return amvWinResolveTempStatusRoot().then(() => dcDownloadFileDirect(album, item, opts, true));
     }
     if (item.state === 'ready') return Promise.resolve(item.localPath);
-    if (amvIsWindowsPlatform() && /%[A-Za-z_]+%/.test(String(item.localPath || ''))) {
-      const pm = String(item.localPath).match(/^%(?:profile|TEMP)%[\\/]amv-downcode-cache[\\/](.*)$/i);
-      if (pm) {
-        const cacheRoot = amvDcCacheRoot();
-        if (cacheRoot && !/%[A-Za-z_]+%/.test(cacheRoot)) item.localPath = amvJoinPath(cacheRoot, pm[1]);
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+    if (/%[A-Za-z_]+%/.test(String(item.localPath || ''))) {
+      const cacheRoot = amvDcCacheRoot();
+      if (cacheRoot && !/%[A-Za-z_]+%/.test(cacheRoot)) {
+        const norm = String(item.localPath).replace(/\\/g, '/');
+        const cut = norm.toLowerCase().lastIndexOf('/downcode/');
+        if (cut >= 0) item.localPath = amvJoinPath(cacheRoot, norm.slice(cut + '/downcode/'.length));
+        else {
+          const pm = norm.match(/^%(?:profile|TEMP)%\/amv-downcode-cache\/(.*)$/i);
+          if (pm) item.localPath = amvJoinPath(cacheRoot, pm[1]);
+        }
       }
     }
     const twKey = album.xh + ':' + item.h;

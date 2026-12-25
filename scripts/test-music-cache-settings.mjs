@@ -61,12 +61,13 @@ function mockInit() {
         const files = [];
         const directories = [];
         for (const k of Object.keys(vfs)) {
-          if (parent(k) === n) files.push({ name: k.split('/').pop(), path: k, size: vfs[k].size, modified: vfs[k].modified });
+          if (parent(k) === n) files.push(k.split('/').pop());
         }
         for (const k of Object.keys(dirs)) {
           if (k !== n && parent(k) === n) directories.push(k.split('/').pop());
         }
-        return { success: true, files, directories, items: files.concat(directories.map((name) => ({ name, dir: true }))) };
+        // Live file.list returns bare names. Sizes come from file.getInfo.
+        return { success: true, files, directories, items: files.slice() };
       }
       if (m === 'file.read') {
         const n = norm(path);
@@ -77,7 +78,16 @@ function mockInit() {
         const exe = String(p.executable || '');
         const args = p.args || [];
         if (exe === '/bin/df' || (args[0] === '-kP')) {
-          return { success: true, stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 ' + String(window.__freeKb || 50000000) + ' 1% /\n', exitCode: 0 };
+          // Live shell.spawn reports exit only. It does not return stdout.
+          return { success: true, exitCode: 0, exited: true, processId: 1 };
+        }
+        if (exe === '/bin/sh' && args[0] === '-c' && /df -kP/.test(String(args[1] || ''))) {
+          const out = String(args[args.length - 1] || '');
+          const text = 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 ' + String(window.__freeKb || 50000000) + ' 1% /\n';
+          const n = norm(out);
+          ensureDir(parent(n));
+          vfs[n] = { content: text, size: text.length, modified: Date.now() };
+          return { success: true, exitCode: 0, exited: true, processId: 1 };
         }
         if (args.some((a) => /pick-folder|pick-dir|amv-cache-pick|FolderBrowserDialog/.test(String(a)))) {
           const out = args.find((a) => /\.json$/i.test(String(a))) || '';
@@ -462,6 +472,73 @@ function seedLegacy() {
   await sleep(150);
   const en = await page.locator('#musicCachePanel').innerText();
   ok(/keeps downloaded tracks/i.test(en), 'panel copy switches to English', en);
+  await page.context().close();
+}
+
+{
+  const page = await open(() => {
+    const fb = window.fb2k;
+    const orig = fb.invoke.bind(fb);
+    fb.invoke = async (m, p = {}) => {
+      if (m === 'shell.spawn') {
+        const args = (p && p.args) || [];
+        const target = String(args[args.length - 1] || '');
+        const dfTarget = (p.executable === '/bin/sh' && args[0] === '-c' && /df -kP/.test(String(args[1] || '')))
+          ? String(args[args.length - 2] || '')
+          : target;
+        if ((p.executable === '/bin/df' || args[0] === '-kP' || (p.executable === '/bin/sh' && /df -kP/.test(String(args[1] || '')))) && /%/.test(dfTarget)) {
+          return { success: false, error: 'No such file or directory', exitCode: 1 };
+        }
+      }
+      const r = await orig(m, p);
+      if (m !== 'file.getInfo' || !r || r.success === false || !r.exists) return r;
+      const raw = String((p && p.path) || '').replace(/%profile%/ig, '/Users/test').replace(/\\/g, '/').replace(/\/+$/, '');
+      const name = raw.split('/').pop() || '';
+      const parent = raw.slice(0, Math.max(0, raw.length - name.length - 1)) || '/';
+      return {
+        success: true,
+        exists: true,
+        isDirectory: !!r.isDirectory,
+        isFile: !r.isDirectory,
+        size: r.size || 0,
+        modified: r.modified || 0,
+        name,
+        extension: '',
+        parent,
+      };
+    };
+  });
+  const snap = await page.evaluate(() => ({
+    root: window.__amvMusicCache && window.__amvMusicCache.root(),
+    buf: window.__amvMusicCache && window.__amvMusicCache.bufDir(),
+    dc: window.__amvMusicCache && window.__amvMusicCache.dcDir(),
+  }));
+  ok(snap.root === '/Users/test/cache/amv-music-cache', 'resolves profile root from getInfo parent and name', JSON.stringify(snap));
+  ok(snap.buf === '/Users/test/cache/amv-music-cache/buffer', 'buffer dir is absolute for shell download', JSON.stringify(snap));
+  ok(snap.dc === '/Users/test/cache/amv-music-cache/downcode', 'downcode dir is absolute for python download', JSON.stringify(snap));
+  ok(!/%/.test(String(snap.root || '') + String(snap.buf || '') + String(snap.dc || '')), 'resolved cache paths have no profile token', JSON.stringify(snap));
+  const five = await page.evaluate(async () => window.__amvMusicCache.validateLimitGb(5));
+  ok(five && five.ok === true, '5 GB limit is accepted after profile resolve', JSON.stringify(five));
+  await page.evaluate(() => document.getElementById('libNavSettings').click());
+  await page.waitForFunction(() => {
+    const el = document.getElementById('musicCachePath');
+    return el && el.value && el.value.indexOf('%') < 0;
+  }, { timeout: 4000 }).catch(() => {});
+  const shown = await page.locator('#musicCachePath').inputValue();
+  ok(shown === '/Users/test/cache/amv-music-cache', 'cache dialog shows the absolute folder', shown);
+  await page.click('#musicCacheLimit5');
+  await page.waitForFunction(() => window.__amvMusicCache.limitBytes() === 5 * 1024 * 1024 * 1024, { timeout: 4000 }).catch(() => {});
+  const limit5 = await page.evaluate(() => window.__amvMusicCache.limitBytes());
+  const err5 = await page.locator('#musicCacheErr').innerText().catch(() => '');
+  ok(limit5 === 5 * GB, '5 GB chip changes the cache limit', JSON.stringify({ limit5, err5 }));
+  await page.click('#musicCacheReset');
+  await sleep(300);
+  const afterReset = await page.evaluate(() => ({
+    root: window.__amvMusicCache.root(),
+    limit: window.__amvMusicCache.limitBytes(),
+    err: (document.getElementById('musicCacheErr') || {}).textContent || '',
+  }));
+  ok(afterReset.root === '/Users/test/cache/amv-music-cache' && afterReset.limit === 10 * GB && !afterReset.err, 'default button restores the absolute profile cache', JSON.stringify(afterReset));
   await page.context().close();
 }
 

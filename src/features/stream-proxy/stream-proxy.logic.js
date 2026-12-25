@@ -434,7 +434,14 @@
   function bufCachePathFor(u) {
     const k = iaKey(u);
     const rec = k && bufMap.byUrl[k];
-    if (rec && rec.cachePath) return rec.cachePath;
+    if (rec && rec.cachePath) {
+      const cp = String(rec.cachePath);
+      const dir = String(bufDir() || '');
+      if (/%[A-Za-z_]+%/.test(cp) && dir && !/%[A-Za-z_]+%/.test(dir)) {
+        return dir.replace(/[/\\]+$/, '') + '/' + bufBase(cp);
+      }
+      return cp;
+    }
     return bufDir() + '/' + bufHash(u) + '.' + bufExtOf(u);
   }
   const bufReady = new Set();     // cache file names verified on disk

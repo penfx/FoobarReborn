@@ -70,8 +70,8 @@
       if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
       return existing.promise;
     }
-    const cp = bufCachePathFor(url);
-    const name = bufBase(cp);
+    let cp = bufCachePathFor(url);
+    let name = bufBase(cp);
     const rec = {
       aborted: false, paused: false, entry: null, promise: null, key: k, url,
       expectedSize, onProgress, reqId, priority: playback, started: false, wakeWaiters: [],
@@ -119,6 +119,14 @@
           if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
           if (opts && typeof opts.onStart === 'function') { try { opts.onStart(); } catch (e) {} }
           bufPaintIndicators();
+          try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+          if (!bufIsLive(entry)) {
+            if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+            continue;
+          }
+          cp = bufCachePathFor(url);
+          name = bufBase(cp);
+          entry.cachePath = cp;
           try {
             if (await bufIsReady(url)) {
               if (!bufIsLive(entry)) {
