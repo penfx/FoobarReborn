@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.5",
-  "sha256": "a40f19b6a88c1c42e7b55b20722f4c29acf4c740fc6dbb566871f444c0da8e2b",
+  "version": "2026.12.25.6",
+  "sha256": "66461d6674e642a261e9ee888b055f1db4ef13f1f7bf8086d6fbbd653c1f6388",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Token hoá CSS AppleMusicVinyl, giữ nguyên giao diện Liquid Glass",
+  "notes": "Sửa lỗi nút Cài đặt bị đè lên danh sách playlist trên sidebar trái",
   "mode": "auto"
 }
