@@ -669,7 +669,7 @@ const close = (page) => page.context().close();
   const down = shown.rows.find((r) => r.title === 'Downloading Song');
   const wait = shown.rows.find((r) => r.title === 'Waiting Song');
   ok(!!(down && down.loading && /42%/.test(down.text)), 'queue shows download progress', JSON.stringify(down));
-  ok(!!(wait && wait.loading && (wait.text === '…' || wait.text === '...' || /%$/.test(wait.text))), 'queue marks a track preparing to download', JSON.stringify(wait));
+  ok(!!(wait && wait.loading && (wait.text === '…' || wait.text === '...' || wait.text === 'Chờ' || wait.text === 'Queued' || /%$/.test(wait.text))), 'queue marks a track preparing to download (queued badge)', JSON.stringify(wait));
   ok(!shown.queue.includes('Gone Song') && !shown.titles.includes('Gone Song'), 'queue still drops a cache file that is gone and not downloading', JSON.stringify(shown));
   await close(p);
 }

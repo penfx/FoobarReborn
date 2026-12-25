@@ -208,9 +208,10 @@
           else if (t.state === 'paused') paused++;
         }
         const activeNow = downloading + queued;
-        const txt = (activeNow || paused)
-          ? T('dlmgr.summaryActive', { active: activeNow + paused, paused: paused })
+        let txt = (activeNow || paused)
+          ? T('dlmgr.summaryActive', { active: downloading, queued: queued, paused: paused })
           : T('dlmgr.summaryIdle');
+        if (paused > 0 && activeNow >= 0) txt += T('dlmgr.summaryPaused', { paused: paused });
         setText(summaryEl, txt);
       }
       if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => t.state === 'downloading' || t.state === 'queued');

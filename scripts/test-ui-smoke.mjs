@@ -450,9 +450,10 @@ async function run() {
   ok(html.includes('#libBarVolMount #libClone_volTrack'), 'static: cloned volume slider CSS rule present');
   ok(html.includes('dcTrackFmt'), 'static: Downcode dcTrackFmt helper present');
   ok(html.includes('fm._bufLabel = fmtLabel'), 'static: Downcode sets fm._bufLabel');
-  ok(html.includes('const PL_MAX_CONCURRENT = 10'), 'NB-81 static: playlist download pool cap is 10');
-  ok(html.includes('const DC_MAX_PARALLEL = 10'), 'NB-81 static: Downcode download pool cap is 10');
-  ok(html.includes('const BUF_MAX_CONCURRENT = 10') && html.includes('const BUF_BATCH_SIZE = 10'), 'NB-81 static: Archive.org prefetch/cache concurrency is 10');
+  ok(html.includes('const PL_MAX_CONCURRENT = 2'), 'NB-110 static: playlist download pool cap is 2');
+  ok(html.includes('const DC_MAX_PARALLEL = 2'), 'NB-110 static: Downcode download pool cap is 2');
+  ok(html.includes('const BUF_MAX_CONCURRENT = 2') && html.includes('const BUF_BATCH_SIZE = 10'), 'NB-110 static: Archive.org prefetch/cache concurrency is 2');
+  ok(html.includes('const DL_GLOBAL_MAX_CONCURRENT = 2'), 'NB-110 static: global download scheduler cap is 2');
   ok(html.includes('id="plDlSummary"') && html.includes('function plUpdateDownloadSummary'), 'NB-81 static: playlist download summary UI present');
   ok(html.includes('function plStageAddItems') && html.includes('function plFlushStaged'), 'NB-81 static: staged pending playlist rows present');
   ok(html.includes('id="dcPassBox"') && html.includes('id="dcPassInput"') && /\bid="dcPassInput"[^>]*\btype="password"/.test(html), 'NB-85 static: inline ZIP password prompt markup (#dcPassBox + password input)');
@@ -592,7 +593,8 @@ async function run() {
     });
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
     ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
-    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+    // NB-110: the global scheduler starts at most 2 downloads; the other 3 rows stay "Chờ" (queued).
+    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels.slice(2).every((x) => x === 'Chờ' || x === 'Queued'), 'Bug8/NB-110: active rows keep format labels, queued rows show queued badge', JSON.stringify(dcCheck.labels));
     const dcPassUi = await page.evaluate(() => {
       const box = document.getElementById('dcPassBox');
       const inp = document.getElementById('dcPassInput');

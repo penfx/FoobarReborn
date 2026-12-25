@@ -952,10 +952,11 @@ async function tryPlaywright() {
     { timeout: 8000 },
   ).then(() => true).catch(() => false);
   check(altRowsReady, 'NB-107: Archive.org album with mixed variants renders 3 rows');
-  await page.evaluate(({ flacUrl, mp3Url }) => {
+  await page.evaluate(({ flacUrl, mp3Url, standUrl }) => {
     window.__amvSyncStatus.report({ url: mp3Url }, { state: 'idle', channel: 'buffer-cache' });
     window.__amvSyncStatus.report({ url: flacUrl }, { state: 'idle', channel: 'buffer-cache' });
-  }, { flacUrl: altFlac, mp3Url: altMp3 });
+    window.__amvSyncStatus.report({ url: standUrl }, { state: 'idle', channel: 'buffer-cache' });
+  }, { flacUrl: altFlac, mp3Url: altMp3, standUrl: `https://archive.org/download/${ALT_ID}/03%20-%20Standalone.mp3` });
   await sleep(150);
 
   const altAvailTitle = await page.evaluate(() => window.__amvLang.t('ia.alt.available', { fmt: 'MP3' }));

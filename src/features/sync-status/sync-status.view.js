@@ -379,7 +379,7 @@
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      const waitLabel = plDl ? T('pl.dl.queued') : '…';
+      const waitLabel = T('pl.dl.queued');
       // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
       const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
       label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';

@@ -56,7 +56,7 @@
     try { if (typeof amvMusicCacheLimitBytes === 'function') return amvMusicCacheLimitBytes(); } catch (e) {}
     return 5 * 1024 * 1024 * 1024;
   }
-  const BUF_MAX_CONCURRENT = 10;
+  const BUF_MAX_CONCURRENT = 2;
   const BUF_BATCH_SIZE = 10;
   let bufMap = { byCache: {}, byUrl: {} };
   try {

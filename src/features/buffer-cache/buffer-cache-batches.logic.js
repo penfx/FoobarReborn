@@ -119,6 +119,7 @@
         const qak = bufJobAlbumKey(q);
         if (qak && qak === viewKey) continue;
         bufQueued.splice(i, 1);
+        if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
       }
       const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
       if (planKey !== viewKey && (planKey || bufAlbum.sig || (bufAlbum.batch && bufAlbum.batch.length))) {

@@ -290,11 +290,65 @@
     return changed;
   }
 
+  function dlMgrIsGenericTask(t) {
+    return !!(t && !t._kind && !t._dcAlbum && !t._dcItem);
+  }
+  function dlMgrDownloadingCount() {
+    let n = 0;
+    for (const t of dlMgrTasks.values()) if (t.state === 'downloading') n++;
+    return n;
+  }
+  function dlMgrPromoteGeneric() {
+    let cap = 2;
+    try { if (typeof DL_GLOBAL_MAX_CONCURRENT === 'number' && DL_GLOBAL_MAX_CONCURRENT > 0) cap = DL_GLOBAL_MAX_CONCURRENT; } catch (e) {}
+    let downloading = dlMgrDownloadingCount();
+    let changed = false;
+    for (const id of dlMgrOrder) {
+      if (downloading >= cap) break;
+      const t = dlMgrTasks.get(id);
+      if (!t || !dlMgrIsGenericTask(t) || t.state !== 'queued') continue;
+      if (dlMgrIsBufPaused(t.key) || dlMgrIsDcPaused(t.key)) continue;
+      t.state = 'downloading';
+      t.error = '';
+      dlMgrReportTask(t, { state: 'downloading', loaded: Number(t.loaded) || 0, total: Number(t.total) || 0 });
+      downloading++;
+      changed = true;
+    }
+    if (changed) dlMgrNotify();
+    return changed;
+  }
   function dlMgrRegister(input) {
     if (!input || typeof input !== 'object') return null;
     let id = dlMgrStr(input.id || input.key).trim();
     if (!id) id = 'task:' + (++dlMgrSeq);
     let t = dlMgrTasks.get(id);
+    if (!t) {
+      // Merge a worker task into an existing sync-derived snapshot instead of creating a duplicate row.
+      const probes = new Set();
+      const addProbe = (v) => { if (v != null) { const s = dlMgrStr(v).trim(); if (s) probes.add(s); } };
+      addProbe(id);
+      if (input.key != null) addProbe(input.key);
+      if (input.url) {
+        addProbe(input.url);
+        const bk = dlMgrBufKeyForUrl(input.url);
+        if (bk) { addProbe(bk); addProbe('buf:' + bk); addProbe('ia:' + bk); }
+      }
+      if (input._bufKey) { addProbe(input._bufKey); addProbe('buf:' + input._bufKey); addProbe('ia:' + input._bufKey); }
+      if (input._dcKey) { addProbe(input._dcKey); addProbe('dc:' + input._dcKey); }
+      if (input._dcAlbum && input._dcItem) {
+        const dk = dlMgrStr(input._dcAlbum.xh || '') + ':' + dlMgrStr(input._dcItem.h || '');
+        addProbe(dk); addProbe('dc:' + dk);
+      }
+      if (probes.size) {
+        for (const x of dlMgrTasks.values()) {
+          if (!x || !x._derived) continue;
+          const al = dlMgrTaskAliases(x);
+          let hit = false;
+          for (const p of probes) { if (al.has(p)) { hit = true; break; } }
+          if (hit) { t = x; break; }
+        }
+      }
+    }
     if (!t) {
       t = {
         id, key: dlMgrStr(input.key || id), title: '', artist: '', album: '',
@@ -303,6 +357,8 @@
       };
       dlMgrTasks.set(id, t);
       dlMgrOrder.push(id);
+    } else {
+      id = t.id;
     }
     const patch = {};
     for (const k of Object.keys(input)) {
@@ -317,6 +373,20 @@
     }
     if (!patch.key) patch.key = t.key || id;
     if (!patch.source) patch.source = t.source || dlMgrSourceForChannel(input.channel || '', input.url || '');
+    let wantState = patch.state ? dlMgrNormState(patch.state) : '';
+    if (!wantState) wantState = t.state || 'downloading';
+    const realWorker = !!(input._kind || input._dcAlbum || input._dcItem);
+    if (wantState === 'downloading' && !realWorker) {
+      let others = 0;
+      for (const x of dlMgrTasks.values()) if (x !== t && x.state === 'downloading') others++;
+      let cap = 2;
+      try { if (typeof DL_GLOBAL_MAX_CONCURRENT === 'number' && DL_GLOBAL_MAX_CONCURRENT > 0) cap = DL_GLOBAL_MAX_CONCURRENT; } catch (e) {}
+      if (others >= cap) patch.state = 'queued';
+    }
+    if (input._kind) { t._kind = input._kind; t._derived = false; }
+    if (input._dcAlbum || input._dcItem) t._derived = false;
+    if (input._dcAlbum) t._dcAlbum = input._dcAlbum;
+    if (input._dcItem) t._dcItem = input._dcItem;
     dlMgrUpdateRaw(t, patch);
     if (t.state === 'paused') dlMgrAddTaskKeys(dlMgrPausedKeys, t);
     else if (t.state === 'cancelled') dlMgrAddTaskKeys(dlMgrCancelledKeys, t);
@@ -425,6 +495,7 @@
     dlMgrUpdateRaw(t, { state: 'paused' });
     dlMgrReportTask(t, { state: 'paused', loaded: t.loaded, total: t.total });
     dlMgrNotify();
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     return dlMgrInvokeHook(t, 'pause');
   }
 
@@ -435,10 +506,12 @@
     dlMgrRemoveTaskKeys(dlMgrPausedKeys, t);
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
     t._prevState = '';
-    dlMgrUpdateRaw(t, { state: 'downloading', error: '' });
-    dlMgrReportTask(t, { state: 'downloading', loaded: t.loaded, total: t.total });
+    dlMgrUpdateRaw(t, { state: 'queued', error: '' });
+    dlMgrReportTask(t, { state: 'queued', loaded: 0, total: Number(t.total) || 0, message: '' });
     dlMgrNotify();
-    return dlMgrInvokeHook(t, 'resume');
+    const p = dlMgrInvokeHook(t, 'resume');
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
+    return p;
   }
 
   function dlMgrCancel(idOrKey) {
@@ -451,6 +524,7 @@
     dlMgrUpdateRaw(t, { state: 'cancelled' });
     dlMgrReportTask(t, { state: 'cancelled', loaded: t.loaded, total: t.total });
     dlMgrNotify();
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     return dlMgrInvokeHook(t, 'cancel');
   }
 
@@ -461,10 +535,12 @@
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
     if (t._syncId) dlMgrDismissedSync.delete(t._syncId);
     t._prevState = '';
-    dlMgrUpdateRaw(t, { state: 'downloading', loaded: 0, pct: 0, error: '' });
-    dlMgrReportTask(t, { state: 'downloading', loaded: 0, total: Number(t.total) || 0, message: '' });
+    dlMgrUpdateRaw(t, { state: 'queued', loaded: 0, pct: 0, error: '' });
+    dlMgrReportTask(t, { state: 'queued', loaded: 0, total: Number(t.total) || 0, message: '' });
     dlMgrNotify();
-    return dlMgrInvokeHook(t, 'retry');
+    const p = dlMgrInvokeHook(t, 'retry');
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
+    return p;
   }
 
   function dlMgrPauseAll() {
@@ -654,24 +730,27 @@
       pause: () => { if (typeof bufPauseByKey === 'function') return bufPauseByKey(key); return false; },
       cancel: () => { if (typeof bufCancelByKey === 'function') return bufCancelByKey(key); return false; },
       resume: () => {
-        const t = dlMgrTasks.get('buf:' + key);
+        const t = dlMgrTasks.get('buf:' + key) || dlMgrFindTask('buf:' + key);
         const job = (t && t._bufJob) || jobHint;
+        if (typeof bufResumeByKey === 'function') {
+          try { if (bufResumeByKey(key, job)) return true; } catch (e) {}
+        }
         if (t && t._kind === 'aq') {
           const url = t.url || (job && job.url) || '';
           if (url && typeof aqDownload === 'function') { try { aqDownload(url, Number(t.total || t._expectedSize || 0), null, null).catch(() => {}); return true; } catch (e) {} }
         }
-        if (job && typeof bufStart === 'function') { try { bufStart(Object.assign({}, job)); return true; } catch (e) {} }
+        if (job && typeof bufEnqueueJob === 'function') { try { bufEnqueueJob(Object.assign({}, job)); return true; } catch (e) {} }
         return false;
       },
       retry: () => {
         if (typeof bufCancelByKey === 'function') { try { bufCancelByKey(key); } catch (e) {} }
-        const t = dlMgrTasks.get('buf:' + key);
+        const t = dlMgrTasks.get('buf:' + key) || dlMgrFindTask('buf:' + key);
         const job = (t && t._bufJob) || jobHint;
         if (t && t._kind === 'aq') {
           const url = t.url || (job && job.url) || '';
           if (url && typeof aqDownload === 'function') { try { aqDownload(url, Number(t.total || t._expectedSize || 0), null, null).catch(() => {}); return true; } catch (e) {} }
         }
-        if (job && typeof bufStart === 'function') { try { bufStart(Object.assign({}, job)); return true; } catch (e) {} }
+        if (job && typeof bufEnqueueJob === 'function') { try { bufEnqueueJob(Object.assign({}, job)); return true; } catch (e) {} }
         return false;
       },
     };
@@ -682,7 +761,7 @@
     const key = dlMgrStr(job.key || dlMgrBufKeyForUrl(job.url));
     if (!key) return null;
     const id = 'buf:' + key;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     const meta = dlMgrMetaForUrl(job.url, job.meta || {});
     const total = Number((job.meta && job.meta.size) || meta.size || 0)
@@ -691,28 +770,58 @@
     const jobCopy = Object.assign({}, job, { key, url: job.url, meta: job.meta || meta });
     const channel = job.source === 'foreground' ? 'archive' : 'buffer-cache';
     const hooks = dlMgrBufTaskHooks(key, jobCopy);
-    const t = dlMgrTasks.get(id);
+    const t = existing;
     if (t) {
       t._bufJob = jobCopy;
       t._bufKey = key;
       t._kind = 'buf';
       t._channel = channel;
     }
+    const wantedState = state || 'downloading';
     const res = dlMgrRegister(Object.assign({
-      id, key, title: meta.title, artist: meta.artist, album: meta.album,
-      source: 'archive', format: meta.format, state: state || 'downloading',
-      loaded, total, pct: total > 0 ? Math.floor((loaded / total) * 100) : 0,
+      id: t ? t.id : id, key, title: meta.title, artist: meta.artist, album: meta.album,
+      source: 'archive', format: meta.format, state: wantedState,
+      loaded: wantedState === 'queued' ? 0 : loaded, total, pct: total > 0 && wantedState !== 'queued' ? Math.floor((loaded / total) * 100) : 0,
       url: job.url, _bufJob: jobCopy, _bufKey: key, _kind: 'buf', _channel: channel,
       _syncMeta: { url: job.url },
     }, hooks));
-    try { if (typeof bufEnsureProgressPoll === 'function' && state !== 'queued') bufEnsureProgressPoll(); } catch (e) {}
+    const task = dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && (task.state === 'queued' || task.state === 'downloading')) {
+      dlMgrReportTask(task, {
+        state: task.state,
+        loaded: task.state === 'queued' ? 0 : Number(task.loaded) || 0,
+        total: Number(task.total) || 0,
+      });
+    }
+    try { if (typeof bufEnsureProgressPoll === 'function' && task && task.state === 'downloading') bufEnsureProgressPoll(); } catch (e) {}
     return res;
   }
   function dlMgrRegisterBufQueued(job) { return dlMgrRegisterBuf(job, 'queued'); }
+  function dlMgrDropBufTask(key, job) {
+    const id = 'buf:' + dlMgrStr(key);
+    let t = dlMgrTasks.get(id) || dlMgrFindTask(id);
+    if (!t && job && job.url) t = dlMgrFindTask('buf:' + dlMgrBufKeyForUrl(job.url));
+    if (!t) return false;
+    if (t._kind && t._kind !== 'buf') return false;
+    if (t.state !== 'queued' && t.state !== 'downloading') return false;
+    const url = t.url || (job && job.url) || '';
+    dlMgrTasks.delete(t.id);
+    const i = dlMgrOrder.indexOf(t.id);
+    if (i >= 0) dlMgrOrder.splice(i, 1);
+    dlMgrRemoveTaskKeys(dlMgrPausedKeys, t);
+    dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
+    if (url) {
+      try { syncStatusReport({ url }, { state: 'idle', channel: 'buffer-cache' }); } catch (e) {}
+    }
+    dlMgrNotify();
+    return true;
+  }
   function dlMgrMarkBufStarted(key) {
     const t = dlMgrFindTask('buf:' + key) || dlMgrFindTask(key);
     if (t && (t.state === 'queued' || t.state === 'downloading')) {
-      if (dlMgrUpdateRaw(t, { state: 'downloading' })) dlMgrNotify();
+      const changed = dlMgrUpdateRaw(t, { state: 'downloading', error: '' });
+      dlMgrReportTask(t, { state: 'downloading', loaded: Number(t.loaded) || 0, total: Number(t.total) || 0 });
+      if (changed) dlMgrNotify();
     }
   }
   function dlMgrMarkBufDone(keyOrUrl, url, cachePath, meta) {
@@ -726,6 +835,7 @@
     if (dlMgrUpdateRaw(task, { state: 'cached', loaded: total || task.loaded, total, localPath: cachePath || task.localPath, error: '' })) {
       dlMgrReportTask(task, { state: 'cached', loaded: total || task.loaded, total, localPath: cachePath || '', pct: 100 });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
   function dlMgrMarkBufError(keyOrUrl, message) {
@@ -738,6 +848,7 @@
     // pill keeps showing its format label (NB-107 checks rely on this).
     if (dlMgrUpdateRaw(task, { state: 'error', error: dlMgrStr(message || '') })) {
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
 
@@ -745,7 +856,7 @@
     const key = dlMgrBufKeyForUrl(url);
     if (!key) return null;
     const id = 'buf:' + key;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     try { if (typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll(); } catch (e) {}
     const meta = dlMgrMetaForUrl(url, {});
@@ -761,14 +872,17 @@
       t._channel = 'archive';
     }
     const hooks = dlMgrBufTaskHooks(key, jobCopy);
-    return dlMgrRegister(Object.assign({
-      id, key, title: meta.title, artist: meta.artist, album: meta.album,
+    const res = dlMgrRegister(Object.assign({
+      id: t ? t.id : id, key, title: meta.title, artist: meta.artist, album: meta.album,
       source: 'archive', format: meta.format,
-      state: reqId === null || reqId === undefined ? 'queued' : 'downloading',
+      state: 'queued',
       loaded: 0, total, url, _bufJob: jobCopy, _bufKey: key, _kind: 'aq',
       _reqId: reqId, _expectedSize: expectedSize || 0, _channel: 'archive',
       _syncMeta: { url },
     }, hooks));
+    const task = t || dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && task.state === 'queued') dlMgrReportTask(task, { state: 'queued', loaded: 0, total: Number(task.total) || 0 });
+    return res;
   }
 
   function dlMgrDcFormat(album, item) {
@@ -780,7 +894,7 @@
     if (!album || !item || !item.h) return null;
     const jk = dlMgrStr(album.xh || '') + ':' + dlMgrStr(item.h || '');
     const id = 'dc:' + jk;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     const source = album.source === 'transfer' ? 'transfer' : (item.gdrive || album.source === 'gdrive' ? 'gdrive' : 'downcode');
     const dec = (v) => { try { return typeof decodeDisplayText === 'function' ? decodeDisplayText(v) : dlMgrStr(v); } catch (e) { return dlMgrStr(v); } };
@@ -790,22 +904,31 @@
     const total = Number(item.size) || 0;
     let state = 'queued';
     if (item.state === 'ready') state = 'cached';
-    else if (item.state === 'downloading' || item.state === 'queued') state = item.state;
-    else if (job) state = 'downloading';
-    const loaded = state === 'cached' ? total : Math.floor((Number(item.progress) || 0) * total);
+    else if (item._dmPaused) state = 'paused';
+    else if (item.state === 'downloading' || job) state = 'downloading';
+    else if (item.state === 'queued') state = 'queued';
+    const loaded = state === 'cached' ? total : (state === 'downloading' ? Math.floor((Number(item.progress) || 0) * total) : 0);
     const hooks = dlMgrDcHooks(album, item);
-    const t = dlMgrTasks.get(id);
+    const t = existing;
     if (t) {
       t._dcAlbum = album; t._dcItem = item; t._dcKey = jk; t._kind = 'dc';
     }
+    if (job) item._dmJob = job;
     const res = dlMgrRegister(Object.assign({
-      id, key: jk, title, artist, album: albumTitle, source,
+      id: t ? t.id : id, key: jk, title, artist, album: albumTitle, source,
       format: dlMgrDcFormat(album, item), state, loaded, total,
       url: item.url || '', localPath: item.localPath || '',
       _dcAlbum: album, _dcItem: item, _dcKey: jk, _kind: 'dc',
       _channel: source === 'gdrive' ? 'gdrive' : source === 'transfer' ? 'transfer.it' : 'downcode',
     }, hooks));
-    if (job) item._dmJob = job;
+    const task = t || dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && (task.state === 'queued' || task.state === 'downloading')) {
+      dlMgrReportTask(task, {
+        state: task.state,
+        loaded: task.state === 'queued' ? 0 : Number(task.loaded) || 0,
+        total: Number(task.total) || 0,
+      });
+    }
     try {
       if (typeof dc !== 'undefined' && dc) {
         if (!dc._dmRefs) dc._dmRefs = new Map();
@@ -835,6 +958,7 @@
     if (dlMgrUpdateRaw(t, { state: 'cached', loaded: total, total, localPath: item.localPath || t.localPath, error: '' })) {
       dlMgrReportTask(t, { state: 'cached', loaded: total, total, localPath: item.localPath || '', pct: 100 });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
   function dlMgrMarkDcError(album, item, message) {
@@ -845,6 +969,7 @@
     if (dlMgrUpdateRaw(t, { state: 'error', error: dlMgrStr(message || item.err || '') })) {
       dlMgrReportTask(t, { state: 'error', message: message || item.err || '' });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
 
@@ -939,6 +1064,7 @@
       return () => {};
     },
     emit: dlMgrNotify,
+    dropBufTask: dlMgrDropBufTask,
   };
 
   // Worker-facing helpers (hoisted, used by earlier-loaded modules).

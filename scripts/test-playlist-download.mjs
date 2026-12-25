@@ -2,7 +2,7 @@
 /**
  * NB-81: online album/track download → custom playlist.
  * Verifies:
- *  1. Playlist downloads run as a pool of up to 10 tracks (Archive.org + Downcode).
+ *  1. Playlist downloads run through the global 2-slot scheduler (Archive.org + Downcode).
  *  2. Pending rows appear immediately with live sync-status pills and a download summary,
  *     updating in place (no row/img DOM removals), preserving album order, no duplicates.
  *  3. "Add to playlist" → Create / Enter creates the playlist and immediately adds + downloads
@@ -121,6 +121,7 @@ async function openScenario(browser, name, cfg = {}) {
     const ok = (o) => Object.assign({ success: true }, o || {});
     const disk = env.disk;
     if (method === 'file.getInfo') {
+      if (String(params.path || '') === '%profile%') return ok({ exists: true, isFile: false, isDirectory: true, path: '/tmp/amv-test-profile' });
       const p = disk(params.path);
       if (!existsSync(p)) return ok({ exists: false });
       const s = statSync(p);
@@ -165,7 +166,7 @@ async function openScenario(browser, name, cfg = {}) {
         const nameArg = args[4];
         const url = args[5];
         const expected = parseInt(args[7], 10) || 100000;
-        const out = disk('/tmp/amv-buffer-cache/' + nameArg);
+        const out = disk(String(args[3] || '/tmp/amv-buffer-cache') + '/' + nameArg);
         const part = out + '.part';
         host.archiveActive++;
         host.archivePeak = Math.max(host.archivePeak, host.archiveActive);
@@ -585,10 +586,10 @@ async function waitStagedDone(page, timeout = 15000) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 1: Archive.org album → existing playlist, 12 tracks, 10-parallel, live status, no flicker
+// Scenario 1: Archive.org album → existing playlist, 12 tracks, 2-slot global cap, live status, no flicker
 // ---------------------------------------------------------------------------
 async function scenarioArchiveAlbum(browser) {
-  console.log('\n[Archive.org album → playlist: 10-parallel + live status + no flicker]');
+  console.log('\n[Archive.org album → playlist: 2-slot cap + live status + no flicker]');
   const metas = { 'nb81-archive': makeArchiveMeta('nb81-archive', 12) };
   const { env, host, context, page, errors } = await openScenario(browser, 'archive-album', {
     playlists: [{ guid: 'g-chill', name: 'Chill', tracks: [] }],
@@ -643,7 +644,7 @@ async function scenarioArchiveAlbum(browser) {
   await page.screenshot({ path: '/tmp/nb81-playlist-status.png' });
   const midPeak = host.archivePeak;
   check(beforeDone.some((r) => /^\d+%$/.test(r.pill)), 'IA album: downloading rows show live percentage badges', beforeDone.map((r) => r.pill));
-  check(beforeDone.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'IA album: queued rows show queued badges when 12 tracks > 10 pool', beforeDone.map((r) => r.pill));
+  check(beforeDone.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'IA album: queued rows show queued badges when 12 tracks > 2 active slots', beforeDone.map((r) => r.pill));
   check(beforeDone.some((r) => /^(FLAC|WAV|MP3|ALAC|Đã tải|Downloaded)$/.test(r.pill)), 'IA album: finished rows show downloaded/format badges', beforeDone.map((r) => r.pill));
 
   const doneOk = await waitStagedDone(page, 18000);
@@ -678,8 +679,8 @@ async function scenarioArchiveAlbum(browser) {
   const expected = Array.from({ length: 12 }, (_, i) => `Track ${String(i + 1).padStart(2, '0')}`);
   check(order.join('|') === expected.join('|'), 'IA album: album track order preserved regardless of completion order', order);
   check(finalRows.every((r) => !r.staged), 'IA album: all rows became normal playlist rows', finalRows);
-  check(host.archivePeak === 10, 'IA album: peak concurrent downloads reaches exactly 10', host.archivePeak);
-  check(host.archivePeak <= 10, 'IA album: concurrent downloads never exceeds 10', host.archivePeak);
+  check(host.archivePeak === 2, 'IA album: peak concurrent downloads reaches exactly 2', host.archivePeak);
+  check(host.archivePeak <= 2, 'IA album: concurrent downloads never exceeds 2', host.archivePeak);
   check((await page.evaluate(() => window.__mock.playlists.find((x) => x.guid === 'g-chill').tracks.length)) === 12, 'IA album: no duplicate entries after async flushes');
   check(errors.length === 0, 'IA album: no page errors ' + JSON.stringify(errors.slice(0, 2)));
   await context.close();
@@ -773,7 +774,7 @@ async function scenarioArchiveAlbumCreate(browser) {
   check(doneOk, 'IA album Create: all 4 tracks download into the new playlist');
   const rows = await readPlaylistRows(page);
   check(rows.length === 4 && rows.map((r) => r.title).join('|') === ['Track 01', 'Track 02', 'Track 03', 'Track 04'].join('|'), 'IA album Create: album order + no duplicates', rows.map((r) => r.title));
-  check(host.archivePeak <= 4, 'IA album Create: pool never exceeds 10 for 4 tracks', host.archivePeak);
+  check(host.archivePeak <= 2, 'IA album Create: pool never exceeds 2 for 4 tracks', host.archivePeak);
 
   // Duplicate-name handling: typing an existing playlist name adds to it instead of creating a duplicate.
   check(await openArchiveItem(page, 'nb81-dup', 1), 'IA duplicate test: second item opens');
@@ -801,10 +802,10 @@ async function scenarioArchiveAlbumCreate(browser) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 4: Downcode album → existing playlist, 12 tracks, 10-parallel, live status/no flicker
+// Scenario 4: Downcode album → existing playlist, 12 tracks, 2-slot global cap, live status/no flicker
 // ---------------------------------------------------------------------------
 async function scenarioDowncodeAlbum(browser) {
-  console.log('\n[Downcode album → playlist: 10-parallel + live status + no flicker]');
+  console.log('\n[Downcode album → playlist: 2-slot cap + live status + no flicker]');
   const nodes = [];
   for (let i = 1; i <= 12; i++) {
     const n = String(i).padStart(2, '0');
@@ -857,11 +858,11 @@ async function scenarioDowncodeAlbum(browser) {
   }, null, { timeout: 4500 }).catch(() => {});
   const midRows = await readPlaylistRows(page);
   check(midRows.some((r) => /^\d+%$/.test(r.pill)), 'Downcode album: percentage badges update live', midRows.map((r) => r.pill));
-  check(midRows.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'Downcode album: queued badges shown beyond 10 active', midRows.map((r) => r.pill));
+  check(midRows.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'Downcode album: queued badges shown beyond 2 active slots', midRows.map((r) => r.pill));
   check(midRows.some((r) => /^(FLAC|Đã tải|Downloaded)$/.test(r.pill)), 'Downcode album: finished rows show format/downloaded badge', midRows.map((r) => r.pill));
-  const doneOk = await waitStagedDone(page, 16000);
+  const doneOk = await waitStagedDone(page, 30000);
   check(doneOk, 'Downcode album: all downloads finish and staged rows become normal rows');
-  if (!doneOk) await waitPlaylistTracks(page, 'g-chill', 12, 10000);
+  if (!doneOk) await waitPlaylistTracks(page, 'g-chill', 12, 20000);
   await page.evaluate(() => { if (window.__nb81PillIv) clearInterval(window.__nb81PillIv); });
   const obs = await readObserver(page);
   check(obs.rowRemoves === 0, 'Downcode album: zero .plRow DOM removals during live status updates', obs);
@@ -878,13 +879,13 @@ async function scenarioDowncodeAlbum(browser) {
     return { count: p ? p.tracks.length : -1, paths: p ? p.tracks.map((t) => t.path) : [] };
   });
   check(finalMock.count === 12, 'Downcode album: playlist receives 12 local files (no duplicates)', finalMock.count);
-  check(finalMock.paths.every((p) => /amv-downcode-cache/.test(p)), 'Downcode album: only local Downcode cache paths inserted', finalMock.paths);
+  check(finalMock.paths.every((p) => /(?:amv-downcode-cache|amv-music-cache\/downcode)/.test(p)), 'Downcode album: only local Downcode cache paths inserted', finalMock.paths);
   const finalRows = await readPlaylistRows(page);
   const order = finalRows.map((r) => r.title);
   const expected = Array.from({ length: 12 }, (_, i) => `Track ${String(i + 1).padStart(2, '0')}`);
   check(finalRows.length === 12 && order.join('|') === expected.join('|'), 'Downcode album: album track order preserved regardless of completion order', order);
-  check(host.dcPeak === 10, 'Downcode album: peak concurrent downloads reaches exactly 10', host.dcPeak);
-  check(host.dcPeak <= 10, 'Downcode album: concurrent downloads never exceeds 10', host.dcPeak);
+  check(host.dcPeak === 2, 'Downcode album: peak concurrent downloads reaches exactly 2', host.dcPeak);
+  check(host.dcPeak <= 2, 'Downcode album: concurrent downloads never exceeds 2', host.dcPeak);
   check(errors.length === 0, 'Downcode album: no page errors ' + JSON.stringify(errors.slice(0, 2)));
   await context.close();
 }
@@ -939,7 +940,7 @@ async function scenarioDowncodeSingleCreate(browser) {
     const p = window.__mock.playlists.find((x) => x.guid === guid);
     return p ? p.tracks.map((x) => x.path) : [];
   }, newGuid);
-  check(t.length === 1 && /amv-downcode-cache/.test(t[0]), 'Downcode single: new playlist holds local Downcode file', t);
+  check(t.length === 1 && /(?:amv-downcode-cache|amv-music-cache\/downcode)/.test(t[0]), 'Downcode single: new playlist holds local Downcode file', t);
   const rows = await readPlaylistRows(page);
   check(rows.length === 1 && !rows[0].staged, 'Downcode single: exactly one normal row after completion', rows);
   check(errors.length === 0, 'Downcode single: no page errors ' + JSON.stringify(errors.slice(0, 2)));
@@ -970,8 +971,8 @@ async function scenarioDowncodeAlbumCreate(browser) {
     const p = window.__mock.playlists.find((x) => x.guid === guid);
     return p ? p.tracks.map((x) => x.path) : [];
   }, newGuid);
-  check(t.length === 4 && t.every((p) => /amv-downcode-cache/.test(p)), 'Downcode album Create: local Downcode paths added', t);
-  check(host.dcPeak <= 4, 'Downcode album Create: pool never exceeds 10 for 4 tracks', host.dcPeak);
+  check(t.length === 4 && t.every((p) => /(?:amv-downcode-cache|amv-music-cache\/downcode)/.test(p)), 'Downcode album Create: local Downcode paths added', t);
+  check(host.dcPeak <= 2, 'Downcode album Create: pool never exceeds 2 for 4 tracks', host.dcPeak);
   check(errors.length === 0, 'Downcode album Create: no page errors ' + JSON.stringify(errors.slice(0, 2)));
   await context.close();
 }

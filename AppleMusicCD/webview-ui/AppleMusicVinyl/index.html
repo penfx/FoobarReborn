@@ -5122,7 +5122,8 @@
       'dlmgr.source.downcode': 'Downcode',
       'dlmgr.source.gdrive': 'G-Drive',
       'dlmgr.source.transfer': 'transfer.it',
-      'dlmgr.summaryActive': '{active} đang tải · {paused} tạm dừng',
+      'dlmgr.summaryActive': '{active} đang tải · {queued} đang chờ',
+      'dlmgr.summaryPaused': ' · {paused} tạm dừng',
       'dlmgr.summaryIdle': 'Không có tiến trình tải nào',
       'dlmgr.bytes': '{loaded} / {total} MB',
       'dlmgr.bytesUnknown': '{loaded} MB',
@@ -5693,7 +5694,8 @@
       'dlmgr.source.downcode': 'Downcode',
       'dlmgr.source.gdrive': 'G-Drive',
       'dlmgr.source.transfer': 'transfer.it',
-      'dlmgr.summaryActive': '{active} downloading · {paused} paused',
+      'dlmgr.summaryActive': '{active} downloading · {queued} queued',
+      'dlmgr.summaryPaused': ' · {paused} paused',
       'dlmgr.summaryIdle': 'No active downloads',
       'dlmgr.bytes': '{loaded} / {total} MB',
       'dlmgr.bytesUnknown': '{loaded} MB',
@@ -7676,7 +7678,7 @@
   // ---- reusable "Thêm vào playlist" picker ----
   const addPlPickerEl = $('addPlPicker');
   let addPlState = null, addPlOpenSeq = 0;
-  const PL_MAX_CONCURRENT = 10;
+  const PL_MAX_CONCURRENT = 2;
   const plStagedBatches = new Map(); // guid -> [{ guid, name, entries }]
   let plStagedSeq = 0;
   let plFlushChain = Promise.resolve();
@@ -7931,15 +7933,17 @@
     const total = entries.length;
     const ready = entries.filter((e) => e.state === 'ready').length;
     const errs = entries.filter((e) => e.state === 'error').length;
+    const cancelled = entries.filter((e) => e.state === 'cancelled').length;
+    const doneCount = ready + errs + cancelled;
     const active = entries.some((e) => e.state === 'queued' || e.state === 'downloading');
-    let text = (active || ready + errs < total)
-      ? T('pl.dl.summary', { done: Math.min(total, ready + errs), total })
+    let text = (active || doneCount < total)
+      ? T('pl.dl.summary', { done: Math.min(total, doneCount), total })
       : T('pl.dl.summaryDone', { done: ready, total });
     if (errs) text += ' · ' + T('pl.dl.summaryErr', { n: errs });
     el.textContent = text;
     el.classList.add('show');
     el.classList.toggle('err', errs > 0 && !active && ready === 0);
-    el.style.setProperty('--pl-dl-pct', Math.round(((ready + errs) / total) * 100) + '%');
+    el.style.setProperty('--pl-dl-pct', Math.round((doneCount / total) * 100) + '%');
     el.setAttribute('aria-hidden', 'false');
   }
   function plArchiveCachePathFor(url) {
@@ -8128,6 +8132,23 @@
     } catch (e) {}
   }
 
+  function plDmTaskStateForUrl(u) {
+    try {
+      if (!u || typeof dlMgrFindTask !== 'function') return '';
+      const t = dlMgrFindTask(u);
+      return t && t.state ? String(t.state) : '';
+    } catch (e) { return ''; }
+  }
+  function plDmTaskStateForItem(item) {
+    try {
+      if (!item) return '';
+      if (item._dcTrack && item._dcTrack._dmCancelled) return 'cancelled';
+      if (item._dcTrack && item._dcTrack._dmPaused) return 'paused';
+      if (item._dcTrack && item._dcAlbum) return plDmTaskStateForUrl('dc:' + String(item._dcAlbum.xh || '') + ':' + String(item._dcTrack.h || ''));
+      if (item._statusUrl || item._remoteUrl || item.path) return plDmTaskStateForUrl(item._statusUrl || item._remoteUrl || item.path);
+    } catch (e) {}
+    return '';
+  }
   async function localPlaylistPath(item) {
     let p = String((item && item.path) || '');
     if (!p) return '';
@@ -8189,12 +8210,22 @@
       } catch (e) {}
     }
     if (typeof aqDownload !== 'function') return '';
-    reportArchive({ state: 'downloading', loaded: 0, total: expected });
+    reportArchive({ state: 'queued', loaded: 0, total: expected });
+    let started = false;
     const cp = await aqDownload(url, expected, (got, total) => {
+      if (!started) return;
       const tot = Number(total) || expected;
       reportArchive({ state: 'downloading', loaded: got, total: tot, pct: tot > 0 ? Math.max(0, Math.min(99, Math.floor((got / tot) * 100))) : 0 });
-    }, null);
+    }, null, {
+      onStart: () => {
+        started = true;
+        reportArchive({ state: 'downloading', loaded: 0, total: expected });
+      },
+    });
     if (!cp) {
+      const st = plDmTaskStateForUrl(statusUrl);
+      if (st === 'cancelled') { reportArchive({ state: 'cancelled' }); return ''; }
+      if (st === 'paused') { reportArchive({ state: 'paused' }); return ''; }
       reportArchive({ state: 'error', message: T('pl.toast.downloadFail') });
       return '';
     }
@@ -8218,53 +8249,48 @@
     let done = 0;
     const isDcBatch = list.some((x) => x && x._dcAlbum);
     if (isDcBatch && typeof dc !== 'undefined') dc.poolDepth = (dc.poolDepth || 0) + 1;
-    let next = 0;
     let lastProgressAt = 0;
-    const worker = async () => {
-      while (next < list.length) {
-        const i = next++;
-        const item = list[i];
-        const e = item._stageEntry;
+    const runItem = async (item, i) => {
+      const e = item._stageEntry;
+      if (e && e.state !== 'ready') {
+        if (e.state !== 'downloading') e.state = 'queued';
+        plUpdateDownloadSummary();
+      }
+      let local = '';
+      try { local = await localPlaylistPath(item); } catch (err) { local = ''; }
+      done++;
+      if (needs && list.length > 1) {
+        const now = Date.now();
+        if (now - lastProgressAt > 300 || done >= list.length) {
+          lastProgressAt = now;
+          try { showToast(T('pl.toast.downloadProgress', { done, total: list.length }), { ms: 1400 }); } catch (err) {}
+        }
+      }
+      if (!local || /^https?:\/\//i.test(local)) {
+        const st = plDmTaskStateForItem(item);
         if (e) {
-          if (e.state !== 'ready') e.state = 'downloading';
+          if (st === 'cancelled') { e.state = 'cancelled'; e.error = ''; }
+          else { e.state = 'error'; e.error = 'download failed'; }
           plUpdateDownloadSummary();
         }
-        let local = '';
-        try { local = await localPlaylistPath(item); } catch (err) { local = ''; }
-        done++;
-        if (needs && list.length > 1) {
-          const now = Date.now();
-          if (now - lastProgressAt > 300 || done >= list.length) {
-            lastProgressAt = now;
-            try { showToast(T('pl.toast.downloadProgress', { done, total: list.length }), { ms: 1400 }); } catch (err) {}
-          }
-        }
-        if (!local || /^https?:\/\//i.test(local)) {
-          if (e) {
-            e.state = 'error';
-            e.error = 'download failed';
-            plUpdateDownloadSummary();
-          }
-          out[i] = null;
-          continue;
-        }
-        const readyItem = { path: local, title: item.title || '', duration: item.duration || 0, size: item.size || 0 };
-        out[i] = readyItem;
-        if (e) {
-          e.localPath = local;
-          e.row.path = local;
-          e.row.absolutePath = local;
-          e.state = 'ready';
-          plUpdateDownloadSummary();
-          plQueueStagedFlush(e.guid, false);
-        }
+        out[i] = null;
+        return;
+      }
+      const readyItem = { path: local, title: item.title || '', duration: item.duration || 0, size: item.size || 0 };
+      out[i] = readyItem;
+      if (e) {
+        e.localPath = local;
+        e.row.path = local;
+        e.row.absolutePath = local;
+        e.state = 'ready';
+        plUpdateDownloadSummary();
+        plQueueStagedFlush(e.guid, false);
       }
     };
     try {
-      const workers = [];
-      const n = Math.min(PL_MAX_CONCURRENT, list.length);
-      for (let k = 0; k < n; k++) workers.push(worker());
-      await Promise.all(workers);
+      // Every item is queued into the global 2-slot scheduler at once; waiting items stay "queued"
+      // (never styled/spawned as downloading) until a slot is actually granted.
+      await Promise.all(list.map((item, i) => runItem(item, i)));
     } finally {
       if (isDcBatch && typeof dc !== 'undefined') {
         dc.poolDepth = Math.max(0, (dc.poolDepth || 1) - 1);
@@ -12512,6 +12538,196 @@ if __name__ == '__main__':
   });
 
 
+  // ======================= NB-110: Global download scheduler (strict 2-slot cap) =======================
+  // One scheduler gates every real network transfer: Archive.org buffer-cache / browse prefetch /
+  // playback foreground / playlist downloads / quality upgrades and Downcode (G-Drive, transfer.it).
+  // Background subsystems keep their own waiting lists and call dlSchedTryAcquire(); playback and
+  // playlist jobs can await dlSchedAcquire() (priority jobs jump to the front of the waiting queue).
+  const DL_GLOBAL_MAX_CONCURRENT = 2;
+  const dlSchedState = {
+    max: DL_GLOBAL_MAX_CONCURRENT,
+    active: new Map(),     // taskId -> { id, kind, priority, seq, startedAt }
+    wait: [],              // [{ id, kind, priority, seq, cancelled, done, resolve, promise }]
+    seq: 0,
+    pumpCbs: new Set(),
+    listeners: new Set(),
+  };
+
+  function dlSchedNormId(id) { return id == null ? '' : String(id); }
+  function dlSchedSortWait() {
+    dlSchedState.wait.sort((a, b) => {
+      if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+      return a.seq - b.seq;
+    });
+  }
+  function dlSchedNotifyListeners() {
+    for (const fn of [...dlSchedState.listeners]) {
+      try { fn(); } catch (e) {}
+    }
+  }
+  function dlSchedRunPumpCbs() {
+    for (const fn of [...dlSchedState.pumpCbs]) {
+      try { fn(); } catch (e) {}
+    }
+  }
+  function dlSchedPump() {
+    const st = dlSchedState;
+    st.wait = st.wait.filter((w) => w && !w.cancelled && !w.done);
+    dlSchedSortWait();
+    let granted = false;
+    while (st.active.size < st.max && st.wait.length) {
+      const req = st.wait.shift();
+      if (!req || req.cancelled || req.done) continue;
+      if (st.active.has(req.id)) {
+        req.done = true;
+        try { req.resolve(null); } catch (e) {}
+        continue;
+      }
+      const ticket = {
+        id: req.id, kind: req.kind || '', priority: !!req.priority,
+        seq: req.seq, startedAt: Date.now(),
+      };
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        const cur = st.active.get(ticket.id);
+        if (cur === ticket) st.active.delete(ticket.id);
+        dlSchedPump();
+        dlSchedNotifyListeners();
+      };
+      ticket.release = release;
+      st.active.set(ticket.id, ticket);
+      req.done = true;
+      granted = true;
+      try { req.resolve(release); } catch (e) {}
+    }
+    if (granted) {
+      dlSchedRunPumpCbs();
+      dlSchedNotifyListeners();
+    }
+  }
+  function dlSchedTryAcquire(id, opts) {
+    const st = dlSchedState;
+    const tid = dlSchedNormId(id);
+    if (!tid) return null;
+    if (st.active.has(tid)) return null;
+    if (st.active.size >= st.max) return null;
+    if (st.wait.some((w) => w && !w.cancelled && !w.done)) return null;
+    const ticket = { id: tid, kind: (opts && opts.kind) || '', priority: !!(opts && opts.priority), seq: ++st.seq, startedAt: Date.now() };
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const cur = st.active.get(ticket.id);
+      if (cur === ticket) st.active.delete(ticket.id);
+      dlSchedPump();
+      dlSchedNotifyListeners();
+    };
+    ticket.release = release;
+    st.active.set(tid, ticket);
+    dlSchedNotifyListeners();
+    return release;
+  }
+  function dlSchedAcquire(id, opts) {
+    const st = dlSchedState;
+    const tid = dlSchedNormId(id);
+    if (!tid) return Promise.resolve(null);
+    if (st.active.has(tid)) return Promise.resolve(null);
+    const existing = st.wait.find((w) => w && !w.cancelled && !w.done && w.id === tid);
+    if (existing) {
+      if (opts && opts.priority && !existing.priority) { existing.priority = true; dlSchedSortWait(); dlSchedPump(); }
+      return existing.promise;
+    }
+    const req = {
+      id: tid, kind: (opts && opts.kind) || '', priority: !!(opts && opts.priority),
+      seq: ++st.seq, cancelled: false, done: false,
+    };
+    req.promise = new Promise((resolve) => { req.resolve = resolve; });
+    st.wait.push(req);
+    dlSchedSortWait();
+    dlSchedPump();
+    return req.promise;
+  }
+  function dlSchedCancelWait(id) {
+    const st = dlSchedState;
+    const tid = dlSchedNormId(id);
+    let hit = false;
+    for (const w of st.wait) {
+      if (!w || w.cancelled || w.done || w.id !== tid) continue;
+      w.cancelled = true;
+      hit = true;
+      try { w.resolve(null); } catch (e) {}
+    }
+    if (hit) {
+      st.wait = st.wait.filter((w) => w && !w.cancelled && !w.done);
+      dlSchedPump();
+      dlSchedNotifyListeners();
+    }
+    return hit;
+  }
+  function dlSchedBoostPriority(id) {
+    const st = dlSchedState;
+    const tid = dlSchedNormId(id);
+    for (const w of st.wait) {
+      if (!w || w.cancelled || w.done || w.id !== tid) continue;
+      if (!w.priority) {
+        w.priority = true;
+        dlSchedSortWait();
+        dlSchedPump();
+        return true;
+      }
+      return true;
+    }
+    return false;
+  }
+  function dlSchedRelease(id) {
+    const st = dlSchedState;
+    const tid = dlSchedNormId(id);
+    const ticket = st.active.get(tid);
+    if (!ticket) return false;
+    try { ticket.release(); } catch (e) { st.active.delete(tid); dlSchedPump(); }
+    return true;
+  }
+  function dlSchedIsActive(id) { return dlSchedState.active.has(dlSchedNormId(id)); }
+  function dlSchedActiveCount() { return dlSchedState.active.size; }
+  function dlSchedWaitingCount() { return dlSchedState.wait.filter((w) => w && !w.cancelled && !w.done).length; }
+  function dlSchedOnPump(fn) {
+    if (typeof fn !== 'function') return () => {};
+    dlSchedState.pumpCbs.add(fn);
+    return () => dlSchedState.pumpCbs.delete(fn);
+  }
+  function dlSchedOnChange(fn) {
+    if (typeof fn !== 'function') return () => {};
+    dlSchedState.listeners.add(fn);
+    return () => dlSchedState.listeners.delete(fn);
+  }
+  function dlSchedSnapshot() {
+    const st = dlSchedState;
+    return {
+      max: st.max,
+      activeCount: st.active.size,
+      waitingCount: dlSchedWaitingCount(),
+      active: [...st.active.keys()],
+      waiting: st.wait.filter((w) => w && !w.cancelled && !w.done).map((w) => w.id),
+    };
+  }
+  try {
+    window.__amvDlSched = {
+      max: DL_GLOBAL_MAX_CONCURRENT,
+      snapshot: dlSchedSnapshot,
+      activeCount: dlSchedActiveCount,
+      waitingCount: dlSchedWaitingCount,
+      isActive: dlSchedIsActive,
+      acquire: (id, opts) => dlSchedAcquire(id, opts),
+      tryAcquire: (id, opts) => dlSchedTryAcquire(id, opts),
+      release: (id) => dlSchedRelease(id),
+      cancelWait: (id) => dlSchedCancelWait(id),
+      boostPriority: (id) => dlSchedBoostPriority(id),
+      onPump: dlSchedOnPump,
+      onChange: dlSchedOnChange,
+    };
+  } catch (e) {}
   // ======================= AMV platform helpers (Python 3 / paths) =======================
   function amvIsWindowsPlatform() {
     try {
@@ -14207,7 +14423,7 @@ if __name__ == '__main__':
   const DC_RECENT_LABEL_KEY = 'amv.dcRecentLabels';
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
-  const DC_MAX_PARALLEL = 10;
+  const DC_MAX_PARALLEL = 2;
   const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
 
@@ -17612,7 +17828,7 @@ if __name__ == '__main__':
   }
   const dc = {
     view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
-    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null,
+    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null, pending: new Map(),
     pass: null, passBusy: false,
     streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
   };
@@ -19047,7 +19263,11 @@ if __name__ == '__main__':
         if (album === dc.album) dc.autoCache = true;
         try { dcReportTrackStatus(t); } catch (e) {}
         const cp = await dcDownloadFile(album, t);
-        if (!cp) throw new Error(t.err || T('dc.dlTrackFail'));
+        if (!cp) {
+          if (t._dmCancelled) return '';
+          if (t._dmPaused) throw new Error('paused');
+          throw new Error(t.err || T('dc.dlTrackFail'));
+        }
         return bufNormPath(cp);
       },
     };
@@ -19260,7 +19480,62 @@ if __name__ == '__main__':
     dcTransferDrain(album);
     return entry;
   }
-  async function dcDownloadFile(album, item, opts) {
+  function dcWaitItemResume(item) {
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (!item || !item._dmPaused || item._dmCancelled) { resolve(); return; }
+        setTimeout(tick, 80);
+      };
+      setTimeout(tick, 80);
+    });
+  }
+  function dcDownloadFile(album, item, opts) {
+    if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (item.state === 'ready') return Promise.resolve(item.localPath);
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (!dc.pending) dc.pending = new Map();
+    const ex = dc.pending.get(jk);
+    if (ex) {
+      if (opts && opts.priority) {
+        ex.priority = true;
+        if (ex.opts) ex.opts.priority = true;
+        if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('dc:' + jk); } catch (e) {} }
+      }
+      return ex.promise;
+    }
+    const task = { album, item, key: jk, priority: !!(opts && opts.priority), opts: Object.assign({}, opts || {}) };
+    if (task.priority) task.opts.priority = true;
+    task.promise = (async () => {
+      while (true) {
+        if (item.state === 'ready') return item.localPath;
+        if (item._dmCancelled) return null;
+        if (item._dmPaused) {
+          if (item.state === 'downloading' || item.state === 'queued') item.state = 'idle';
+          try { dcReportTrackStatus(item); } catch (e) {}
+          await dcWaitItemResume(item);
+          if (item._dmCancelled) return null;
+          continue;
+        }
+        let cp = null;
+        try {
+          cp = await dcDownloadFileOnce(album, item, Object.assign({}, task.opts, { priority: task.priority }));
+        } catch (e) {
+          cp = null;
+          if (item.state !== 'error') { item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) }); }
+        }
+        if (cp) return cp;
+        if (item.state === 'ready') return item.localPath;
+        if (item._dmPaused) continue;
+        if (item._dmCancelled) return null;
+        return null;
+      }
+    })().finally(() => {
+      if (dc.pending && dc.pending.get(jk) === task) dc.pending.delete(jk);
+    });
+    dc.pending.set(jk, task);
+    return task.promise;
+  }
+  async function dcDownloadFileOnce(album, item, opts) {
     await amvWinResolveTempStatusRoot();
     if (!album || !item || !item.h || !item.localPath) return null;
     if (item.state === 'ready') return Promise.resolve(item.localPath);
@@ -19309,7 +19584,7 @@ if __name__ == '__main__':
       return Promise.resolve(p).then((cp) => {
         release();
         if (cp === null && job && job.preempted && !(opts && opts.cancel) && (album._dcCancelGen || 0) === gen) {
-          return dcDownloadFile(album, item, opts);
+          return dcDownloadFileOnce(album, item, opts);
         }
         return cp;
       }, (e) => {
@@ -19320,7 +19595,7 @@ if __name__ == '__main__':
     entry.promise = finalP;
     return finalP;
   }
-  function dcDownloadFileDirect(album, item, opts, rootTried) {
+  async function dcDownloadFileDirect(album, item, opts, rootTried) {
     if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
     if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) return Promise.resolve(null);
     if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, item._dmJob || null); } catch (e) {} }
@@ -19368,42 +19643,42 @@ if __name__ == '__main__':
       } else return Promise.resolve(null);
     } else if (!item.key) return Promise.resolve(null);
     const jk = album.xh + ':' + item.h;
-    const existing = dc.jobs.get(jk);
+    let existing = dc.jobs.get(jk);
     if (existing) {
-      if (existing.cancelled) {
-        return existing.promise.then(() => dcDownloadFile(album, item, opts));
+      if (existing.cancelled || existing.paused) {
+        return existing.promise.then(() => {
+          if (item._dmPaused || item._dmCancelled) return null;
+          if (item.state === 'ready') return item.localPath;
+          return dcDownloadFileDirect(album, item, opts);
+        });
       }
       return existing.promise;
     }
-    if (dc.jobs.size >= DC_MAX_PARALLEL) {
-      const wa = dc.slotWait && dc.slotWait.get(jk);
-      if (wa) return wa;
-      const pending = new Promise((resolve) => {
-        if (item.state !== 'downloading' && item.state !== 'ready') {
-          item.state = 'queued';
-          dcReportTrackStatus(item);
-          if (album === dc.album) {
-            dcUpdateTrackRow(item);
-            if (item.kind === 'cover') dcRenderCover();
-          }
-        }
-        const iv = setInterval(() => {
-          if (item._dmPaused || item._dmCancelled) {
-            clearInterval(iv);
-            if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
-            resolve(null);
-            return;
-          }
-          if (dc.jobs.size >= DC_MAX_PARALLEL) return;
-          clearInterval(iv);
-          if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
-          resolve(dcDownloadFileDirect(album, item, opts));
-        }, 60);
-      });
-      if (!dc.slotWait) dc.slotWait = new Map();
-      dc.slotWait.set(jk, pending);
-      return pending;
+    if (item.state !== 'downloading' && item.state !== 'ready') {
+      item.state = 'queued';
+      if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, null); } catch (e) {} }
+      dcReportTrackStatus(item);
+      if (album === dc.album) {
+        dcUpdateTrackRow(item);
+        if (item.kind === 'cover') dcRenderCover();
+      }
     }
+    let schedRelease = null;
+    try {
+      schedRelease = await dlSchedAcquire('dc:' + jk, { kind: 'downcode', priority: !!(opts && opts.priority) });
+    } catch (e) { schedRelease = null; }
+    if (!schedRelease) {
+      if (item.state === 'queued') item.state = 'idle';
+      try { dcReportTrackStatus(item); } catch (e) {}
+      if (album === dc.album) { dcUpdateTrackRow(item); if (item.kind === 'cover') dcRenderCover(); }
+      return null;
+    }
+    let slotReleased = false;
+    const relSlot = () => { if (!slotReleased) { slotReleased = true; try { schedRelease(); } catch (e) {} } };
+    if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) { relSlot(); return null; }
+    if (item.state === 'ready') { relSlot(); return item.localPath; }
+    existing = dc.jobs.get(jk);
+    if (existing) { relSlot(); return existing.promise; }
     const tok = album.xh + '-' + item.h + '-' + (++dc.jobSeq) + '-' + Date.now().toString(36);
     const statusRoot = amvDcStatusRoot();
     const statusPath = amvJoinPath(statusRoot, tok + '.status');
@@ -19420,6 +19695,7 @@ if __name__ == '__main__':
     item._dmJob = job;
     if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, job); } catch (e) {} }
     job.promise = (async () => {
+      try {
       try {
         if (await dcFileReady(item.localPath)) {
           item.state = 'ready'; item.progress = 1; item.err = '';
@@ -19459,23 +19735,29 @@ if __name__ == '__main__':
         let seen = false;
         while (true) {
           if (job.paused) {
+            let sawPaused = false;
             try {
               await call('file.mkdir', { path: statusRoot });
               await call('file.write', { path: statusPath + '.pause', content: '' });
             } catch (e) {}
-            for (let i = 0; i < 15; i++) {
+            for (let i = 0; i < 10; i++) {
               const rr = await call('file.read', { path: statusPath });
               const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
               if (tt) {
                 try {
                   const pd = JSON.parse(tt);
-                  if (pd && (pd.state === 'paused' || pd.state === 'cancelled' || pd.state === 'done' || pd.state === 'error')) break;
+                  if (pd && (pd.state === 'paused' || pd.state === 'cancelled' || pd.state === 'done' || pd.state === 'error')) { sawPaused = true; break; }
                 } catch (e) {}
               }
-              await new Promise((res) => setTimeout(res, 100));
+              await new Promise((res) => setTimeout(res, 80));
             }
             if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
-            await dcCleanupStatus(statusPath, abortPath);
+            if (sawPaused) {
+              await dcCleanupStatus(statusPath, abortPath);
+            } else {
+              // Keep the .pause signal + also raise .abort so a slow/blocked Python child exits and keeps its .part.
+              try { await dcTouchAbort(abortPath); } catch (e) {}
+            }
             if (item.state === 'downloading') item.state = 'idle';
             if (album === dc.album) {
               dcUpdateTrackRow(item);
@@ -19487,7 +19769,7 @@ if __name__ == '__main__':
           }
           if (job.cancelled) {
             let sawCancel = false;
-            for (let i = 0; i < 25; i++) {
+            for (let i = 0; i < 8; i++) {
               const rr = await call('file.read', { path: statusPath });
               const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
               if (tt && tt.indexOf('cancelled') >= 0) { sawCancel = true; break; }
@@ -19570,7 +19852,7 @@ if __name__ == '__main__':
             break;
           }
           if (Date.now() - started > 1800000) { item.state = 'error'; item.err = T('dc.dlErrLong'); break; }
-          await new Promise((res) => setTimeout(res, 450));
+          await new Promise((res) => setTimeout(res, 150));
         }
       } catch (e) {
         item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) });
@@ -19586,6 +19868,9 @@ if __name__ == '__main__':
       }
       dcPump();
       return null;
+      } finally {
+        relSlot();
+      }
     })();
     return job.promise;
   }
@@ -19639,11 +19924,13 @@ if __name__ == '__main__':
     item._dmPaused = true;
     item._dmCancelled = false;
     const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('dc:' + jk); } catch (e) {} }
     for (const job of dc.jobs.values()) {
       if (!job || job.album !== album || job.item !== item) continue;
       job.paused = true;
       dcTouchPause(job).catch(() => {});
     }
+    if (item.state === 'queued') item.state = 'idle';
     const tw = dc.streamWatch && dc.streamWatch.get(jk);
     if (tw && !tw.stopped) {
       tw.stopped = true;
@@ -19668,10 +19955,10 @@ if __name__ == '__main__':
     if (!album || !item) return false;
     item._dmPaused = false;
     item._dmCancelled = false;
-    if (item.state !== 'ready') { item.state = 'downloading'; item.err = ''; }
+    if (item.state !== 'ready') { item.state = 'queued'; item.err = ''; }
     dcReportTrackStatus(item);
-    if (album === dc.album) dcUpdateTrackRow(item);
-    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    try { dcDownloadFile(album, item, { dmForce: true }).catch(() => {}); } catch (e) {}
     dcPump();
     return true;
   }
@@ -19680,6 +19967,7 @@ if __name__ == '__main__':
     item._dmPaused = false;
     item._dmCancelled = true;
     const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('dc:' + jk); } catch (e) {} }
     for (const job of [...dc.jobs.values()]) {
       if (!job || job.album !== album || job.item !== item) continue;
       job.paused = false;
@@ -19710,12 +19998,20 @@ if __name__ == '__main__':
     if (!album || !item) return false;
     item._dmPaused = false;
     item._dmCancelled = false;
-    item.state = 'downloading';
+    item.state = 'queued';
     item.progress = 0;
     item.err = '';
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
     dcReportTrackStatus(item);
-    if (album === dc.album) dcUpdateTrackRow(item);
-    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    const old = dc.pending && dc.pending.get(jk);
+    const start = () => {
+      if (item._dmPaused || item._dmCancelled || item.state === 'ready') return;
+      dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    };
+    if (old && old.promise && typeof old.promise.then === 'function') {
+      old.promise.then(start, start);
+    } else start();
     dcPump();
     return true;
   }
@@ -19740,20 +20036,14 @@ if __name__ == '__main__':
     const album = dc.album;
     if (dc.poolDepth) return;
     if (!album || !dc.autoCache) return;
-    let active = 0;
-    for (const job of dc.jobs.values()) {
-      if (job && job.album === album && job.item && job.item.kind === 'track' && !job.cancelled && !job.paused && !job.item._dmPaused && !job.item._dmCancelled) active++;
-    }
-    if (active >= DC_MAX_PARALLEL) return;
     for (const t of dcCacheOrder(album)) {
-      if (active >= DC_MAX_PARALLEL) break;
       if (!t || t.state === 'ready' || t.state === 'downloading' || t.state === 'queued' || t.state === 'error') continue;
       if (t._dmPaused || t._dmCancelled) continue;
       const _jk = String(album.xh || '') + ':' + String(t.h || '');
       if (typeof dlMgrIsDcPaused === 'function' && dlMgrIsDcPaused(_jk)) continue;
       if (dc.jobs.has(_jk)) continue;
+      if (dc.pending && dc.pending.has(_jk)) continue;
       dcDownloadFile(album, t).catch(() => {});
-      active++;
     }
   }
   async function ensureDcPlaylist(name) {
@@ -19989,7 +20279,7 @@ if __name__ == '__main__':
       cp = dcStream.path;
       if (t.state !== 'ready') { t.state = 'ready'; t.progress = 1; t.err = ''; if (album === dc.album) { dcUpdateTrackRow(t); dcUpdateFootProgress(); } }
     }
-    if (!cp) cp = await dcDownloadFile(album, t);
+    if (!cp) cp = await dcDownloadFile(album, t, { priority: true });
     if (req !== dc.playReq) return false;
     if (!cp) {
       if (album === dc.album) {
@@ -20036,25 +20326,20 @@ if __name__ == '__main__':
         if (!dc.poolDepth) { try { dcPump(); } catch (e) {} }
         resolve(results);
       };
-      let idx = 0, done = 0, active = 0;
-      const next = () => {
-        while (active < DC_MAX_PARALLEL && idx < total) {
-          const item = list[idx++];
-          active++;
-          dcDownloadFile(album, item).then((cp) => {
-            results.set(item, cp);
-            active--; done++;
-            if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
-            if (done >= total) finish(); else next();
-          }).catch(() => {
-            results.set(item, null);
-            active--; done++;
-            if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
-            if (done >= total) finish(); else next();
-          });
-        }
-      };
-      next();
+      let done = 0;
+      for (const item of list) {
+        dcDownloadFile(album, item).then((cp) => {
+          results.set(item, cp);
+          done++;
+          if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
+          if (done >= total) finish();
+        }).catch(() => {
+          results.set(item, null);
+          done++;
+          if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
+          if (done >= total) finish();
+        });
+      }
     });
   }
   async function dcAddAllToPlaylist() {
@@ -20608,13 +20893,13 @@ if __name__ == '__main__':
       });
       if (!track) return '';
       if (track.localPath && await dcFileReady(track.localPath)) return dcNormCachePath(track.localPath);
-      const cp = await dcDownloadFile(album, track);
+      const cp = await dcDownloadFile(album, track, { priority: true });
       if (cp && await dcFileReady(cp)) return dcNormCachePath(cp);
       if (await dcFileReady(lp)) return lp;
     } catch (e) {}
     return '';
   }
-
+  try { if (typeof dlSchedOnPump === 'function') dlSchedOnPump(dcPump); } catch (e) {}
   // ======================= Yêu thích (favorites) + Tải về (download) =======================
   const FAV_KEY = 'appleMusicCD_favorites_v1';
   const FAV_PL_NAME = 'Yêu thích';
@@ -21978,7 +22263,7 @@ if __name__ == '__main__':
     try { if (typeof amvMusicCacheLimitBytes === 'function') return amvMusicCacheLimitBytes(); } catch (e) {}
     return 5 * 1024 * 1024 * 1024;
   }
-  const BUF_MAX_CONCURRENT = 10;
+  const BUF_MAX_CONCURRENT = 2;
   const BUF_BATCH_SIZE = 10;
   let bufMap = { byCache: {}, byUrl: {} };
   try {
@@ -22630,6 +22915,7 @@ if __name__ == '__main__':
       if (newKey && ak && ak === newKey) continue;
       if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey && bufPriorityKey === job.key) releasePriority = true;
       bufQueued.splice(i, 1);
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(job.key, job); } catch (e) {} }
     }
     if (releasePriority) { try { bufReleasePriority(''); } catch (e) {} }
     const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
@@ -22874,7 +23160,7 @@ fi
 if aborted; then exit 0; fi
 rm -f "$part" "$hdr"
 CURL=/usr/bin/curl; [ -x "$CURL" ] || CURL=curl
-"$CURL" -fL --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -D "$hdr" -o "$part" -w "%{http_code}" "$url" > "$hdr.code" 2>/dev/null &
+"$CURL" -fL --silent --show-error --retry 1 --retry-delay 2 --connect-timeout 15 --speed-limit 1024 --speed-time 30 -A "AppleMusicVinyl/1.0 (foobar2000)" -D "$hdr" -o "$part" -w "%{http_code}" "$url" > "$hdr.code" 2>/dev/null &
 cpid=$!
 echo "$tok $cpid" > "$pidf"
 if aborted; then kill "$cpid" 2>/dev/null; fi
@@ -23005,7 +23291,14 @@ exit 0
     })().finally(() => { if (bufAborting.get(entry.key) === p) bufAborting.delete(entry.key); });
     bufAborting.set(entry.key, p);
     entry.abortPromise = p;
-    if (opts && opts.requeue) bufRequeueJob(entry.job);
+    if (opts && opts.requeue) {
+      bufRequeueJob(entry.job);
+      if (entry.job && entry.source !== 'foreground' && entry.job.lane !== 'foreground' && typeof dlMgrRegisterBufQueued === 'function') {
+        try { dlMgrRegisterBufQueued(entry.job); } catch (e) {}
+      }
+    } else if (entry.job && entry.source !== 'foreground' && entry.job.lane !== 'priority' && entry.job.lane !== 'foreground') {
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(entry.key, entry.job); } catch (e) {} }
+    }
     bufPaintIndicators();
   }
 
@@ -23013,7 +23306,7 @@ exit 0
   function bufPauseEntry(entry) {
     if (!entry || entry.aborted) return;
     entry.aborted = true;
-    if (entry.jobRec) entry.jobRec.aborted = true;
+    if (entry.jobRec) entry.jobRec.paused = true;
     if (bufRunning.get(entry.key) === entry) bufRunning.delete(entry.key);
     bufProgress.delete(entry.key);
     if (bufPriorityKey === entry.key) bufReleasePriority(entry.key);
@@ -23026,6 +23319,18 @@ exit 0
     bufPaintIndicators();
   }
 
+  function bufFindAqRec(key) {
+    try {
+      if (typeof aqJobs === 'undefined' || !aqJobs || !aqJobs.get) return null;
+      const hit = aqJobs.get(key);
+      if (hit && typeof hit === 'object') return hit;
+      for (const [ak, rec] of aqJobs.entries()) {
+        if (ak === key || (rec && rec.key === key)) return rec;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   function bufPauseByKey(key) {
     const k = String(key || '');
     if (!k) return false;
@@ -23033,22 +23338,26 @@ exit 0
       const q = bufQueued[i];
       if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
     }
-    for (const [ek, entry] of [...bufRunning.entries()]) {
-      if (!entry || (ek !== k && entry.key !== k)) continue;
-      bufPauseEntry(entry);
-    }
-    try {
-      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
-        const rec = aqJobs.get(k);
-        if (rec) {
-          rec.aborted = true;
-          if (rec.entry) {
-            rec.entry.aborted = true;
-            if (bufRunning.get(k) === rec.entry) bufPauseEntry(rec.entry);
-          }
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.paused = true;
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('buf:' + (rec.key || k));
+      if (rec.entry) {
+        if (bufRunning.get(rec.entry.key) === rec.entry) bufPauseEntry(rec.entry);
+        else rec.entry.aborted = true;
+      }
+      if (rec.key && rec.key !== k) {
+        for (const [ek, entry] of [...bufRunning.entries()]) {
+          if (entry && entry.jobRec === rec) bufPauseEntry(entry);
         }
       }
-    } catch (e) {}
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+    }
+    for (const [ek, entry] of [...bufRunning.entries()]) {
+      if (!entry || (ek !== k && entry.key !== k)) continue;
+      if (rec && entry.jobRec === rec) continue;
+      bufPauseEntry(entry);
+    }
     if (bufPriorityKey === k) bufReleasePriority(k);
     bufPump();
     bufPaintIndicators();
@@ -23062,26 +23371,24 @@ exit 0
       const q = bufQueued[i];
       if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
     }
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.aborted = true;
+      rec.paused = false;
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('buf:' + (rec.key || k));
+      if (rec.entry) {
+        rec.entry._dmCancelled = true;
+        if (bufRunning.get(rec.entry.key) === rec.entry) bufAbortEntry(rec.entry, { requeue: false });
+        else rec.entry.aborted = true;
+      }
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+    }
     for (const [ek, entry] of [...bufRunning.entries()]) {
       if (!entry || (ek !== k && entry.key !== k)) continue;
+      if (rec && entry.jobRec === rec) continue;
       entry._dmCancelled = true;
       bufAbortEntry(entry, { requeue: false });
     }
-    try {
-      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
-        const rec = aqJobs.get(k);
-        if (rec) {
-          rec.aborted = true;
-          if (rec.entry) {
-            rec.entry.aborted = true;
-            if (bufRunning.get(k) === rec.entry) {
-              rec.entry._dmCancelled = true;
-              bufAbortEntry(rec.entry, { requeue: false });
-            }
-          }
-        }
-      }
-    } catch (e) {}
     if (bufPriorityKey === k) bufReleasePriority(k);
     bufPump();
     bufPaintIndicators();
@@ -23091,21 +23398,28 @@ exit 0
   function bufResumeByKey(key, jobHint) {
     const k = String(key || '');
     if (!k) return false;
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.paused = false;
+      if (rec.entry && typeof bufIsLive === 'function' && bufIsLive(rec.entry)) return true;
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+      return true;
+    }
     const copy = jobHint && typeof jobHint === 'object' ? Object.assign({}, jobHint) : null;
     if (copy && copy.url) {
       copy.key = k;
-      if (!bufRunning.has(k)) bufStart(copy);
+      if (!bufRunning.has(k)) bufEnqueueJob(copy);
       else bufPump();
       return true;
     }
     try {
       if (typeof bufAlbum !== 'undefined' && bufAlbum && Array.isArray(bufAlbum.order)) {
         const hit = bufAlbum.order.find((j) => j && j.key === k);
-        if (hit) { bufStart(Object.assign({}, hit, { sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, lane: 'flac' })); return true; }
+        if (hit) { bufEnqueueJob(Object.assign({}, hit, { sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, lane: 'flac' })); return true; }
       }
       if (typeof bufBrowse !== 'undefined' && bufBrowse && Array.isArray(bufBrowse.jobs)) {
         const hit = bufBrowse.jobs.find((j) => j && j.key === k);
-        if (hit) { bufStart(Object.assign({}, hit, { browseId: bufBrowse.id })); return true; }
+        if (hit) { bufEnqueueJob(Object.assign({}, hit, { browseId: bufBrowse.id })); return true; }
       }
     } catch (e) {}
     return false;
@@ -23123,8 +23437,12 @@ exit 0
 
   function bufAbortOthers(keepKey, opts) {
     const requeueBg = !(opts && opts.requeue === false);
+    const includeForeground = !!(opts && opts.includeForeground);
     for (const [k, entry] of [...bufRunning.entries()]) {
       if (keepKey && k === keepKey) continue;
+      // Never kill an active foreground aqDownload (playback/playlist) just to make room:
+      // priority jobs only need to be ahead of the waiting queue (and preempt background prefetch).
+      if (!includeForeground && entry && (entry.source === 'foreground' || entry.jobRec)) continue;
       const job = entry.job;
       const canRequeue = requeueBg && !!(job && (job.lane === 'flac' || job.lane === 'browse'));
       bufAbortEntry(entry, { requeue: canRequeue });
@@ -23136,7 +23454,11 @@ exit 0
       if (entry.job && entry.job.lane === lane) bufAbortEntry(entry, { requeue: !!requeue });
     }
     for (let i = bufQueued.length - 1; i >= 0; i--) {
-      if (bufQueued[i].lane === lane) bufQueued.splice(i, 1);
+      const q = bufQueued[i];
+      if (q && q.lane === lane) {
+        bufQueued.splice(i, 1);
+        if (!requeue && typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+      }
     }
   }
 
@@ -23146,13 +23468,29 @@ exit 0
     bufPriorityKey = '';
     bufPriorityUrl = '';
     if (k) upgPriority.delete(k);
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].priority) bufQueued.splice(i, 1);
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (!q || !q.priority) continue;
+      bufQueued.splice(i, 1);
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+    }
+    if (k && typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('buf:' + k); } catch (e) {} }
     return true;
   }
 
   function bufSetPriority(url) {
     const k = iaKey(url);
     if (!k) return;
+    const aqRec = bufFindAqRec(k);
+    if (aqRec && !aqRec.aborted) {
+      // The track is already queued/downloading through aqDownload (playlist/playback):
+      // boost that existing job instead of spawning a second competing worker for the same file.
+      aqRec.priority = true;
+      if (aqRec.reqId === null || aqRec.reqId === undefined) aqRec.reqId = playRequestId;
+      if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
+      bufPump();
+      return;
+    }
     bufPriorityKey = k;
     bufPriorityUrl = url;
     upgPriority.clear();
@@ -23166,7 +23504,12 @@ exit 0
     if (bufAlbum.sig && bufAlbum.batch && bufAlbum.batch.some((m) => m.key === k)) {
       bufAlbum.batch = bufAlbum.batch.filter((m) => m.key !== k);
     }
-    if (!bufRunning.has(k)) bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(url) });
+    if (!bufRunning.has(k) && !bufStarting.has(k)) {
+      const pj = { url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(url) };
+      bufQueued.unshift(pj);
+      if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(pj); } catch (e) {} }
+    }
+    if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
     bufPump();
   }
 
@@ -23359,6 +23702,7 @@ exit 0
         const qak = bufJobAlbumKey(q);
         if (qak && qak === viewKey) continue;
         bufQueued.splice(i, 1);
+        if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
       }
       const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
       if (planKey !== viewKey && (planKey || bufAlbum.sig || (bufAlbum.batch && bufAlbum.batch.length))) {
@@ -23408,12 +23752,19 @@ exit 0
   }
 
   // ======================= Browse album low-quality (MP3) prefetch =======================
+  const bufStarting = new Set();
   function bufBrowseCancel() {
     const keep = bufPlayingProtectedKeys();
     for (const [k, entry] of [...bufRunning.entries()]) {
       if (entry.job && entry.job.lane === 'browse' && !keep.has(k)) bufAbortEntry(entry, { requeue: false });
     }
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse' && !keep.has(bufQueued[i].key)) bufQueued.splice(i, 1);
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (q && q.lane === 'browse' && !keep.has(q.key)) {
+        bufQueued.splice(i, 1);
+        if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+      }
+    }
     bufBrowse = { id: 0, albumKey: '', keys: new Set(), done: new Set(), failed: new Set(), jobs: [] };
     bufAlbumEnsureQueued();
     bufPump();
@@ -23453,7 +23804,13 @@ exit 0
     for (const [k, entry] of [...bufRunning.entries()]) {
       if (entry.job && entry.job.lane === 'browse' && !keep.has(k)) bufAbortEntry(entry, { requeue: false });
     }
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].lane === 'browse' && !keep.has(bufQueued[i].key)) bufQueued.splice(i, 1);
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (q && q.lane === 'browse' && !keep.has(q.key)) {
+        bufQueued.splice(i, 1);
+        if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+      }
+    }
     bufAlbumEnsureQueued();
     const id = ++bufBrowseSeq;
     const jobs = [];
@@ -23514,56 +23871,135 @@ exit 0
     return flacQ.length ? flacQ[0] : browseQ[0];
   }
 
+  function bufEnqueueJob(job) {
+    if (!job || !job.key || !job.url) return false;
+    const key = job.key;
+    if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(key)) return false;
+    if (bufRunning.has(key) || bufStarting.has(key)) return false;
+    if (bufQueued.some((q) => q && q.key === key)) return false;
+    const copy = Object.assign({}, job, { key, url: job.url });
+    if (copy.lane === 'priority' || copy.priority || key === bufPriorityKey) bufQueued.unshift(copy);
+    else bufQueued.push(copy);
+    if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(copy); } catch (e) {} }
+    bufPump();
+    return true;
+  }
+
+  async function bufStartPriorityWait(job) {
+    if (!job || !job.key || !job.url) return false;
+    const key = job.key;
+    if (bufRunning.has(key) || bufStarting.has(key)) return false;
+    if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(key)) return false;
+    bufStarting.add(key);
+    if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(job); } catch (e) {} }
+    let release = null;
+    try {
+      release = await dlSchedAcquire('buf:' + key, { kind: 'archive', priority: true });
+    } finally {
+      bufStarting.delete(key);
+    }
+    if (!release) return false;
+    if ((typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(key)) || bufRunning.has(key)) { try { release(); } catch (e) {} return false; }
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      if (bufQueued[i] && bufQueued[i].key === key) bufQueued.splice(i, 1);
+    }
+    if (job.lane === 'priority' || job.priority || key === bufPriorityKey) {
+      const ok = await bufStart(job, { release });
+      return ok;
+    }
+    try { release(); } catch (e) {}
+    return bufEnqueueJob(job);
+  }
+
   function bufPump() {
     if (!amvCacheOn()) { bufQueued.length = 0; return; }
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
     if (!amvPrefetchOn()) {
       // prefetch off: only the playing track's HQ upgrade download may run
-      for (let i = bufQueued.length - 1; i >= 0; i--) if (!(bufQueued[i].lane === 'priority' || bufQueued[i].priority)) bufQueued.splice(i, 1);
+      for (let i = bufQueued.length - 1; i >= 0; i--) {
+        const q = bufQueued[i];
+        if (q && !(q.lane === 'priority' || q.priority)) {
+          bufQueued.splice(i, 1);
+          if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+        }
+      }
     }
+    const keep = bufPlayingProtectedKeys();
     for (let i = bufQueued.length - 1; i >= 0; i--) {
-      if (bufQueued[i] && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(bufQueued[i].key)) bufQueued.splice(i, 1);
+      const q = bufQueued[i];
+      if (!q) { bufQueued.splice(i, 1); continue; }
+      if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(q.key)) {
+        if (q.key === bufPriorityKey) bufReleasePriority(q.key);
+        bufQueued.splice(i, 1);
+        continue;
+      }
+      if (q.lane !== 'priority' && !q.priority && !bufJobStillValid(q, keep)) {
+        bufQueued.splice(i, 1);
+        if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+      }
     }
     if (bufForegroundActive()) { bufPaintIndicators(); return; }
     if (bufPriorityKey) {
       const k = bufPriorityKey;
       if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(k)) { bufReleasePriority(k); bufPaintIndicators(); }
       if (!bufPriorityKey) { bufPump(); return; }
-      let qi = bufQueued.findIndex((q) => q.key === k);
-      if (qi < 0 && !bufRunning.has(k) && bufPriorityUrl) {
-        bufQueued.unshift({ url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(bufPriorityUrl) });
+      let qi = bufQueued.findIndex((q) => q && q.key === k);
+      if (qi < 0 && !bufRunning.has(k) && !bufStarting.has(k) && bufPriorityUrl) {
+        const pj = { url: bufPriorityUrl, key: k, meta: bufMetaForUrl(bufPriorityUrl), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(bufPriorityUrl) };
+        bufQueued.unshift(pj);
+        if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(pj); } catch (e) {} }
         qi = 0;
       } else if (qi > 0) {
         const pj = bufQueued.splice(qi, 1)[0];
         bufQueued.unshift(pj);
         qi = 0;
       }
-      if (qi === 0 && !bufRunning.has(k)) {
-        const job = bufQueued.shift();
-        if (job) bufStart(job);
+      if (qi === 0 && !bufRunning.has(k) && !bufStarting.has(k)) {
+        const job = bufQueued[0];
+        if (job) {
+          const release = dlSchedTryAcquire('buf:' + k, { kind: 'archive', priority: true });
+          if (release) bufStart(job, { release });
+          else bufStartPriorityWait(job);
+        }
       }
       bufPaintIndicators();
       return;
     }
-    while (bufRunning.size < BUF_MAX_CONCURRENT) {
+    while (true) {
       const job = bufPickNextBackgroundJob();
       if (!job) break;
-      const idx = bufQueued.indexOf(job);
-      if (idx >= 0) bufQueued.splice(idx, 1);
       bufStart(job);
+      if (!bufRunning.has(job.key)) break;
     }
     bufPaintIndicators();
   }
-  async function bufStart(job) {
+
+  async function bufStart(job, opts) {
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
       if (job && job.key && !bufQueued.some((q) => q && q.key === job.key)) bufQueued.push(job);
-      return;
+      return false;
     }
-    if (!amvCacheOn()) return;
-    if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return;
-    if (!job || !job.key || !job.url || bufRunning.has(job.key)) return;
-    if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(job.key)) return;
+    if (!amvCacheOn()) return false;
+    if (!amvPrefetchOn() && !(job && (job.lane === 'priority' || job.priority))) return false;
+    if (!job || !job.key || !job.url || bufRunning.has(job.key)) return false;
+    if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(job.key)) return false;
     const key = job.key;
+    let release = opts && typeof opts.release === 'function' ? opts.release : null;
+    if (!release) {
+      release = dlSchedTryAcquire('buf:' + key, { kind: 'archive', priority: !!(job.lane === 'priority' || job.priority) });
+      if (!release) {
+        if (!bufQueued.some((q) => q && q.key === key)) {
+          const copy = Object.assign({}, job, { key, url: job.url });
+          if (copy.lane === 'priority' || copy.priority || key === bufPriorityKey) bufQueued.unshift(copy);
+          else bufQueued.push(copy);
+        }
+        if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(job); } catch (e) {} }
+        return false;
+      }
+    }
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      if (bufQueued[i] && bufQueued[i].key === key) bufQueued.splice(i, 1);
+    }
     const cp = bufCachePathFor(job.url);
     const name = bufBase(cp);
     const gen = ++bufGenSeq;
@@ -23576,66 +24012,68 @@ exit 0
     bufRunning.set(key, entry);
     if (typeof dlMgrRegisterBuf === 'function') { try { dlMgrRegisterBuf(Object.assign({}, job, { key, url: job.url }), 'downloading'); dlMgrMarkBufStarted(key); } catch (e) {} }
     bufPaintIndicators();
+    let released = false;
+    const rel = () => { if (!released) { released = true; try { release(); } catch (e) {} } };
     try {
-      if (await bufIsReady(job.url)) {
-        if (!bufIsLive(entry)) return;
-        bufRunning.delete(key);
-        bufReady.add(name);
-        bufRemember(job.url, cp, job.meta);
-        if (bufPriorityKey === key) bufReleasePriority(key);
-        bufNotifyJobDone(key, true, entry.job || job);
-        if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
-        bufPump();
-        return;
-      }
-    } catch (e) {}
-    if (!bufIsLive(entry)) return;
-    try {
-      if (typeof localMatchResolvePrefetchJob === 'function') {
-        const lm = await localMatchResolvePrefetchJob(job);
-        if (lm && lm.path) {
-          if (!bufIsLive(entry)) return;
-          if (bufRunning.get(key) === entry) bufRunning.delete(key);
-          if (bufPriorityKey === key) bufReleasePriority(key);
-          if (typeof localMatchReportPrefetchReady === 'function') localMatchReportPrefetchReady(job, lm);
-          if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(key, true, entry.job || job);
-          bufPump();
-          return;
-        }
-      }
-    } catch (e) {}
-    if (!bufIsLive(entry)) return;
-    while (bufAborting.has(key)) { try { await bufAborting.get(key); } catch (e) {} }
-    if (bufPriorityKey === key) {
-      const pend = [...bufAborting.entries()].filter(([ak]) => ak !== key).map(([, p]) => p);
-      for (const p of pend) { try { await p; } catch (e) {} }
-    }
-    if (!bufIsLive(entry)) return;
-    let sp = null;
-    try {
-      entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
-      sp = await entry.spawnPromise;
-    } catch (e) { sp = null; }
-    if (entry.aborted || !bufIsLive(entry)) {
-      if (bufRunning.get(key) === entry) bufRunning.delete(key);
-      bufPump();
-      return;
-    }
-    if (!sp) {
-      bufRunning.delete(key);
-      if (bufPriorityKey === key) bufReleasePriority(key);
-      bufNotifyJobDone(key, false, entry.job || job);
-      if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'spawn'); } catch (e) {} }
-      bufPump();
-      return;
-    }
-    const started = Date.now();
-    let lastSize = -1, lastChange = Date.now(), missingPid = 0;
-    const poll = async () => {
-      if (!bufIsLive(entry)) return;
       try {
-        if (await bufFileOk(cp)) {
-          if (!bufIsLive(entry)) return;
+        if (await bufIsReady(job.url)) {
+          if (!bufIsLive(entry)) return false;
+          bufRunning.delete(key);
+          bufReady.add(name);
+          bufRemember(job.url, cp, job.meta);
+          if (bufPriorityKey === key) bufReleasePriority(key);
+          bufNotifyJobDone(key, true, entry.job || job);
+          if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
+          bufPump();
+          return true;
+        }
+      } catch (e) {}
+      if (!bufIsLive(entry)) { if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} } return false; }
+      try {
+        if (typeof localMatchResolvePrefetchJob === 'function') {
+          const lm = await localMatchResolvePrefetchJob(job);
+          if (lm && lm.path) {
+            if (!bufIsLive(entry)) { if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} } return false; }
+            if (bufRunning.get(key) === entry) bufRunning.delete(key);
+            if (bufPriorityKey === key) bufReleasePriority(key);
+            if (typeof localMatchReportPrefetchReady === 'function') localMatchReportPrefetchReady(job, lm);
+            if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(key, true, entry.job || job);
+            return true;
+          }
+        }
+      } catch (e) {}
+      while (bufAborting.has(key)) { try { await bufAborting.get(key); } catch (e) {} }
+      if (bufPriorityKey === key) {
+        const pend = [...bufAborting.entries()].filter(([ak]) => ak !== key).map(([, p]) => p);
+        for (const p of pend) { try { await p; } catch (e) {} }
+      }
+      if (!bufIsLive(entry)) { if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} } return false; }
+      let sp = null;
+      try {
+        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, job.url, token, String(bufExpectedSizeFor(job.url, job.meta) || ''), BUF_VALIDATE_PY] });
+        sp = await entry.spawnPromise;
+      } catch (e) { sp = null; }
+      if (entry.aborted || !bufIsLive(entry)) {
+        if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+        if (bufRunning.get(key) === entry) bufRunning.delete(key);
+        return false;
+      }
+      if (!sp) {
+        if (bufRunning.get(key) === entry) bufRunning.delete(key);
+        if (bufPriorityKey === key) bufReleasePriority(key);
+        bufNotifyJobDone(key, false, entry.job || job);
+        if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'spawn'); } catch (e) {} }
+        return false;
+      }
+      const started = Date.now();
+      let lastSize = -1, lastChange = Date.now(), missingPid = 0;
+      while (true) {
+        await new Promise((res) => setTimeout(res, 600));
+        if (!bufIsLive(entry)) break;
+        let isOk = false;
+        try { isOk = await bufFileOk(cp); } catch (e) { isOk = false; }
+        if (!bufIsLive(entry)) break;
+        if (isOk) {
           bufRunning.delete(key);
           bufReady.add(name);
           bufRemember(job.url, cp, job.meta);
@@ -23643,45 +24081,46 @@ exit 0
           if (bufPriorityKey === key) bufReleasePriority(key);
           bufNotifyJobDone(key, true, entry.job || job);
           if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(key, job.url, cp, job.meta); } catch (e) {} }
-          bufPump();
           bufScheduleSubstitute();
           bufEvict().catch(() => {});
-          return;
+          return true;
         }
-        if (!bufIsLive(entry)) return;
-        const pi = await call('file.getInfo', { path: cp + '.part' });
-        if (!bufIsLive(entry)) return;
-        const sz = pi && pi.exists ? pi.size : -1;
-        if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); missingPid = 0; }
-        if (!(pi && pi.exists)) {
-          const pfi = await call('file.getInfo', { path: cp + '.pid' });
-          if (!bufIsLive(entry)) return;
-          if (!(pfi && pfi.exists)) missingPid++;
-          else missingPid = 0;
-        } else missingPid = 0;
+        let sz = -1;
+        try {
+          const pi = await call('file.getInfo', { path: cp + '.part' });
+          if (!bufIsLive(entry)) break;
+          sz = pi && pi.exists ? pi.size : -1;
+          if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); missingPid = 0; }
+          if (!(pi && pi.exists)) {
+            const pfi = await call('file.getInfo', { path: cp + '.pid' });
+            if (!bufIsLive(entry)) break;
+            if (!(pfi && pfi.exists)) missingPid++;
+            else missingPid = 0;
+          } else missingPid = 0;
+        } catch (e) {}
         if (missingPid >= 2) {
-          if (bufRunning.get(key) === entry) bufRunning.delete(key);
-          if (bufPriorityKey === key) bufReleasePriority(key);
-          bufNotifyJobDone(key, false, entry.job || job);
           if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'missing'); } catch (e) {} }
-          bufPump();
-          return;
+          // make sure any child is gone and the partial file is removed
+          try { bufAbortEntry(entry, { requeue: false }); if (entry.abortPromise) await entry.abortPromise; } catch (e) {}
+          bufNotifyJobDone(key, false, entry.job || job);
+          return false;
         }
-      } catch (e) {
-        if (!bufIsLive(entry)) return;
+        if (Date.now() - lastChange > 75000 || Date.now() - started > 1800000) {
+          if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'timeout'); } catch (e) {} }
+          try { bufAbortEntry(entry, { requeue: false }); if (entry.abortPromise) await entry.abortPromise; } catch (e) {}
+          bufNotifyJobDone(key, false, entry.job || job);
+          return false;
+        }
       }
-      // give up if nothing progressed for 3 minutes, or after 30 minutes total
-      if (Date.now() - lastChange > 180000 || Date.now() - started > 1800000) {
-        if (bufRunning.get(key) === entry) bufRunning.delete(key);
-        if (bufPriorityKey === key) bufReleasePriority(key);
-        bufNotifyJobDone(key, false, entry.job || job);
-        if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(key, 'timeout'); } catch (e) {} }
-        bufPump();
-        return;
-      }
-      setTimeout(poll, 1200);
-    };
-    setTimeout(poll, 1000);
+      if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+      if (entry._dmCancelled || (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(key))) return false;
+      return false;
+    } finally {
+      if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+      if (bufRunning.get(key) === entry) bufRunning.delete(key);
+      rel();
+      bufPaintIndicators();
+    }
   }
 
   function bufExpectedSizeFor(url, meta) {
@@ -24110,8 +24549,7 @@ exit 0
     if (b.parentNode !== badgesEl) badgesEl.insertBefore(b, first);
     if (typeof setBadgeFonts === 'function') setBadgeFonts();
   }
-
-
+  try { if (typeof dlSchedOnPump === 'function') dlSchedOnPump(bufPump); } catch (e) {}
   // ======================= Adaptive instant-start → smooth quality upgrade =======================
   // Remembers every Archive.org variant of a track (FLAC / MP3 / 64kb ...) so playback can
   // start on a small variant and upgrade to the selected quality once it is buffered.
@@ -25827,99 +26265,214 @@ except Exception:
     return aqCurlOk;
   }
 
+  function aqWakeRec(rec) {
+    if (!rec) return;
+    const ws = rec.wakeWaiters || [];
+    rec.wakeWaiters = [];
+    for (const fn of ws) { try { fn(); } catch (e) {} }
+  }
+  function aqWaitRec(rec) {
+    return new Promise((resolve) => {
+      if (!rec.wakeWaiters) rec.wakeWaiters = [];
+      rec.wakeWaiters.push(resolve);
+    });
+  }
+
   // Download url into cache (deduplicated). onProgress(got, total).
-  function aqDownload(url, expectedSize, onProgress, reqId) {
+  function aqDownload(url, expectedSize, onProgress, reqId, opts) {
     if (!amvCacheOn()) return Promise.resolve(null);
     const _dmKey = typeof iaKey === 'function' ? iaKey(url) : String(url || '');
-    if (_dmKey && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) return Promise.resolve(null);
+    if (_dmKey && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) {
+      let dmState = '';
+      try { if (typeof dlMgrFindTask === 'function') { const t = dlMgrFindTask(_dmKey); if (t) dmState = t.state; } } catch (e) {}
+      if (dmState === 'paused') {
+        return new Promise((resolve) => {
+          const check = () => {
+            if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) {
+              let st = '';
+              try { if (typeof dlMgrFindTask === 'function') { const t2 = dlMgrFindTask(_dmKey); if (t2) st = t2.state; } } catch (e) {}
+              if (st === 'cancelled') { resolve(null); return; }
+              setTimeout(check, 100); return;
+            }
+            resolve(aqDownload(url, expectedSize, onProgress, reqId, opts));
+          };
+          setTimeout(check, 100);
+        });
+      }
+      return Promise.resolve(null);
+    }
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
       return new Promise((resolve) => {
         const iv = setInterval(() => {
           if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
           clearInterval(iv);
-          resolve(aqDownload(url, expectedSize, onProgress, reqId));
+          resolve(aqDownload(url, expectedSize, onProgress, reqId, opts));
         }, 120);
       });
     }
     const k = iaKey(url);
+    const playback = !(reqId === null || reqId === undefined);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
+      if (playback) {
+        existing.priority = true;
+        if (existing.reqId === null || existing.reqId === undefined) existing.reqId = reqId;
+        if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
+      }
       if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
       return existing.promise;
     }
     const cp = bufCachePathFor(url);
     const name = bufBase(cp);
-    const gen = ++bufGenSeq;
-    const token = bufTokenFor(gen);
-    const rec = { aborted: false, entry: null, promise: null };
-    const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec };
+    const rec = {
+      aborted: false, paused: false, entry: null, promise: null, key: k, url,
+      expectedSize, onProgress, reqId, priority: playback, started: false, wakeWaiters: [],
+      _dmCancelled: false,
+    };
+    rec.wake = () => aqWakeRec(rec);
     if (typeof dlMgrRegisterAq === 'function') { try { dlMgrRegisterAq(url, expectedSize, reqId, rec, onProgress); } catch (e) {} }
     const job = (async () => {
-      // Playlist/background downloads share the same global cap as background prefetch;
-      // playback calls pass a numeric reqId and bypass the gate (priority lane).
-      if (reqId === null || reqId === undefined) {
-        const waitStart = Date.now();
-        while (!rec.aborted && bufRunning.size >= BUF_MAX_CONCURRENT && Date.now() - waitStart < 1800000) {
-          await new Promise((r) => setTimeout(r, 60));
-        }
-        if (rec.aborted) return null;
-      }
-      rec.entry = entry;
-      bufRunning.set(k, entry);
-      if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
-      bufPaintIndicators();
-      if (await bufIsReady(url)) {
-        if (!bufIsLive(entry)) return null;
-        bufRunning.delete(k);
-        if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
-        if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
-        if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
-        bufPump();
-        return cp;
-      }
-      if (!bufIsLive(entry)) return null;
-      while (bufAborting.has(k)) { try { await bufAborting.get(k); } catch (e) {} }
-      if (!bufIsLive(entry)) return null;
-      let sp = null;
+      let lastReason = 'download';
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
-        sp = await entry.spawnPromise;
-      } catch (e) { sp = null; }
-      if (!bufIsLive(entry)) return null;
-      if (!sp) { bufRunning.delete(k); aqCurlOk = false; if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'spawn'); } catch (e) {} } return null; }
-      const started = Date.now();
-      let lastSize = -1, lastChange = Date.now();
-      while (Date.now() - started < 1800000) {
-        await new Promise((r) => setTimeout(r, 200));
-        if (!bufIsLive(entry)) return null;
-        if (await bufFileOk(cp)) {
-          if (!bufIsLive(entry)) return null;
-          bufRunning.delete(k);
-          bufReady.add(name);
-          bufRemember(url, cp, bufMetaForUrl(url));
-          if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
-          if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
-          if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
-          if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+        while (true) {
+          if (rec.paused) {
+            rec.started = false;
+            await aqWaitRec(rec);
+            continue;
+          }
+          if (rec.aborted) return null;
+          while (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+            if (rec.aborted) return null;
+            if (rec.paused) break;
+            await new Promise((r) => setTimeout(r, 120));
+          }
+          if (rec.paused || rec.aborted) continue;
+          let release = null;
+          try {
+            release = await dlSchedAcquire('buf:' + k, { kind: 'archive', priority: rec.priority });
+          } catch (e) { release = null; }
+          if (!release) {
+            if (rec.paused || rec.aborted) continue;
+            await new Promise((r) => setTimeout(r, 30));
+            continue;
+          }
+          if (rec.aborted || rec.paused) {
+            try { release(); } catch (e) {}
+            continue;
+          }
+          let released = false;
+          const rel = () => { if (!released) { released = true; try { release(); } catch (e) {} } };
+          const gen = ++bufGenSeq;
+          const token = bufTokenFor(gen);
+          const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec, job: null };
+          rec.entry = entry;
+          rec.started = true;
+          bufRunning.set(k, entry);
+          if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
+          if (opts && typeof opts.onStart === 'function') { try { opts.onStart(); } catch (e) {} }
           bufPaintIndicators();
-          if (typeof reqId === 'number') aqMaybeAutoPlayCached(cp, url, reqId);
-          return cp;
+          try {
+            if (await bufIsReady(url)) {
+              if (!bufIsLive(entry)) {
+                if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+                continue;
+              }
+              bufRunning.delete(k);
+              if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+              if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+              if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+              bufPump();
+              return cp;
+            }
+            if (!bufIsLive(entry)) {
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              continue;
+            }
+            while (bufAborting.has(k)) { try { await bufAborting.get(k); } catch (e) {} }
+            if (!bufIsLive(entry)) continue;
+            let sp = null;
+            try {
+              entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
+              sp = await entry.spawnPromise;
+            } catch (e) { sp = null; }
+            if (!bufIsLive(entry)) {
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              continue;
+            }
+            if (!sp) {
+              if (bufRunning.get(k) === entry) bufRunning.delete(k);
+              aqCurlOk = false;
+              if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'spawn'); } catch (e) {} }
+              return null;
+            }
+            const started = Date.now();
+            let lastSize = -1, lastChange = Date.now(), missingPid = 0;
+            let finished = false, timedOut = false;
+            while (Date.now() - started < 1800000) {
+              await new Promise((r) => setTimeout(r, 200));
+              if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+              let okFile = false;
+              try { okFile = await bufFileOk(cp); } catch (e) { okFile = false; }
+              if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+              if (okFile) {
+                bufRunning.delete(k);
+                bufReady.add(name);
+                bufRemember(url, cp, bufMetaForUrl(url));
+                if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
+                if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
+                if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+                if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+                bufPaintIndicators();
+                if (typeof reqId === 'number') aqMaybeAutoPlayCached(cp, url, reqId);
+                finished = true;
+                return cp;
+              }
+              let partExists = false;
+              try {
+                const pi = await call('file.getInfo', { path: cp + '.part' });
+                if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+                partExists = !!(pi && pi.exists);
+                const sz = partExists ? pi.size : -1;
+                if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); missingPid = 0; }
+                if (!partExists) {
+                  const pfi = await call('file.getInfo', { path: cp + '.pid' });
+                  if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+                  if (!(pfi && pfi.exists)) missingPid++;
+                  else missingPid = 0;
+                } else missingPid = 0;
+              } catch (e) {}
+              if (missingPid >= 5) { lastReason = 'missing'; break; }
+              if (Date.now() - lastChange > 75000) { lastReason = 'timeout'; timedOut = true; break; }
+            }
+            if (!finished) {
+              if (!timedOut && Date.now() - started >= 1800000) { lastReason = 'timeout'; timedOut = true; }
+              if (bufRunning.get(k) === entry) bufRunning.delete(k);
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              if (rec.paused) continue;
+              if (rec.aborted || entry._dmCancelled || (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(k))) {
+                if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+                return null;
+              }
+              if (!entry.aborted) {
+                try { bufAbortEntry(entry, { requeue: false }); if (entry.abortPromise) await entry.abortPromise; } catch (e) {}
+              }
+              if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+              if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, lastReason); } catch (e) {} }
+              return null;
+            }
+          } finally {
+            if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+            if (rec.entry === entry) rec.entry = null;
+            rec.started = false;
+            rel();
+            bufPaintIndicators();
+          }
         }
-        if (!bufIsLive(entry)) return null;
-        const pi = await call('file.getInfo', { path: cp + '.part' });
-        if (!bufIsLive(entry)) return null;
-        const sz = pi && pi.exists ? pi.size : -1;
-        if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); }
-        if (Date.now() - lastChange > 60000) break;
+      } finally {
+        if (aqJobs.get(k) === rec) aqJobs.delete(k);
+        bufPump();
       }
-      if (bufRunning.get(k) === entry) bufRunning.delete(k);
-      if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
-      if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'download'); } catch (e) {} }
-      return null;
-    })().finally(() => {
-      if (aqJobs.get(k) === rec) aqJobs.delete(k);
-      bufPump();
-    });
+    })();
     rec.promise = job;
     aqJobs.set(k, rec);
     if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
@@ -25948,12 +26501,20 @@ except Exception:
     const cp = bufCachePathFor(url);
     const tick = async () => {
       if (reqId !== undefined && reqId !== playRequestId) return;
-      if (await bufFileOk(cp)) { onProgress(1, 1); return; }
-      const pi = await call('file.getInfo', { path: cp + '.part' });
-      onProgress(pi && pi.exists ? pi.size : 0, expectedSize || 0);
+      const key = iaKey(url);
+      const rec = aqJobs.get(key);
+      if (!rec) { if (await bufFileOk(cp)) { try { onProgress(1, 1); } catch (e) {} } return; }
+      if (!rec.started || rec.paused || rec.aborted) { setTimeout(tick, 120); return; }
+      if (await bufFileOk(cp)) { try { onProgress(1, 1); } catch (e) {} return; }
+      if (aqJobs.has(key) && !rec.paused && !rec.aborted) {
+        try {
+          const pi = await call('file.getInfo', { path: cp + '.part' });
+          onProgress(pi && pi.exists ? pi.size : 0, expectedSize || 0);
+        } catch (e) {}
+      }
       if (aqJobs.has(iaKey(url))) setTimeout(tick, 200);
     };
-    setTimeout(tick, 200);
+    setTimeout(tick, 120);
   }
 
   // ---- loading UI ----
@@ -27284,11 +27845,65 @@ except Exception:
     return changed;
   }
 
+  function dlMgrIsGenericTask(t) {
+    return !!(t && !t._kind && !t._dcAlbum && !t._dcItem);
+  }
+  function dlMgrDownloadingCount() {
+    let n = 0;
+    for (const t of dlMgrTasks.values()) if (t.state === 'downloading') n++;
+    return n;
+  }
+  function dlMgrPromoteGeneric() {
+    let cap = 2;
+    try { if (typeof DL_GLOBAL_MAX_CONCURRENT === 'number' && DL_GLOBAL_MAX_CONCURRENT > 0) cap = DL_GLOBAL_MAX_CONCURRENT; } catch (e) {}
+    let downloading = dlMgrDownloadingCount();
+    let changed = false;
+    for (const id of dlMgrOrder) {
+      if (downloading >= cap) break;
+      const t = dlMgrTasks.get(id);
+      if (!t || !dlMgrIsGenericTask(t) || t.state !== 'queued') continue;
+      if (dlMgrIsBufPaused(t.key) || dlMgrIsDcPaused(t.key)) continue;
+      t.state = 'downloading';
+      t.error = '';
+      dlMgrReportTask(t, { state: 'downloading', loaded: Number(t.loaded) || 0, total: Number(t.total) || 0 });
+      downloading++;
+      changed = true;
+    }
+    if (changed) dlMgrNotify();
+    return changed;
+  }
   function dlMgrRegister(input) {
     if (!input || typeof input !== 'object') return null;
     let id = dlMgrStr(input.id || input.key).trim();
     if (!id) id = 'task:' + (++dlMgrSeq);
     let t = dlMgrTasks.get(id);
+    if (!t) {
+      // Merge a worker task into an existing sync-derived snapshot instead of creating a duplicate row.
+      const probes = new Set();
+      const addProbe = (v) => { if (v != null) { const s = dlMgrStr(v).trim(); if (s) probes.add(s); } };
+      addProbe(id);
+      if (input.key != null) addProbe(input.key);
+      if (input.url) {
+        addProbe(input.url);
+        const bk = dlMgrBufKeyForUrl(input.url);
+        if (bk) { addProbe(bk); addProbe('buf:' + bk); addProbe('ia:' + bk); }
+      }
+      if (input._bufKey) { addProbe(input._bufKey); addProbe('buf:' + input._bufKey); addProbe('ia:' + input._bufKey); }
+      if (input._dcKey) { addProbe(input._dcKey); addProbe('dc:' + input._dcKey); }
+      if (input._dcAlbum && input._dcItem) {
+        const dk = dlMgrStr(input._dcAlbum.xh || '') + ':' + dlMgrStr(input._dcItem.h || '');
+        addProbe(dk); addProbe('dc:' + dk);
+      }
+      if (probes.size) {
+        for (const x of dlMgrTasks.values()) {
+          if (!x || !x._derived) continue;
+          const al = dlMgrTaskAliases(x);
+          let hit = false;
+          for (const p of probes) { if (al.has(p)) { hit = true; break; } }
+          if (hit) { t = x; break; }
+        }
+      }
+    }
     if (!t) {
       t = {
         id, key: dlMgrStr(input.key || id), title: '', artist: '', album: '',
@@ -27297,6 +27912,8 @@ except Exception:
       };
       dlMgrTasks.set(id, t);
       dlMgrOrder.push(id);
+    } else {
+      id = t.id;
     }
     const patch = {};
     for (const k of Object.keys(input)) {
@@ -27311,6 +27928,20 @@ except Exception:
     }
     if (!patch.key) patch.key = t.key || id;
     if (!patch.source) patch.source = t.source || dlMgrSourceForChannel(input.channel || '', input.url || '');
+    let wantState = patch.state ? dlMgrNormState(patch.state) : '';
+    if (!wantState) wantState = t.state || 'downloading';
+    const realWorker = !!(input._kind || input._dcAlbum || input._dcItem);
+    if (wantState === 'downloading' && !realWorker) {
+      let others = 0;
+      for (const x of dlMgrTasks.values()) if (x !== t && x.state === 'downloading') others++;
+      let cap = 2;
+      try { if (typeof DL_GLOBAL_MAX_CONCURRENT === 'number' && DL_GLOBAL_MAX_CONCURRENT > 0) cap = DL_GLOBAL_MAX_CONCURRENT; } catch (e) {}
+      if (others >= cap) patch.state = 'queued';
+    }
+    if (input._kind) { t._kind = input._kind; t._derived = false; }
+    if (input._dcAlbum || input._dcItem) t._derived = false;
+    if (input._dcAlbum) t._dcAlbum = input._dcAlbum;
+    if (input._dcItem) t._dcItem = input._dcItem;
     dlMgrUpdateRaw(t, patch);
     if (t.state === 'paused') dlMgrAddTaskKeys(dlMgrPausedKeys, t);
     else if (t.state === 'cancelled') dlMgrAddTaskKeys(dlMgrCancelledKeys, t);
@@ -27419,6 +28050,7 @@ except Exception:
     dlMgrUpdateRaw(t, { state: 'paused' });
     dlMgrReportTask(t, { state: 'paused', loaded: t.loaded, total: t.total });
     dlMgrNotify();
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     return dlMgrInvokeHook(t, 'pause');
   }
 
@@ -27429,10 +28061,12 @@ except Exception:
     dlMgrRemoveTaskKeys(dlMgrPausedKeys, t);
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
     t._prevState = '';
-    dlMgrUpdateRaw(t, { state: 'downloading', error: '' });
-    dlMgrReportTask(t, { state: 'downloading', loaded: t.loaded, total: t.total });
+    dlMgrUpdateRaw(t, { state: 'queued', error: '' });
+    dlMgrReportTask(t, { state: 'queued', loaded: 0, total: Number(t.total) || 0, message: '' });
     dlMgrNotify();
-    return dlMgrInvokeHook(t, 'resume');
+    const p = dlMgrInvokeHook(t, 'resume');
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
+    return p;
   }
 
   function dlMgrCancel(idOrKey) {
@@ -27445,6 +28079,7 @@ except Exception:
     dlMgrUpdateRaw(t, { state: 'cancelled' });
     dlMgrReportTask(t, { state: 'cancelled', loaded: t.loaded, total: t.total });
     dlMgrNotify();
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     return dlMgrInvokeHook(t, 'cancel');
   }
 
@@ -27455,10 +28090,12 @@ except Exception:
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
     if (t._syncId) dlMgrDismissedSync.delete(t._syncId);
     t._prevState = '';
-    dlMgrUpdateRaw(t, { state: 'downloading', loaded: 0, pct: 0, error: '' });
-    dlMgrReportTask(t, { state: 'downloading', loaded: 0, total: Number(t.total) || 0, message: '' });
+    dlMgrUpdateRaw(t, { state: 'queued', loaded: 0, pct: 0, error: '' });
+    dlMgrReportTask(t, { state: 'queued', loaded: 0, total: Number(t.total) || 0, message: '' });
     dlMgrNotify();
-    return dlMgrInvokeHook(t, 'retry');
+    const p = dlMgrInvokeHook(t, 'retry');
+    try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
+    return p;
   }
 
   function dlMgrPauseAll() {
@@ -27648,24 +28285,27 @@ except Exception:
       pause: () => { if (typeof bufPauseByKey === 'function') return bufPauseByKey(key); return false; },
       cancel: () => { if (typeof bufCancelByKey === 'function') return bufCancelByKey(key); return false; },
       resume: () => {
-        const t = dlMgrTasks.get('buf:' + key);
+        const t = dlMgrTasks.get('buf:' + key) || dlMgrFindTask('buf:' + key);
         const job = (t && t._bufJob) || jobHint;
+        if (typeof bufResumeByKey === 'function') {
+          try { if (bufResumeByKey(key, job)) return true; } catch (e) {}
+        }
         if (t && t._kind === 'aq') {
           const url = t.url || (job && job.url) || '';
           if (url && typeof aqDownload === 'function') { try { aqDownload(url, Number(t.total || t._expectedSize || 0), null, null).catch(() => {}); return true; } catch (e) {} }
         }
-        if (job && typeof bufStart === 'function') { try { bufStart(Object.assign({}, job)); return true; } catch (e) {} }
+        if (job && typeof bufEnqueueJob === 'function') { try { bufEnqueueJob(Object.assign({}, job)); return true; } catch (e) {} }
         return false;
       },
       retry: () => {
         if (typeof bufCancelByKey === 'function') { try { bufCancelByKey(key); } catch (e) {} }
-        const t = dlMgrTasks.get('buf:' + key);
+        const t = dlMgrTasks.get('buf:' + key) || dlMgrFindTask('buf:' + key);
         const job = (t && t._bufJob) || jobHint;
         if (t && t._kind === 'aq') {
           const url = t.url || (job && job.url) || '';
           if (url && typeof aqDownload === 'function') { try { aqDownload(url, Number(t.total || t._expectedSize || 0), null, null).catch(() => {}); return true; } catch (e) {} }
         }
-        if (job && typeof bufStart === 'function') { try { bufStart(Object.assign({}, job)); return true; } catch (e) {} }
+        if (job && typeof bufEnqueueJob === 'function') { try { bufEnqueueJob(Object.assign({}, job)); return true; } catch (e) {} }
         return false;
       },
     };
@@ -27676,7 +28316,7 @@ except Exception:
     const key = dlMgrStr(job.key || dlMgrBufKeyForUrl(job.url));
     if (!key) return null;
     const id = 'buf:' + key;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     const meta = dlMgrMetaForUrl(job.url, job.meta || {});
     const total = Number((job.meta && job.meta.size) || meta.size || 0)
@@ -27685,28 +28325,58 @@ except Exception:
     const jobCopy = Object.assign({}, job, { key, url: job.url, meta: job.meta || meta });
     const channel = job.source === 'foreground' ? 'archive' : 'buffer-cache';
     const hooks = dlMgrBufTaskHooks(key, jobCopy);
-    const t = dlMgrTasks.get(id);
+    const t = existing;
     if (t) {
       t._bufJob = jobCopy;
       t._bufKey = key;
       t._kind = 'buf';
       t._channel = channel;
     }
+    const wantedState = state || 'downloading';
     const res = dlMgrRegister(Object.assign({
-      id, key, title: meta.title, artist: meta.artist, album: meta.album,
-      source: 'archive', format: meta.format, state: state || 'downloading',
-      loaded, total, pct: total > 0 ? Math.floor((loaded / total) * 100) : 0,
+      id: t ? t.id : id, key, title: meta.title, artist: meta.artist, album: meta.album,
+      source: 'archive', format: meta.format, state: wantedState,
+      loaded: wantedState === 'queued' ? 0 : loaded, total, pct: total > 0 && wantedState !== 'queued' ? Math.floor((loaded / total) * 100) : 0,
       url: job.url, _bufJob: jobCopy, _bufKey: key, _kind: 'buf', _channel: channel,
       _syncMeta: { url: job.url },
     }, hooks));
-    try { if (typeof bufEnsureProgressPoll === 'function' && state !== 'queued') bufEnsureProgressPoll(); } catch (e) {}
+    const task = dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && (task.state === 'queued' || task.state === 'downloading')) {
+      dlMgrReportTask(task, {
+        state: task.state,
+        loaded: task.state === 'queued' ? 0 : Number(task.loaded) || 0,
+        total: Number(task.total) || 0,
+      });
+    }
+    try { if (typeof bufEnsureProgressPoll === 'function' && task && task.state === 'downloading') bufEnsureProgressPoll(); } catch (e) {}
     return res;
   }
   function dlMgrRegisterBufQueued(job) { return dlMgrRegisterBuf(job, 'queued'); }
+  function dlMgrDropBufTask(key, job) {
+    const id = 'buf:' + dlMgrStr(key);
+    let t = dlMgrTasks.get(id) || dlMgrFindTask(id);
+    if (!t && job && job.url) t = dlMgrFindTask('buf:' + dlMgrBufKeyForUrl(job.url));
+    if (!t) return false;
+    if (t._kind && t._kind !== 'buf') return false;
+    if (t.state !== 'queued' && t.state !== 'downloading') return false;
+    const url = t.url || (job && job.url) || '';
+    dlMgrTasks.delete(t.id);
+    const i = dlMgrOrder.indexOf(t.id);
+    if (i >= 0) dlMgrOrder.splice(i, 1);
+    dlMgrRemoveTaskKeys(dlMgrPausedKeys, t);
+    dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
+    if (url) {
+      try { syncStatusReport({ url }, { state: 'idle', channel: 'buffer-cache' }); } catch (e) {}
+    }
+    dlMgrNotify();
+    return true;
+  }
   function dlMgrMarkBufStarted(key) {
     const t = dlMgrFindTask('buf:' + key) || dlMgrFindTask(key);
     if (t && (t.state === 'queued' || t.state === 'downloading')) {
-      if (dlMgrUpdateRaw(t, { state: 'downloading' })) dlMgrNotify();
+      const changed = dlMgrUpdateRaw(t, { state: 'downloading', error: '' });
+      dlMgrReportTask(t, { state: 'downloading', loaded: Number(t.loaded) || 0, total: Number(t.total) || 0 });
+      if (changed) dlMgrNotify();
     }
   }
   function dlMgrMarkBufDone(keyOrUrl, url, cachePath, meta) {
@@ -27720,6 +28390,7 @@ except Exception:
     if (dlMgrUpdateRaw(task, { state: 'cached', loaded: total || task.loaded, total, localPath: cachePath || task.localPath, error: '' })) {
       dlMgrReportTask(task, { state: 'cached', loaded: total || task.loaded, total, localPath: cachePath || '', pct: 100 });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
   function dlMgrMarkBufError(keyOrUrl, message) {
@@ -27732,6 +28403,7 @@ except Exception:
     // pill keeps showing its format label (NB-107 checks rely on this).
     if (dlMgrUpdateRaw(task, { state: 'error', error: dlMgrStr(message || '') })) {
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
 
@@ -27739,7 +28411,7 @@ except Exception:
     const key = dlMgrBufKeyForUrl(url);
     if (!key) return null;
     const id = 'buf:' + key;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     try { if (typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll(); } catch (e) {}
     const meta = dlMgrMetaForUrl(url, {});
@@ -27755,14 +28427,17 @@ except Exception:
       t._channel = 'archive';
     }
     const hooks = dlMgrBufTaskHooks(key, jobCopy);
-    return dlMgrRegister(Object.assign({
-      id, key, title: meta.title, artist: meta.artist, album: meta.album,
+    const res = dlMgrRegister(Object.assign({
+      id: t ? t.id : id, key, title: meta.title, artist: meta.artist, album: meta.album,
       source: 'archive', format: meta.format,
-      state: reqId === null || reqId === undefined ? 'queued' : 'downloading',
+      state: 'queued',
       loaded: 0, total, url, _bufJob: jobCopy, _bufKey: key, _kind: 'aq',
       _reqId: reqId, _expectedSize: expectedSize || 0, _channel: 'archive',
       _syncMeta: { url },
     }, hooks));
+    const task = t || dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && task.state === 'queued') dlMgrReportTask(task, { state: 'queued', loaded: 0, total: Number(task.total) || 0 });
+    return res;
   }
 
   function dlMgrDcFormat(album, item) {
@@ -27774,7 +28449,7 @@ except Exception:
     if (!album || !item || !item.h) return null;
     const jk = dlMgrStr(album.xh || '') + ':' + dlMgrStr(item.h || '');
     const id = 'dc:' + jk;
-    const existing = dlMgrTasks.get(id);
+    const existing = dlMgrTasks.get(id) || dlMgrFindTask(id);
     if (existing && (existing.state === 'paused' || existing.state === 'cancelled')) return existing;
     const source = album.source === 'transfer' ? 'transfer' : (item.gdrive || album.source === 'gdrive' ? 'gdrive' : 'downcode');
     const dec = (v) => { try { return typeof decodeDisplayText === 'function' ? decodeDisplayText(v) : dlMgrStr(v); } catch (e) { return dlMgrStr(v); } };
@@ -27784,22 +28459,31 @@ except Exception:
     const total = Number(item.size) || 0;
     let state = 'queued';
     if (item.state === 'ready') state = 'cached';
-    else if (item.state === 'downloading' || item.state === 'queued') state = item.state;
-    else if (job) state = 'downloading';
-    const loaded = state === 'cached' ? total : Math.floor((Number(item.progress) || 0) * total);
+    else if (item._dmPaused) state = 'paused';
+    else if (item.state === 'downloading' || job) state = 'downloading';
+    else if (item.state === 'queued') state = 'queued';
+    const loaded = state === 'cached' ? total : (state === 'downloading' ? Math.floor((Number(item.progress) || 0) * total) : 0);
     const hooks = dlMgrDcHooks(album, item);
-    const t = dlMgrTasks.get(id);
+    const t = existing;
     if (t) {
       t._dcAlbum = album; t._dcItem = item; t._dcKey = jk; t._kind = 'dc';
     }
+    if (job) item._dmJob = job;
     const res = dlMgrRegister(Object.assign({
-      id, key: jk, title, artist, album: albumTitle, source,
+      id: t ? t.id : id, key: jk, title, artist, album: albumTitle, source,
       format: dlMgrDcFormat(album, item), state, loaded, total,
       url: item.url || '', localPath: item.localPath || '',
       _dcAlbum: album, _dcItem: item, _dcKey: jk, _kind: 'dc',
       _channel: source === 'gdrive' ? 'gdrive' : source === 'transfer' ? 'transfer.it' : 'downcode',
     }, hooks));
-    if (job) item._dmJob = job;
+    const task = t || dlMgrFindTask(id) || (res && res.id ? dlMgrTasks.get(res.id) : null);
+    if (task && (task.state === 'queued' || task.state === 'downloading')) {
+      dlMgrReportTask(task, {
+        state: task.state,
+        loaded: task.state === 'queued' ? 0 : Number(task.loaded) || 0,
+        total: Number(task.total) || 0,
+      });
+    }
     try {
       if (typeof dc !== 'undefined' && dc) {
         if (!dc._dmRefs) dc._dmRefs = new Map();
@@ -27829,6 +28513,7 @@ except Exception:
     if (dlMgrUpdateRaw(t, { state: 'cached', loaded: total, total, localPath: item.localPath || t.localPath, error: '' })) {
       dlMgrReportTask(t, { state: 'cached', loaded: total, total, localPath: item.localPath || '', pct: 100 });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
   function dlMgrMarkDcError(album, item, message) {
@@ -27839,6 +28524,7 @@ except Exception:
     if (dlMgrUpdateRaw(t, { state: 'error', error: dlMgrStr(message || item.err || '') })) {
       dlMgrReportTask(t, { state: 'error', message: message || item.err || '' });
       dlMgrNotify();
+      try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
     }
   }
 
@@ -27933,6 +28619,7 @@ except Exception:
       return () => {};
     },
     emit: dlMgrNotify,
+    dropBufTask: dlMgrDropBufTask,
   };
 
   // Worker-facing helpers (hoisted, used by earlier-loaded modules).
@@ -28320,7 +29007,7 @@ except Exception:
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      const waitLabel = plDl ? T('pl.dl.queued') : '…';
+      const waitLabel = T('pl.dl.queued');
       // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
       const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
       label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';
@@ -33721,9 +34408,10 @@ except Exception:
           else if (t.state === 'paused') paused++;
         }
         const activeNow = downloading + queued;
-        const txt = (activeNow || paused)
-          ? T('dlmgr.summaryActive', { active: activeNow + paused, paused: paused })
+        let txt = (activeNow || paused)
+          ? T('dlmgr.summaryActive', { active: downloading, queued: queued, paused: paused })
           : T('dlmgr.summaryIdle');
+        if (paused > 0 && activeNow >= 0) txt += T('dlmgr.summaryPaused', { paused: paused });
         setText(summaryEl, txt);
       }
       if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => t.state === 'downloading' || t.state === 'queued');

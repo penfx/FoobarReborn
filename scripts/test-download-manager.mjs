@@ -380,10 +380,12 @@ async function runPlaywright() {
     return { state: window.__amvDownloadManager.get('t1').state, resumeCalls: window.__dmTestCalls.t1.resume, pauseCalls: window.__dmTestCalls.t1.pause };
   });
   check(notResurrected.state === 'paused' && notResurrected.resumeCalls === 0, 'pause: sync mirror/reconcile do not auto-restart a paused task', notResurrected);
+  const promotedAfterPause = await page.evaluate(() => window.__amvDownloadManager.get('t3').state);
+  check(promotedAfterPause === 'downloading', 'pause: pausing one active task promotes the next queued task immediately (t3 downloading)', promotedAfterPause);
 
-  // --- 5. Resume -> hook + downloading ---
+  // --- 5. Resume -> hook + queued (2 slots already active) ---
   await page.click('#dlMgrList .dlMgrRow[data-id="t1"] [data-act="resume"]');
-  await page.waitForFunction(() => window.__amvDownloadManager.get('t1').state === 'downloading', null, { timeout: 3000 });
+  await page.waitForFunction(() => window.__amvDownloadManager.get('t1').state === 'queued', null, { timeout: 3000 });
   const resumed = await page.evaluate(() => {
     const row = document.querySelector('#dlMgrList .dlMgrRow[data-id="t1"]');
     return {
@@ -392,9 +394,10 @@ async function runPlaywright() {
       rowState: (row.querySelector('.dlMgrState').textContent || '').trim(),
       hasPause: !!row.querySelector('[data-act="pause"]'),
       hasResume: !!row.querySelector('[data-act="resume"]'),
+      downloading: window.__amvDownloadManager.list().filter((t) => t.state === 'downloading').length,
     };
   });
-  check(resumed.calls === 1 && resumed.state === 'downloading' && resumed.rowState === 'Đang tải' && resumed.hasPause && !resumed.hasResume, 'resume: invokes resume hook and returns to downloading', resumed);
+  check(resumed.calls === 1 && resumed.state === 'queued' && resumed.rowState === 'Đang chờ' && resumed.hasPause && !resumed.hasResume && resumed.downloading === 2, 'resume: invokes resume hook and queues task while 2 slots are active', resumed);
 
   // --- 6. Cancel -> hook + cancelled state + Retry ---
   await page.click('#dlMgrList .dlMgrRow[data-id="t1"] [data-act="cancel"]');
@@ -414,16 +417,16 @@ async function runPlaywright() {
   check(cancelled.calls === 1 && cancelled.state === 'cancelled' && cancelled.rowState === 'Đã hủy' && cancelled.hasRetry && !cancelled.hasCancel, 'cancel: invokes cancel hook and shows Retry button', cancelled);
   check(cancelled.badge === '2', 'cancel: removes task from active badge count', cancelled.badge);
 
-  // --- 7. Retry on cancelled + on errored task ---
+  // --- 7. Retry on cancelled + on errored task (respects the 2-slot cap) ---
   await page.click('#dlMgrList .dlMgrRow[data-id="t1"] [data-act="retry"]');
-  await page.waitForFunction(() => window.__amvDownloadManager.get('t1').state === 'downloading', null, { timeout: 3000 });
-  const retried1 = await page.evaluate(() => ({ calls: window.__dmTestCalls.t1.retry, state: window.__amvDownloadManager.get('t1').state, hasPause: !!document.querySelector('#dlMgrList .dlMgrRow[data-id="t1"] [data-act="pause"]') }));
-  check(retried1.calls === 1 && retried1.state === 'downloading' && retried1.hasPause, 'retry (cancelled): invokes retry hook and restarts downloading', retried1);
+  await page.waitForFunction(() => window.__amvDownloadManager.get('t1').state === 'queued', null, { timeout: 3000 });
+  const retried1 = await page.evaluate(() => ({ calls: window.__dmTestCalls.t1.retry, state: window.__amvDownloadManager.get('t1').state, hasPause: !!document.querySelector('#dlMgrList .dlMgrRow[data-id="t1"] [data-act="pause"]'), downloading: window.__amvDownloadManager.list().filter((t) => t.state === 'downloading').length }));
+  check(retried1.calls === 1 && retried1.state === 'queued' && retried1.hasPause && retried1.downloading === 2, 'retry (cancelled): invokes retry hook and queues task without exceeding the 2-slot cap', retried1);
 
   await page.click('#dlMgrList .dlMgrRow[data-id="t4"] [data-act="retry"]');
-  await page.waitForFunction(() => window.__amvDownloadManager.get('t4').state === 'downloading', null, { timeout: 3000 });
+  await page.waitForFunction(() => window.__amvDownloadManager.get('t4').state === 'queued', null, { timeout: 3000 });
   const retried4 = await page.evaluate(() => ({ calls: window.__dmTestCalls.t4.retry, state: window.__amvDownloadManager.get('t4').state, rowState: (document.querySelector('#dlMgrList .dlMgrRow[data-id="t4"] .dlMgrState').textContent || '').trim() }));
-  check(retried4.calls === 1 && retried4.state === 'downloading' && retried4.rowState === 'Đang tải', 'retry (errored): invokes retry hook and restarts downloading', retried4);
+  check(retried4.calls === 1 && retried4.state === 'queued' && retried4.rowState === 'Đang chờ', 'retry (errored): invokes retry hook and queues task while 2 slots are active', retried4);
 
   // --- 8. Bulk pause all / resume all ---
   await page.click('#dlMgrPauseAll');
@@ -436,14 +439,23 @@ async function runPlaywright() {
   }));
   check(allPaused.states.filter((s) => s === 'paused').length === 4 && allPaused.pauseCalls.t2 === 1 && allPaused.pauseCalls.t3 === 1 && allPaused.pauseCalls.t4 === 1, 'pause all: pauses every active task via hooks', allPaused);
   check(allPaused.badge === '4' && !allPaused.resumeAllDisabled, 'pause all: active badge counts paused tasks and Resume all enabled', allPaused);
+  const pausedHeader = await page.evaluate(() => (document.getElementById('dlMgrSummary').textContent || '').trim());
+  check(/^0 đang tải/.test(pausedHeader) && pausedHeader.includes('4 tạm dừng'), 'pause all: header shows 0 đang tải and 4 tạm dừng', pausedHeader);
+  const pausedDownloading = await page.evaluate(() => window.__amvDownloadManager.list().filter((t) => t.state === 'downloading').length);
+  check(pausedDownloading === 0, 'pause all: zero tasks remain in downloading state', pausedDownloading);
 
   await page.click('#dlMgrResumeAll');
   await page.waitForFunction(() => window.__amvDownloadManager.list().filter((t) => t.state === 'paused').length === 0, null, { timeout: 3000 });
+  await sleep(120);
   const allResumed = await page.evaluate(() => ({
     states: window.__amvDownloadManager.list().map((t) => t.state),
+    downloading: window.__amvDownloadManager.list().filter((t) => t.state === 'downloading').length,
+    queued: window.__amvDownloadManager.list().filter((t) => t.state === 'queued').length,
+    header: (document.getElementById('dlMgrSummary').textContent || '').trim(),
     resumeCalls: { t1: window.__dmTestCalls.t1.resume, t2: window.__dmTestCalls.t2.resume, t3: window.__dmTestCalls.t3.resume, t4: window.__dmTestCalls.t4.resume },
   }));
-  check(allResumed.states.every((s) => s === 'downloading') && allResumed.resumeCalls.t2 === 1 && allResumed.resumeCalls.t3 === 1 && allResumed.resumeCalls.t4 === 1, 'resume all: resumes every paused task via hooks', allResumed);
+  check(allResumed.downloading === 2 && allResumed.queued === 2 && allResumed.resumeCalls.t2 === 1 && allResumed.resumeCalls.t3 === 1 && allResumed.resumeCalls.t4 === 1, 'resume all: resumes via hooks but only 2 active download at once, rest queued', allResumed);
+  check(allResumed.header.includes('2 đang tải') && allResumed.header.includes('2 đang chờ'), 'resume all: header reports "2 đang tải · 2 đang chờ"', allResumed.header);
 
   // --- 9. Clear completed removes completed/cancelled rows ---
   await page.evaluate(() => {
@@ -468,6 +480,10 @@ async function runPlaywright() {
 
   // --- 10. Sync-status fallback (no registered hooks) ---
   await page.evaluate(() => {
+    // Free the second global slot so the fallback row can start downloading.
+    for (const t of window.__amvDownloadManager.list()) {
+      if (t.id !== 't1') window.__amvDownloadManager.unregister(t.id);
+    }
     window.__amvSyncStatus.report({ url: 'https://archive.org/download/fallback-album/Fallback%20Song.flac' }, {
       state: 'downloading', channel: 'archive', loaded: 12 * 1024 * 1024, total: 40 * 1024 * 1024, pct: 30,
     });

@@ -57,7 +57,7 @@
   // ---- reusable "Thêm vào playlist" picker ----
   const addPlPickerEl = $('addPlPicker');
   let addPlState = null, addPlOpenSeq = 0;
-  const PL_MAX_CONCURRENT = 10;
+  const PL_MAX_CONCURRENT = 2;
   const plStagedBatches = new Map(); // guid -> [{ guid, name, entries }]
   let plStagedSeq = 0;
   let plFlushChain = Promise.resolve();
@@ -312,15 +312,17 @@
     const total = entries.length;
     const ready = entries.filter((e) => e.state === 'ready').length;
     const errs = entries.filter((e) => e.state === 'error').length;
+    const cancelled = entries.filter((e) => e.state === 'cancelled').length;
+    const doneCount = ready + errs + cancelled;
     const active = entries.some((e) => e.state === 'queued' || e.state === 'downloading');
-    let text = (active || ready + errs < total)
-      ? T('pl.dl.summary', { done: Math.min(total, ready + errs), total })
+    let text = (active || doneCount < total)
+      ? T('pl.dl.summary', { done: Math.min(total, doneCount), total })
       : T('pl.dl.summaryDone', { done: ready, total });
     if (errs) text += ' · ' + T('pl.dl.summaryErr', { n: errs });
     el.textContent = text;
     el.classList.add('show');
     el.classList.toggle('err', errs > 0 && !active && ready === 0);
-    el.style.setProperty('--pl-dl-pct', Math.round(((ready + errs) / total) * 100) + '%');
+    el.style.setProperty('--pl-dl-pct', Math.round((doneCount / total) * 100) + '%');
     el.setAttribute('aria-hidden', 'false');
   }
   function plArchiveCachePathFor(url) {
@@ -509,6 +511,23 @@
     } catch (e) {}
   }
 
+  function plDmTaskStateForUrl(u) {
+    try {
+      if (!u || typeof dlMgrFindTask !== 'function') return '';
+      const t = dlMgrFindTask(u);
+      return t && t.state ? String(t.state) : '';
+    } catch (e) { return ''; }
+  }
+  function plDmTaskStateForItem(item) {
+    try {
+      if (!item) return '';
+      if (item._dcTrack && item._dcTrack._dmCancelled) return 'cancelled';
+      if (item._dcTrack && item._dcTrack._dmPaused) return 'paused';
+      if (item._dcTrack && item._dcAlbum) return plDmTaskStateForUrl('dc:' + String(item._dcAlbum.xh || '') + ':' + String(item._dcTrack.h || ''));
+      if (item._statusUrl || item._remoteUrl || item.path) return plDmTaskStateForUrl(item._statusUrl || item._remoteUrl || item.path);
+    } catch (e) {}
+    return '';
+  }
   async function localPlaylistPath(item) {
     let p = String((item && item.path) || '');
     if (!p) return '';
@@ -570,12 +589,22 @@
       } catch (e) {}
     }
     if (typeof aqDownload !== 'function') return '';
-    reportArchive({ state: 'downloading', loaded: 0, total: expected });
+    reportArchive({ state: 'queued', loaded: 0, total: expected });
+    let started = false;
     const cp = await aqDownload(url, expected, (got, total) => {
+      if (!started) return;
       const tot = Number(total) || expected;
       reportArchive({ state: 'downloading', loaded: got, total: tot, pct: tot > 0 ? Math.max(0, Math.min(99, Math.floor((got / tot) * 100))) : 0 });
-    }, null);
+    }, null, {
+      onStart: () => {
+        started = true;
+        reportArchive({ state: 'downloading', loaded: 0, total: expected });
+      },
+    });
     if (!cp) {
+      const st = plDmTaskStateForUrl(statusUrl);
+      if (st === 'cancelled') { reportArchive({ state: 'cancelled' }); return ''; }
+      if (st === 'paused') { reportArchive({ state: 'paused' }); return ''; }
       reportArchive({ state: 'error', message: T('pl.toast.downloadFail') });
       return '';
     }
@@ -599,53 +628,48 @@
     let done = 0;
     const isDcBatch = list.some((x) => x && x._dcAlbum);
     if (isDcBatch && typeof dc !== 'undefined') dc.poolDepth = (dc.poolDepth || 0) + 1;
-    let next = 0;
     let lastProgressAt = 0;
-    const worker = async () => {
-      while (next < list.length) {
-        const i = next++;
-        const item = list[i];
-        const e = item._stageEntry;
+    const runItem = async (item, i) => {
+      const e = item._stageEntry;
+      if (e && e.state !== 'ready') {
+        if (e.state !== 'downloading') e.state = 'queued';
+        plUpdateDownloadSummary();
+      }
+      let local = '';
+      try { local = await localPlaylistPath(item); } catch (err) { local = ''; }
+      done++;
+      if (needs && list.length > 1) {
+        const now = Date.now();
+        if (now - lastProgressAt > 300 || done >= list.length) {
+          lastProgressAt = now;
+          try { showToast(T('pl.toast.downloadProgress', { done, total: list.length }), { ms: 1400 }); } catch (err) {}
+        }
+      }
+      if (!local || /^https?:\/\//i.test(local)) {
+        const st = plDmTaskStateForItem(item);
         if (e) {
-          if (e.state !== 'ready') e.state = 'downloading';
+          if (st === 'cancelled') { e.state = 'cancelled'; e.error = ''; }
+          else { e.state = 'error'; e.error = 'download failed'; }
           plUpdateDownloadSummary();
         }
-        let local = '';
-        try { local = await localPlaylistPath(item); } catch (err) { local = ''; }
-        done++;
-        if (needs && list.length > 1) {
-          const now = Date.now();
-          if (now - lastProgressAt > 300 || done >= list.length) {
-            lastProgressAt = now;
-            try { showToast(T('pl.toast.downloadProgress', { done, total: list.length }), { ms: 1400 }); } catch (err) {}
-          }
-        }
-        if (!local || /^https?:\/\//i.test(local)) {
-          if (e) {
-            e.state = 'error';
-            e.error = 'download failed';
-            plUpdateDownloadSummary();
-          }
-          out[i] = null;
-          continue;
-        }
-        const readyItem = { path: local, title: item.title || '', duration: item.duration || 0, size: item.size || 0 };
-        out[i] = readyItem;
-        if (e) {
-          e.localPath = local;
-          e.row.path = local;
-          e.row.absolutePath = local;
-          e.state = 'ready';
-          plUpdateDownloadSummary();
-          plQueueStagedFlush(e.guid, false);
-        }
+        out[i] = null;
+        return;
+      }
+      const readyItem = { path: local, title: item.title || '', duration: item.duration || 0, size: item.size || 0 };
+      out[i] = readyItem;
+      if (e) {
+        e.localPath = local;
+        e.row.path = local;
+        e.row.absolutePath = local;
+        e.state = 'ready';
+        plUpdateDownloadSummary();
+        plQueueStagedFlush(e.guid, false);
       }
     };
     try {
-      const workers = [];
-      const n = Math.min(PL_MAX_CONCURRENT, list.length);
-      for (let k = 0; k < n; k++) workers.push(worker());
-      await Promise.all(workers);
+      // Every item is queued into the global 2-slot scheduler at once; waiting items stay "queued"
+      // (never styled/spawned as downloading) until a slot is actually granted.
+      await Promise.all(list.map((item, i) => runItem(item, i)));
     } finally {
       if (isDcBatch && typeof dc !== 'undefined') {
         dc.poolDepth = Math.max(0, (dc.poolDepth || 1) - 1);

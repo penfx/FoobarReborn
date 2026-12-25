@@ -13,99 +13,214 @@
     return aqCurlOk;
   }
 
+  function aqWakeRec(rec) {
+    if (!rec) return;
+    const ws = rec.wakeWaiters || [];
+    rec.wakeWaiters = [];
+    for (const fn of ws) { try { fn(); } catch (e) {} }
+  }
+  function aqWaitRec(rec) {
+    return new Promise((resolve) => {
+      if (!rec.wakeWaiters) rec.wakeWaiters = [];
+      rec.wakeWaiters.push(resolve);
+    });
+  }
+
   // Download url into cache (deduplicated). onProgress(got, total).
-  function aqDownload(url, expectedSize, onProgress, reqId) {
+  function aqDownload(url, expectedSize, onProgress, reqId, opts) {
     if (!amvCacheOn()) return Promise.resolve(null);
     const _dmKey = typeof iaKey === 'function' ? iaKey(url) : String(url || '');
-    if (_dmKey && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) return Promise.resolve(null);
+    if (_dmKey && typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) {
+      let dmState = '';
+      try { if (typeof dlMgrFindTask === 'function') { const t = dlMgrFindTask(_dmKey); if (t) dmState = t.state; } } catch (e) {}
+      if (dmState === 'paused') {
+        return new Promise((resolve) => {
+          const check = () => {
+            if (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(_dmKey)) {
+              let st = '';
+              try { if (typeof dlMgrFindTask === 'function') { const t2 = dlMgrFindTask(_dmKey); if (t2) st = t2.state; } } catch (e) {}
+              if (st === 'cancelled') { resolve(null); return; }
+              setTimeout(check, 100); return;
+            }
+            resolve(aqDownload(url, expectedSize, onProgress, reqId, opts));
+          };
+          setTimeout(check, 100);
+        });
+      }
+      return Promise.resolve(null);
+    }
     if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
       return new Promise((resolve) => {
         const iv = setInterval(() => {
           if (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) return;
           clearInterval(iv);
-          resolve(aqDownload(url, expectedSize, onProgress, reqId));
+          resolve(aqDownload(url, expectedSize, onProgress, reqId, opts));
         }, 120);
       });
     }
     const k = iaKey(url);
+    const playback = !(reqId === null || reqId === undefined);
     const existing = aqJobs.get(k);
     if (existing && !existing.aborted) {
+      if (playback) {
+        existing.priority = true;
+        if (existing.reqId === null || existing.reqId === undefined) existing.reqId = reqId;
+        if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
+      }
       if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
       return existing.promise;
     }
     const cp = bufCachePathFor(url);
     const name = bufBase(cp);
-    const gen = ++bufGenSeq;
-    const token = bufTokenFor(gen);
-    const rec = { aborted: false, entry: null, promise: null };
-    const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec };
+    const rec = {
+      aborted: false, paused: false, entry: null, promise: null, key: k, url,
+      expectedSize, onProgress, reqId, priority: playback, started: false, wakeWaiters: [],
+      _dmCancelled: false,
+    };
+    rec.wake = () => aqWakeRec(rec);
     if (typeof dlMgrRegisterAq === 'function') { try { dlMgrRegisterAq(url, expectedSize, reqId, rec, onProgress); } catch (e) {} }
     const job = (async () => {
-      // Playlist/background downloads share the same global cap as background prefetch;
-      // playback calls pass a numeric reqId and bypass the gate (priority lane).
-      if (reqId === null || reqId === undefined) {
-        const waitStart = Date.now();
-        while (!rec.aborted && bufRunning.size >= BUF_MAX_CONCURRENT && Date.now() - waitStart < 1800000) {
-          await new Promise((r) => setTimeout(r, 60));
-        }
-        if (rec.aborted) return null;
-      }
-      rec.entry = entry;
-      bufRunning.set(k, entry);
-      if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
-      bufPaintIndicators();
-      if (await bufIsReady(url)) {
-        if (!bufIsLive(entry)) return null;
-        bufRunning.delete(k);
-        if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
-        if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
-        if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
-        bufPump();
-        return cp;
-      }
-      if (!bufIsLive(entry)) return null;
-      while (bufAborting.has(k)) { try { await bufAborting.get(k); } catch (e) {} }
-      if (!bufIsLive(entry)) return null;
-      let sp = null;
+      let lastReason = 'download';
       try {
-        entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
-        sp = await entry.spawnPromise;
-      } catch (e) { sp = null; }
-      if (!bufIsLive(entry)) return null;
-      if (!sp) { bufRunning.delete(k); aqCurlOk = false; if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'spawn'); } catch (e) {} } return null; }
-      const started = Date.now();
-      let lastSize = -1, lastChange = Date.now();
-      while (Date.now() - started < 1800000) {
-        await new Promise((r) => setTimeout(r, 200));
-        if (!bufIsLive(entry)) return null;
-        if (await bufFileOk(cp)) {
-          if (!bufIsLive(entry)) return null;
-          bufRunning.delete(k);
-          bufReady.add(name);
-          bufRemember(url, cp, bufMetaForUrl(url));
-          if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
-          if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
-          if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
-          if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+        while (true) {
+          if (rec.paused) {
+            rec.started = false;
+            await aqWaitRec(rec);
+            continue;
+          }
+          if (rec.aborted) return null;
+          while (typeof amvMusicCacheIsPaused === 'function' && amvMusicCacheIsPaused()) {
+            if (rec.aborted) return null;
+            if (rec.paused) break;
+            await new Promise((r) => setTimeout(r, 120));
+          }
+          if (rec.paused || rec.aborted) continue;
+          let release = null;
+          try {
+            release = await dlSchedAcquire('buf:' + k, { kind: 'archive', priority: rec.priority });
+          } catch (e) { release = null; }
+          if (!release) {
+            if (rec.paused || rec.aborted) continue;
+            await new Promise((r) => setTimeout(r, 30));
+            continue;
+          }
+          if (rec.aborted || rec.paused) {
+            try { release(); } catch (e) {}
+            continue;
+          }
+          let released = false;
+          const rel = () => { if (!released) { released = true; try { release(); } catch (e) {} } };
+          const gen = ++bufGenSeq;
+          const token = bufTokenFor(gen);
+          const entry = { key: k, url, cachePath: cp, gen, token, aborted: false, source: 'foreground', spawnPromise: null, jobRec: rec, job: null };
+          rec.entry = entry;
+          rec.started = true;
+          bufRunning.set(k, entry);
+          if (typeof dlMgrMarkBufStarted === 'function') { try { dlMgrMarkBufStarted(k); } catch (e) {} }
+          if (opts && typeof opts.onStart === 'function') { try { opts.onStart(); } catch (e) {} }
           bufPaintIndicators();
-          if (typeof reqId === 'number') aqMaybeAutoPlayCached(cp, url, reqId);
-          return cp;
+          try {
+            if (await bufIsReady(url)) {
+              if (!bufIsLive(entry)) {
+                if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+                continue;
+              }
+              bufRunning.delete(k);
+              if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+              if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+              if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+              bufPump();
+              return cp;
+            }
+            if (!bufIsLive(entry)) {
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              continue;
+            }
+            while (bufAborting.has(k)) { try { await bufAborting.get(k); } catch (e) {} }
+            if (!bufIsLive(entry)) continue;
+            let sp = null;
+            try {
+              entry.spawnPromise = call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_SCRIPT, 'amvbuf', bufDir(), name, url, token, String(bufExpectedSizeFor(url, null) || expectedSize || ''), BUF_VALIDATE_PY] });
+              sp = await entry.spawnPromise;
+            } catch (e) { sp = null; }
+            if (!bufIsLive(entry)) {
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              continue;
+            }
+            if (!sp) {
+              if (bufRunning.get(k) === entry) bufRunning.delete(k);
+              aqCurlOk = false;
+              if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'spawn'); } catch (e) {} }
+              return null;
+            }
+            const started = Date.now();
+            let lastSize = -1, lastChange = Date.now(), missingPid = 0;
+            let finished = false, timedOut = false;
+            while (Date.now() - started < 1800000) {
+              await new Promise((r) => setTimeout(r, 200));
+              if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+              let okFile = false;
+              try { okFile = await bufFileOk(cp); } catch (e) { okFile = false; }
+              if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+              if (okFile) {
+                bufRunning.delete(k);
+                bufReady.add(name);
+                bufRemember(url, cp, bufMetaForUrl(url));
+                if (typeof upgMarkTargetReady === 'function') upgMarkTargetReady(k);
+                if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) { bufReleasePriority(k); }
+                if (typeof bufNotifyJobDone === 'function') bufNotifyJobDone(k, true, { lane: 'foreground' });
+                if (typeof dlMgrMarkBufDone === 'function') { try { dlMgrMarkBufDone(k, url, cp, bufMetaForUrl(url)); } catch (e) {} }
+                bufPaintIndicators();
+                if (typeof reqId === 'number') aqMaybeAutoPlayCached(cp, url, reqId);
+                finished = true;
+                return cp;
+              }
+              let partExists = false;
+              try {
+                const pi = await call('file.getInfo', { path: cp + '.part' });
+                if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+                partExists = !!(pi && pi.exists);
+                const sz = partExists ? pi.size : -1;
+                if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); missingPid = 0; }
+                if (!partExists) {
+                  const pfi = await call('file.getInfo', { path: cp + '.pid' });
+                  if (!bufIsLive(entry) || rec.paused || rec.aborted) break;
+                  if (!(pfi && pfi.exists)) missingPid++;
+                  else missingPid = 0;
+                } else missingPid = 0;
+              } catch (e) {}
+              if (missingPid >= 5) { lastReason = 'missing'; break; }
+              if (Date.now() - lastChange > 75000) { lastReason = 'timeout'; timedOut = true; break; }
+            }
+            if (!finished) {
+              if (!timedOut && Date.now() - started >= 1800000) { lastReason = 'timeout'; timedOut = true; }
+              if (bufRunning.get(k) === entry) bufRunning.delete(k);
+              if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+              if (rec.paused) continue;
+              if (rec.aborted || entry._dmCancelled || (typeof dlMgrIsBufPaused === 'function' && dlMgrIsBufPaused(k))) {
+                if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+                return null;
+              }
+              if (!entry.aborted) {
+                try { bufAbortEntry(entry, { requeue: false }); if (entry.abortPromise) await entry.abortPromise; } catch (e) {}
+              }
+              if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
+              if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, lastReason); } catch (e) {} }
+              return null;
+            }
+          } finally {
+            if (entry.abortPromise) { try { await entry.abortPromise; } catch (e) {} }
+            if (rec.entry === entry) rec.entry = null;
+            rec.started = false;
+            rel();
+            bufPaintIndicators();
+          }
         }
-        if (!bufIsLive(entry)) return null;
-        const pi = await call('file.getInfo', { path: cp + '.part' });
-        if (!bufIsLive(entry)) return null;
-        const sz = pi && pi.exists ? pi.size : -1;
-        if (sz !== lastSize) { lastSize = sz; lastChange = Date.now(); }
-        if (Date.now() - lastChange > 60000) break;
+      } finally {
+        if (aqJobs.get(k) === rec) aqJobs.delete(k);
+        bufPump();
       }
-      if (bufRunning.get(k) === entry) bufRunning.delete(k);
-      if (typeof bufReleasePriority === 'function' && bufPriorityKey === k) bufReleasePriority(k);
-      if (typeof dlMgrMarkBufError === 'function') { try { dlMgrMarkBufError(k, 'download'); } catch (e) {} }
-      return null;
-    })().finally(() => {
-      if (aqJobs.get(k) === rec) aqJobs.delete(k);
-      bufPump();
-    });
+    })();
     rec.promise = job;
     aqJobs.set(k, rec);
     if (onProgress) aqWatchProgress(url, expectedSize, onProgress, reqId);
@@ -134,12 +249,20 @@
     const cp = bufCachePathFor(url);
     const tick = async () => {
       if (reqId !== undefined && reqId !== playRequestId) return;
-      if (await bufFileOk(cp)) { onProgress(1, 1); return; }
-      const pi = await call('file.getInfo', { path: cp + '.part' });
-      onProgress(pi && pi.exists ? pi.size : 0, expectedSize || 0);
+      const key = iaKey(url);
+      const rec = aqJobs.get(key);
+      if (!rec) { if (await bufFileOk(cp)) { try { onProgress(1, 1); } catch (e) {} } return; }
+      if (!rec.started || rec.paused || rec.aborted) { setTimeout(tick, 120); return; }
+      if (await bufFileOk(cp)) { try { onProgress(1, 1); } catch (e) {} return; }
+      if (aqJobs.has(key) && !rec.paused && !rec.aborted) {
+        try {
+          const pi = await call('file.getInfo', { path: cp + '.part' });
+          onProgress(pi && pi.exists ? pi.size : 0, expectedSize || 0);
+        } catch (e) {}
+      }
       if (aqJobs.has(iaKey(url))) setTimeout(tick, 200);
     };
-    setTimeout(tick, 200);
+    setTimeout(tick, 120);
   }
 
   // ---- loading UI ----

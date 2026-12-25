@@ -40,6 +40,7 @@
     "src/features/playlist/local-import.view.js",
     "src/components/player-controls/player-controls.view.js",
     "src/features/archive/archive.logic.js",
+    "src/features/download-manager/download-scheduler.logic.js",
     "src/features/platform/platform.logic.js",
     "src/features/music-cache/music-cache.logic.js",
     "src/features/artwork/art-cache.logic.js",

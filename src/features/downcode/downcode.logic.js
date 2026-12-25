@@ -6,7 +6,7 @@
   const DC_RECENT_LABEL_KEY = 'amv.dcRecentLabels';
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
-  const DC_MAX_PARALLEL = 10;
+  const DC_MAX_PARALLEL = 2;
   const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
 
@@ -3411,7 +3411,7 @@ if __name__ == '__main__':
   }
   const dc = {
     view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
-    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null,
+    jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null, pending: new Map(),
     pass: null, passBusy: false,
     streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
   };
@@ -4846,7 +4846,11 @@ if __name__ == '__main__':
         if (album === dc.album) dc.autoCache = true;
         try { dcReportTrackStatus(t); } catch (e) {}
         const cp = await dcDownloadFile(album, t);
-        if (!cp) throw new Error(t.err || T('dc.dlTrackFail'));
+        if (!cp) {
+          if (t._dmCancelled) return '';
+          if (t._dmPaused) throw new Error('paused');
+          throw new Error(t.err || T('dc.dlTrackFail'));
+        }
         return bufNormPath(cp);
       },
     };
@@ -5059,7 +5063,62 @@ if __name__ == '__main__':
     dcTransferDrain(album);
     return entry;
   }
-  async function dcDownloadFile(album, item, opts) {
+  function dcWaitItemResume(item) {
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (!item || !item._dmPaused || item._dmCancelled) { resolve(); return; }
+        setTimeout(tick, 80);
+      };
+      setTimeout(tick, 80);
+    });
+  }
+  function dcDownloadFile(album, item, opts) {
+    if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
+    if (item.state === 'ready') return Promise.resolve(item.localPath);
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (!dc.pending) dc.pending = new Map();
+    const ex = dc.pending.get(jk);
+    if (ex) {
+      if (opts && opts.priority) {
+        ex.priority = true;
+        if (ex.opts) ex.opts.priority = true;
+        if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('dc:' + jk); } catch (e) {} }
+      }
+      return ex.promise;
+    }
+    const task = { album, item, key: jk, priority: !!(opts && opts.priority), opts: Object.assign({}, opts || {}) };
+    if (task.priority) task.opts.priority = true;
+    task.promise = (async () => {
+      while (true) {
+        if (item.state === 'ready') return item.localPath;
+        if (item._dmCancelled) return null;
+        if (item._dmPaused) {
+          if (item.state === 'downloading' || item.state === 'queued') item.state = 'idle';
+          try { dcReportTrackStatus(item); } catch (e) {}
+          await dcWaitItemResume(item);
+          if (item._dmCancelled) return null;
+          continue;
+        }
+        let cp = null;
+        try {
+          cp = await dcDownloadFileOnce(album, item, Object.assign({}, task.opts, { priority: task.priority }));
+        } catch (e) {
+          cp = null;
+          if (item.state !== 'error') { item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) }); }
+        }
+        if (cp) return cp;
+        if (item.state === 'ready') return item.localPath;
+        if (item._dmPaused) continue;
+        if (item._dmCancelled) return null;
+        return null;
+      }
+    })().finally(() => {
+      if (dc.pending && dc.pending.get(jk) === task) dc.pending.delete(jk);
+    });
+    dc.pending.set(jk, task);
+    return task.promise;
+  }
+  async function dcDownloadFileOnce(album, item, opts) {
     await amvWinResolveTempStatusRoot();
     if (!album || !item || !item.h || !item.localPath) return null;
     if (item.state === 'ready') return Promise.resolve(item.localPath);
@@ -5108,7 +5167,7 @@ if __name__ == '__main__':
       return Promise.resolve(p).then((cp) => {
         release();
         if (cp === null && job && job.preempted && !(opts && opts.cancel) && (album._dcCancelGen || 0) === gen) {
-          return dcDownloadFile(album, item, opts);
+          return dcDownloadFileOnce(album, item, opts);
         }
         return cp;
       }, (e) => {
@@ -5119,7 +5178,7 @@ if __name__ == '__main__':
     entry.promise = finalP;
     return finalP;
   }
-  function dcDownloadFileDirect(album, item, opts, rootTried) {
+  async function dcDownloadFileDirect(album, item, opts, rootTried) {
     if (!album || !item || !item.h || !item.localPath) return Promise.resolve(null);
     if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) return Promise.resolve(null);
     if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, item._dmJob || null); } catch (e) {} }
@@ -5167,42 +5226,42 @@ if __name__ == '__main__':
       } else return Promise.resolve(null);
     } else if (!item.key) return Promise.resolve(null);
     const jk = album.xh + ':' + item.h;
-    const existing = dc.jobs.get(jk);
+    let existing = dc.jobs.get(jk);
     if (existing) {
-      if (existing.cancelled) {
-        return existing.promise.then(() => dcDownloadFile(album, item, opts));
+      if (existing.cancelled || existing.paused) {
+        return existing.promise.then(() => {
+          if (item._dmPaused || item._dmCancelled) return null;
+          if (item.state === 'ready') return item.localPath;
+          return dcDownloadFileDirect(album, item, opts);
+        });
       }
       return existing.promise;
     }
-    if (dc.jobs.size >= DC_MAX_PARALLEL) {
-      const wa = dc.slotWait && dc.slotWait.get(jk);
-      if (wa) return wa;
-      const pending = new Promise((resolve) => {
-        if (item.state !== 'downloading' && item.state !== 'ready') {
-          item.state = 'queued';
-          dcReportTrackStatus(item);
-          if (album === dc.album) {
-            dcUpdateTrackRow(item);
-            if (item.kind === 'cover') dcRenderCover();
-          }
-        }
-        const iv = setInterval(() => {
-          if (item._dmPaused || item._dmCancelled) {
-            clearInterval(iv);
-            if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
-            resolve(null);
-            return;
-          }
-          if (dc.jobs.size >= DC_MAX_PARALLEL) return;
-          clearInterval(iv);
-          if (dc.slotWait.get(jk) === pending) dc.slotWait.delete(jk);
-          resolve(dcDownloadFileDirect(album, item, opts));
-        }, 60);
-      });
-      if (!dc.slotWait) dc.slotWait = new Map();
-      dc.slotWait.set(jk, pending);
-      return pending;
+    if (item.state !== 'downloading' && item.state !== 'ready') {
+      item.state = 'queued';
+      if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, null); } catch (e) {} }
+      dcReportTrackStatus(item);
+      if (album === dc.album) {
+        dcUpdateTrackRow(item);
+        if (item.kind === 'cover') dcRenderCover();
+      }
     }
+    let schedRelease = null;
+    try {
+      schedRelease = await dlSchedAcquire('dc:' + jk, { kind: 'downcode', priority: !!(opts && opts.priority) });
+    } catch (e) { schedRelease = null; }
+    if (!schedRelease) {
+      if (item.state === 'queued') item.state = 'idle';
+      try { dcReportTrackStatus(item); } catch (e) {}
+      if (album === dc.album) { dcUpdateTrackRow(item); if (item.kind === 'cover') dcRenderCover(); }
+      return null;
+    }
+    let slotReleased = false;
+    const relSlot = () => { if (!slotReleased) { slotReleased = true; try { schedRelease(); } catch (e) {} } };
+    if ((item._dmPaused || item._dmCancelled) && !(opts && opts.dmForce)) { relSlot(); return null; }
+    if (item.state === 'ready') { relSlot(); return item.localPath; }
+    existing = dc.jobs.get(jk);
+    if (existing) { relSlot(); return existing.promise; }
     const tok = album.xh + '-' + item.h + '-' + (++dc.jobSeq) + '-' + Date.now().toString(36);
     const statusRoot = amvDcStatusRoot();
     const statusPath = amvJoinPath(statusRoot, tok + '.status');
@@ -5219,6 +5278,7 @@ if __name__ == '__main__':
     item._dmJob = job;
     if (typeof dlMgrRegisterDc === 'function') { try { dlMgrRegisterDc(album, item, job); } catch (e) {} }
     job.promise = (async () => {
+      try {
       try {
         if (await dcFileReady(item.localPath)) {
           item.state = 'ready'; item.progress = 1; item.err = '';
@@ -5258,23 +5318,29 @@ if __name__ == '__main__':
         let seen = false;
         while (true) {
           if (job.paused) {
+            let sawPaused = false;
             try {
               await call('file.mkdir', { path: statusRoot });
               await call('file.write', { path: statusPath + '.pause', content: '' });
             } catch (e) {}
-            for (let i = 0; i < 15; i++) {
+            for (let i = 0; i < 10; i++) {
               const rr = await call('file.read', { path: statusPath });
               const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
               if (tt) {
                 try {
                   const pd = JSON.parse(tt);
-                  if (pd && (pd.state === 'paused' || pd.state === 'cancelled' || pd.state === 'done' || pd.state === 'error')) break;
+                  if (pd && (pd.state === 'paused' || pd.state === 'cancelled' || pd.state === 'done' || pd.state === 'error')) { sawPaused = true; break; }
                 } catch (e) {}
               }
-              await new Promise((res) => setTimeout(res, 100));
+              await new Promise((res) => setTimeout(res, 80));
             }
             if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
-            await dcCleanupStatus(statusPath, abortPath);
+            if (sawPaused) {
+              await dcCleanupStatus(statusPath, abortPath);
+            } else {
+              // Keep the .pause signal + also raise .abort so a slow/blocked Python child exits and keeps its .part.
+              try { await dcTouchAbort(abortPath); } catch (e) {}
+            }
             if (item.state === 'downloading') item.state = 'idle';
             if (album === dc.album) {
               dcUpdateTrackRow(item);
@@ -5286,7 +5352,7 @@ if __name__ == '__main__':
           }
           if (job.cancelled) {
             let sawCancel = false;
-            for (let i = 0; i < 25; i++) {
+            for (let i = 0; i < 8; i++) {
               const rr = await call('file.read', { path: statusPath });
               const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
               if (tt && tt.indexOf('cancelled') >= 0) { sawCancel = true; break; }
@@ -5369,7 +5435,7 @@ if __name__ == '__main__':
             break;
           }
           if (Date.now() - started > 1800000) { item.state = 'error'; item.err = T('dc.dlErrLong'); break; }
-          await new Promise((res) => setTimeout(res, 450));
+          await new Promise((res) => setTimeout(res, 150));
         }
       } catch (e) {
         item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) });
@@ -5385,6 +5451,9 @@ if __name__ == '__main__':
       }
       dcPump();
       return null;
+      } finally {
+        relSlot();
+      }
     })();
     return job.promise;
   }
@@ -5438,11 +5507,13 @@ if __name__ == '__main__':
     item._dmPaused = true;
     item._dmCancelled = false;
     const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('dc:' + jk); } catch (e) {} }
     for (const job of dc.jobs.values()) {
       if (!job || job.album !== album || job.item !== item) continue;
       job.paused = true;
       dcTouchPause(job).catch(() => {});
     }
+    if (item.state === 'queued') item.state = 'idle';
     const tw = dc.streamWatch && dc.streamWatch.get(jk);
     if (tw && !tw.stopped) {
       tw.stopped = true;
@@ -5467,10 +5538,10 @@ if __name__ == '__main__':
     if (!album || !item) return false;
     item._dmPaused = false;
     item._dmCancelled = false;
-    if (item.state !== 'ready') { item.state = 'downloading'; item.err = ''; }
+    if (item.state !== 'ready') { item.state = 'queued'; item.err = ''; }
     dcReportTrackStatus(item);
-    if (album === dc.album) dcUpdateTrackRow(item);
-    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    try { dcDownloadFile(album, item, { dmForce: true }).catch(() => {}); } catch (e) {}
     dcPump();
     return true;
   }
@@ -5479,6 +5550,7 @@ if __name__ == '__main__':
     item._dmPaused = false;
     item._dmCancelled = true;
     const jk = String(album.xh || '') + ':' + String(item.h || '');
+    if (typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('dc:' + jk); } catch (e) {} }
     for (const job of [...dc.jobs.values()]) {
       if (!job || job.album !== album || job.item !== item) continue;
       job.paused = false;
@@ -5509,12 +5581,20 @@ if __name__ == '__main__':
     if (!album || !item) return false;
     item._dmPaused = false;
     item._dmCancelled = false;
-    item.state = 'downloading';
+    item.state = 'queued';
     item.progress = 0;
     item.err = '';
+    const jk = String(album.xh || '') + ':' + String(item.h || '');
     dcReportTrackStatus(item);
-    if (album === dc.album) dcUpdateTrackRow(item);
-    dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
+    const old = dc.pending && dc.pending.get(jk);
+    const start = () => {
+      if (item._dmPaused || item._dmCancelled || item.state === 'ready') return;
+      dcDownloadFile(album, item, { dmForce: true }).catch(() => {});
+    };
+    if (old && old.promise && typeof old.promise.then === 'function') {
+      old.promise.then(start, start);
+    } else start();
     dcPump();
     return true;
   }
@@ -5539,20 +5619,14 @@ if __name__ == '__main__':
     const album = dc.album;
     if (dc.poolDepth) return;
     if (!album || !dc.autoCache) return;
-    let active = 0;
-    for (const job of dc.jobs.values()) {
-      if (job && job.album === album && job.item && job.item.kind === 'track' && !job.cancelled && !job.paused && !job.item._dmPaused && !job.item._dmCancelled) active++;
-    }
-    if (active >= DC_MAX_PARALLEL) return;
     for (const t of dcCacheOrder(album)) {
-      if (active >= DC_MAX_PARALLEL) break;
       if (!t || t.state === 'ready' || t.state === 'downloading' || t.state === 'queued' || t.state === 'error') continue;
       if (t._dmPaused || t._dmCancelled) continue;
       const _jk = String(album.xh || '') + ':' + String(t.h || '');
       if (typeof dlMgrIsDcPaused === 'function' && dlMgrIsDcPaused(_jk)) continue;
       if (dc.jobs.has(_jk)) continue;
+      if (dc.pending && dc.pending.has(_jk)) continue;
       dcDownloadFile(album, t).catch(() => {});
-      active++;
     }
   }
   async function ensureDcPlaylist(name) {
@@ -5788,7 +5862,7 @@ if __name__ == '__main__':
       cp = dcStream.path;
       if (t.state !== 'ready') { t.state = 'ready'; t.progress = 1; t.err = ''; if (album === dc.album) { dcUpdateTrackRow(t); dcUpdateFootProgress(); } }
     }
-    if (!cp) cp = await dcDownloadFile(album, t);
+    if (!cp) cp = await dcDownloadFile(album, t, { priority: true });
     if (req !== dc.playReq) return false;
     if (!cp) {
       if (album === dc.album) {
@@ -5835,25 +5909,20 @@ if __name__ == '__main__':
         if (!dc.poolDepth) { try { dcPump(); } catch (e) {} }
         resolve(results);
       };
-      let idx = 0, done = 0, active = 0;
-      const next = () => {
-        while (active < DC_MAX_PARALLEL && idx < total) {
-          const item = list[idx++];
-          active++;
-          dcDownloadFile(album, item).then((cp) => {
-            results.set(item, cp);
-            active--; done++;
-            if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
-            if (done >= total) finish(); else next();
-          }).catch(() => {
-            results.set(item, null);
-            active--; done++;
-            if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
-            if (done >= total) finish(); else next();
-          });
-        }
-      };
-      next();
+      let done = 0;
+      for (const item of list) {
+        dcDownloadFile(album, item).then((cp) => {
+          results.set(item, cp);
+          done++;
+          if (onProgress) { try { onProgress(done, total, item, cp); } catch (e) {} }
+          if (done >= total) finish();
+        }).catch(() => {
+          results.set(item, null);
+          done++;
+          if (onProgress) { try { onProgress(done, total, item, null); } catch (e) {} }
+          if (done >= total) finish();
+        });
+      }
     });
   }
   async function dcAddAllToPlaylist() {
@@ -6407,10 +6476,10 @@ if __name__ == '__main__':
       });
       if (!track) return '';
       if (track.localPath && await dcFileReady(track.localPath)) return dcNormCachePath(track.localPath);
-      const cp = await dcDownloadFile(album, track);
+      const cp = await dcDownloadFile(album, track, { priority: true });
       if (cp && await dcFileReady(cp)) return dcNormCachePath(cp);
       if (await dcFileReady(lp)) return lp;
     } catch (e) {}
     return '';
   }
-
+  try { if (typeof dlSchedOnPump === 'function') dlSchedOnPump(dcPump); } catch (e) {}

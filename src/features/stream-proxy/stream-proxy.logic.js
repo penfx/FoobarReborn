@@ -600,6 +600,7 @@
       if (newKey && ak && ak === newKey) continue;
       if (typeof bufPriorityKey !== 'undefined' && bufPriorityKey && bufPriorityKey === job.key) releasePriority = true;
       bufQueued.splice(i, 1);
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(job.key, job); } catch (e) {} }
     }
     if (releasePriority) { try { bufReleasePriority(''); } catch (e) {} }
     const planKey = bufAlbum.albumKey ? bufNormAlbumKey(bufAlbum.albumKey) : (bufAlbum.sig ? bufNormAlbumKey(String(bufAlbum.sig).split('|')[0]) : '');
@@ -844,7 +845,7 @@ fi
 if aborted; then exit 0; fi
 rm -f "$part" "$hdr"
 CURL=/usr/bin/curl; [ -x "$CURL" ] || CURL=curl
-"$CURL" -fL --silent --show-error --retry 1 --connect-timeout 20 -A "AppleMusicVinyl/1.0 (foobar2000)" -D "$hdr" -o "$part" -w "%{http_code}" "$url" > "$hdr.code" 2>/dev/null &
+"$CURL" -fL --silent --show-error --retry 1 --retry-delay 2 --connect-timeout 15 --speed-limit 1024 --speed-time 30 -A "AppleMusicVinyl/1.0 (foobar2000)" -D "$hdr" -o "$part" -w "%{http_code}" "$url" > "$hdr.code" 2>/dev/null &
 cpid=$!
 echo "$tok $cpid" > "$pidf"
 if aborted; then kill "$cpid" 2>/dev/null; fi
@@ -975,7 +976,14 @@ exit 0
     })().finally(() => { if (bufAborting.get(entry.key) === p) bufAborting.delete(entry.key); });
     bufAborting.set(entry.key, p);
     entry.abortPromise = p;
-    if (opts && opts.requeue) bufRequeueJob(entry.job);
+    if (opts && opts.requeue) {
+      bufRequeueJob(entry.job);
+      if (entry.job && entry.source !== 'foreground' && entry.job.lane !== 'foreground' && typeof dlMgrRegisterBufQueued === 'function') {
+        try { dlMgrRegisterBufQueued(entry.job); } catch (e) {}
+      }
+    } else if (entry.job && entry.source !== 'foreground' && entry.job.lane !== 'priority' && entry.job.lane !== 'foreground') {
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(entry.key, entry.job); } catch (e) {} }
+    }
     bufPaintIndicators();
   }
 
@@ -983,7 +991,7 @@ exit 0
   function bufPauseEntry(entry) {
     if (!entry || entry.aborted) return;
     entry.aborted = true;
-    if (entry.jobRec) entry.jobRec.aborted = true;
+    if (entry.jobRec) entry.jobRec.paused = true;
     if (bufRunning.get(entry.key) === entry) bufRunning.delete(entry.key);
     bufProgress.delete(entry.key);
     if (bufPriorityKey === entry.key) bufReleasePriority(entry.key);
@@ -996,6 +1004,18 @@ exit 0
     bufPaintIndicators();
   }
 
+  function bufFindAqRec(key) {
+    try {
+      if (typeof aqJobs === 'undefined' || !aqJobs || !aqJobs.get) return null;
+      const hit = aqJobs.get(key);
+      if (hit && typeof hit === 'object') return hit;
+      for (const [ak, rec] of aqJobs.entries()) {
+        if (ak === key || (rec && rec.key === key)) return rec;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   function bufPauseByKey(key) {
     const k = String(key || '');
     if (!k) return false;
@@ -1003,22 +1023,26 @@ exit 0
       const q = bufQueued[i];
       if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
     }
-    for (const [ek, entry] of [...bufRunning.entries()]) {
-      if (!entry || (ek !== k && entry.key !== k)) continue;
-      bufPauseEntry(entry);
-    }
-    try {
-      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
-        const rec = aqJobs.get(k);
-        if (rec) {
-          rec.aborted = true;
-          if (rec.entry) {
-            rec.entry.aborted = true;
-            if (bufRunning.get(k) === rec.entry) bufPauseEntry(rec.entry);
-          }
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.paused = true;
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('buf:' + (rec.key || k));
+      if (rec.entry) {
+        if (bufRunning.get(rec.entry.key) === rec.entry) bufPauseEntry(rec.entry);
+        else rec.entry.aborted = true;
+      }
+      if (rec.key && rec.key !== k) {
+        for (const [ek, entry] of [...bufRunning.entries()]) {
+          if (entry && entry.jobRec === rec) bufPauseEntry(entry);
         }
       }
-    } catch (e) {}
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+    }
+    for (const [ek, entry] of [...bufRunning.entries()]) {
+      if (!entry || (ek !== k && entry.key !== k)) continue;
+      if (rec && entry.jobRec === rec) continue;
+      bufPauseEntry(entry);
+    }
     if (bufPriorityKey === k) bufReleasePriority(k);
     bufPump();
     bufPaintIndicators();
@@ -1032,26 +1056,24 @@ exit 0
       const q = bufQueued[i];
       if (q && (q.key === k || (typeof iaKey === 'function' && iaKey(q.url) === k))) bufQueued.splice(i, 1);
     }
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.aborted = true;
+      rec.paused = false;
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('buf:' + (rec.key || k));
+      if (rec.entry) {
+        rec.entry._dmCancelled = true;
+        if (bufRunning.get(rec.entry.key) === rec.entry) bufAbortEntry(rec.entry, { requeue: false });
+        else rec.entry.aborted = true;
+      }
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+    }
     for (const [ek, entry] of [...bufRunning.entries()]) {
       if (!entry || (ek !== k && entry.key !== k)) continue;
+      if (rec && entry.jobRec === rec) continue;
       entry._dmCancelled = true;
       bufAbortEntry(entry, { requeue: false });
     }
-    try {
-      if (typeof aqJobs !== 'undefined' && aqJobs && aqJobs.get) {
-        const rec = aqJobs.get(k);
-        if (rec) {
-          rec.aborted = true;
-          if (rec.entry) {
-            rec.entry.aborted = true;
-            if (bufRunning.get(k) === rec.entry) {
-              rec.entry._dmCancelled = true;
-              bufAbortEntry(rec.entry, { requeue: false });
-            }
-          }
-        }
-      }
-    } catch (e) {}
     if (bufPriorityKey === k) bufReleasePriority(k);
     bufPump();
     bufPaintIndicators();
@@ -1061,21 +1083,28 @@ exit 0
   function bufResumeByKey(key, jobHint) {
     const k = String(key || '');
     if (!k) return false;
+    const rec = bufFindAqRec(k);
+    if (rec) {
+      rec.paused = false;
+      if (rec.entry && typeof bufIsLive === 'function' && bufIsLive(rec.entry)) return true;
+      if (typeof rec.wake === 'function') { try { rec.wake(); } catch (e) {} }
+      return true;
+    }
     const copy = jobHint && typeof jobHint === 'object' ? Object.assign({}, jobHint) : null;
     if (copy && copy.url) {
       copy.key = k;
-      if (!bufRunning.has(k)) bufStart(copy);
+      if (!bufRunning.has(k)) bufEnqueueJob(copy);
       else bufPump();
       return true;
     }
     try {
       if (typeof bufAlbum !== 'undefined' && bufAlbum && Array.isArray(bufAlbum.order)) {
         const hit = bufAlbum.order.find((j) => j && j.key === k);
-        if (hit) { bufStart(Object.assign({}, hit, { sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, lane: 'flac' })); return true; }
+        if (hit) { bufEnqueueJob(Object.assign({}, hit, { sig: bufAlbum.sig, albumKey: bufAlbum.albumKey, lane: 'flac' })); return true; }
       }
       if (typeof bufBrowse !== 'undefined' && bufBrowse && Array.isArray(bufBrowse.jobs)) {
         const hit = bufBrowse.jobs.find((j) => j && j.key === k);
-        if (hit) { bufStart(Object.assign({}, hit, { browseId: bufBrowse.id })); return true; }
+        if (hit) { bufEnqueueJob(Object.assign({}, hit, { browseId: bufBrowse.id })); return true; }
       }
     } catch (e) {}
     return false;
@@ -1093,8 +1122,12 @@ exit 0
 
   function bufAbortOthers(keepKey, opts) {
     const requeueBg = !(opts && opts.requeue === false);
+    const includeForeground = !!(opts && opts.includeForeground);
     for (const [k, entry] of [...bufRunning.entries()]) {
       if (keepKey && k === keepKey) continue;
+      // Never kill an active foreground aqDownload (playback/playlist) just to make room:
+      // priority jobs only need to be ahead of the waiting queue (and preempt background prefetch).
+      if (!includeForeground && entry && (entry.source === 'foreground' || entry.jobRec)) continue;
       const job = entry.job;
       const canRequeue = requeueBg && !!(job && (job.lane === 'flac' || job.lane === 'browse'));
       bufAbortEntry(entry, { requeue: canRequeue });
@@ -1106,7 +1139,11 @@ exit 0
       if (entry.job && entry.job.lane === lane) bufAbortEntry(entry, { requeue: !!requeue });
     }
     for (let i = bufQueued.length - 1; i >= 0; i--) {
-      if (bufQueued[i].lane === lane) bufQueued.splice(i, 1);
+      const q = bufQueued[i];
+      if (q && q.lane === lane) {
+        bufQueued.splice(i, 1);
+        if (!requeue && typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+      }
     }
   }
 
@@ -1116,13 +1153,29 @@ exit 0
     bufPriorityKey = '';
     bufPriorityUrl = '';
     if (k) upgPriority.delete(k);
-    for (let i = bufQueued.length - 1; i >= 0; i--) if (bufQueued[i].priority) bufQueued.splice(i, 1);
+    for (let i = bufQueued.length - 1; i >= 0; i--) {
+      const q = bufQueued[i];
+      if (!q || !q.priority) continue;
+      bufQueued.splice(i, 1);
+      if (typeof dlMgrDropBufTask === 'function') { try { dlMgrDropBufTask(q.key, q); } catch (e) {} }
+    }
+    if (k && typeof dlSchedCancelWait === 'function') { try { dlSchedCancelWait('buf:' + k); } catch (e) {} }
     return true;
   }
 
   function bufSetPriority(url) {
     const k = iaKey(url);
     if (!k) return;
+    const aqRec = bufFindAqRec(k);
+    if (aqRec && !aqRec.aborted) {
+      // The track is already queued/downloading through aqDownload (playlist/playback):
+      // boost that existing job instead of spawning a second competing worker for the same file.
+      aqRec.priority = true;
+      if (aqRec.reqId === null || aqRec.reqId === undefined) aqRec.reqId = playRequestId;
+      if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
+      bufPump();
+      return;
+    }
     bufPriorityKey = k;
     bufPriorityUrl = url;
     upgPriority.clear();
@@ -1136,7 +1189,12 @@ exit 0
     if (bufAlbum.sig && bufAlbum.batch && bufAlbum.batch.some((m) => m.key === k)) {
       bufAlbum.batch = bufAlbum.batch.filter((m) => m.key !== k);
     }
-    if (!bufRunning.has(k)) bufQueued.unshift({ url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(url) });
+    if (!bufRunning.has(k) && !bufStarting.has(k)) {
+      const pj = { url, key: k, meta: bufMetaForUrl(url), priority: true, lane: 'priority', albumKey: bufAlbumKeyFromUrl(url) };
+      bufQueued.unshift(pj);
+      if (typeof dlMgrRegisterBufQueued === 'function') { try { dlMgrRegisterBufQueued(pj); } catch (e) {} }
+    }
+    if (typeof dlSchedBoostPriority === 'function') { try { dlSchedBoostPriority('buf:' + k); } catch (e) {} }
     bufPump();
   }
 
