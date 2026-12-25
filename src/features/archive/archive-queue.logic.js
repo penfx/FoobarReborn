@@ -241,6 +241,7 @@
       }
       if (overridePath) {
         const ov = String(overridePath);
+        if (typeof isDualDeckPath === 'function' && isDualDeckPath(ov)) return ov;
         if (isBufPath(ov)) {
           // a cached file is only handed to foobar2000 when it is verified; otherwise its original URL
           if (amvCacheOn() && await bufFileOk(bufNormPath(ov))) return bufNormPath(ov);
@@ -252,6 +253,7 @@
         return await aqLocalPlayPath(ov, recoverMissing);
       }
       if (!item || !item.url) return '';
+      if (typeof isDualDeckPath === 'function' && isDualDeckPath(item.url)) return item.url;
       if (!amvCacheOn()) return amvDirectFallbackPath(item.url);
       const u = amvDirectFallbackPath(item.url);
       if (!u || !/^https?:\/\//i.test(u)) return u;
@@ -647,6 +649,7 @@
   }
 
   async function aqStep(dir) {
+    if (dir > 0 && typeof ddStartMix === 'function' && await ddStartMix('next')) return true;
     const q = activeArchiveQueue;
     if (!q) return false;
     let j = q.index + dir;

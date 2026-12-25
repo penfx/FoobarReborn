@@ -25,6 +25,7 @@
     const s = String(pth || '');
     if (!s) return '';
     try {
+      if (typeof isDualDeckPath === 'function' && isDualDeckPath(s)) return s;
       if (typeof isStrPath === 'function' && isStrPath(s)) {
         let cp = '';
         try { cp = (typeof favStreamCachePath === 'function' && favStreamCachePath(s)) || ''; } catch (e) { cp = ''; }

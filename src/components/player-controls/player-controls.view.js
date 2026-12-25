@@ -48,6 +48,7 @@
   });
   btnNext.addEventListener('click', async () => {
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
+    if (typeof ddStartMix === 'function' && await ddStartMix('next')) return;
     if (typeof lsRestoredShowing === 'function' && lsRestoredShowing() && activeArchiveQueue) { restoredLastTrack = null; await aqPlayIndex(Math.min(activeArchiveQueue.items.length - 1, activeArchiveQueue.index + 1)); return; }
     if (window.__amvUserQueue && window.__amvUserQueue.count() > 0) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); return; }
     if (typeof aqQueueActiveForCurrent === 'function' && aqQueueActiveForCurrent()) { if (!(await aqStep(1))) { if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange(); call('playback.next'); } return; }
@@ -195,6 +196,7 @@
     if (typeof upgSwapping !== 'undefined' && upgSwapping) return true;
     if (typeof upgVolHold !== 'undefined' && upgVolHold) return true;
     if (typeof upgHolding === 'function' && upgHolding()) return true;
+    if (typeof ddHolding === 'function' && ddHolding()) return true;
     return false;
   }
   function amvFadeSkip() { return !amvFadeEnabled || amvFadeExternalSkip(); }

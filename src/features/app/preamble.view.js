@@ -134,11 +134,22 @@
   }
   function applyPosition(r) {
     if (!r || typeof r !== 'object') return;
+    const ddHoldNow = typeof ddHolding === 'function' && ddHolding();
+    const ddLogicalNow = ddHoldNow && typeof ddLogicalTrack === 'function' ? ddLogicalTrack() : null;
+    if (ddHoldNow && ddLogicalNow && typeof ddLogicalNow.duration === 'number' && ddLogicalNow.duration > 0) time.dur = ddLogicalNow.duration;
+    if (ddHoldNow) {
+      const p = typeof ddLogicalPosition === 'function' ? ddLogicalPosition() : null;
+      if (typeof p === 'number') {
+        time.pos = Math.max(0, p);
+        time.at = performance.now();
+        return;
+      }
+    }
     if (typeof r.position === 'number' && Number.isFinite(r.position)) {
       time.pos = Math.max(0, r.position);
       time.at = performance.now();
     }
-    if (typeof r.duration === 'number' && Number.isFinite(r.duration) && r.duration >= 0) {
+    if (!(ddHoldNow && ddLogicalNow && typeof ddLogicalNow.duration === 'number' && ddLogicalNow.duration > 0) && typeof r.duration === 'number' && Number.isFinite(r.duration) && r.duration >= 0) {
       time.dur = r.duration;
     }
   }
@@ -146,6 +157,14 @@
     applyPosition(await call('playback.getPosition'));
   }
   on('playback:time', (e) => {
+    if (typeof ddHolding === 'function' && ddHolding()) {
+      const p = typeof ddLogicalPosition === 'function' ? ddLogicalPosition() : null;
+      if (typeof p === 'number') {
+        time.pos = Math.max(0, p);
+        time.at = performance.now();
+        return;
+      }
+    }
     if (typeof upgHolding === 'function' && upgHolding() && e && typeof e.position === 'number' && e.position < 0.5 && time.pos > 1.5) return;   // no 0:00 flash during handoff
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
@@ -153,6 +172,14 @@
     }
   });
   on('playback:seeked', (e) => {
+    if (typeof ddHolding === 'function' && ddHolding()) {
+      const p = typeof ddLogicalPosition === 'function' ? ddLogicalPosition() : null;
+      if (typeof p === 'number') {
+        time.pos = Math.max(0, p);
+        time.at = performance.now();
+        return;
+      }
+    }
     if (typeof upgHolding === 'function' && upgHolding() && e && typeof e.position === 'number' && e.position < 0.5 && time.pos > 1.5) return;   // no 0:00 flash during handoff
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
@@ -1071,10 +1098,17 @@
   async function syncAll(forceArt) {
     const st = await call('playback.getState');
     state = st && st.state ? st.state : 'stopped';
-    const ct = await call('playback.getCurrentTrack');
-    track = ct && ct.found && ct.track ? ct.track : null;
+    const holding = typeof ddHolding === 'function' && ddHolding();
+    const logical = holding && typeof ddLogicalTrack === 'function' ? ddLogicalTrack() : null;
+    if (holding && logical) {
+      track = logical;
+    } else {
+      const ct = await call('playback.getCurrentTrack');
+      track = ct && ct.found && ct.track ? ct.track : null;
+    }
     if (!track) state = 'stopped';
-    if (track && typeof track.duration === 'number' && track.duration > 0) time.dur = track.duration;
+    if (holding && logical && typeof logical.duration === 'number' && logical.duration > 0) time.dur = logical.duration;
+    else if (track && typeof track.duration === 'number' && track.duration > 0) time.dur = track.duration;
     iaCapturePlaybackTag(track);
     refreshInfo();
     loadArt(forceArt);
@@ -1109,6 +1143,12 @@
     }
     if (typeof scheduleBufWindow === 'function') scheduleBufWindow(500);
     if (t && typeof t === 'object') track = t;
+    if (typeof ddHolding === 'function' && ddHolding()) {
+      const logical = typeof ddLogicalTrack === 'function' ? ddLogicalTrack() : null;
+      if (logical) track = logical;
+      syncAll();
+      return;
+    }
     if (typeof upgHolding === 'function' && upgHolding()) { track = t || track; iaCapturePlaybackTag(track); return; }   // quality handoff: no 0:00 flash / artwork reload
     time.pos = 0; time.at = performance.now();
     resetAutoRef();
@@ -1122,6 +1162,21 @@
   on('playback:stopped', (e) => {
     if (e && e.reason === 'starting_another') return;
     if (typeof upgHolding === 'function' && upgHolding()) return;   // quality handoff in progress
+    if (typeof ddHolding === 'function' && ddHolding()) {
+      if (e && e.reason === 'eof' && typeof ddOnHeldEof === 'function') ddOnHeldEof();
+      return;
+    }
+    if (e && e.reason === 'eof' && typeof ddStartMix === 'function') {
+      ddStartMix('eof').then((ok) => {
+        if (ok) return;
+        if (!(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
+          const qi = activeArchiveQueue.index;
+          setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);
+        }
+      }).catch(() => {});
+      syncAll();
+      return;
+    }
     if (e && e.reason === 'eof' && !(window.__amvUserQueue && window.__amvUserQueue.count() > 0) && typeof aqQueueActiveForCurrent === 'function' && activeArchiveQueue && activeArchiveQueue.index < activeArchiveQueue.items.length - 1) {
       const qi = activeArchiveQueue.index;
       setTimeout(() => { if (activeArchiveQueue && activeArchiveQueue.index === qi && state === 'stopped') aqStep(1); }, 50);

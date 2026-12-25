@@ -73,6 +73,7 @@
   // Play a queued item now: move it to the front, then let foobar2000 advance.
   async function uqPlay(i) {
     if (i > 0 && !(await uqMove(i, 0))) return false;
+    if (typeof ddStartMix === 'function' && await ddStartMix('next')) return true;
     if (typeof amvFadeBeforeManualChange === 'function') await amvFadeBeforeManualChange();
     return uqWrite('playback.next');
   }

@@ -1,0 +1,29 @@
+[package]
+name = "amv-dual-deck"
+version = "0.1.0"
+edition = "2021"
+description = "Dual-deck PCM mixer sidecar for AppleMusicVinyl"
+license = "MIT"
+
+[[bin]]
+name = "amv-dual-deck"
+path = "src/main.rs"
+
+[lib]
+name = "amv_dual_deck"
+path = "src/lib.rs"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+ebur128 = "0.1.11"
+futures-util = "0.3.34"
+rtrb = "0.4.1"
+rubato = "5.1.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+symphonia = { version = "0.6.1", features = ["wav", "pcm", "flac", "mp3", "aac", "isomp4", "ogg", "vorbis", "aiff"] }
+tokio = { version = "1.55.0", features = ["full"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tungstenite = "0.30.0"

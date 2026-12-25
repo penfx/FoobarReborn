@@ -2,7 +2,7 @@
   const PL_ADD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.3v7.4M8.3 12h7.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   const PL_EDIT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4.1L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.6 18.6zM14 6.8l3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const PL_TRASH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l.8 11.2A1.8 1.8 0 0 0 9.1 20h5.8a1.8 1.8 0 0 0 1.8-1.8L17.5 7M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode', 'Now Playing'];
+  const PL_INTERNAL_NAMES = ['Archive.org', 'Danh sách Archive.org', 'Downcode — Đang phát', 'Danh sách Downcode', 'Now Playing', 'Dual-Deck Live'];
   let plMenuCreating = false, plMenuRenamingGuid = '';
 
   function closeLibraryBrowse() {
@@ -725,8 +725,12 @@
     }
     pl.lists = lists;
     let cur = lists.find((x) => x && x.guid === pl.guid);
+    if (cur && plNameNorm(cur.name) === 'dual-deck live') cur = null;
     if (!cur) {
-      cur = lists.find((x) => x && x.isActive) || lists[0] || null;
+      cur = lists.find((x) => x && x.guid === pl.playingGuid && plNameNorm(x.name) !== 'dual-deck live')
+        || lists.find((x) => x && x.isActive && plNameNorm(x.name) !== 'dual-deck live')
+        || lists.find((x) => x && plNameNorm(x.name) !== 'dual-deck live')
+        || lists[0] || null;
       if (cur && cur.guid !== pl.guid) {
         pl.guid = cur.guid; pl.index = cur.index;
       }
@@ -928,6 +932,7 @@
     }
     for (const x of pl.lists) {
       if (x && x.name === FAV_PL_NAME) continue; // mirrored native playlist: represented by the pinned ♥ entry
+      if (x && plNameNorm(x.name) === 'dual-deck live') continue;
       const active = !favMode && !pl.allMode && x.guid === pl.guid;
       const it = document.createElement('div');
       it.className = 'plItem' + (active ? ' active' : '');
@@ -1784,6 +1789,7 @@
     if (!guid || idx < 0) return;
     if (typeof upgNoteUserAction === 'function') upgNoteUserAction('user');
     const rp = String(row.absolutePath || row.path || '');
+    if (typeof isDualDeckPath === 'function' && isDualDeckPath(rp)) return;
     if (rp && !isBufPath(rp) && !/^https?:\/\//i.test(rp) && typeof previewTrackArt === 'function') previewTrackArt(row);
     if (isBufPath(rp) || /^https?:\/\//i.test(rp)) {
       const items = pl.rows.map((r) => {
@@ -1941,6 +1947,15 @@
 
   let lastFollowKey = '';
   async function syncPlayingLocation(follow) {
+    if (typeof ddHolding === 'function' && ddHolding()) {
+      const logical = typeof ddLogicalTrack === 'function' ? ddLogicalTrack() : null;
+      if (logical && logical.playlistGuid && typeof logical.index === 'number' && logical.index >= 0) {
+        pl.playingGuid = logical.playlistGuid;
+        pl.playingIndex = logical.index;
+        renderRows(true);
+      }
+      return;
+    }
     const loc = await call('playback.getCurrentTrackIndex');
     if (loc && loc.found) {
       pl.playingGuid = loc.playlistGuid || '';
@@ -2005,6 +2020,11 @@
   on('playlist:reordered', () => schedulePlaylistReload(null, true));
   on('playlist:activated', (e) => {
     // Follow the active playlist when it is switched from foobar2000 itself
+    const nx = e && e.newGuid ? pl.lists.find((x) => x && x.guid === e.newGuid) : null;
+    if (nx && plNameNorm(nx.name) === 'dual-deck live') {
+      schedulePlaylistReload(null, true);
+      return;
+    }
     if (pl.allMode) {
       if (e && e.newGuid) pl.guid = e.newGuid;
       schedulePlaylistReload(null, true);
@@ -2013,7 +2033,6 @@
     if (e && e.newGuid && e.newGuid !== pl.guid) {
       pl.guid = e.newGuid; pl.selected = null; plList.scrollTop = 0;
       if (plClearCtl) plClearCtl.reset();
-      const nx = pl.lists.find((x) => x && x.guid === e.newGuid);
       if (nx && typeof setFavMode === 'function') {
         setFavMode(nx.name === FAV_PL_NAME);
       }

@@ -5773,6 +5773,7 @@ if __name__ == '__main__':
     return true;
   }
   async function dcStep(dir) {
+    if (dir > 0 && typeof ddStartMix === 'function' && await ddStartMix('next')) return true;
     const q = dc.queue;
     if (!q) return false;
     const j = q.index + dir;

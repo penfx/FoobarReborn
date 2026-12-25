@@ -529,17 +529,25 @@
         if (!hit) return false;
         const nm = String(hit.name || '').trim().toLowerCase();
         const npName = String((window.__amvNowPlaying && window.__amvNowPlaying.name) || 'Now Playing').trim().toLowerCase();
-        return nm === npName || nm === 'now playing';
+        return nm === npName || nm === 'now playing' || nm === 'dual-deck live';
       } catch (e) { return false; }
     }
 
     let followSeq = 0;
+    function isDualDeckLivePath(p) {
+      const s = String(p || '');
+      if (/^https?:\/\/127\.0\.0\.1:\d+\/dual-deck\//i.test(s)) return true;
+      return /(?:^|\/)amv-dual-deck-mix(?:-\d+)?\.wav$/i.test(s.replace(/^file:\/\//i, ''));
+    }
+
     async function followLiveTrack() {
       if (window.__amvUserQueue && window.__amvUserQueue.isPlayingQueued()) return;
+      if (window.__amvDualDeck && typeof window.__amvDualDeck.holding === 'function' && window.__amvDualDeck.holding()) return;
       const seq = ++followSeq;
       const qseq = queueSeq;
       const paths = await liveTrackPaths();
       if (seq !== followSeq || !paths.length) return;
+      if (paths.some(isDualDeckLivePath)) return;
       const loc = await currentLocation();
       if (seq !== followSeq || qseq !== queueSeq) return;
       const guid = loc && loc.playlistGuid ? String(loc.playlistGuid) : '';
@@ -561,7 +569,7 @@
         return;
       }
       // Playing something outside the queue (e.g. started from foobar2000 itself): show its playlist.
-      if (guid) await adoptPlaylist(guid, idxArg);
+      if (guid && !(await isInternalNowPlayingGuid(guid))) await adoptPlaylist(guid, idxArg);
     }
 
     // Startup: empty queue + foobar2000 already playing a playlist -> populate from it.
@@ -575,8 +583,16 @@
       if (store.tracks.length) return;
       const loc = await currentLocation();
       if (store.tracks.length) return;
+      const livePaths = await liveTrackPaths();
+      if (livePaths.some(isDualDeckLivePath)) return;
       if (loc && loc.playlistGuid) {
-        await adoptPlaylist(loc.playlistGuid, typeof loc.index === 'number' ? loc.index : 0);
+        const liveGuid = String(loc.playlistGuid);
+        const r = await fbInvoke('playlist.getAll', {});
+        const list = r && Array.isArray(r.playlists) ? r.playlists : [];
+        const hitPl = list.find((x) => x && x.guid === liveGuid);
+        const nm = String(hitPl && hitPl.name || '').trim().toLowerCase();
+        if (nm === 'dual-deck live') return;
+        await adoptPlaylist(liveGuid, typeof loc.index === 'number' ? loc.index : 0);
         return;
       }
       // stopped: fall back to the active playlist so the panel is not empty

@@ -51,6 +51,7 @@
     "src/features/stream-proxy/stream-proxy.logic.js",
     "src/features/buffer-cache/buffer-cache-batches.logic.js",
     "src/features/buffer-cache/browse-prefetch.logic.js",
+    "src/features/dual-deck/dual-deck.logic.js",
     "src/features/quality-upgrade/quality-upgrade.logic.js",
     "src/features/archive/archive-queue.logic.js",
     "src/features/sync-status/sync-status.logic.js",

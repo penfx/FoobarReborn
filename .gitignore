@@ -1,2 +1,4 @@
 scripts/__pycache__/
 node_modules/
+dual-deck-sidecar/target/
+dual-deck-sidecar/fixtures/

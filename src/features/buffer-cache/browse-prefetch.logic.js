@@ -571,6 +571,7 @@
   }
 
   async function bufStep(dir) {
+    if (dir > 0 && typeof ddStartMix === 'function' && await ddStartMix('next')) return;
     try {
       const sh = /^(shuffle|random)/.test(order.name || '');
       const loc = await call('playback.getCurrentTrackIndex');
