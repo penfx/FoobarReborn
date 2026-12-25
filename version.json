@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.24.31",
-  "sha256": "73851f3c512cbc485aca2685ebcab865c12d2938918c60b5ee17e6e96d4afc61",
+  "version": "2026.12.25.1",
+  "sha256": "72b0f13c8128147c181d3951333b2bd838fea86adba183c1c2686040ff3a0dbf",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows: dùng C:\\Users\\Public\\amv-downcode-status làm thư mục làm việc chuẩn cho dò Python 3 và + Thêm file / thư mục"
+  "notes": "Cài đặt cache nhạc: chọn thư mục và giới hạn dung lượng"
 }
