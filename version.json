@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.3",
-  "sha256": "3245b29aa0b8c2704ab4a4538716e9aa1930269d0378c2278e2938bff70312e7",
+  "version": "2026.12.25.4",
+  "sha256": "a736e32f4c5c2925ffbdfe96cc4ae20ba1e06586a36b6b1d5ab716d8dc8305a8",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Nút Cập nhật: auto OTA trong app; bản manual mở Terminal hoặc PowerShell với profile đã điền sẵn",
-  "mode": "auto"
+  "notes": "Cài Python embed trên Windows và mở installer khi bấm Cập nhật",
+  "mode": "manual"
 }
