@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.6",
-  "sha256": "66461d6674e642a261e9ee888b055f1db4ef13f1f7bf8086d6fbbd653c1f6388",
+  "version": "2026.12.25.7",
+  "sha256": "9339dc625794215dc9a3868fd493c1da16ee0197b2fad87675a7fa28ae735452",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sửa lỗi nút Cài đặt bị đè lên danh sách playlist trên sidebar trái",
+  "notes": "Hiển thị thêm tag phụ MP3 bên cạnh FLAC khi có bản nhẹ hơn (đang phát/tải)",
   "mode": "auto"
 }
