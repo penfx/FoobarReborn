@@ -550,6 +550,10 @@ async function run() {
   ok((await attr('#searchInput', 'placeholder')) === 'Search songs, artists...', 'placeholder still English after reload');
   ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar stays removed after reload');
   ok((await page.$eval('#libNav [data-lib-nav="lib-local"] .libNavLblTxt', (e) => e.textContent.trim())) === 'Local Files', 'sidebar Local Files still English after reload');
+  ok((await page.$eval('#libNavSettings', (e) => e.textContent.trim())) === 'Settings', 'sidebar Settings still English after reload');
+  await page.click('#libNavSettings');
+  await sleep(200);
+  ok(/keeps downloaded tracks/i.test(await page.$eval('#musicCachePanel', (e) => e.innerText)), 'music cache panel English after reload');
   ok((await page.$eval('#favToolsL', (e) => e.textContent)).includes('Favorites'), 'favorites header still English after reload');
   ok((await attr('#btnPlay', 'title')) === 'Play / pause', 'tooltip still English after reload');
   ok((await page.$eval('#langSwitch .langOpt.on', (e) => e.textContent.trim())) === 'EN', 'switcher shows EN active after reload');

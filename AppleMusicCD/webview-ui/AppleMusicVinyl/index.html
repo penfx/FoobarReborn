@@ -1972,6 +1972,8 @@
     margin-bottom: 4px;
   }
   .libNavSec { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .libNavSecPlaylists { flex: 1 1 auto; min-height: 0; }
+  .libNavFoot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
   .libNavLbl, .libNavLblRow .libNavLbl {
     font-size: 10px;
     font-weight: 700;
@@ -3205,6 +3207,55 @@
       -webkit-line-clamp: 2; line-height: 1.25;
     }
   }
+#musicCachePanel {
+  position: fixed;
+  z-index: 90;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(86vh, 720px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 18px;
+  box-sizing: border-box;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  color: #fff;
+  background: linear-gradient(155deg, rgba(46, 42, 50, .94), rgba(20, 18, 24, .96));
+}
+#musicCachePanel.open { display: flex; }
+#musicCachePanel .mcHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#musicCachePanel .mcTitle { font-size: 15px; font-weight: 750; }
+#musicCacheClose {
+  width: 28px; height: 28px; border: 0; border-radius: 8px; cursor: pointer;
+  background: rgba(255, 255, 255, .10); color: #fff; font-size: 18px; line-height: 1;
+}
+#musicCachePanel p { margin: 0; font-size: 12.5px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
+#musicCachePanel .mcLbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: rgba(255, 255, 255, .55); }
+#musicCachePath {
+  width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border-radius: 10px;
+  font: inherit; font-size: 12px; color: #fff;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16);
+  -webkit-user-select: text; user-select: text;
+}
+#musicCachePick, #musicCacheApply, #musicCacheReset, #musicCachePanel .mcChips button {
+  height: 32px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: #fff;
+  border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .10);
+}
+#musicCachePick, #musicCacheApply { background: linear-gradient(160deg, rgba(var(--accent-rgb), .85), rgba(var(--accent-rgb), .55)); }
+#musicCacheUsage { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#musicCachePanel .mcChips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#musicCachePanel .mcChips button.on { background: rgba(var(--accent-rgb), .55); }
+#musicCachePanel .mcCustom { display: flex; gap: 6px; }
+#musicCacheCustom {
+  flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 10px; border-radius: 10px;
+  font: inherit; font-size: 12px; color: #fff;
+  background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .16); outline: none;
+}
+#musicCacheErr { font-size: 12px; color: #ff9aab; }
+#musicCacheErr[hidden] { display: none; }
   .npQThumb .ph, .thumb .ph { color: rgba(255, 255, 255, .46); font-size: 14px; line-height: 1; }
   .npQRow .npQSyncPill.npQSyncFmt, .plRow .iaFmt { display: inline-flex; align-items: center; justify-content: center; }
 </style>
@@ -3256,6 +3307,9 @@
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
         <div id="libNavPlaylists" class="libNavPlList"></div>
       </section>
+      <div class="libNavFoot">
+        <button type="button" id="libNavSettings" class="libNavBtn" data-i18n="settings.open">Cài đặt</button>
+      </div>
     </nav>
     <main id="libMain" class="libMain">
       <header id="libTopBar" class="glass">
@@ -3700,6 +3754,30 @@
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
 <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
 <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
+<div id="musicCachePanel" class="glass" role="dialog" aria-labelledby="musicCacheTitle" hidden>
+  <div class="mcHead">
+    <div id="musicCacheTitle" class="mcTitle" data-i18n="cache.title">Cache nhạc</div>
+    <button type="button" id="musicCacheClose" class="mcClose" title="Đóng" data-i18n-title="common.close">×</button>
+  </div>
+  <p id="musicCacheDesc" data-i18n="cache.desc">Cache nhạc lưu bài đã tải để lần sau phát nhanh hơn, không tải lại. File nằm trên ổ đĩa máy bạn.</p>
+  <p id="musicCacheWhy" data-i18n="cache.why">Mặc định cache ở thư mục hồ sơ người dùng, tối đa 10 GB. Ổ hệ thống đầy thì nên chuyển sang ổ khác. Máy ít chỗ thì hạ giới hạn; nghe nhiều album lossless thì nâng lên.</p>
+  <p id="musicCacheEvict" data-i18n="cache.evict">Khi tổng file trong buffer + downcode vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.</p>
+  <label class="mcLbl" for="musicCachePath" data-i18n="cache.folder">Thư mục</label>
+  <input id="musicCachePath" type="text" readonly spellcheck="false" autocomplete="off">
+  <button type="button" id="musicCachePick" data-i18n="cache.pick">Chọn thư mục…</button>
+  <div id="musicCacheUsage">0 / 10 GB</div>
+  <div class="mcChips">
+    <button type="button" id="musicCacheLimit5">5 GB</button>
+    <button type="button" id="musicCacheLimit10" class="on">10 GB</button>
+    <button type="button" id="musicCacheLimit20">20 GB</button>
+  </div>
+  <div class="mcCustom">
+    <input id="musicCacheCustom" type="text" inputmode="decimal" placeholder="Số GB" data-i18n-placeholder="cache.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button type="button" id="musicCacheApply" data-i18n="cache.apply">Áp dụng</button>
+  </div>
+  <button type="button" id="musicCacheReset" data-i18n="cache.reset">Mặc định</button>
+  <div id="musicCacheErr" hidden></div>
+</div>
 <div id="sleepPop" class="glass">
   <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
   <div id="sleepRemain"></div>
@@ -4246,7 +4324,26 @@
       'od.unavailable': 'Không có kết nối foobar2000',
       'od.switched': 'Đã chuyển sang {name}',
       'od.failed': 'Không đổi được thiết bị phát',
-      'od.refreshFailed': 'Không tải được danh sách thiết bị phát'
+      'od.refreshFailed': 'Không tải được danh sách thiết bị phát',
+      'settings.open': 'Cài đặt',
+      'cache.title': 'Cache nhạc',
+      'cache.desc': 'Cache nhạc lưu bài đã tải để lần sau phát nhanh hơn, không tải lại. File nằm trên ổ đĩa máy bạn.',
+      'cache.why': 'Mặc định cache ở thư mục hồ sơ người dùng, tối đa 10 GB. Ổ hệ thống đầy thì nên chuyển sang ổ khác. Máy ít chỗ thì hạ giới hạn; nghe nhiều album lossless thì nâng lên.',
+      'cache.evict': 'Khi tổng file trong buffer + downcode vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.',
+      'cache.folder': 'Thư mục',
+      'cache.pick': 'Chọn thư mục…',
+      'cache.apply': 'Áp dụng',
+      'cache.reset': 'Mặc định',
+      'cache.customPlaceholder': 'Số GB',
+      'cache.sameRoot': 'Thư mục này đang được dùng.',
+      'cache.freeLow': 'Ổ đích còn dưới 1 GB trống.',
+      'cache.writeFail': 'Không ghi được thư mục mới.',
+      'cache.driveMissing': 'Không tìm thấy ổ cache hiện tại.',
+      'cache.moveFail': 'Chuyển file chưa xong. Thư mục cũ được giữ.',
+      'cache.limitMin': 'Giới hạn tối thiểu 1 GB.',
+      'cache.limitMax': 'Giới hạn vượt chỗ trống còn lại.',
+      'cache.pickPrompt': 'Chọn thư mục cache nhạc',
+      'cache.pickFail': 'Không mở được hộp chọn thư mục.'
     },
     en: {
       'lang.switchTitle': 'Switch to Vietnamese (Tiếng Việt)',
@@ -4752,7 +4849,26 @@
       'od.unavailable': 'No foobar2000 connection',
       'od.switched': 'Switched to {name}',
       'od.failed': 'Could not change output device',
-      'od.refreshFailed': 'Could not load output devices'
+      'od.refreshFailed': 'Could not load output devices',
+      'settings.open': 'Settings',
+      'cache.title': 'Music cache',
+      'cache.desc': 'Music cache keeps downloaded tracks so the next play is faster. Files stay on this computer.',
+      'cache.why': 'The default folder is in your user profile, limited to 10 GB. Move it if the system drive is full. Lower the limit on a small drive; raise it if you play many lossless albums.',
+      'cache.evict': 'When buffer and downcode files exceed the limit, the app deletes the tracks you have not played for the longest time. The playing track and tracks still downloading are kept. A deleted file downloads again the next time you play it.',
+      'cache.folder': 'Folder',
+      'cache.pick': 'Choose folder…',
+      'cache.apply': 'Apply',
+      'cache.reset': 'Default',
+      'cache.customPlaceholder': 'GB',
+      'cache.sameRoot': 'This folder is already in use.',
+      'cache.freeLow': 'The destination drive has less than 1 GB free.',
+      'cache.writeFail': 'Could not write to the new folder.',
+      'cache.driveMissing': 'The current cache drive is missing.',
+      'cache.moveFail': 'The move did not finish. The old folder was kept.',
+      'cache.limitMin': 'The minimum limit is 1 GB.',
+      'cache.limitMax': 'The limit is larger than the remaining free space.',
+      'cache.pickPrompt': 'Choose music cache folder',
+      'cache.pickFail': 'Could not open the folder picker.'
     }
   };
   let lang = 'vi';
@@ -8744,7 +8860,7 @@
   };
 
   // ======================= NB-100: local file/folder import picker =======================
-  const AMV_LOCAL_WALK_PY = "#!/usr/bin/env python3\n\"\"\"NB-100: local audio picker/folder walker helper for the \"+ Add files / folder\" button.\n\nUsage:\n  amv_local_walk.py walk <folder> [out.json]\n  amv_local_walk.py pick-files <out.json> [prompt]\n  amv_local_walk.py pick-folder <out.json> [prompt]\n\nThe dialog commands use macOS osascript and write the result as UTF-8 JSON\n({ \"ok\": true, \"paths\": [...] } / { \"ok\": true, \"cancelled\": true, \"paths\": [] })\nso the WebView never relies on shell.spawn stdout.\n\"\"\"\nimport json\nimport os\nimport re\nimport subprocess\nimport sys\n\nAUDIO_EXTS = {\n    '.flac', '.wav', '.wave', '.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus',\n    '.aif', '.aiff', '.aifc', '.alac', '.wma', '.ape', '.wv', '.shn',\n    '.dsf', '.dff', '.dsd', '.iso',\n}\n\n\nclass Cancelled(Exception):\n    pass\n\n\ndef natural_key(text):\n    parts = re.split(r'(\\d+)', str(text).casefold())\n    return tuple((1, int(p)) if p.isdigit() else (0, p) for p in parts)\n\n\ndef collect_audio_files(root):\n    root = os.path.abspath(os.path.expanduser(str(root)))\n    found = []\n    for dirpath, dirnames, filenames in os.walk(root):\n        dirnames[:] = sorted(\n            [d for d in dirnames if not d.startswith('.')],\n            key=natural_key,\n        )\n        for name in filenames:\n            if name.startswith('.') or name.startswith('._'):\n                continue\n            ext = os.path.splitext(name)[1].lower()\n            if ext not in AUDIO_EXTS:\n                continue\n            full = os.path.join(dirpath, name)\n            rel = os.path.relpath(full, root).replace(os.sep, '/')\n            found.append((rel, full))\n    found.sort(key=lambda pair: natural_key(pair[0]))\n    return [full for _, full in found]\n\n\ndef write_json(path, obj):\n    path = str(path)\n    parent = os.path.dirname(os.path.abspath(path))\n    if parent:\n        os.makedirs(parent, exist_ok=True)\n    tmp = path + '.tmp'\n    with open(tmp, 'w', encoding='utf-8') as fp:\n        json.dump(obj, fp, ensure_ascii=False)\n    os.replace(tmp, path)\n\n\ndef _as_quote(text):\n    s = str(text or '').replace('\\r', ' ').replace('\\n', ' ')\n    s = s.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n    return '\"' + s + '\"'\n\n\ndef _osascript(script):\n    proc = subprocess.run(\n        ['/usr/bin/osascript', '-e', script],\n        stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE,\n        encoding='utf-8',\n        errors='replace',\n    )\n    if proc.returncode != 0:\n        err = (proc.stderr or proc.stdout or '').strip()\n        if proc.returncode == 128 or '-128' in err or 'User cancel' in err or 'User Cancel' in err:\n            raise Cancelled()\n        raise RuntimeError(err or ('osascript exited ' + str(proc.returncode)))\n    return proc.stdout or ''\n\n\ndef choose_files(prompt):\n    script = '\\n'.join([\n        'set fs to choose file with prompt ' + _as_quote(prompt) + ' with multiple selections allowed',\n        'set outText to \"\"',\n        'if class of fs is list then',\n        '  repeat with f in fs',\n        '    set outText to outText & (POSIX path of f) & linefeed',\n        '  end repeat',\n        'else',\n        '  set outText to (POSIX path of fs) & linefeed',\n        'end if',\n        'return outText',\n    ])\n    out = _osascript(script)\n    paths = []\n    seen = set()\n    for line in out.splitlines():\n        p = line.strip()\n        if not p or p in seen:\n            continue\n        seen.add(p)\n        paths.append(p)\n    return paths\n\n\ndef choose_folder(prompt):\n    script = 'set d to choose folder with prompt ' + _as_quote(prompt) + '\\nreturn POSIX path of d'\n    out = _osascript(script)\n    folder = out.strip()\n    if not folder:\n        raise RuntimeError('No folder selected')\n    return folder\n\n\ndef run_pick(mode, out_path, prompt):\n    try:\n        if mode == 'files':\n            paths = choose_files(prompt)\n            write_json(out_path, {'ok': True, 'paths': paths})\n        else:\n            folder = choose_folder(prompt)\n            paths = collect_audio_files(folder)\n            write_json(out_path, {'ok': True, 'paths': paths})\n    except Cancelled:\n        write_json(out_path, {'ok': True, 'cancelled': True, 'paths': []})\n    except Exception as exc:\n        write_json(out_path, {'ok': False, 'error': str(exc)})\n        return 1\n    return 0\n\n\ndef main(argv):\n    if len(argv) < 2:\n        sys.stderr.write('usage: amv_local_walk.py walk <folder> | pick-files <out.json> <prompt> | pick-folder <out.json> <prompt>\\n')\n        return 2\n    cmd = argv[1]\n    if cmd == 'walk':\n        if len(argv) < 3:\n            sys.stderr.write('walk requires a folder\\n')\n            return 2\n        try:\n            paths = collect_audio_files(argv[2])\n        except Exception as exc:\n            sys.stdout.write(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))\n            return 2\n        if len(argv) >= 4:\n            write_json(argv[3], {'ok': True, 'paths': paths})\n        else:\n            sys.stdout.write(json.dumps({'ok': True, 'paths': paths}, ensure_ascii=False))\n        return 0\n    if cmd in ('pick-files', 'pick-folder'):\n        if len(argv) < 3:\n            sys.stderr.write(cmd + ' requires an output path\\n')\n            return 2\n        out_path = argv[2]\n        prompt = argv[3] if len(argv) >= 4 else ('Choose music folder' if cmd == 'pick-folder' else 'Choose audio files')\n        return run_pick('folder' if cmd == 'pick-folder' else 'files', out_path, prompt)\n    sys.stderr.write('unknown command: ' + cmd + '\\n')\n    return 2\n\n\nif __name__ == '__main__':\n    sys.exit(main(sys.argv))\n";
+  const AMV_LOCAL_WALK_PY = "#!/usr/bin/env python3\n\"\"\"NB-100: local audio picker/folder walker helper for the \"+ Add files / folder\" button.\n\nUsage:\n  amv_local_walk.py walk <folder> [out.json]\n  amv_local_walk.py pick-files <out.json> [prompt]\n  amv_local_walk.py pick-folder <out.json> [prompt]\n  amv_local_walk.py pick-dir <out.json> [prompt]\n\nThe dialog commands use macOS osascript and write the result as UTF-8 JSON\n({ \"ok\": true, \"paths\": [...] } / { \"ok\": true, \"cancelled\": true, \"paths\": [] })\nso the WebView never relies on shell.spawn stdout.\n\"\"\"\nimport json\nimport os\nimport re\nimport subprocess\nimport sys\n\nAUDIO_EXTS = {\n    '.flac', '.wav', '.wave', '.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus',\n    '.aif', '.aiff', '.aifc', '.alac', '.wma', '.ape', '.wv', '.shn',\n    '.dsf', '.dff', '.dsd', '.iso',\n}\n\n\nclass Cancelled(Exception):\n    pass\n\n\ndef natural_key(text):\n    parts = re.split(r'(\\d+)', str(text).casefold())\n    return tuple((1, int(p)) if p.isdigit() else (0, p) for p in parts)\n\n\ndef collect_audio_files(root):\n    root = os.path.abspath(os.path.expanduser(str(root)))\n    found = []\n    for dirpath, dirnames, filenames in os.walk(root):\n        dirnames[:] = sorted(\n            [d for d in dirnames if not d.startswith('.')],\n            key=natural_key,\n        )\n        for name in filenames:\n            if name.startswith('.') or name.startswith('._'):\n                continue\n            ext = os.path.splitext(name)[1].lower()\n            if ext not in AUDIO_EXTS:\n                continue\n            full = os.path.join(dirpath, name)\n            rel = os.path.relpath(full, root).replace(os.sep, '/')\n            found.append((rel, full))\n    found.sort(key=lambda pair: natural_key(pair[0]))\n    return [full for _, full in found]\n\n\ndef write_json(path, obj):\n    path = str(path)\n    parent = os.path.dirname(os.path.abspath(path))\n    if parent:\n        os.makedirs(parent, exist_ok=True)\n    tmp = path + '.tmp'\n    with open(tmp, 'w', encoding='utf-8') as fp:\n        json.dump(obj, fp, ensure_ascii=False)\n    os.replace(tmp, path)\n\n\ndef _as_quote(text):\n    s = str(text or '').replace('\\r', ' ').replace('\\n', ' ')\n    s = s.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"')\n    return '\"' + s + '\"'\n\n\ndef _osascript(script):\n    proc = subprocess.run(\n        ['/usr/bin/osascript', '-e', script],\n        stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE,\n        encoding='utf-8',\n        errors='replace',\n    )\n    if proc.returncode != 0:\n        err = (proc.stderr or proc.stdout or '').strip()\n        if proc.returncode == 128 or '-128' in err or 'User cancel' in err or 'User Cancel' in err:\n            raise Cancelled()\n        raise RuntimeError(err or ('osascript exited ' + str(proc.returncode)))\n    return proc.stdout or ''\n\n\ndef choose_files(prompt):\n    script = '\\n'.join([\n        'set fs to choose file with prompt ' + _as_quote(prompt) + ' with multiple selections allowed',\n        'set outText to \"\"',\n        'if class of fs is list then',\n        '  repeat with f in fs',\n        '    set outText to outText & (POSIX path of f) & linefeed',\n        '  end repeat',\n        'else',\n        '  set outText to (POSIX path of fs) & linefeed',\n        'end if',\n        'return outText',\n    ])\n    out = _osascript(script)\n    paths = []\n    seen = set()\n    for line in out.splitlines():\n        p = line.strip()\n        if not p or p in seen:\n            continue\n        seen.add(p)\n        paths.append(p)\n    return paths\n\n\ndef choose_folder(prompt):\n    script = 'set d to choose folder with prompt ' + _as_quote(prompt) + '\\nreturn POSIX path of d'\n    out = _osascript(script)\n    folder = out.strip()\n    if not folder:\n        raise RuntimeError('No folder selected')\n    return folder\n\n\ndef run_pick(mode, out_path, prompt):\n    try:\n        if mode == 'files':\n            paths = choose_files(prompt)\n            write_json(out_path, {'ok': True, 'paths': paths})\n        else:\n            folder = choose_folder(prompt)\n            paths = collect_audio_files(folder)\n            write_json(out_path, {'ok': True, 'paths': paths})\n    except Cancelled:\n        write_json(out_path, {'ok': True, 'cancelled': True, 'paths': []})\n    except Exception as exc:\n        write_json(out_path, {'ok': False, 'error': str(exc)})\n        return 1\n    return 0\n\n\ndef main(argv):\n    if len(argv) < 2:\n        sys.stderr.write('usage: amv_local_walk.py walk <folder> | pick-files <out.json> <prompt> | pick-folder <out.json> <prompt>\\n')\n        return 2\n    cmd = argv[1]\n    if cmd == 'walk':\n        if len(argv) < 3:\n            sys.stderr.write('walk requires a folder\\n')\n            return 2\n        try:\n            paths = collect_audio_files(argv[2])\n        except Exception as exc:\n            sys.stdout.write(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False))\n            return 2\n        if len(argv) >= 4:\n            write_json(argv[3], {'ok': True, 'paths': paths})\n        else:\n            sys.stdout.write(json.dumps({'ok': True, 'paths': paths}, ensure_ascii=False))\n        return 0\n    if cmd == 'pick-dir':\n        if len(argv) < 3:\n            sys.stderr.write('pick-dir requires an output path\\n')\n            return 2\n        out_path = argv[2]\n        prompt = argv[3] if len(argv) >= 4 else 'Choose folder'\n        try:\n            folder = choose_folder(prompt)\n            write_json(out_path, {'ok': True, 'cancelled': False, 'folder': folder, 'paths': [folder]})\n        except Cancelled:\n            write_json(out_path, {'ok': True, 'cancelled': True, 'folder': '', 'paths': []})\n        except Exception as exc:\n            write_json(out_path, {'ok': False, 'error': str(exc)})\n            return 1\n        return 0\n    if cmd in ('pick-files', 'pick-folder'):\n        if len(argv) < 3:\n            sys.stderr.write(cmd + ' requires an output path\\n')\n            return 2\n        out_path = argv[2]\n        prompt = argv[3] if len(argv) >= 4 else ('Choose music folder' if cmd == 'pick-folder' else 'Choose audio files')\n        return run_pick('folder' if cmd == 'pick-folder' else 'files', out_path, prompt)\n    sys.stderr.write('unknown command: ' + cmd + '\\n')\n    return 2\n\n\nif __name__ == '__main__':\n    sys.exit(main(sys.argv))\n";
   const AMV_LOCAL_WIN_PS1 = String.raw`param(
   [string]$Mode = 'files',
   [string]$OutPath = '',
@@ -29735,7 +29851,242 @@ except Exception:
     const libShuf = document.getElementById('libShuffleAll');
     if (libPlay) libPlay.addEventListener('click', () => { const b = document.getElementById('btnPlay'); if (b) b.click(); });
     if (libShuf) libShuf.addEventListener('click', () => { const b = document.getElementById('btnShuffle'); if (b) b.click(); });
-  })();  // ---------- marquee: scroll song titles that do not fit ----------
+  })();(function () {
+  'use strict';
+  const panel = document.getElementById('musicCachePanel');
+  const btn = document.getElementById('libNavSettings');
+  const pathEl = document.getElementById('musicCachePath');
+  const usageEl = document.getElementById('musicCacheUsage');
+  const errEl = document.getElementById('musicCacheErr');
+  const customEl = document.getElementById('musicCacheCustom');
+  if (!panel || !btn) return;
+  const GB = 1024 * 1024 * 1024;
+  const PICK_PY = [
+    'import json, subprocess, sys',
+    'out, prompt = sys.argv[1], sys.argv[2]',
+    'script = "try\\nset d to choose folder with prompt " + json.dumps(prompt) + "\\nreturn POSIX path of d\\non error\\nreturn \\"\\"\\nend try"',
+    'try:',
+    '    folder = subprocess.check_output(["osascript", "-e", script], text=True).strip()',
+    'except Exception:',
+    '    folder = ""',
+    'if not folder:',
+    '    open(out, "w").write(json.dumps({"ok": True, "cancelled": True, "folder": "", "paths": []}))',
+    'else:',
+    '    open(out, "w").write(json.dumps({"ok": True, "cancelled": False, "folder": folder, "paths": [folder]}))',
+    '',
+  ].join('\n');
+  const PICK_PS1 = [
+    'param([string]$OutPath = \'\', [string]$Prompt = \'\')',
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
+    '$dlg.Description = $Prompt',
+    '$dlg.ShowNewFolderButton = $true',
+    '$res = $dlg.ShowDialog()',
+    'if ($res -ne [System.Windows.Forms.DialogResult]::OK) {',
+    '  [System.IO.File]::WriteAllText($OutPath, \'{"ok":true,"cancelled":true,"folder":"","paths":[]}\')',
+    '} else {',
+    '  $folder = $dlg.SelectedPath',
+    '  $json = @{ ok = $true; cancelled = $false; folder = $folder; paths = @($folder) } | ConvertTo-Json -Compress',
+    '  [System.IO.File]::WriteAllText($OutPath, $json)',
+    '}',
+    '',
+  ].join('\n');
+
+  function T(k, v) {
+    try { return window.__amvLang && typeof window.__amvLang.t === 'function' ? window.__amvLang.t(k, v) : k; }
+    catch (e) { return k; }
+  }
+  function isWin() {
+    try {
+      const pf = String(navigator.platform || '') + ' ' + String(navigator.userAgent || '');
+      return /Win/i.test(pf);
+    } catch (e) { return false; }
+  }
+  function joinPath(base, name) {
+    const sep = isWin() ? '\\' : '/';
+    return String(base || '').replace(/[/\\]+$/, '') + sep + String(name || '');
+  }
+  async function call(method, params) {
+    try {
+      const fb = window.fb2k;
+      if (!fb || typeof fb.invoke !== 'function') return null;
+      const r = await fb.invoke(method, params || {});
+      if (r && r.success === false) return null;
+      return r || null;
+    } catch (e) { return null; }
+  }
+  async function callResult(method, params) {
+    try {
+      const fb = window.fb2k;
+      if (!fb || typeof fb.invoke !== 'function') return { ok: false };
+      const r = await fb.invoke(method, params || {});
+      if (!r || r.success === false) return { ok: false, error: (r && r.error) || '' };
+      return { ok: true, data: r };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  function fmtGb(bytes) {
+    const n = Number(bytes) / GB;
+    if (!Number.isFinite(n)) return '0';
+    return (Math.round(n * 10) / 10).toString();
+  }
+  function showErr(key) {
+    const msg = key ? T(key) : '';
+    if (errEl) {
+      errEl.hidden = !msg;
+      errEl.textContent = msg;
+    }
+    if (msg) toast(msg, true);
+  }
+  function toast(msg, err) {
+    const box = document.getElementById('amvToast');
+    const text = document.getElementById('toastMsg');
+    if (!box || !text) return;
+    text.textContent = msg;
+    box.classList.toggle('err', !!err);
+    box.classList.add('show');
+    setTimeout(() => box.classList.remove('show'), 4200);
+  }
+  async function paint() {
+    const api = window.__amvMusicCache;
+    if (!api) return;
+    try { if (api.ready) await api.ready(); } catch (e) {}
+    if (pathEl) pathEl.value = String(api.root() || '');
+    let used = 0;
+    try { used = (await api.usage()).bytes || 0; } catch (e) { used = 0; }
+    const limit = api.limitBytes();
+    if (usageEl) usageEl.textContent = fmtGb(used) + ' / ' + fmtGb(limit) + ' GB';
+    const chips = [
+      ['musicCacheLimit5', 5],
+      ['musicCacheLimit10', 10],
+      ['musicCacheLimit20', 20],
+    ];
+    for (const [id, gb] of chips) {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('on', Math.abs(limit - gb * GB) < 1);
+    }
+  }
+  function openPanel() {
+    panel.hidden = false;
+    panel.classList.add('open');
+    showErr('');
+    paint().catch(() => {});
+  }
+  function closePanel() {
+    panel.classList.remove('open');
+    panel.hidden = true;
+  }
+  async function applyLimitGb(gb) {
+    const api = window.__amvMusicCache;
+    const v = await api.validateLimitGb(gb);
+    if (!v || !v.ok) { showErr((v && v.errorKey) || 'cache.limitMin'); return false; }
+    api.setLimitBytes(v.limitBytes);
+    try { await api.evict(); } catch (e) {}
+    showErr('');
+    await paint();
+    return true;
+  }
+  async function statusRoot() {
+    if (isWin()) {
+      const fi = await call('file.getInfo', { path: '%profile%' });
+      const prof = fi && (fi.path || fi.absolutePath);
+      if (prof) return joinPath(prof, 'amv-downcode-status');
+    }
+    return '/tmp/amv-downcode-status';
+  }
+  async function readJson(path) {
+    const r = await call('file.read', { path });
+    if (!r || !r.content) return null;
+    try { return JSON.parse(r.content); } catch (e) { return null; }
+  }
+  async function pickFolder() {
+    const root = await statusRoot();
+    const outPath = joinPath(root, 'amv-cache-pick.json');
+    const prompt = T('cache.pickPrompt');
+    try { await call('file.mkdir', { path: root }); } catch (e) {}
+    try { await call('file.write', { path: outPath, content: '' }); } catch (e) {}
+    let spawnParams;
+    if (isWin()) {
+      const scriptPath = joinPath(root, 'amv-cache-pick.ps1');
+      await call('file.write', { path: scriptPath, content: PICK_PS1 });
+      spawnParams = {
+        executable: 'powershell.exe',
+        args: ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath, '-OutPath', outPath, '-Prompt', prompt],
+        waitForExitMs: 120000,
+      };
+    } else {
+      const scriptPath = joinPath(root, 'amv-cache-pick.py');
+      await call('file.write', { path: scriptPath, content: PICK_PY });
+      spawnParams = {
+        executable: '/usr/bin/python3',
+        args: [scriptPath, outPath, prompt],
+        waitForExitMs: 120000,
+      };
+    }
+    const sr = await callResult('shell.spawn', spawnParams);
+    let result = await readJson(outPath);
+    if (!result && sr.ok) {
+      const deadline = Date.now() + 125000;
+      while (!result && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 150));
+        result = await readJson(outPath);
+      }
+    }
+    return result;
+  }
+  async function chooseFolder() {
+    showErr('');
+    const result = await pickFolder();
+    if (!result) { showErr('cache.pickFail'); return; }
+    if (result.cancelled) return;
+    const folder = String(result.folder || (result.paths && result.paths[0]) || '').replace(/[/\\]+$/, '');
+    if (!folder) return;
+    const api = window.__amvMusicCache;
+    const moved = await api.moveRoot(folder);
+    if (!moved || !moved.ok) { showErr((moved && moved.errorKey) || 'cache.moveFail'); await paint(); return; }
+    await paint();
+  }
+  async function resetDefault() {
+    const api = window.__amvMusicCache;
+    const fi = await call('file.getInfo', { path: '%profile%' });
+    const prof = fi && (fi.path || fi.absolutePath) || '';
+    const def = prof ? joinPath(joinPath(prof, 'cache'), 'amv-music-cache') : '';
+    const cur = String(api.root() || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const want = String(def || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    if (want && cur.toLowerCase() !== want.toLowerCase()) {
+      const moved = await api.moveRoot(def);
+      if (!moved || !moved.ok) { showErr((moved && moved.errorKey) || 'cache.moveFail'); await paint(); return; }
+    }
+    await applyLimitGb(10);
+  }
+
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (panel.classList.contains('open')) closePanel();
+    else openPanel();
+  });
+  const closeBtn = document.getElementById('musicCacheClose');
+  if (closeBtn) closeBtn.addEventListener('click', (ev) => { ev.preventDefault(); closePanel(); });
+  panel.addEventListener('click', (ev) => ev.stopPropagation());
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && panel.classList.contains('open')) closePanel();
+  });
+  const pickBtn = document.getElementById('musicCachePick');
+  if (pickBtn) pickBtn.addEventListener('click', () => { chooseFolder().catch(() => showErr('cache.pickFail')); });
+  for (const [id, gb] of [['musicCacheLimit5', 5], ['musicCacheLimit10', 10], ['musicCacheLimit20', 20]]) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', () => { applyLimitGb(gb).catch(() => {}); });
+  }
+  const applyBtn = document.getElementById('musicCacheApply');
+  if (applyBtn) applyBtn.addEventListener('click', () => {
+    const n = Number(String(customEl && customEl.value || '').replace(',', '.'));
+    applyLimitGb(n).catch(() => {});
+  });
+  const resetBtn = document.getElementById('musicCacheReset');
+  if (resetBtn) resetBtn.addEventListener('click', () => { resetDefault().catch(() => showErr('cache.moveFail')); });
+  document.addEventListener('amv-lang-change', () => { if (panel.classList.contains('open')) paint().catch(() => {}); });
+})();
+  // ---------- marquee: scroll song titles that do not fit ----------
   (function () {
     'use strict';
     const PAUSE_MS = 2000;

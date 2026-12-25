@@ -79,6 +79,18 @@ function mockInit() {
         if (exe === '/bin/df' || (args[0] === '-kP')) {
           return { success: true, stdout: 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 ' + String(window.__freeKb || 50000000) + ' 1% /\n', exitCode: 0 };
         }
+        if (args.some((a) => /pick-folder|pick-dir|amv-cache-pick|FolderBrowserDialog/.test(String(a)))) {
+          const out = args.find((a) => /\.json$/i.test(String(a))) || '';
+          const payload = window.__pickCancel
+            ? { ok: true, cancelled: true, paths: [], folder: '' }
+            : { ok: true, cancelled: false, folder: window.__pickFolder || '', paths: window.__pickFolder ? [window.__pickFolder] : [] };
+          if (out) {
+            const n = norm(out);
+            ensureDir(parent(n));
+            vfs[n] = { content: JSON.stringify(payload), size: JSON.stringify(payload).length, modified: Date.now() };
+          }
+          return { success: true, stdout: 'ok', exitCode: 0 };
+        }
         if (/python/i.test(exe) && args.some((a) => /amv-music-cache-move\.py$/.test(String(a)))) {
           if (window.__moveFail) return { success: false, error: 'move failed', exitCode: 1 };
           const src = args[args.length - 2];
@@ -407,6 +419,35 @@ function seedLegacy() {
   const root = await page.evaluate(() => window.__amvMusicCache.root());
   ok(miss && miss.ok === false && miss.errorKey === 'cache.driveMissing', 'moveRoot reports missing drive', JSON.stringify(miss));
   ok(/\/Users\/test\/cache\/amv-music-cache$/.test(String(root || '').replace(/\\/g, '/')), 'missing drive keeps config root', String(root));
+  await page.context().close();
+}
+
+{
+  const page = await open();
+  ok(await page.locator('#libNavSettings').count() === 1, 'settings button in sidebar');
+  await page.click('#libNavSettings');
+  ok(await page.locator('#musicCachePanel').isVisible(), 'cache panel opens');
+  const text = await page.locator('#musicCachePanel').innerText();
+  ok(/lưu bài đã tải|keeps downloaded tracks/i.test(text), 'shows purpose');
+  ok(/10 GB/.test(text), 'shows why config exists');
+  ok(/lâu không nghe|longest time/i.test(text), 'shows LRU explanation');
+  ok(await page.locator('#musicCachePath').getAttribute('readonly') !== null, 'path is read-only');
+  const pathBefore = await page.locator('#musicCachePath').inputValue();
+  await page.evaluate(() => { window.__pickCancel = true; });
+  await page.click('#musicCachePick');
+  await sleep(400);
+  const pathAfter = await page.locator('#musicCachePath').inputValue();
+  ok(pathAfter === pathBefore, 'cancel folder picker keeps path', pathBefore + ' -> ' + pathAfter);
+  await page.click('#musicCacheLimit5');
+  await sleep(300);
+  const limit5 = await page.evaluate(() => window.__amvMusicCache.limitBytes());
+  ok(limit5 === 5 * GB, 'chip 5 GB sets limit', String(limit5));
+  const usage = await page.locator('#musicCacheUsage').innerText();
+  ok(/\/\s*5\s*GB/.test(usage), 'usage shows new limit', usage);
+  await page.evaluate(() => { window.__amvLang && window.__amvLang.set('en'); });
+  await sleep(150);
+  const en = await page.locator('#musicCachePanel').innerText();
+  ok(/keeps downloaded tracks/i.test(en), 'panel copy switches to English', en);
   await page.context().close();
 }
 

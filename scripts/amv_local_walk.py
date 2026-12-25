@@ -5,6 +5,7 @@ Usage:
   amv_local_walk.py walk <folder> [out.json]
   amv_local_walk.py pick-files <out.json> [prompt]
   amv_local_walk.py pick-folder <out.json> [prompt]
+  amv_local_walk.py pick-dir <out.json> [prompt]
 
 The dialog commands use macOS osascript and write the result as UTF-8 JSON
 ({ "ok": true, "paths": [...] } / { "ok": true, "cancelled": true, "paths": [] })
@@ -155,6 +156,21 @@ def main(argv):
             write_json(argv[3], {'ok': True, 'paths': paths})
         else:
             sys.stdout.write(json.dumps({'ok': True, 'paths': paths}, ensure_ascii=False))
+        return 0
+    if cmd == 'pick-dir':
+        if len(argv) < 3:
+            sys.stderr.write('pick-dir requires an output path\n')
+            return 2
+        out_path = argv[2]
+        prompt = argv[3] if len(argv) >= 4 else 'Choose folder'
+        try:
+            folder = choose_folder(prompt)
+            write_json(out_path, {'ok': True, 'cancelled': False, 'folder': folder, 'paths': [folder]})
+        except Cancelled:
+            write_json(out_path, {'ok': True, 'cancelled': True, 'folder': '', 'paths': []})
+        except Exception as exc:
+            write_json(out_path, {'ok': False, 'error': str(exc)})
+            return 1
         return 0
     if cmd in ('pick-files', 'pick-folder'):
         if len(argv) < 3:

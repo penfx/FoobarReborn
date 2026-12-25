@@ -44,6 +44,8 @@
     margin-bottom: 4px;
   }
   .libNavSec { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .libNavSecPlaylists { flex: 1 1 auto; min-height: 0; }
+  .libNavFoot { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
   .libNavLbl, .libNavLblRow .libNavLbl {
     font-size: 10px;
     font-weight: 700;

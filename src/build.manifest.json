@@ -23,6 +23,7 @@
     "src/features/library-shell/library-browse.css",
     "src/features/now-playing/now-playing.css",
     "src/components/marquee/marquee.css",
+    "src/features/music-cache/music-cache-settings.css",
     "src/components/song-row/song-row.css"
   ],
   "mainScript": [
@@ -61,6 +62,7 @@
     "src/features/library-shell/library-browse.logic.js",
     "src/features/library-shell/library-browse.view.js",
     "src/features/library-shell/library-shell.view.js",
+    "src/features/music-cache/music-cache-settings.view.js",
     "src/components/marquee/marquee.view.js"
   ],
   "otaScript": [

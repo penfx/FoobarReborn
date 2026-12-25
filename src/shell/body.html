@@ -45,6 +45,9 @@
         <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
         <div id="libNavPlaylists" class="libNavPlList"></div>
       </section>
+      <div class="libNavFoot">
+        <button type="button" id="libNavSettings" class="libNavBtn" data-i18n="settings.open">Cài đặt</button>
+      </div>
     </nav>
     <main id="libMain" class="libMain">
       <header id="libTopBar" class="glass">
@@ -489,6 +492,30 @@
 <div id="addPlPicker" role="dialog" aria-label="Thêm vào playlist" aria-hidden="true" data-i18n-aria-label="ap.title"></div>
 <div id="amvToast" class="glass"><span class="tMsg" id="toastMsg"></span><button class="tAct" id="toastAct" type="button"></button></div>
 <div id="rowCtxMenu" role="menu" aria-hidden="true"></div>
+<div id="musicCachePanel" class="glass" role="dialog" aria-labelledby="musicCacheTitle" hidden>
+  <div class="mcHead">
+    <div id="musicCacheTitle" class="mcTitle" data-i18n="cache.title">Cache nhạc</div>
+    <button type="button" id="musicCacheClose" class="mcClose" title="Đóng" data-i18n-title="common.close">×</button>
+  </div>
+  <p id="musicCacheDesc" data-i18n="cache.desc">Cache nhạc lưu bài đã tải để lần sau phát nhanh hơn, không tải lại. File nằm trên ổ đĩa máy bạn.</p>
+  <p id="musicCacheWhy" data-i18n="cache.why">Mặc định cache ở thư mục hồ sơ người dùng, tối đa 10 GB. Ổ hệ thống đầy thì nên chuyển sang ổ khác. Máy ít chỗ thì hạ giới hạn; nghe nhiều album lossless thì nâng lên.</p>
+  <p id="musicCacheEvict" data-i18n="cache.evict">Khi tổng file trong buffer + downcode vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.</p>
+  <label class="mcLbl" for="musicCachePath" data-i18n="cache.folder">Thư mục</label>
+  <input id="musicCachePath" type="text" readonly spellcheck="false" autocomplete="off">
+  <button type="button" id="musicCachePick" data-i18n="cache.pick">Chọn thư mục…</button>
+  <div id="musicCacheUsage">0 / 10 GB</div>
+  <div class="mcChips">
+    <button type="button" id="musicCacheLimit5">5 GB</button>
+    <button type="button" id="musicCacheLimit10" class="on">10 GB</button>
+    <button type="button" id="musicCacheLimit20">20 GB</button>
+  </div>
+  <div class="mcCustom">
+    <input id="musicCacheCustom" type="text" inputmode="decimal" placeholder="Số GB" data-i18n-placeholder="cache.customPlaceholder" spellcheck="false" autocomplete="off">
+    <button type="button" id="musicCacheApply" data-i18n="cache.apply">Áp dụng</button>
+  </div>
+  <button type="button" id="musicCacheReset" data-i18n="cache.reset">Mặc định</button>
+  <div id="musicCacheErr" hidden></div>
+</div>
 <div id="sleepPop" class="glass">
   <div class="spTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span data-i18n="sleep.title">Hẹn giờ tắt nhạc</span></div>
   <div id="sleepRemain"></div>
