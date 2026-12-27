@@ -12,7 +12,7 @@
  */
 import { spawnSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, chmodSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, chmodSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname as pathDirname, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +22,7 @@ const WEB_ROOT = join(ROOT_DIR, 'webview-ui', 'AppleMusicVinyl');
 const SRC = join(ROOT_DIR, 'src');
 const html = readFileSync(join(WEB_ROOT, 'index.html'), 'utf8');
 const i18nSrc = readFileSync(join(SRC, 'core/i18n.view.js'), 'utf8');
+const ytLogicSrc = readFileSync(join(SRC, 'features', 'youtube', 'youtube.logic.js'), 'utf8');
 const helperPath = join(__dirname, 'amv_youtube.py');
 
 let pass = 0;
@@ -51,6 +52,7 @@ for (const s of [
   'id="ytPanel"',
   'id="ytSearch"',
   'id="ytSubmit"',
+  'id="ytCancel"',
   'id="ytRecent"',
   'id="ytRes"',
   'id="ytPlView"',
@@ -64,6 +66,10 @@ for (const s of [
   'const AMV_YOUTUBE_PY =',
   'window.__amvYouTube =',
   'function ytParseInput',
+  'function ytSearch',
+  'function ytResolve',
+  'function ytRunBg',
+  'function ytCancelSearch',
   'function ytStartDownload',
   'function ytExecuteJob',
   'function ytPlayItems',
@@ -105,11 +111,15 @@ for (const key of [
   'yt.err.timeout', 'yt.err.failed', 'yt.toast.needDownload', 'yt.toast.queued', 'yt.toast.queuedAll',
   'yt.tool.ready', 'yt.tool.missing', 'yt.installBtn', 'yt.updateBtn', 'yt.installing', 'yt.verifying',
   'yt.installingPct', 'yt.loadingInstall', 'yt.err.installFailed', 'yt.updateSuggest', 'yt.toast.installed',
+  'yt.cancel', 'yt.bgHint', 'yt.toast.bgDone', 'yt.err.cancelled',
 ]) {
   const re = new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g');
   const n = (i18nSrc.match(re) || []).length;
   check(n >= 2, 'i18n VI+EN key: ' + key, n);
 }
+check(!/waitForExitMs/.test(ytLogicSrc), 'static: YouTube helper never uses blocking waitForExitMs (background spawn + poll)');
+check(/callResult\('shell\.spawn', \{ executable: py\.exe, args: argv \}\)/.test(ytLogicSrc), 'static: YouTube background helper spawn is fire-and-forget');
+check(ytLogicSrc.includes("'--abort-file'") && ytLogicSrc.includes('cancelSearch: ytCancelSearch'), 'static: background search abort file + cancel API present');
 check(readFileSync(join(ROOT_DIR, 'AppleMusicCD', 'webview-ui', 'AppleMusicVinyl', 'index.html'), 'utf8') === html, 'AppleMusicCD index.html byte-identical to webview-ui');
 
 // ---------------- Python helper mocked tests ----------------
@@ -412,6 +422,41 @@ async function testPythonHelper() {
   res = readJson(searchOut);
   check(res && res.ok === false && res.code === 'NO_YTDLP', 'search: missing yt-dlp -> NO_YTDLP', res);
 
+  // Background status: running -> cancelled via abort file for search (flags) and resolve (positional abort path)
+  {
+    const abSearchOut = join(TMP, 'search-abort.json');
+    const abSearchFlag = join(TMP, 'search-abort.flag');
+    const pSearch = runHelperAsync(['search', 'slow query', abSearchOut, '--abort-file', abSearchFlag], { MOCK_YT_MODE: 'slow' });
+    let sawSearchRunning = false;
+    for (let i = 0; i < 80; i++) {
+      const st = readJson(abSearchOut);
+      if (st && st.state === 'running') { sawSearchRunning = true; break; }
+      await sleep(25);
+    }
+    writeFileSync(abSearchFlag, '');
+    const rSearch = await pSearch;
+    const stSearch = readJson(abSearchOut);
+    check(sawSearchRunning, 'search: background status JSON starts as running', stSearch);
+    check(rSearch.status === 0 && stSearch && stSearch.state === 'cancelled' && stSearch.code === 'CANCELLED', 'search: abort file cancels background helper cleanly', { r: rSearch.status, st: stSearch });
+    check(!existsSync(abSearchFlag), 'search: abort flag consumed/removed by helper');
+
+    const abResolveOut = join(TMP, 'resolve-abort.json');
+    const abResolveFlag = join(TMP, 'resolve-abort.flag');
+    const pResolve = runHelperAsync(['resolve', 'https://www.youtube.com/watch?v=slowVid12345', abResolveOut, abResolveFlag], { MOCK_YT_MODE: 'slow' });
+    let sawResolveRunning = false;
+    for (let i = 0; i < 80; i++) {
+      const st = readJson(abResolveOut);
+      if (st && st.state === 'running') { sawResolveRunning = true; break; }
+      await sleep(25);
+    }
+    writeFileSync(abResolveFlag, '');
+    const rResolve = await pResolve;
+    const stResolve = readJson(abResolveOut);
+    check(sawResolveRunning, 'resolve: background status JSON starts as running', stResolve);
+    check(rResolve.status === 0 && stResolve && stResolve.state === 'cancelled' && stResolve.code === 'CANCELLED', 'resolve: positional abort path cancels background helper cleanly', { r: rResolve.status, st: stResolve });
+    check(!existsSync(abResolveFlag), 'resolve: abort flag consumed/removed by helper');
+  }
+
   const singleOut = join(TMP, 'single.json');
   r = runHelper(['resolve', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', singleOut]);
   res = readJson(singleOut);
@@ -637,6 +682,109 @@ async function testManagedInstallPython() {
   }
 }
 
+function findRealYtdlpForLive() {
+  const cands = [];
+  if (process.env.AMV_YTDLP) cands.push({ path: process.env.AMV_YTDLP, label: 'AMV_YTDLP env' });
+  for (const p of ['/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp']) cands.push({ path: p, label: p });
+  const which = spawnSync('/usr/bin/which', ['yt-dlp'], { encoding: 'utf8' });
+  if ((which.stdout || '').trim()) cands.push({ path: which.stdout.trim(), label: 'PATH' });
+  const home = process.env.HOME || '';
+  if (home) cands.push({ path: join(home, 'Library', 'foobar2000-v2', 'amv-tools', 'yt-dlp'), label: 'managed yt-dlp (copied to temp dir)' });
+  for (const c of cands) {
+    try { if (c.path && existsSync(c.path) && statSync(c.path).isFile()) return c; } catch (e) {}
+  }
+  return null;
+}
+
+async function testLiveDetachedSearch() {
+  console.log('\n[Live: detached background amv_youtube.py search + abort with real yt-dlp]');
+  const real = findRealYtdlpForLive();
+  if (!real) {
+    console.log('SKIP live detached: no real yt-dlp binary found');
+    return;
+  }
+  console.log('INFO live yt-dlp source:', real.label, real.path);
+  const liveTools = join(TMP, 'live-bg-tools');
+  const liveDir = join(TMP, 'live-bg');
+  rmSync(liveTools, { recursive: true, force: true });
+  rmSync(liveDir, { recursive: true, force: true });
+  mkdirSync(liveTools, { recursive: true });
+  mkdirSync(liveDir, { recursive: true });
+  const bin = join(liveTools, 'yt-dlp');
+  copyFileSync(real.path, bin);
+  chmodSync(bin, 0o755);
+  const env = Object.assign({}, process.env, { AMV_YT_TOOLS_DIR: liveTools, PATH: join(TMP, 'empty') + ':/usr/bin:/bin', PYTHONPATH: '' });
+  delete env.AMV_YTDLP;
+  const probeOut = join(liveDir, 'probe.json');
+  const pr = spawnSync(PY, [helperPath, 'probe', probeOut, '--tools-dir', liveTools], { env, encoding: 'utf8', timeout: 30000 });
+  const probeRes = readJson(probeOut);
+  check(pr.status === 0 && probeRes && probeRes.ok === true && probeRes.ytdlp && probeRes.ytdlp.kind === 'managed' && probeRes.ytdlp.path === bin, 'live detached: temp tools dir managed yt-dlp detected (real profile untouched)', probeRes && probeRes.ytdlp);
+  if (!probeRes || !probeRes.ok) return;
+
+  // 1) Detached background search: spawn returns immediately, status JSON polled to completion.
+  const outPath = join(liveDir, 'search.json');
+  const abortPath = outPath + '.abort';
+  const t0 = Date.now();
+  const child = spawn(PY, [helperPath, 'search', 'Mỹ Tâm', outPath, '--abort-file', abortPath, '--tools-dir', liveTools], { env, stdio: 'ignore', detached: true });
+  child.unref();
+  const spawnMs = Date.now() - t0;
+  check(spawnMs < 1000 && child.pid > 0, 'live detached: spawn returns immediately while search runs in background', { spawnMs, pid: child.pid });
+  let sawRunning = false;
+  let final = null;
+  const deadline = Date.now() + 65000;
+  while (Date.now() < deadline) {
+    const st = readJson(outPath);
+    if (st && st.state === 'running') sawRunning = true;
+    if (st && (st.state === 'done' || st.state === 'error' || st.state === 'cancelled')) { final = st; break; }
+    await sleep(120);
+  }
+  check(sawRunning, 'live detached: status JSON running observed while yt-dlp searches');
+  check(final && final.ok === true && final.state === 'done' && final.kind === 'search' && final.count > 0 && final.items && final.items[0] && final.items[0].title, 'live detached: real "Mỹ Tâm" search completes with results via polled status JSON', final && { state: final.state, count: final.count, first: final.items && final.items[0], code: final.code, error: final.error });
+  if (final && final.ok) console.log('INFO live detached search top:', JSON.stringify({ count: final.count, first: final.items[0].title, id: final.items[0].id }));
+
+  // 2) Abort a real background search mid-flight: helper terminates yt-dlp child, removes abort flag.
+  let cancelOk = false;
+  let cancelDetail = null;
+  for (let attempt = 1; attempt <= 2 && !cancelOk; attempt++) {
+    const marker = 'NB120liveAbort' + attempt + Date.now().toString(36);
+    const aOut = join(liveDir, 'abort-search-' + attempt + '.json');
+    const aFlag = aOut + '.abort';
+    let exited = false;
+    const aChild = spawn(PY, [helperPath, 'search', marker, aOut, '--abort-file', aFlag, '--tools-dir', liveTools], { env, stdio: 'ignore', detached: true });
+    aChild.on('exit', () => { exited = true; });
+    aChild.unref();
+    let running = false;
+    for (let i = 0; i < 120; i++) {
+      const st = readJson(aOut);
+      if (st && st.state === 'running') { running = true; break; }
+      await sleep(20);
+    }
+    await sleep(180);
+    const beforeAbort = readJson(aOut);
+    if (!running || !beforeAbort || beforeAbort.state !== 'running') {
+      writeFileSync(aFlag, '');
+      await sleep(400);
+      continue;
+    }
+    writeFileSync(aFlag, '');
+    let aFinal = null;
+    const aDeadline = Date.now() + 6000;
+    while (Date.now() < aDeadline) {
+      const st = readJson(aOut);
+      if (st && (st.state === 'cancelled' || st.state === 'done' || st.state === 'error')) { aFinal = st; break; }
+      await sleep(40);
+    }
+    const exitDeadline = Date.now() + 3000;
+    while (!exited && Date.now() < exitDeadline) await sleep(30);
+    await sleep(250);
+    const psOut = (spawnSync('/bin/ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout || '');
+    const orphan = psOut.split('\n').some((line) => line.includes(marker));
+    cancelDetail = { attempt, running, beforeAbort: beforeAbort && beforeAbort.state, aFinal, exited, orphan, flagExists: existsSync(aFlag) };
+    if (aFinal && aFinal.state === 'cancelled' && aFinal.code === 'CANCELLED' && exited && !orphan && !existsSync(aFlag)) cancelOk = true;
+  }
+  check(cancelOk, 'live abort: abort file cancels real background search, kills yt-dlp child, no orphan process', cancelDetail);
+}
+
 // ---------------- Playwright harness ----------------
 async function launchBrowser() {
   let chromium;
@@ -714,9 +862,8 @@ async function runPlaywright() {
       downloadSize: cfg.downloadSize || 4096,
       downloads: [],
       allDownloads: new Map(),
-      active: 0, peak: 0, spawns: [], pendingSearch: [], pendingInstall: [],
-      pendingStreams: [], abortWrites: [],
-      onWrite: null,
+      active: 0, peak: 0, spawns: [], pendingSearch: [], pendingResolve: [], pendingProbe: [], pendingInstall: [],
+      pendingStreams: [], bgJobs: new Map(), abortWrites: [], onWrite: null,
     };
     const writeDisk = (p, content) => {
       const full = disk(p);
@@ -796,11 +943,62 @@ async function runPlaywright() {
       setTimeout(() => { if (job.active) writeStatus(statusPath, { state: 'running', got: Math.floor(host.downloadSize * 0.4), total: host.downloadSize, pct: 40 }); }, 30);
       job.timer = setTimeout(() => { if (job.active) host.finishDownload(id); }, host.autoFinishMs);
     };
+    host.finishBg = (job, res, forceState) => {
+      if (!job || job.done || job.cancelled) return false;
+      job.done = true;
+      if (job.timer) clearTimeout(job.timer);
+      let obj;
+      if (forceState === 'cancelled') {
+        obj = { ok: false, state: 'cancelled', code: 'CANCELLED', errorKey: 'yt.err.cancelled', error: 'Cancelled' };
+      } else {
+        obj = Object.assign({}, res || {});
+        if (obj.state === undefined) obj.state = obj.ok === false ? 'error' : (job.defaultState || 'done');
+        if (obj.ok === undefined) obj.ok = obj.state === 'done';
+      }
+      writeStatus(job.outPath, obj);
+      host.bgJobs.delete(job.outPath);
+      if (job.resolveSpawn) { try { job.resolveSpawn(); } catch (e) {} }
+      return true;
+    };
+    host.startBgJob = ({ cmd, outPath, abortPath, query, res, hold, delayMs, defaultState }) => {
+      writeStatus(outPath, { state: 'running', phase: cmd, query: query || '' });
+      const job = {
+        cmd, outPath, abortPath, query: query || '', done: false, cancelled: false,
+        defaultState: defaultState || 'done', timer: null, resolveSpawn: null,
+      };
+      host.bgJobs.set(outPath, job);
+      if (hold) {
+        return new Promise((resolve) => {
+          job.resolveSpawn = () => resolve({ success: true, exitCode: 0 });
+          const entry = {
+            query: query || '', out: outPath, abortPath, job,
+            done: (r2) => host.finishBg(job, r2),
+          };
+          if (cmd === 'search') host.pendingSearch.push(entry);
+          else host.pendingResolve.push(entry);
+        });
+      }
+      const delay = delayMs == null ? 15 : delayMs;
+      job.timer = setTimeout(() => { host.finishBg(job, res); }, delay);
+      return Promise.resolve({ success: true, exitCode: 0 });
+    };
     host.onWrite = (p) => {
-      if (/\.abort$/i.test(String(p || ''))) host.abortWrites.push(String(p));
+      const ps = String(p || '');
+      if (/\.abort$/i.test(ps)) {
+        host.abortWrites.push(ps);
+        for (const job of [...host.bgJobs.values()]) {
+          if (job.abortPath && ps === job.abortPath && !job.cancelled) {
+            job.cancelled = true;
+            if (job.timer) clearTimeout(job.timer);
+            if (job.resolveSpawn) { try { job.resolveSpawn(); } catch (e) {} }
+            writeStatus(job.outPath, { ok: false, state: 'cancelled', code: 'CANCELLED', errorKey: 'yt.err.cancelled', error: 'Cancelled' });
+            host.bgJobs.delete(job.outPath);
+          }
+        }
+      }
       for (const job of host.allDownloads.values()) {
         if (!job || !job.active) continue;
-        if (job.abortPath && String(p) === job.abortPath) {
+        if (job.abortPath && ps === job.abortPath) {
           job.active = false;
           if (job.timer) clearTimeout(job.timer);
           host.active = Math.max(0, host.active - 1);
@@ -866,36 +1064,76 @@ async function runPlaywright() {
         if (scriptIdx >= 0) {
           const cmd = args[scriptIdx + 1];
           const rest = args.slice(scriptIdx + 2);
-          host.spawns.push({ cmd, args: rest, wait: params.waitForExitMs, at: Date.now() });
+          const parseBgArgs = (arr) => {
+            const pos = []; const flags = {};
+            for (let i = 0; i < arr.length; i++) {
+              const a = String(arr[i]);
+              if (a === '--abort-file' && i + 1 < arr.length) { flags.abortFile = String(arr[++i]); continue; }
+              if (a === '--tools-dir' && i + 1 < arr.length) { flags.toolsDir = String(arr[++i]); continue; }
+              if (a.startsWith('--abort-file=')) { flags.abortFile = a.slice('--abort-file='.length); continue; }
+              if (a.startsWith('--tools-dir=')) { flags.toolsDir = a.slice('--tools-dir='.length); continue; }
+              pos.push(a);
+            }
+            return { pos, flags };
+          };
+          const parsed = parseBgArgs(rest);
+          const pos = parsed.pos;
+          const flags = parsed.flags;
+          host.spawns.push({
+            cmd, args: rest, wait: params.waitForExitMs, at: Date.now(),
+            abortPath: flags.abortFile || '',
+            toolsDir: flags.toolsDir || '',
+            hasWaitForExitMs: Object.prototype.hasOwnProperty.call(params || {}, 'waitForExitMs'),
+          });
           if (cmd === 'probe') {
-            writeDisk(rest[0], JSON.stringify(host.probeRes));
-            return ok({ exitCode: 0 });
+            const out = pos[0];
+            const holdProbe = !!host.cfg.probeHold;
+            const res = holdProbe ? await new Promise((resolve) => {
+              const job = {
+                cmd: 'probe', outPath: out, abortPath: '', query: '', done: false, cancelled: false,
+                defaultState: host.probeRes && host.probeRes.ok === false ? 'error' : 'done', timer: null, resolveSpawn: null,
+              };
+              writeStatus(out, { state: 'running', phase: 'probe' });
+              host.bgJobs.set(out, job);
+              job.resolveSpawn = () => resolve({ success: true, exitCode: 0 });
+              host.pendingProbe.push({ out, job, done: (r2) => host.finishBg(job, r2 || host.probeRes) });
+            }) : null;
+            if (holdProbe) return res;
+            return await host.startBgJob({
+              cmd: 'probe', outPath: out, abortPath: '', res: host.probeRes,
+              delayMs: host.cfg.probeDelayMs == null ? 10 : host.cfg.probeDelayMs,
+              defaultState: host.probeRes && host.probeRes.ok === false ? 'error' : 'done',
+            });
           }
           if (cmd === 'search') {
-            const query = rest[0];
-            const out = rest[1];
+            const query = pos[0];
+            const out = pos[1];
+            const abortPath = flags.abortFile || '';
             let res = host.searchRes;
             if (typeof res === 'function') res = res(query);
             if (!res) res = { ok: true, kind: 'search', query, count: 2, items: mockSearchItems(query) };
-            if (host.cfg.searchHold && host.cfg.searchHold[query]) {
-              await new Promise((resolve) => {
-                host.pendingSearch.push({ query, out, done: (r2) => { writeDisk(out, JSON.stringify(r2)); resolve(ok({ exitCode: 0 })); } });
-              });
-              return ok({ exitCode: 0 });
-            }
-            writeDisk(out, JSON.stringify(res));
-            return ok({ exitCode: 0 });
+            const hold = !!(host.cfg.searchHold && host.cfg.searchHold[query]);
+            return await host.startBgJob({
+              cmd: 'search', outPath: out, abortPath, query, res, hold,
+              delayMs: host.cfg.searchDelayMs,
+              defaultState: res && res.ok === false ? 'error' : 'done',
+            });
           }
           if (cmd === 'resolve') {
-            const rUrl = rest[0], out = rest[1];
+            const rUrl = pos[0], out = pos[1];
+            const abortPath = flags.abortFile || '';
             let res = host.resolveRes;
             if (typeof res === 'function') res = res(rUrl);
             if (!res) {
               if (/[?&]list=/.test(rUrl) || /\/playlist/.test(rUrl)) res = mockPlaylist('UI', 3);
               else res = { ok: true, kind: 'track', id: 'dQw4w9WgXcQ', title: 'Mock Single Video', count: 1, items: [{ id: 'dQw4w9WgXcQ', title: 'Mock Single Video', artist: 'Single Artist', duration: 212, thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', url: rUrl }] };
             }
-            writeDisk(out, JSON.stringify(res));
-            return ok({ exitCode: 0 });
+            const hold = !!(host.cfg.resolveHold && host.cfg.resolveHold[rUrl]);
+            return await host.startBgJob({
+              cmd: 'resolve', outPath: out, abortPath, query: rUrl, res, hold,
+              delayMs: host.cfg.resolveDelayMs,
+              defaultState: res && res.ok === false ? 'error' : 'done',
+            });
           }
           if (cmd === 'stream-url') {
             const sUrl = rest[0], out = rest[1];
@@ -1051,6 +1289,9 @@ async function runPlaywright() {
         return true;
       }
       if (op === 'fileExists') return existsSync(disk(String(arg || '')));
+      if (op === 'abortWrites') return host.abortWrites.slice();
+      if (op === 'bgJobs') return [...host.bgJobs.values()].map((j) => ({ cmd: j.cmd, outPath: j.outPath, abortPath: j.abortPath, cancelled: j.cancelled }));
+      if (op === 'readFile') { try { return readFileSync(disk(arg), 'utf8'); } catch (e) { return ''; } }
       return false;
     });
 
@@ -1074,7 +1315,10 @@ async function runPlaywright() {
       window.fb2k = {
         async invoke(method, params) {
           params = params || {};
-          state.calls.push({ method, params: method === 'shell.spawn' ? { args: (params.args || []).map(String) } : params });
+          const methodParams = method === 'shell.spawn'
+            ? { args: (params.args || []).map(String), hasWaitForExitMs: Object.prototype.hasOwnProperty.call(params || {}, 'waitForExitMs') }
+            : params;
+          state.calls.push({ method, params: methodParams });
           if (method === 'playback.getState') return ok({ state: 'stopped' });
           if (method === 'playback.getCurrentTrack') return ok({ found: false });
           if (method === 'playback.getCurrentTrackIndex') return ok({ found: false });
@@ -1573,6 +1817,219 @@ async function runPlaywright() {
     await context.close();
   }
 
+  // ============ Scenario NB-120: background search/resolve, cancel, supersede, tab switch ============
+  console.log('\n[Playwright: NB-120 background search/resolve, probe, cancel, supersede, tab switch]');
+  {
+    const sc = await openScenario('bg', { manual: false, probeHold: true });
+    const { page, host, errors, context } = sc;
+    await page.click('[data-lib-nav="online-yt"]');
+    for (let i = 0; i < 60 && !host.pendingProbe.length; i++) await sleep(25);
+    const probeSpawn = host.spawns.find((s) => s.cmd === 'probe');
+    check(!!probeSpawn && !probeSpawn.hasWaitForExitMs && !!probeSpawn.toolsDir, 'bg probe: tab open spawns probe detached without waitForExitMs', probeSpawn);
+    // While probe is still pending, the UI must remain responsive (switch tabs + return).
+    await page.evaluate(() => { const b = document.querySelector('#sideTabs .seg[data-tab="lib"]'); if (b) b.click(); });
+    await sleep(100);
+    const awayDuringProbe = await page.evaluate(() => ({
+      tab: document.querySelector('#sideTabs .seg.on') ? document.querySelector('#sideTabs .seg.on').dataset.tab : '',
+      ytMode: document.getElementById('side').classList.contains('ytMode'),
+    }));
+    check(awayDuringProbe.tab === 'lib' && !awayDuringProbe.ytMode, 'bg probe: UI stays responsive while probe is running (tab switch)', awayDuringProbe);
+    await page.evaluate(() => { const b = document.querySelector('#sideTabs .seg[data-tab="yt"]'); if (b) b.click(); });
+    await sleep(120);
+    host.cfg.probeHold = false;
+    const probePending = host.pendingProbe.shift();
+    if (probePending) probePending.done(host.probeRes);
+    await page.waitForFunction(() => { const p = window.__amvYouTube.snapshot().probe; return !!(p && p.ok); }, null, { timeout: 5000 }).catch(() => {});
+    const probeDone = await page.evaluate(() => window.__amvYouTube.snapshot().probe && window.__amvYouTube.snapshot().probe.ok);
+    check(probeDone === true, 'bg probe: completes via polled status JSON after release', probeDone);
+
+    console.log('\n[Playwright NB-120: detached search, editable input, Cancel button, tab switch]');
+    host.cfg.searchHold = { 'bgsong one': true };
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'bgsong one');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'loading' && !!s.searchJob && !!document.querySelector('#ytRes .ytSpin');
+    }, null, { timeout: 5000 }).catch(() => {});
+    const bgSpawn = host.spawns.find((s) => s.cmd === 'search');
+    const bgState = await page.evaluate(() => {
+      const s = window.__amvYouTube.snapshot();
+      const cancel = document.getElementById('ytCancel');
+      const inp = document.getElementById('ytSearch');
+      const cst = cancel ? getComputedStyle(cancel) : null;
+      return {
+        spin: !!document.querySelector('#ytRes .ytSpin'),
+        busy: s.busy, mode: s.mode, loadingKind: s.loadingKind,
+        inputDisabled: inp ? inp.disabled : null, inputReadOnly: inp ? inp.readOnly : null,
+        cancelHidden: cancel ? cancel.hidden : null,
+        cancelVisible: !!(cancel && cst && cst.display !== 'none' && cancel.getBoundingClientRect().width > 0),
+        cancelText: cancel ? cancel.textContent.trim() : '',
+        searchJob: s.searchJob,
+        hint: document.getElementById('ytRes').textContent,
+      };
+    });
+    check(bgState.spin && bgState.busy && bgState.mode === 'loading' && bgState.loadingKind === 'search', 'bg search: loading state while helper runs detached', bgState);
+    check(bgState.inputDisabled === false && bgState.inputReadOnly === false, 'bg search: search input remains editable while loading', bgState);
+    check(bgState.cancelHidden === false && bgState.cancelVisible && bgState.cancelText === 'Hủy', 'bg search: Cancel button visible while searching (VI)', bgState);
+    check(bgState.hint.includes('Chạy nền'), 'bg search: loading hint says it runs in the background', bgState.hint);
+    check(!!bgSpawn && !bgSpawn.hasWaitForExitMs && !!bgSpawn.abortPath && !!bgSpawn.toolsDir, 'bg search: spawn detached without waitForExitMs + --abort-file/--tools-dir flags', bgSpawn);
+    const outPath = bgSpawn ? bgSpawn.args[1] : '';
+    const runningStatus = outPath ? readJson(host.disk(outPath)) : null;
+    check(runningStatus && runningStatus.state === 'running', 'bg search: status JSON is running while helper works', runningStatus);
+    check(host.pendingSearch.length === 1 && host.pendingSearch[0].query === 'bgsong one', 'bg search: helper held in background mock', host.pendingSearch.map((x) => x.query));
+
+    // User switches to another tab mid-search; search must not abort.
+    await page.evaluate(() => { const b = document.querySelector('#sideTabs .seg[data-tab="lib"]'); if (b) b.click(); });
+    await sleep(220);
+    const away = await page.evaluate(() => ({
+      ytMode: document.getElementById('side').classList.contains('ytMode'),
+      busy: window.__amvYouTube.snapshot().busy,
+      mode: window.__amvYouTube.snapshot().mode,
+      aborts: null,
+    }));
+    const abortsAfterSwitch = await page.evaluate(() => window.__ytHost('abortWrites'));
+    check(!away.ytMode && away.busy && away.mode === 'loading', 'bg search: switching tabs mid-search keeps search running', away);
+    check(!!bgSpawn && !abortsAfterSwitch.includes(bgSpawn.abortPath), 'bg search: switching tabs does not write abort file', abortsAfterSwitch);
+    // Finish search while user is on another tab -> results ready, no focus steal.
+    const held1 = host.pendingSearch.shift();
+    if (held1) held1.done({ ok: true, kind: 'search', query: 'bgsong one', count: 1, items: [{ id: 'bgres000001', title: 'Background Result One', artist: 'BG Artist', duration: 123, thumbnail: '', url: 'https://www.youtube.com/watch?v=bgres000001' }] });
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'results' && !s.busy && s.items && s.items.length === 1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    await sleep(120);
+    const awayDone = await page.evaluate(() => ({
+      ytMode: document.getElementById('side').classList.contains('ytMode'),
+      mode: window.__amvYouTube.snapshot().mode,
+      items: window.__amvYouTube.snapshot().items.map((x) => x.id),
+      activeTab: document.querySelector('#sideTabs .seg.on') ? document.querySelector('#sideTabs .seg.on').dataset.tab : '',
+    }));
+    check(!awayDone.ytMode && awayDone.activeTab === 'lib', 'bg search: completion on another tab does not steal focus', awayDone);
+    check(awayDone.mode === 'results' && awayDone.items.join(',') === 'bgres000001', 'bg search: results are ready in state while user is on another tab', awayDone);
+    await page.evaluate(() => { const b = document.querySelector('#sideTabs .seg[data-tab="yt"]'); if (b) b.click(); });
+    await sleep(220);
+    const back = await page.evaluate(() => ({
+      ytMode: document.getElementById('side').classList.contains('ytMode'),
+      rows: [...document.querySelectorAll('#ytRes .ytTrk .ytTitle')].map((x) => x.textContent),
+    }));
+    check(back.ytMode && back.rows.join(',') === 'Background Result One', 'bg search: returning to YouTube tab renders completed results', back);
+
+    console.log('\n[Playwright NB-120: cancel active background search]');
+    host.cfg.searchHold = { 'bgsong cancel': true };
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'bgsong cancel');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'loading' && !!s.searchJob;
+    }, null, { timeout: 5000 }).catch(() => {});
+    const cancelJob = await page.evaluate(() => window.__amvYouTube.snapshot().searchJob);
+    const cancelOut = cancelJob ? cancelJob.outPath : '';
+    const readsBefore = await page.evaluate((p) => window.__mock.calls.filter((c) => c.method === 'file.read' && c.params && c.params.path === p).length, cancelOut);
+    await page.click('#ytCancel');
+    await sleep(200);
+    const readsAfterCancel = await page.evaluate((p) => window.__mock.calls.filter((c) => c.method === 'file.read' && c.params && c.params.path === p).length, cancelOut);
+    const afterCancel = await page.evaluate(() => ({
+      mode: window.__amvYouTube.snapshot().mode,
+      busy: window.__amvYouTube.snapshot().busy,
+      items: window.__amvYouTube.snapshot().items.length,
+      rows: document.querySelectorAll('#ytRes .ytTrk').length,
+      cancelHidden: document.getElementById('ytCancel').hidden,
+    }));
+    const abortWrites = await page.evaluate(() => window.__ytHost('abortWrites'));
+    check(!!cancelJob && abortWrites.includes(cancelJob.abortPath), 'bg cancel: Cancel button writes abort file for active search', { cancelJob, abortWrites });
+    check(afterCancel.mode === 'home' && afterCancel.busy === false && afterCancel.rows === 0 && afterCancel.items === 0 && afterCancel.cancelHidden === true, 'bg cancel: returns to idle home, hides Cancel button', afterCancel);
+    await sleep(420);
+    const readsLater = await page.evaluate((p) => window.__mock.calls.filter((c) => c.method === 'file.read' && c.params && c.params.path === p).length, cancelOut);
+    check(readsLater === readsAfterCancel, 'bg cancel: polling stops after cancel', { readsBefore, readsAfterCancel, readsLater });
+    const cancelledPending = host.pendingSearch.shift();
+    if (cancelledPending) cancelledPending.done({ ok: true, kind: 'search', query: 'bgsong cancel', count: 1, items: [{ id: 'late0000001', title: 'Late Result Should Not Appear', artist: 'Late', duration: 10, thumbnail: '', url: '' }] });
+    if (cancelOut) host.writeDisk(cancelOut, JSON.stringify({ ok: true, state: 'done', kind: 'search', query: 'bgsong cancel', count: 1, items: [{ id: 'late0000001', title: 'Late Result Should Not Appear', artist: 'Late', duration: 10, thumbnail: '', url: '' }] }));
+    await sleep(250);
+    const afterLate = await page.evaluate(() => ({
+      mode: window.__amvYouTube.snapshot().mode,
+      items: window.__amvYouTube.snapshot().items.map((x) => x.id),
+      rows: document.querySelectorAll('#ytRes .ytTrk').length,
+    }));
+    check(afterLate.mode === 'home' && afterLate.items.length === 0 && afterLate.rows === 0, 'bg cancel: late results from cancelled search are ignored', afterLate);
+
+    console.log('\n[Playwright NB-120: supersede running search with a new query]');
+    host.cfg.searchHold = { 'bgsong first': true, 'bgsong second': true };
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'bgsong first');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'loading' && !!s.searchJob;
+    }, null, { timeout: 5000 }).catch(() => {});
+    const firstJob = await page.evaluate(() => window.__amvYouTube.snapshot().searchJob);
+    // Input stays editable: type second query and press Enter while first is in flight.
+    await page.fill('#ytSearch', 'bgsong second');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction((firstOut) => {
+      const s = window.__amvYouTube.snapshot();
+      return s.query === 'bgsong second' && s.searchJob && s.searchJob.outPath !== firstOut;
+    }, firstJob && firstJob.outPath, { timeout: 5000 }).catch(() => {});
+    for (let i = 0; i < 80 && !host.pendingSearch.some((e) => e.query === 'bgsong second'); i++) await sleep(25);
+    const abortsSupersede = await page.evaluate(() => window.__ytHost('abortWrites'));
+    const midSnap = await page.evaluate(() => window.__amvYouTube.snapshot());
+    check(!!firstJob && abortsSupersede.includes(firstJob.abortPath), 'bg supersede: new submit writes abort file for old search', { firstJob, abortsSupersede });
+    check(midSnap.query === 'bgsong second' && midSnap.mode === 'loading' && midSnap.loadingKind === 'search', 'bg supersede: new query immediately replaces loading state', midSnap);
+    const entries = host.pendingSearch.splice(0);
+    const secondEntry = entries.find((e) => e.query === 'bgsong second');
+    const firstEntry = entries.find((e) => e.query === 'bgsong first');
+    if (secondEntry) secondEntry.done({ ok: true, kind: 'search', query: 'bgsong second', count: 1, items: [{ id: 'second00001', title: 'Second Query Result', artist: 'Second Artist', duration: 100, thumbnail: '', url: 'https://www.youtube.com/watch?v=second00001' }] });
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'results' && !s.busy && s.items && s.items.length === 1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    if (firstJob && firstJob.outPath) host.writeDisk(firstJob.outPath, JSON.stringify({ ok: true, state: 'done', kind: 'search', query: 'bgsong first', count: 1, items: [{ id: 'stale000001', title: 'Stale First Result', artist: 'Stale', duration: 99, thumbnail: '', url: '' }] }));
+    if (firstEntry) firstEntry.done({ ok: true, kind: 'search', query: 'bgsong first', count: 1, items: [{ id: 'stale000001', title: 'Stale First Result', artist: 'Stale', duration: 99, thumbnail: '', url: '' }] });
+    await sleep(380);
+    const afterSecond = await page.evaluate(() => ({
+      snap: window.__amvYouTube.snapshot(),
+      rows: [...document.querySelectorAll('#ytRes .ytTrk .ytTitle')].map((x) => x.textContent),
+    }));
+    check(afterSecond.rows.join(',') === 'Second Query Result' && afterSecond.snap.items.map((x) => x.id).join(',') === 'second00001' && afterSecond.snap.query === 'bgsong second', 'bg supersede: only second search results are displayed (stale first ignored)', { rows: afterSecond.rows, items: afterSecond.snap.items, query: afterSecond.snap.query });
+
+    console.log('\n[Playwright NB-120: detached resolve + cancel resolve]');
+    host.cfg.searchHold = null;
+    host.spawns.length = 0;
+    host.resolveRes = (u) => ({ ok: true, kind: 'track', id: 'bgresolve001', title: 'Background Resolve Track', count: 1, items: [{ id: 'bgresolve001', title: 'Background Resolve Track', artist: 'Res Artist', duration: 55, thumbnail: '', url: u }] });
+    await page.fill('#ytSearch', 'https://youtu.be/bgresolve001');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => {
+      const s = window.__amvYouTube.snapshot();
+      return s.mode === 'results' && s.items && s.items.length === 1 && s.items[0].id === 'bgresolve001' && document.querySelectorAll('#ytRes .ytTrk').length === 1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    const resSpawn = host.spawns.find((s) => s.cmd === 'resolve');
+    const resUI = await page.evaluate(() => ({
+      rows: document.querySelectorAll('#ytRes .ytTrk').length,
+      title: document.querySelector('#ytRes .ytTitle') ? document.querySelector('#ytRes .ytTitle').textContent : '',
+    }));
+    check(!!resSpawn && !resSpawn.hasWaitForExitMs && !!resSpawn.abortPath && !!resSpawn.toolsDir, 'bg resolve: spawn detached without waitForExitMs + --abort-file/--tools-dir', resSpawn);
+    check(resUI.rows === 1 && resUI.title === 'Background Resolve Track', 'bg resolve: polled result renders resolved track', resUI);
+    check(!!resSpawn && !existsSync(host.disk(resSpawn.args[1])) && !existsSync(host.disk(resSpawn.abortPath)), 'bg resolve: status + abort files cleaned after completion', resSpawn && { out: resSpawn.args[1], abort: resSpawn.abortPath });
+
+    host.cfg.resolveHold = { 'https://youtu.be/bgresolve002': true };
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'https://youtu.be/bgresolve002');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => { const j = window.__amvYouTube.snapshot().searchJob; return !!(j && j.cmd === 'resolve'); }, null, { timeout: 5000 }).catch(() => {});
+    const resJob = await page.evaluate(() => window.__amvYouTube.snapshot().searchJob);
+    await page.click('#ytCancel');
+    await sleep(180);
+    const abortsResolve = await page.evaluate(() => window.__ytHost('abortWrites'));
+    check(!!resJob && abortsResolve.includes(resJob.abortPath), 'bg resolve: Cancel writes abort file for resolve job', { resJob, abortsResolve });
+    const resPending = host.pendingResolve.shift();
+    if (resPending) resPending.done({ ok: true, kind: 'track', id: 'lateRes', title: 'Late Resolve', count: 1, items: [] });
+    host.cfg.resolveHold = null;
+
+    check(errors.length === 0, 'bg scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
   // ============ Scenario B: missing yt-dlp state + auto-install failure + install card ============
   console.log('\n[Playwright: missing yt-dlp + auto-install failure + 1-click install VI/EN]');
   {
@@ -1690,7 +2147,7 @@ async function runPlaywright() {
       probe: window.__amvYouTube.snapshot().probe,
     }));
     const searchSpawn = host.spawns.filter((s) => s.cmd === 'search').pop();
-    check(installed.rows === 2 && searchSpawn && searchSpawn.args[2] === expectedTools, 'auto-install: after install, search runs with managed tools dir and renders results', { installed, searchSpawn });
+    check(installed.rows === 2 && searchSpawn && searchSpawn.toolsDir === expectedTools && !searchSpawn.hasWaitForExitMs, 'auto-install: after install, background search runs with managed tools dir and renders results', { installed, searchSpawn });
     check(/2026\.12\.13-mock/.test(installed.toolStatus) && installed.toolBtn === 'Cập nhật yt-dlp' && installed.toolState === 'update' && installed.probe.ytdlp.kind === 'managed', 'toolbar: shows managed version + Cập nhật yt-dlp button', installed);
 
     // Manual 1-click update from toolbar (VI -> EN labels)
@@ -2273,6 +2730,7 @@ async function runLiveProbe() {
 async function main() {
   await testPythonHelper();
   await testManagedInstallPython();
+  await testLiveDetachedSearch();
   await runPlaywright();
   if (process.env.NB115_LIVE === '1') await runLiveProbe();
   console.log('\nRESULT test-youtube-music: ' + pass + ' passed, ' + fail + ' failed');

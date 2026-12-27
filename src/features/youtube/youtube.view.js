@@ -6,6 +6,7 @@
     const input = document.getElementById('ytSearch');
     const clearBtn = document.getElementById('ytClear');
     const submitBtn = document.getElementById('ytSubmit');
+    const cancelBtn = document.getElementById('ytCancel');
     const hintEl = document.getElementById('ytHint');
     const recentEl = document.getElementById('ytRecent');
     const bodyEl = document.getElementById('ytBody');
@@ -232,7 +233,7 @@
       const snap = api() ? api().snapshot() : null;
       const kind = snap && snap.loadingKind;
       const key = kind === 'install' ? 'yt.loadingInstall' : (kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch');
-      resEl.appendChild(makeMsg(txt(key), '', true));
+      resEl.appendChild(makeMsg(txt(key), txt('yt.bgHint'), true));
       showView('res');
       setFoot(txt(key), false, '');
     }
@@ -457,6 +458,12 @@
         // keep static hint text translated via i18n listener; do not overwrite with dynamic errors here.
       }
       if (submitBtn) submitBtn.disabled = false;
+      if (cancelBtn) {
+        const showCancel = snap.mode === 'loading';
+        cancelBtn.hidden = !showCancel;
+        cancelBtn.disabled = false;
+        cancelBtn.textContent = txt('yt.cancel');
+      }
     }
     function runSubmit() {
       const a = api();
@@ -484,6 +491,15 @@
         const a = api();
         if (a) a.submit('').catch(() => {});
         try { input.focus(); } catch (e) {}
+      });
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (a && typeof a.cancelSearch === 'function') {
+          try { a.cancelSearch(); } catch (e) {}
+        }
       });
     }
     if (submitBtn) {

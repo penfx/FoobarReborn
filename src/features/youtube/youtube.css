@@ -20,6 +20,8 @@
   #ytClear.show { display: block; }
   #ytToolRow { display: flex; align-items: center; gap: var(--amv-space-2); padding: 0 var(--amv-space-3) var(--amv-space-2); }
   #ytSubmit { flex: none; height: 28px; }
+  #ytCancel { flex: none; height: 28px; }
+  #ytCancel[hidden] { display: none !important; }
   #ytHint { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #ytRecent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--amv-space-15); padding: 0 var(--amv-space-3) var(--amv-space-2); }
   #ytRecent:empty { display: none; }
