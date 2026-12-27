@@ -27,6 +27,7 @@ import {
   bundledPythonPath,
   setupProgressPath,
   needsWindowsPythonRepair,
+  formatBannerVersion,
 } from './amv-ota-core.mjs';
 
 function testVersionCompare() {
@@ -157,6 +158,19 @@ function testBuiltHtmlHasUpdateFlow() {
   assert.match(html, /amvSetupPill/);
   assert.match(html, /progress\.json/);
   assert.match(html, /needsWindowsPythonRepair/);
+  assert.match(html, /function formatBannerVersion\(version\)/);
+  assert.doesNotMatch(html, /' \(v' \+ bannerVersion \+ '\)'/);
+}
+
+function testFormatBannerVersion() {
+  assert.equal(formatBannerVersion('v2026.12.27.2'), ' (v2026.12.27.2)');
+  assert.equal(formatBannerVersion('2026.12.27.2'), ' (v2026.12.27.2)');
+  assert.equal(formatBannerVersion('V2026.12.27.2'), ' (v2026.12.27.2)');
+  assert.equal(formatBannerVersion('vv2026.12.27.2'), ' (v2026.12.27.2)');
+  assert.equal(formatBannerVersion('  v2026.12.27.2  '), ' (v2026.12.27.2)');
+  assert.equal(formatBannerVersion(''), '');
+  assert.equal(formatBannerVersion(null), '');
+  assert.equal(formatBannerVersion('v'), '');
 }
 
 function testManifestScriptWritesMode() {
@@ -203,6 +217,7 @@ async function run() {
   testManualLaunchCommands();
   testManifestScriptWritesMode();
   testBuiltHtmlHasUpdateFlow();
+  testFormatBannerVersion();
   console.log('test-ota: all passed');
 }
 

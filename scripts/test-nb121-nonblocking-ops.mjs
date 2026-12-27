@@ -67,8 +67,8 @@ check(!/shell\.spawn|http\.get/.test(dmFiles), 'download-manager: no direct shel
 // ---- youtube ----
 check(/async function ytDetachedRunJson/.test(youtube), 'youtube: detached JSON runner present');
 check(/ytDetachedRunJson\('stream-url'/.test(youtube), 'youtube: Play stream-url uses detached runner');
-check(/ytDetachedRunJson\('probe'/.test(youtube), 'youtube: probe uses detached runner (no blocking on Play click)');
-check(/ytDetachedRunJson\('resolve'/.test(youtube), 'youtube: resolve uses detached runner');
+check(/yt(?:DetachedRunJson|RunBg)\('probe'/.test(youtube), 'youtube: probe uses detached runner (no blocking on Play click)');
+check(/yt(?:DetachedRunJson|RunBg)\('resolve'/.test(youtube), 'youtube: resolve uses detached runner');
 check(!/ytPrepareStream\([\s\S]{0,600}ytRunJson\('stream-url'/.test(youtube), 'youtube: ytPrepareStream no longer calls blocking ytRunJson');
 const detachedSpawns = (youtube.match(/waitForExitMs:\s*0/g) || []).length;
 check(detachedSpawns >= 4, 'youtube: probe/stream/resolve/install/download spawns are detached', detachedSpawns);

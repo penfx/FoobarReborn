@@ -22,6 +22,10 @@
       appliedStaged: false, appliedSha: '', appliedTargets: []
     };
     var pillEl = null, pillMsg = null;
+    function formatBannerVersion(version) {
+      var clean = version == null ? '' : String(version).trim().replace(/^v+/i, '');
+      return clean ? ' (v' + clean + ')' : '';
+    }
     function paintPillText() {
       var reload = document.getElementById('otaReload');
       var closeBtn = document.getElementById('otaDismiss');
@@ -31,7 +35,7 @@
         closeBtn.setAttribute('title', T('ota.close'));
       }
       if (pillMsg && bannerVersion !== null) {
-        pillMsg.textContent = T('ota.updated', { ver: bannerVersion ? ' (v' + bannerVersion + ')' : '' });
+        pillMsg.textContent = T('ota.updated', { ver: formatBannerVersion(bannerVersion) });
       }
       var updateBtn = document.getElementById('amvUpdateBtn');
       if (updateBtn && updateBtn.getAttribute('data-busy') !== '1') {

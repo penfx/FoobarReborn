@@ -303,3 +303,8 @@ export async function sha256HexPreferFallback(bytes, subtleAvailable) {
   }
   return sha256Fallback(bytes);
 }
+
+export function formatBannerVersion(version) {
+  const clean = version == null ? '' : String(version).trim().replace(/^v+/i, '');
+  return clean ? ' (v' + clean + ')' : '';
+}

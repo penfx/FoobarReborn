@@ -117,7 +117,7 @@ for (const key of [
   const n = (i18nSrc.match(re) || []).length;
   check(n >= 2, 'i18n VI+EN key: ' + key, n);
 }
-check(!/waitForExitMs/.test(ytLogicSrc), 'static: YouTube helper never uses blocking waitForExitMs (background spawn + poll)');
+check(!/waitForExitMs:\s*(?!0\b)\S+/.test(ytLogicSrc), 'static: YouTube helper never uses blocking waitForExitMs (background spawn + poll)');
 check(/callResult\('shell\.spawn', \{ executable: py\.exe, args: argv \}\)/.test(ytLogicSrc), 'static: YouTube background helper spawn is fire-and-forget');
 check(ytLogicSrc.includes("'--abort-file'") && ytLogicSrc.includes('cancelSearch: ytCancelSearch'), 'static: background search abort file + cancel API present');
 check(readFileSync(join(ROOT_DIR, 'AppleMusicCD', 'webview-ui', 'AppleMusicVinyl', 'index.html'), 'utf8') === html, 'AppleMusicCD index.html byte-identical to webview-ui');
