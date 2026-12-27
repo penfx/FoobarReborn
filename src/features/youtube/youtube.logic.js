@@ -8,6 +8,9 @@
   const YT_PROBE_WAIT_MS = 40000;
   const YT_SEARCH_WAIT_MS = 60000;
   const YT_RESOLVE_WAIT_MS = 80000;
+  const YT_BG_POLL_MS = 100;
+  const YT_BG_STATUS_MISSING_MS = 20000;
+  const YT_BG_CLEANUP_DELAY_MS = 1500;
   const YT_SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const ytState = {
@@ -22,6 +25,8 @@
     ioSeq: 0,
     probe: null,
     probeAt: 0,
+    probePromise: null,
+    activeSearch: null,
     install: { state: 'idle', phase: '', got: 0, total: 0, pct: 0, error: null, version: '', path: '' },
     installPromise: null,
     updateSuggested: false,
@@ -290,71 +295,161 @@
     return scriptPath;
   }
 
-  async function ytSpawnArgs(cmd, args, waitMs) {
-    const py = await amvResolvePython3();
-    if (!py || !py.exe) return { ok: false, code: 'NO_PYTHON', error: ytT('dc.pythonMissing') };
-    const script = await ytEnsureScript();
-    const argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []);
-    const sr = await callResult('shell.spawn', { executable: py.exe, args: argv, waitForExitMs: waitMs });
-    return sr;
+  // ---- NB-120: detached background helper (fire-and-forget spawn + poll status JSON) ----
+  function ytCancelledResult() {
+    return {
+      ok: false, state: 'cancelled', code: 'CANCELLED',
+      errorKey: 'yt.err.cancelled', error: ytT('yt.err.cancelled'),
+    };
   }
-
-  async function ytRunJson(cmd, args, waitMs, tailArgs) {
+  function ytScheduleCleanup(paths, delayMs) {
+    const list = (paths || []).filter(Boolean);
+    if (!list.length) return;
+    const run = () => {
+      for (const p of list) {
+        try { Promise.resolve(call('file.delete', { path: p, moveToTrash: false })).catch(() => {}); } catch (e) {}
+      }
+    };
+    try { setTimeout(run, delayMs == null ? YT_BG_CLEANUP_DELAY_MS : delayMs); } catch (e) { run(); }
+  }
+  function ytAbortBgJob(job) {
+    if (!job || job.cancelled) return;
+    job.cancelled = true;
+    if (job.abortPath && !job.abortWritten) {
+      job.abortWritten = true;
+      try { Promise.resolve(call('file.write', { path: job.abortPath, content: '' })).catch(() => {}); } catch (e) {}
+    }
+  }
+  async function ytRunBg(cmd, args, opts) {
+    const options = opts || {};
+    const started = Date.now();
     let statusRoot = amvDcStatusRoot();
     if (typeof amvWinResolveTempStatusRoot === 'function') {
       try { await amvWinResolveTempStatusRoot(); statusRoot = amvDcStatusRoot(); } catch (e) {}
     }
     try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
-    const out = amvJoinPath(statusRoot, 'ytr' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.json');
-    try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+    const id = cmd + '-' + Date.now().toString(36) + '-' + (++ytState.ioSeq);
+    const outPath = amvJoinPath(statusRoot, 'ytq-' + id + '.json');
+    const abortPath = outPath + '.abort';
+    const job = {
+      id, cmd, outPath, abortPath, cancelled: false, abortWritten: false,
+      spawnDiag: '', spawnSettled: false, startedAt: started,
+      cancel: () => ytAbortBgJob(job),
+    };
+    try { await call('file.delete', { path: outPath, moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {}
+    if (typeof options.onJob === 'function') { try { options.onJob(job); } catch (e) {} }
+    const finishCancel = async () => {
+      await ytCleanupStatus(outPath, abortPath);
+      return ytCancelledResult();
+    };
+    if (job.cancelled) return finishCancel();
+    const py = await amvResolvePython3().catch(() => null);
+    if (!py || !py.exe) {
+      return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: ytT('dc.pythonMissing') };
+    }
+    const script = await ytEnsureScript();
     const toolsDir = await ytToolsDir();
-    const extra = (tailArgs || []).concat([toolsDir]);
-    const sr = await ytSpawnArgs(cmd, (args || []).concat([out], extra), waitMs);
-    if (!sr || !sr.ok) {
-      if (sr && sr.code === 'NO_PYTHON') return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: sr.error || ytT('dc.pythonMissing') };
-      return {
-        ok: false, code: (sr && sr.code) || 'SPAWN_FAIL',
-        errorKey: (sr && sr.code === 'TIMEOUT') ? 'yt.err.timeout' : 'yt.err.failed',
-        error: (sr && sr.error) || 'Could not start YouTube helper',
-      };
+    if (job.cancelled) return finishCancel();
+    let argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []);
+    argv = argv.concat([outPath]);
+    if (cmd === 'search' || cmd === 'resolve') {
+      argv = argv.concat(['--abort-file', abortPath, '--tools-dir', toolsDir]);
+    } else if (cmd === 'probe') {
+      argv = argv.concat(['--tools-dir', toolsDir]);
     }
-    let text = '';
+    // Fire-and-forget detached spawn: never request a blocking exit wait so the host thread/UI never freezes.
     try {
-      const rr = await callResult('file.read', { path: out });
-      if (rr.ok && rr.data && typeof rr.data.content === 'string') text = rr.data.content;
-    } catch (e) {}
-    if (!text) {
-      const d = sr.data || sr;
-      if (typeof d.stdout === 'string' && d.stdout.trim()) text = d.stdout;
-      else if (typeof d.output === 'string' && d.output.trim()) text = d.output;
+      callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
+        job.spawnSettled = true;
+        if (!sr || !sr.ok) {
+          const d = (sr && sr.data) || {};
+          job.spawnDiag = String(d.stderr || d.error || (sr && sr.error) || 'Could not start YouTube helper').trim();
+        }
+      }).catch((e) => {
+        job.spawnSettled = true;
+        job.spawnDiag = String((e && e.message) || e || 'Could not start YouTube helper').trim();
+      });
+    } catch (e) {
+      job.spawnSettled = true;
+      job.spawnDiag = String((e && e.message) || e || 'Could not start YouTube helper').trim();
     }
-    try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
-    if (!text) {
-      const d = sr.data || sr;
-      return {
-        ok: false, code: 'NO_RESULT', errorKey: 'yt.err.failed',
-        error: String(d.stderr || d.error || '').trim() || 'YouTube helper returned no result',
-      };
+    const timeoutMs = Number(options.timeoutMs) || (cmd === 'probe' ? YT_PROBE_WAIT_MS : cmd === 'resolve' ? YT_RESOLVE_WAIT_MS : YT_SEARCH_WAIT_MS);
+    const missingMs = Number(options.statusMissingMs) || YT_BG_STATUS_MISSING_MS;
+    let seen = false;
+    try {
+      while (true) {
+        if (job.cancelled) {
+          ytScheduleCleanup([outPath, abortPath], YT_BG_CLEANUP_DELAY_MS);
+          return ytCancelledResult();
+        }
+        if (!seen && job.spawnDiag && job.spawnSettled) {
+          ytScheduleCleanup([outPath, abortPath], YT_BG_CLEANUP_DELAY_MS);
+          return { ok: false, code: 'SPAWN_FAIL', errorKey: 'yt.err.failed', error: job.spawnDiag };
+        }
+        let txt = '';
+        try {
+          const rr = await call('file.read', { path: outPath });
+          if (rr && typeof rr.content === 'string') txt = rr.content.trim();
+        } catch (e) {}
+        if (txt) {
+          let data = null;
+          try { data = JSON.parse(txt); } catch (e) {}
+          if (data && typeof data === 'object') {
+            if (data.state === 'running') {
+              seen = true;
+            } else if (data.state === 'cancelled' || data.code === 'CANCELLED') {
+              await ytCleanupStatus(outPath, abortPath);
+              return ytCancelledResult();
+            } else if (data.state === 'done' || (data.state === undefined && data.ok === true)) {
+              seen = true;
+              await ytCleanupStatus(outPath, abortPath);
+              return Object.assign({}, data, { ok: true, state: 'done' });
+            } else if (data.state === 'error' || data.ok === false) {
+              seen = true;
+              await ytCleanupStatus(outPath, abortPath);
+              return Object.assign({}, data, { ok: false });
+            }
+          }
+        }
+        if (!seen && Date.now() - started > missingMs) {
+          if (!job.abortWritten && !job.cancelled) {
+            job.abortWritten = true;
+            try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
+          }
+          ytScheduleCleanup([outPath, abortPath], YT_BG_CLEANUP_DELAY_MS);
+          return { ok: false, code: 'STATUS_MISSING', errorKey: 'yt.err.failed', error: ytT('yt.err.failed') };
+        }
+        if (Date.now() - started > timeoutMs) {
+          if (!job.abortWritten && !job.cancelled) {
+            job.abortWritten = true;
+            try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
+          }
+          ytScheduleCleanup([outPath, abortPath], YT_BG_CLEANUP_DELAY_MS);
+          return { ok: false, code: 'TIMEOUT', errorKey: 'yt.err.timeout', error: ytT('yt.err.timeout') };
+        }
+        await YT_SLEEP(YT_BG_POLL_MS);
+      }
+    } catch (e) {
+      ytScheduleCleanup([outPath, abortPath], YT_BG_CLEANUP_DELAY_MS);
+      return { ok: false, code: 'EXCEPTION', errorKey: 'yt.err.failed', error: String((e && e.message) || e) };
+    } finally {
+      if (typeof options.onDone === 'function') { try { options.onDone(job); } catch (e) {} }
     }
-    let data = null;
-    try { data = JSON.parse(text.trim()); } catch (e) {
-      const i = text.indexOf('{');
-      if (i > 0) { try { data = JSON.parse(text.slice(i)); } catch (e2) {} }
-    }
-    if (!data || typeof data !== 'object') {
-      return { ok: false, code: 'BAD_JSON', errorKey: 'yt.err.failed', error: 'Invalid response from YouTube helper' };
-    }
-    return data;
   }
 
   async function ytProbe(opts) {
     const now = Date.now();
     if (!(opts && opts.force) && ytState.probe && now - ytState.probeAt < 15000) return ytState.probe;
-    const res = await ytRunJson('probe', [], YT_PROBE_WAIT_MS);
-    ytState.probe = res;
-    ytState.probeAt = Date.now();
-    ytNotify();
-    return res;
+    if (ytState.probePromise) return ytState.probePromise;
+    ytState.probePromise = (async () => {
+      const res = await ytRunBg('probe', [], { timeoutMs: YT_PROBE_WAIT_MS });
+      ytState.probe = res;
+      ytState.probeAt = Date.now();
+      ytNotify();
+      return res;
+    })().finally(() => { ytState.probePromise = null; });
+    return ytState.probePromise;
   }
 
   function ytInstallBusy() {
@@ -568,19 +663,48 @@
     return primary;
   }
 
-  async function ytSearch(query) {
+  async function ytSearch(query, opts) {
     const q = String(query || '').trim();
     if (!q) return { ok: false, code: 'EMPTY_QUERY', errorKey: 'yt.missingQuery' };
-    return ytRunJson('search', [q], YT_SEARCH_WAIT_MS);
+    return ytRunBg('search', [q], Object.assign({ timeoutMs: YT_SEARCH_WAIT_MS }, opts || {}));
   }
-  async function ytResolve(url) {
+  async function ytResolve(url, opts) {
     const u = String(url || '').trim();
     if (!u) return { ok: false, code: 'BAD_URL', errorKey: 'yt.err.badUrl' };
-    return ytRunJson('resolve', [u], YT_RESOLVE_WAIT_MS);
+    return ytRunBg('resolve', [u], Object.assign({ timeoutMs: YT_RESOLVE_WAIT_MS }, opts || {}));
+  }
+  function ytTabVisible() {
+    try {
+      const p = document.getElementById('ytPanel');
+      if (!p) return false;
+      const r = p.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    } catch (e) { return false; }
+  }
+  function ytCancelSearch() {
+    const had = ytState.mode === 'loading' || !!ytState.busy || !!ytState.activeSearch;
+    ytState.seq++;
+    const job = ytState.activeSearch;
+    ytState.activeSearch = null;
+    if (job) { try { ytAbortBgJob(job); } catch (e) {} }
+    if (had && (ytState.mode === 'loading' || ytState.busy)) {
+      ytState.mode = 'home';
+      ytState.busy = false;
+      ytState.loadingKind = '';
+      ytState.items = [];
+      ytState.playlist = null;
+      ytState.error = null;
+      ytNotify();
+    }
+    return !!job || had;
   }
 
   async function ytSubmit(raw) {
     const input = String(raw == null ? '' : raw).trim();
+    const seq = ++ytState.seq;
+    const prevJob = ytState.activeSearch;
+    ytState.activeSearch = null;
+    if (prevJob) { try { ytAbortBgJob(prevJob); } catch (e) {} }
     if (!input) {
       ytState.mode = 'home';
       ytState.query = '';
@@ -588,11 +712,11 @@
       ytState.playlist = null;
       ytState.error = null;
       ytState.busy = false;
+      ytState.loadingKind = '';
       ytNotify();
       return null;
     }
     const parsed = ytParseInput(input);
-    const seq = ++ytState.seq;
     ytState.query = input;
     ytState.error = null;
     ytState.playlist = null;
@@ -601,6 +725,7 @@
     if (parsed.type === 'badurl') {
       ytState.mode = 'error';
       ytState.busy = false;
+      ytState.loadingKind = '';
       ytState.error = { ok: false, code: 'BAD_URL', errorKey: 'yt.err.badUrl' };
       ytNotify();
       return ytState.error;
@@ -624,16 +749,33 @@
       if (!ensured || !ensured.ok) {
         res = ensured || { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle' };
         if (res.code === 'NO_YTDLP') { ytState.probe = res; ytState.probeAt = Date.now(); }
-      } else if (parsed.type === 'query') {
-        res = await ytSearch(parsed.query);
       } else {
-        res = await ytResolve(parsed.url);
+        const bgOpts = {
+          onJob: (job) => {
+            if (seq !== ytState.seq) { try { ytAbortBgJob(job); } catch (e) {} return; }
+            ytState.activeSearch = job;
+          },
+          onDone: (job) => {
+            if (ytState.activeSearch === job) ytState.activeSearch = null;
+          },
+        };
+        res = parsed.type === 'query' ? await ytSearch(parsed.query, bgOpts) : await ytResolve(parsed.url, bgOpts);
       }
     } catch (e) {
       res = { ok: false, code: 'EXCEPTION', errorKey: 'yt.err.failed', error: String((e && e.message) || e) };
     }
     if (seq !== ytState.seq) return res;
+    ytState.activeSearch = null;
     ytState.busy = false;
+    if (res && (res.code === 'CANCELLED' || res.state === 'cancelled')) {
+      ytState.mode = 'home';
+      ytState.loadingKind = '';
+      ytState.error = null;
+      ytState.items = [];
+      ytState.playlist = null;
+      ytNotify();
+      return res;
+    }
     if (!res || !res.ok) {
       ytState.mode = 'error';
       ytState.error = res || { ok: false, code: 'FAILED', errorKey: 'yt.err.failed' };
@@ -652,7 +794,12 @@
       ytState.playlist = null;
       ytState.items = Array.isArray(res.items) ? res.items.slice() : [];
     }
+    const visible = ytTabVisible();
     ytNotify();
+    if (!visible) {
+      const n = ytState.items.length;
+      try { ytToast(ytT('yt.toast.bgDone', { n }), { ms: 2200 }); } catch (e) {}
+    }
     return res;
   }
 
@@ -1194,6 +1341,11 @@
       recent: ytState.recent.slice(),
       cache: Object.assign({}, ytState.cache),
       jobs: [...ytState.jobs.values()].map(ytJobSnapshot),
+      searchJob: ytState.activeSearch ? {
+        id: ytState.activeSearch.id, cmd: ytState.activeSearch.cmd,
+        outPath: ytState.activeSearch.outPath, abortPath: ytState.activeSearch.abortPath,
+        cancelled: !!ytState.activeSearch.cancelled,
+      } : null,
     };
   }
 
@@ -1222,6 +1374,7 @@
     search: ytSearch,
     resolve: ytResolve,
     submit: ytSubmit,
+    cancelSearch: ytCancelSearch,
     playItem: ytUserPlay,
     queueItem: ytUserQueue,
     downloadItem: ytUserDownload,

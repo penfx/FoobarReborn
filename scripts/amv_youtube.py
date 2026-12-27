@@ -2,14 +2,16 @@
 """FoobarReborn YouTube / YouTube Music helper (yt-dlp backend).
 
 Commands (all arguments are passed as argv, never through a shell):
-  probe <out.json>
-  search <query> <out.json>
-  resolve <url> <out.json>
-  download <url> <video_id> <out_dir> <status.json> [abort.flag]
+  probe <out.json> [--tools-dir <dir>] [tools_dir]
+  search <query> <out.json> [--abort-file <abort.flag>] [--tools-dir <dir>] [abort.flag] [tools_dir]
+  resolve <url> <out.json> [--abort-file <abort.flag>] [--tools-dir <dir>] [abort.flag] [tools_dir]
+  download <url> <video_id> <out_dir> <status.json> [abort.flag] [tools_dir]
+  install <tools_dir> <status.json>
 
 The helper auto-detects yt-dlp (PATH, common Homebrew paths, or python -m yt_dlp),
-returns structured JSON errors when yt-dlp is missing, uses timeouts on every
-network call, and supports clean cancellation for downloads via an abort flag file.
+returns structured JSON errors when yt-dlp is missing, writes status/result JSON
+atomically, uses timeouts on every network call, and supports clean cancellation for
+search/resolve/download via an abort flag file (the yt-dlp child is terminated).
 """
 
 import json
@@ -334,28 +336,132 @@ def _yt_cmd(yt, extra):
     return [yt['exe']] + list(yt.get('args') or []) + list(extra)
 
 
-def _run_capture(yt, args, timeout):
+def _abort_requested(abort_path):
+    return bool(abort_path and os.path.exists(abort_path))
+
+
+def _remove_quiet(path):
+    if not path:
+        return
     try:
-        p = subprocess.run(
-            _yt_cmd(yt, args),
+        if os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        pass
+
+
+def _kill_proc(proc):
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            return
+    except Exception:
+        pass
+    try:
+        proc.terminate()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2)
+        return
+    except Exception:
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
+
+
+def cancelled_result(what=''):
+    label = str(what or 'Operation').strip() or 'Operation'
+    return {
+        'ok': False, 'state': 'cancelled', 'code': 'CANCELLED',
+        'errorKey': 'yt.err.cancelled', 'error': label + ' cancelled',
+    }
+
+
+def _final_result(res, state):
+    out = dict(res or {})
+    out['state'] = state
+    return out
+
+
+def _run_capture(yt, args, timeout, abort_path=''):
+    """Run yt-dlp as a child process, polling for abort/timeout.
+
+    Returns {status: 'done'|'timeout'|'cancelled'|'spawn_fail', code, out, err, error}.
+    On timeout/cancel the child process is terminated (and killed if needed).
+    """
+    cmd = _yt_cmd(yt, args)
+    try:
+        proc = subprocess.Popen(
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=timeout,
+            stdin=subprocess.DEVNULL,
             creationflags=_win_creationflags(),
             env=_env_without_fake(),
         )
-        return {
-            'code': p.returncode,
-            'out': (p.stdout or b'').decode('utf-8', 'replace'),
-            'err': (p.stderr or b'').decode('utf-8', 'replace'),
-            'timeout': False,
-        }
-    except subprocess.TimeoutExpired as e:
-        out = e.stdout if isinstance(e.stdout, str) else (e.stdout or b'').decode('utf-8', 'replace')
-        err = e.stderr if isinstance(e.stderr, str) else (e.stderr or b'').decode('utf-8', 'replace')
-        return {'code': -1, 'out': out or '', 'err': err or '', 'timeout': True}
     except Exception as e:
-        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False}
+        return {'status': 'spawn_fail', 'code': -1, 'out': '', 'err': str(e), 'error': str(e)}
+    out_chunks = []
+    err_chunks = []
+
+    def _reader(stream, bucket):
+        try:
+            fd = stream.fileno()
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                bucket.append(chunk)
+        except Exception:
+            pass
+
+    t_out = threading.Thread(target=_reader, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_reader, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+    started = time.time()
+    cancelled = False
+    timed_out = False
+    while True:
+        if _abort_requested(abort_path):
+            cancelled = True
+            break
+        if proc.poll() is not None:
+            break
+        if time.time() - started > timeout:
+            timed_out = True
+            break
+        time.sleep(0.1)
+    if cancelled or timed_out:
+        _kill_proc(proc)
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        _kill_proc(proc)
+    t_out.join(timeout=1.0)
+    t_err.join(timeout=1.0)
+    for stream in (proc.stdout, proc.stderr):
+        try:
+            if stream:
+                stream.close()
+        except Exception:
+            pass
+    out_text = b''.join(out_chunks).decode('utf-8', 'replace')
+    err_text = b''.join(err_chunks).decode('utf-8', 'replace')
+    if cancelled:
+        _remove_quiet(abort_path)
+        return {'status': 'cancelled', 'code': -1, 'out': out_text, 'err': err_text}
+    if timed_out:
+        return {'status': 'timeout', 'code': -1, 'out': out_text, 'err': err_text}
+    return {'status': 'done', 'code': proc.returncode, 'out': out_text, 'err': err_text}
 
 
 def _tail_error(text, limit=400):
@@ -501,6 +607,7 @@ def _is_playlist_url(url):
 
 
 def cmd_probe(out_path, tools_dir=None):
+    write_json(out_path, {'state': 'running', 'phase': 'probe'})
     yt = find_ytdlp(tools_dir)
     if not yt:
         res = no_ytdlp_result()
@@ -512,44 +619,65 @@ def cmd_probe(out_path, tools_dir=None):
             'args': yt.get('args') or [],
             'version': yt.get('version') or '',
         }}
-    write_json(out_path, res)
-    return res
+    final = _final_result(res, 'done' if res.get('ok') else 'error')
+    write_json(out_path, final)
+    return final
 
 
-def cmd_search(query, out_path, tools_dir=None):
+def cmd_search(query, out_path, tools_dir=None, abort_path=''):
     query = str(query or '').strip()
+    write_json(out_path, {'state': 'running', 'phase': 'search', 'query': query})
+    if _abort_requested(abort_path):
+        _remove_quiet(abort_path)
+        final = cancelled_result('Search')
+        write_json(out_path, final)
+        return final
     if not query:
-        res = fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery')
-        write_json(out_path, res)
-        return res
+        final = _final_result(fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery'), 'error')
+        write_json(out_path, final)
+        return final
     yt = find_ytdlp(tools_dir)
     if not yt:
-        res = no_ytdlp_result()
-        write_json(out_path, res)
-        return res
+        final = _final_result(no_ytdlp_result(), 'error')
+        write_json(out_path, final)
+        return final
     args = [
         '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',
         '--socket-timeout', '15', '--retries', '1',
         'ytsearch20:' + query,
     ]
-    r = _run_capture(yt, args, SEARCH_TIMEOUT)
-    if r['timeout']:
-        res = fail_result('TIMEOUT', 'yt-dlp search timed out', 'yt.err.timeout')
-        write_json(out_path, res)
-        return res
+    r = _run_capture(yt, args, SEARCH_TIMEOUT, abort_path)
+    if r['status'] == 'cancelled':
+        final = cancelled_result('Search')
+        write_json(out_path, final)
+        return final
+    if r['status'] == 'timeout':
+        final = _final_result(fail_result('TIMEOUT', 'yt-dlp search timed out', 'yt.err.timeout'), 'error')
+        write_json(out_path, final)
+        return final
+    if r['status'] == 'spawn_fail':
+        final = _final_result(fail_result('SPAWN_FAIL', r.get('error') or 'yt-dlp could not start', 'yt.err.failed'), 'error')
+        write_json(out_path, final)
+        return final
     if r['code'] != 0:
         raw_err = r['err'] + '\n' + r['out']
         msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])
         res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')
         if _looks_outdated(raw_err):
             res['updateSuggested'] = True
-        write_json(out_path, res)
-        return res
+        final = _final_result(res, 'error')
+        write_json(out_path, final)
+        return final
+    if _abort_requested(abort_path):
+        _remove_quiet(abort_path)
+        final = cancelled_result('Search')
+        write_json(out_path, final)
+        return final
     data = _parse_json_output(r['out'])
     if not isinstance(data, dict):
-        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')
-        write_json(out_path, res)
-        return res
+        final = _final_result(fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed'), 'error')
+        write_json(out_path, final)
+        return final
     entries = data.get('entries') if isinstance(data.get('entries'), list) else []
     items = []
     for e in entries:
@@ -557,21 +685,28 @@ def cmd_search(query, out_path, tools_dir=None):
         if it and it.get('id'):
             items.append(it)
     res = {'ok': True, 'kind': 'search', 'query': query, 'count': len(items), 'items': items}
-    write_json(out_path, res)
-    return res
+    final = _final_result(res, 'done')
+    write_json(out_path, final)
+    return final
 
 
-def cmd_resolve(url, out_path, tools_dir=None):
+def cmd_resolve(url, out_path, tools_dir=None, abort_path=''):
     url = str(url or '').strip()
+    write_json(out_path, {'state': 'running', 'phase': 'resolve', 'url': url})
+    if _abort_requested(abort_path):
+        _remove_quiet(abort_path)
+        final = cancelled_result('Resolve')
+        write_json(out_path, final)
+        return final
     if not url or not _is_youtube_url(url):
-        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')
-        write_json(out_path, res)
-        return res
+        final = _final_result(fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl'), 'error')
+        write_json(out_path, final)
+        return final
     yt = find_ytdlp(tools_dir)
     if not yt:
-        res = no_ytdlp_result()
-        write_json(out_path, res)
-        return res
+        final = _final_result(no_ytdlp_result(), 'error')
+        write_json(out_path, final)
+        return final
     playlist = _is_playlist_url(url)
     if playlist:
         args = [
@@ -585,24 +720,38 @@ def cmd_resolve(url, out_path, tools_dir=None):
             '--socket-timeout', '15', '--retries', '1',
             url,
         ]
-    r = _run_capture(yt, args, RESOLVE_TIMEOUT)
-    if r['timeout']:
-        res = fail_result('TIMEOUT', 'yt-dlp resolve timed out', 'yt.err.timeout')
-        write_json(out_path, res)
-        return res
+    r = _run_capture(yt, args, RESOLVE_TIMEOUT, abort_path)
+    if r['status'] == 'cancelled':
+        final = cancelled_result('Resolve')
+        write_json(out_path, final)
+        return final
+    if r['status'] == 'timeout':
+        final = _final_result(fail_result('TIMEOUT', 'yt-dlp resolve timed out', 'yt.err.timeout'), 'error')
+        write_json(out_path, final)
+        return final
+    if r['status'] == 'spawn_fail':
+        final = _final_result(fail_result('SPAWN_FAIL', r.get('error') or 'yt-dlp could not start', 'yt.err.failed'), 'error')
+        write_json(out_path, final)
+        return final
     if r['code'] != 0:
         raw_err = r['err'] + '\n' + r['out']
         msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])
         res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')
         if _looks_outdated(raw_err):
             res['updateSuggested'] = True
-        write_json(out_path, res)
-        return res
+        final = _final_result(res, 'error')
+        write_json(out_path, final)
+        return final
+    if _abort_requested(abort_path):
+        _remove_quiet(abort_path)
+        final = cancelled_result('Resolve')
+        write_json(out_path, final)
+        return final
     data = _parse_json_output(r['out'])
     if not isinstance(data, dict):
-        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')
-        write_json(out_path, res)
-        return res
+        final = _final_result(fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed'), 'error')
+        write_json(out_path, final)
+        return final
     if playlist:
         entries = data.get('entries') if isinstance(data.get('entries'), list) else []
         items = []
@@ -630,9 +779,9 @@ def cmd_resolve(url, out_path, tools_dir=None):
     else:
         item = norm_item(data)
         if not item:
-            res = fail_result('EMPTY', 'Could not resolve this YouTube URL', 'yt.err.failed')
-            write_json(out_path, res)
-            return res
+            final = _final_result(fail_result('EMPTY', 'Could not resolve this YouTube URL', 'yt.err.failed'), 'error')
+            write_json(out_path, final)
+            return final
         res = {
             'ok': True,
             'kind': 'track',
@@ -643,8 +792,9 @@ def cmd_resolve(url, out_path, tools_dir=None):
             'items': [item],
             'url': url,
         }
-    write_json(out_path, res)
-    return res
+    final = _final_result(res, 'done')
+    write_json(out_path, final)
+    return final
 
 
 def _safe_id(raw):
@@ -999,6 +1149,29 @@ def cmd_install(tools_dir, status_path):
         return fail('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e)
 
 
+def _split_flags(argv):
+    flags = {}
+    pos = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ('--abort-file', '--tools-dir') and i + 1 < len(argv):
+            flags[a[2:].replace('-', '_')] = argv[i + 1]
+            i += 2
+            continue
+        if a.startswith('--abort-file='):
+            flags['abort_file'] = a.split('=', 1)[1]
+            i += 1
+            continue
+        if a.startswith('--tools-dir='):
+            flags['tools_dir'] = a.split('=', 1)[1]
+            i += 1
+            continue
+        pos.append(a)
+        i += 1
+    return pos, flags
+
+
 def main(argv):
     _reconfigure_stdio()
     if len(argv) < 2:
@@ -1007,39 +1180,50 @@ def main(argv):
     cmd = argv[1]
     argue = argv[2:]
     if cmd == 'probe':
-        res = cmd_probe(argue[0] if len(argue) > 0 else '', argue[1] if len(argue) > 1 else None)
+        pos, flags = _split_flags(argue)
+        out = pos[0] if len(pos) > 0 else ''
+        tools = flags.get('tools_dir') or (pos[1] if len(pos) > 1 else None)
+        res = cmd_probe(out, tools)
         print(json.dumps(res, ensure_ascii=False))
-        return 0 if res.get('ok') else 0
+        return 0
     if cmd == 'search':
-        if len(argue) < 2:
-            print(json.dumps(fail_result('USAGE', 'search <query> <out.json> [tools_dir]'), ensure_ascii=False))
+        pos, flags = _split_flags(argue)
+        if len(pos) < 2:
+            print(json.dumps(fail_result('USAGE', 'search <query> <out.json> [--abort-file abort.flag] [--tools-dir dir]'), ensure_ascii=False))
             return 2
-        res = cmd_search(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
+        abort_path = flags.get('abort_file') or (pos[2] if len(pos) > 2 else '')
+        tools = flags.get('tools_dir') or (pos[3] if len(pos) > 3 else None)
+        res = cmd_search(pos[0], pos[1], tools, abort_path)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'resolve':
-        if len(argue) < 2:
-            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [tools_dir]'), ensure_ascii=False))
+        pos, flags = _split_flags(argue)
+        if len(pos) < 2:
+            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [--abort-file abort.flag] [--tools-dir dir]'), ensure_ascii=False))
             return 2
-        res = cmd_resolve(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
+        abort_path = flags.get('abort_file') or (pos[2] if len(pos) > 2 else '')
+        tools = flags.get('tools_dir') or (pos[3] if len(pos) > 3 else None)
+        res = cmd_resolve(pos[0], pos[1], tools, abort_path)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'download':
-        if len(argue) < 4:
+        pos, flags = _split_flags(argue)
+        if len(pos) < 4:
             print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag] [tools_dir]'}, ensure_ascii=False))
             return 2
-        url, vid, out_dir, status_path = argue[0], argue[1], argue[2], argue[3]
-        abort_path = argue[4] if len(argue) > 4 else ''
-        tools_dir = argue[5] if len(argue) > 5 else None
+        url, vid, out_dir, status_path = pos[0], pos[1], pos[2], pos[3]
+        abort_path = flags.get('abort_file') or (pos[4] if len(pos) > 4 else '')
+        tools_dir = flags.get('tools_dir') or (pos[5] if len(pos) > 5 else None)
         res = cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'install':
-        if len(argue) < 1:
+        pos, flags = _split_flags(argue)
+        if len(pos) < 1:
             print(json.dumps(_install_error('USAGE', 'install <tools_dir> <status.json>'), ensure_ascii=False))
             return 2
-        tools_dir = argue[0]
-        status_path = argue[1] if len(argue) > 1 else ''
+        tools_dir = pos[0]
+        status_path = pos[1] if len(pos) > 1 else ''
         res = cmd_install(tools_dir, status_path)
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get('state') == 'done' else 1
