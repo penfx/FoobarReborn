@@ -11684,16 +11684,20 @@ try {
     const k2 = k.replace(/\+/g, ' ');
     return archiveMetaByUrl[k2] || null;
   }
+  // Caps keep this map well inside the ~5 MB WebKit localStorage quota shared by every key.
+  const IA_META_MAX = 1800;
+  const IA_META_KEEP = 1500;
   function saveArchiveMeta() {
     try {
       const keys = Object.keys(archiveMetaByUrl);
-      if (keys.length > 3000) {
-        keys.sort((a, b) => (archiveMetaByUrl[a].at || 0) - (archiveMetaByUrl[b].at || 0));
-        for (const k of keys.slice(0, keys.length - 2500)) delete archiveMetaByUrl[k];
+      if (keys.length > IA_META_MAX) {
+        keys.sort((a, b) => ((archiveMetaByUrl[a] || {}).at || 0) - ((archiveMetaByUrl[b] || {}).at || 0));
+        for (const k of keys.slice(0, keys.length - IA_META_KEEP)) delete archiveMetaByUrl[k];
       }
       localStorage.setItem(IA_STORE_KEY, JSON.stringify(archiveMetaByUrl));
     } catch (e) {}
   }
+  if (Object.keys(archiveMetaByUrl).length > IA_META_MAX) saveArchiveMeta();
   function isRemotePath(p) {
     if (typeof isStrPath === 'function' && isStrPath(p)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) return /^https?:\/\//i.test(getOriginalUrl(p));
@@ -25225,7 +25229,21 @@ if __name__ == '__main__':
     const v = JSON.parse(localStorage.getItem(BUF_MAP_KEY) || 'null');
     if (v && typeof v === 'object') { bufMap.byCache = v.byCache || {}; bufMap.byUrl = v.byUrl || {}; }
   } catch (e) {}
-  function saveBufMap() { try { localStorage.setItem(BUF_MAP_KEY, JSON.stringify(bufMap)); } catch (e) {} }
+  // byUrl also serves as display metadata after a file is evicted, so it outlives byCache;
+  // cap it to stay inside the WebKit localStorage quota, never dropping still-cached files.
+  const BUF_URL_MAX = 1000;
+  const BUF_URL_KEEP = 800;
+  function bufPruneUrls() {
+    const keys = Object.keys(bufMap.byUrl);
+    if (keys.length <= BUF_URL_MAX) return false;
+    const cached = new Set(Object.values(bufMap.byCache).map((u) => iaKey(u)));
+    const drop = keys.filter((k) => !cached.has(k))
+      .sort((a, b) => ((bufMap.byUrl[a] || {}).cachedAt || 0) - ((bufMap.byUrl[b] || {}).cachedAt || 0));
+    for (const k of drop.slice(0, keys.length - BUF_URL_KEEP)) delete bufMap.byUrl[k];
+    return true;
+  }
+  function saveBufMap() { try { bufPruneUrls(); localStorage.setItem(BUF_MAP_KEY, JSON.stringify(bufMap)); } catch (e) {} }
+  if (Object.keys(bufMap.byUrl).length > BUF_URL_MAX) saveBufMap();
   function bufNormPath(p) {
     let s = String(p || '');
     if (/^file:\/\//i.test(s)) { s = s.slice(7); try { s = decodeURIComponent(s); } catch (e) {} }
@@ -27570,8 +27588,9 @@ exit 0
   // start on a small variant and upgrade to the selected quality once it is buffered.
   const IA_VAR_KEY = 'appleMusicCD_iaVariants_v1';
   let iaVarStore = { byUrl: {}, groups: {} };
-  try { const v = JSON.parse(localStorage.getItem(IA_VAR_KEY) || 'null'); if (v && v.byUrl && v.groups) iaVarStore = v; } catch (e) {}
   let iaVarSaveTimer = 0;
+  // Persisted as { lists: { gid: [variant] } }. The old { byUrl, groups } shape repeated each
+  // group's list once per URL and filled most of the ~5 MB WebKit localStorage quota.
   function saveIaVariants() {
     if (iaVarSaveTimer) return;
     iaVarSaveTimer = setTimeout(() => {
@@ -27579,10 +27598,28 @@ exit 0
       try {
         const ids = Object.keys(iaVarStore.groups);
         if (ids.length > 400) for (const id of ids.slice(0, ids.length - 400)) { for (const u of iaVarStore.groups[id]) delete iaVarStore.byUrl[u]; delete iaVarStore.groups[id]; }
-        localStorage.setItem(IA_VAR_KEY, JSON.stringify(iaVarStore));
+        const lists = {};
+        for (const id of Object.keys(iaVarStore.groups)) {
+          const e = iaVarStore.byUrl[iaVarStore.groups[id][0]];
+          if (e && Array.isArray(e.list)) lists[id] = e.list;
+        }
+        localStorage.setItem(IA_VAR_KEY, JSON.stringify({ lists }));
       } catch (e) {}
     }, 800);
   }
+  function iaIndexVariants(gid, list) {
+    iaVarStore.groups[gid] = list.map((v) => iaKey(v.url));
+    for (const v of list) iaVarStore.byUrl[iaKey(v.url)] = { gid, v, list };
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(IA_VAR_KEY) || 'null');
+    if (v && v.lists && typeof v.lists === 'object') {
+      for (const gid of Object.keys(v.lists)) if (Array.isArray(v.lists[gid])) iaIndexVariants(gid, v.lists[gid]);
+    } else if (v && v.byUrl && v.groups) {
+      iaVarStore = v;
+      saveIaVariants();
+    }
+  } catch (e) {}
   function iaRegisterVariants(it) {
     if (!it || !Array.isArray(it.files)) return;
     const audio = it.files.filter((f) => iaAudioFileAllowed(f, it.files, it.meta || it));
@@ -27595,8 +27632,7 @@ exit 0
     for (const [sk, arr] of groups) {
       const gid = it.id + '|' + sk;
       const list = arr.map((f) => ({ url: iaFileUrl(it.id, f.name), name: f.name, format: f.format || '', size: iaNum(f.size), bitrate: iaNum(f.bitrate), source: f.source || '' }));
-      iaVarStore.groups[gid] = list.map((v) => iaKey(v.url));
-      for (const v of list) iaVarStore.byUrl[iaKey(v.url)] = { gid, v, list };
+      iaIndexVariants(gid, list);
     }
     saveIaVariants();
   }
@@ -31792,10 +31828,35 @@ except Exception:
     const e = ytState.cache && ytState.cache[k];
     return e && typeof e === 'object' && e.path ? e : null;
   }
+  // youtube/<id>/<id>.json beside each cached file keeps its metadata when localStorage is full.
+  function ytSidecarPath(path) {
+    const n = ytNormPath(path);
+    return /\/youtube\/[A-Za-z0-9_-]{6,}\/[^/]+\.[a-z0-9]{2,5}$/i.test(n) ? n.replace(/\.[a-z0-9]{2,5}$/i, '.json') : '';
+  }
+  function ytWriteSidecar(e) {
+    const p = ytSidecarPath(e && e.path);
+    if (!p || !e.title) return;
+    const meta = {
+      id: e.id, title: e.title, artist: e.artist || '', duration: Number(e.duration) || 0,
+      thumbnail: e.thumbnail || '', url: e.url || '', ext: e.ext || '',
+    };
+    try { Promise.resolve(call('file.write', { path: p, content: JSON.stringify(meta) })).catch(() => {}); } catch (err) {}
+  }
+  async function ytReadSidecar(path) {
+    const p = ytSidecarPath(path);
+    if (!p) return null;
+    try {
+      const r = await call('file.read', { path: p });
+      const v = r && JSON.parse(r.content || 'null');
+      return v && typeof v === 'object' && v.title ? v : null;
+    } catch (e) { return null; }
+  }
   function ytCacheSet(entry) {
     if (!entry || !entry.id) return;
-    ytState.cache[String(entry.id)] = Object.assign({}, entry, { path: ytNormPath(entry.path), at: entry.at || Date.now() });
+    const e = Object.assign({}, entry, { path: ytNormPath(entry.path), at: entry.at || Date.now() });
+    ytState.cache[String(entry.id)] = e;
     ytSaveCache();
+    ytWriteSidecar(e);
   }
   function ytCacheDel(id) {
     const k = String(id || '');
@@ -31885,6 +31946,10 @@ except Exception:
       }
     }
     if (hit) { ytSaveCache(); try { ytNotify(); } catch (e) {} }
+    const side = ytSidecarPath(path);
+    if (side && side.toLowerCase() !== n) {
+      try { Promise.resolve(call('file.delete', { path: side, moveToTrash: false })).catch(() => {}); } catch (e) {}
+    }
     return hit;
   }
 
@@ -31919,6 +31984,35 @@ except Exception:
     if (changed) { ytSaveCache(); ytNotify(); }
     return changed;
   }
+  // Restores cache entries that localStorage lost (quota, cleared storage) from their sidecars.
+  async function ytLoadSidecars() {
+    const root = ytCacheDir();
+    const ls = await call('file.list', { path: root });
+    const dirs = typeof amvMusicListEntries === 'function' ? amvMusicListEntries(ls).dirs : [];
+    let added = 0;
+    for (const id of dirs) {
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) continue;
+      const dir = amvJoinPath(root, id);
+      const known = ytCacheEntry(id);
+      if (known) {
+        if (!(await ytFileOk(ytSidecarPath(known.path)))) ytWriteSidecar(known);
+        continue;
+      }
+      const meta = await ytReadSidecar(amvJoinPath(dir, id + '.json'));
+      const ext = String((meta && meta.ext) || '').toLowerCase();
+      if (!/^[a-z0-9]{2,5}$/.test(ext) || ext === 'json') continue;
+      const path = amvJoinPath(dir, id + '.' + ext);
+      if (!(await ytFileOk(path))) continue;
+      ytState.cache[id] = {
+        id, title: meta.title, artist: meta.artist || '', duration: Number(meta.duration) || 0,
+        thumbnail: meta.thumbnail || '', url: meta.url || ytWatchUrl(id), path: ytNormPath(path), ext,
+        size: await ytPathSize(path), at: Date.now(),
+      };
+      added++;
+    }
+    if (added) { ytSaveCache(); ytNotify(); }
+    return added;
+  }
 
   // Resolve a cached local file for a track: persisted map first, then the deterministic
   // cache layout (youtube/<id>/<id>.<ext>) so existing downloads are reused even if the
@@ -31934,10 +32028,11 @@ except Exception:
     for (const ext of exts) {
       const p = amvJoinPath(base, id + '.' + ext);
       if (await ytFileOk(p)) {
+        const src = (item && item.title) ? item : ((await ytReadSidecar(p)) || item || {});
         const entry = {
-          id, title: (item && item.title) || '', artist: (item && item.artist) || '',
-          duration: Number(item && item.duration) || 0, thumbnail: (item && item.thumbnail) || '',
-          url: (item && item.url) || ytWatchUrl(id), path: p, ext,
+          id, title: src.title || '', artist: src.artist || '',
+          duration: Number(src.duration) || 0, thumbnail: src.thumbnail || '',
+          url: src.url || ytWatchUrl(id), path: p, ext,
           size: await ytPathSize(p), at: Date.now(),
         };
         ytCacheSet(entry);
@@ -33566,6 +33661,8 @@ except Exception:
     if (!ytViewReady) return;
     ytNotify();
   }
+  Promise.resolve(typeof amvMusicCacheReady !== 'undefined' ? amvMusicCacheReady : null)
+    .then(() => ytLoadSidecars()).catch(() => {});
 
   window.__amvYouTube = {
     isReady: () => ytViewReady,

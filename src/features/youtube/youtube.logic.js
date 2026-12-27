@@ -110,10 +110,35 @@
     const e = ytState.cache && ytState.cache[k];
     return e && typeof e === 'object' && e.path ? e : null;
   }
+  // youtube/<id>/<id>.json beside each cached file keeps its metadata when localStorage is full.
+  function ytSidecarPath(path) {
+    const n = ytNormPath(path);
+    return /\/youtube\/[A-Za-z0-9_-]{6,}\/[^/]+\.[a-z0-9]{2,5}$/i.test(n) ? n.replace(/\.[a-z0-9]{2,5}$/i, '.json') : '';
+  }
+  function ytWriteSidecar(e) {
+    const p = ytSidecarPath(e && e.path);
+    if (!p || !e.title) return;
+    const meta = {
+      id: e.id, title: e.title, artist: e.artist || '', duration: Number(e.duration) || 0,
+      thumbnail: e.thumbnail || '', url: e.url || '', ext: e.ext || '',
+    };
+    try { Promise.resolve(call('file.write', { path: p, content: JSON.stringify(meta) })).catch(() => {}); } catch (err) {}
+  }
+  async function ytReadSidecar(path) {
+    const p = ytSidecarPath(path);
+    if (!p) return null;
+    try {
+      const r = await call('file.read', { path: p });
+      const v = r && JSON.parse(r.content || 'null');
+      return v && typeof v === 'object' && v.title ? v : null;
+    } catch (e) { return null; }
+  }
   function ytCacheSet(entry) {
     if (!entry || !entry.id) return;
-    ytState.cache[String(entry.id)] = Object.assign({}, entry, { path: ytNormPath(entry.path), at: entry.at || Date.now() });
+    const e = Object.assign({}, entry, { path: ytNormPath(entry.path), at: entry.at || Date.now() });
+    ytState.cache[String(entry.id)] = e;
     ytSaveCache();
+    ytWriteSidecar(e);
   }
   function ytCacheDel(id) {
     const k = String(id || '');
@@ -203,6 +228,10 @@
       }
     }
     if (hit) { ytSaveCache(); try { ytNotify(); } catch (e) {} }
+    const side = ytSidecarPath(path);
+    if (side && side.toLowerCase() !== n) {
+      try { Promise.resolve(call('file.delete', { path: side, moveToTrash: false })).catch(() => {}); } catch (e) {}
+    }
     return hit;
   }
 
@@ -237,6 +266,35 @@
     if (changed) { ytSaveCache(); ytNotify(); }
     return changed;
   }
+  // Restores cache entries that localStorage lost (quota, cleared storage) from their sidecars.
+  async function ytLoadSidecars() {
+    const root = ytCacheDir();
+    const ls = await call('file.list', { path: root });
+    const dirs = typeof amvMusicListEntries === 'function' ? amvMusicListEntries(ls).dirs : [];
+    let added = 0;
+    for (const id of dirs) {
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) continue;
+      const dir = amvJoinPath(root, id);
+      const known = ytCacheEntry(id);
+      if (known) {
+        if (!(await ytFileOk(ytSidecarPath(known.path)))) ytWriteSidecar(known);
+        continue;
+      }
+      const meta = await ytReadSidecar(amvJoinPath(dir, id + '.json'));
+      const ext = String((meta && meta.ext) || '').toLowerCase();
+      if (!/^[a-z0-9]{2,5}$/.test(ext) || ext === 'json') continue;
+      const path = amvJoinPath(dir, id + '.' + ext);
+      if (!(await ytFileOk(path))) continue;
+      ytState.cache[id] = {
+        id, title: meta.title, artist: meta.artist || '', duration: Number(meta.duration) || 0,
+        thumbnail: meta.thumbnail || '', url: meta.url || ytWatchUrl(id), path: ytNormPath(path), ext,
+        size: await ytPathSize(path), at: Date.now(),
+      };
+      added++;
+    }
+    if (added) { ytSaveCache(); ytNotify(); }
+    return added;
+  }
 
   // Resolve a cached local file for a track: persisted map first, then the deterministic
   // cache layout (youtube/<id>/<id>.<ext>) so existing downloads are reused even if the
@@ -252,10 +310,11 @@
     for (const ext of exts) {
       const p = amvJoinPath(base, id + '.' + ext);
       if (await ytFileOk(p)) {
+        const src = (item && item.title) ? item : ((await ytReadSidecar(p)) || item || {});
         const entry = {
-          id, title: (item && item.title) || '', artist: (item && item.artist) || '',
-          duration: Number(item && item.duration) || 0, thumbnail: (item && item.thumbnail) || '',
-          url: (item && item.url) || ytWatchUrl(id), path: p, ext,
+          id, title: src.title || '', artist: src.artist || '',
+          duration: Number(src.duration) || 0, thumbnail: src.thumbnail || '',
+          url: src.url || ytWatchUrl(id), path: p, ext,
           size: await ytPathSize(p), at: Date.now(),
         };
         ytCacheSet(entry);
@@ -1884,6 +1943,8 @@
     if (!ytViewReady) return;
     ytNotify();
   }
+  Promise.resolve(typeof amvMusicCacheReady !== 'undefined' ? amvMusicCacheReady : null)
+    .then(() => ytLoadSidecars()).catch(() => {});
 
   window.__amvYouTube = {
     isReady: () => ytViewReady,

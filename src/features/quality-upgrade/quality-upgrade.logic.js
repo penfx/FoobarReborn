@@ -3,8 +3,9 @@
   // start on a small variant and upgrade to the selected quality once it is buffered.
   const IA_VAR_KEY = 'appleMusicCD_iaVariants_v1';
   let iaVarStore = { byUrl: {}, groups: {} };
-  try { const v = JSON.parse(localStorage.getItem(IA_VAR_KEY) || 'null'); if (v && v.byUrl && v.groups) iaVarStore = v; } catch (e) {}
   let iaVarSaveTimer = 0;
+  // Persisted as { lists: { gid: [variant] } }. The old { byUrl, groups } shape repeated each
+  // group's list once per URL and filled most of the ~5 MB WebKit localStorage quota.
   function saveIaVariants() {
     if (iaVarSaveTimer) return;
     iaVarSaveTimer = setTimeout(() => {
@@ -12,10 +13,28 @@
       try {
         const ids = Object.keys(iaVarStore.groups);
         if (ids.length > 400) for (const id of ids.slice(0, ids.length - 400)) { for (const u of iaVarStore.groups[id]) delete iaVarStore.byUrl[u]; delete iaVarStore.groups[id]; }
-        localStorage.setItem(IA_VAR_KEY, JSON.stringify(iaVarStore));
+        const lists = {};
+        for (const id of Object.keys(iaVarStore.groups)) {
+          const e = iaVarStore.byUrl[iaVarStore.groups[id][0]];
+          if (e && Array.isArray(e.list)) lists[id] = e.list;
+        }
+        localStorage.setItem(IA_VAR_KEY, JSON.stringify({ lists }));
       } catch (e) {}
     }, 800);
   }
+  function iaIndexVariants(gid, list) {
+    iaVarStore.groups[gid] = list.map((v) => iaKey(v.url));
+    for (const v of list) iaVarStore.byUrl[iaKey(v.url)] = { gid, v, list };
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(IA_VAR_KEY) || 'null');
+    if (v && v.lists && typeof v.lists === 'object') {
+      for (const gid of Object.keys(v.lists)) if (Array.isArray(v.lists[gid])) iaIndexVariants(gid, v.lists[gid]);
+    } else if (v && v.byUrl && v.groups) {
+      iaVarStore = v;
+      saveIaVariants();
+    }
+  } catch (e) {}
   function iaRegisterVariants(it) {
     if (!it || !Array.isArray(it.files)) return;
     const audio = it.files.filter((f) => iaAudioFileAllowed(f, it.files, it.meta || it));
@@ -28,8 +47,7 @@
     for (const [sk, arr] of groups) {
       const gid = it.id + '|' + sk;
       const list = arr.map((f) => ({ url: iaFileUrl(it.id, f.name), name: f.name, format: f.format || '', size: iaNum(f.size), bitrate: iaNum(f.bitrate), source: f.source || '' }));
-      iaVarStore.groups[gid] = list.map((v) => iaKey(v.url));
-      for (const v of list) iaVarStore.byUrl[iaKey(v.url)] = { gid, v, list };
+      iaIndexVariants(gid, list);
     }
     saveIaVariants();
   }

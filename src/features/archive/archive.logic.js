@@ -43,16 +43,20 @@
     const k2 = k.replace(/\+/g, ' ');
     return archiveMetaByUrl[k2] || null;
   }
+  // Caps keep this map well inside the ~5 MB WebKit localStorage quota shared by every key.
+  const IA_META_MAX = 1800;
+  const IA_META_KEEP = 1500;
   function saveArchiveMeta() {
     try {
       const keys = Object.keys(archiveMetaByUrl);
-      if (keys.length > 3000) {
-        keys.sort((a, b) => (archiveMetaByUrl[a].at || 0) - (archiveMetaByUrl[b].at || 0));
-        for (const k of keys.slice(0, keys.length - 2500)) delete archiveMetaByUrl[k];
+      if (keys.length > IA_META_MAX) {
+        keys.sort((a, b) => ((archiveMetaByUrl[a] || {}).at || 0) - ((archiveMetaByUrl[b] || {}).at || 0));
+        for (const k of keys.slice(0, keys.length - IA_META_KEEP)) delete archiveMetaByUrl[k];
       }
       localStorage.setItem(IA_STORE_KEY, JSON.stringify(archiveMetaByUrl));
     } catch (e) {}
   }
+  if (Object.keys(archiveMetaByUrl).length > IA_META_MAX) saveArchiveMeta();
   function isRemotePath(p) {
     if (typeof isStrPath === 'function' && isStrPath(p)) return true;
     if (typeof isBufPath === 'function' && isBufPath(p)) return /^https?:\/\//i.test(getOriginalUrl(p));

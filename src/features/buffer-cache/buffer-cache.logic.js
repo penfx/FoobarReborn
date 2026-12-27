@@ -63,7 +63,21 @@
     const v = JSON.parse(localStorage.getItem(BUF_MAP_KEY) || 'null');
     if (v && typeof v === 'object') { bufMap.byCache = v.byCache || {}; bufMap.byUrl = v.byUrl || {}; }
   } catch (e) {}
-  function saveBufMap() { try { localStorage.setItem(BUF_MAP_KEY, JSON.stringify(bufMap)); } catch (e) {} }
+  // byUrl also serves as display metadata after a file is evicted, so it outlives byCache;
+  // cap it to stay inside the WebKit localStorage quota, never dropping still-cached files.
+  const BUF_URL_MAX = 1000;
+  const BUF_URL_KEEP = 800;
+  function bufPruneUrls() {
+    const keys = Object.keys(bufMap.byUrl);
+    if (keys.length <= BUF_URL_MAX) return false;
+    const cached = new Set(Object.values(bufMap.byCache).map((u) => iaKey(u)));
+    const drop = keys.filter((k) => !cached.has(k))
+      .sort((a, b) => ((bufMap.byUrl[a] || {}).cachedAt || 0) - ((bufMap.byUrl[b] || {}).cachedAt || 0));
+    for (const k of drop.slice(0, keys.length - BUF_URL_KEEP)) delete bufMap.byUrl[k];
+    return true;
+  }
+  function saveBufMap() { try { bufPruneUrls(); localStorage.setItem(BUF_MAP_KEY, JSON.stringify(bufMap)); } catch (e) {} }
+  if (Object.keys(bufMap.byUrl).length > BUF_URL_MAX) saveBufMap();
   function bufNormPath(p) {
     let s = String(p || '');
     if (/^file:\/\//i.test(s)) { s = s.slice(7); try { s = decodeURIComponent(s); } catch (e) {} }
