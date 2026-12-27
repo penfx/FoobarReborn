@@ -47,6 +47,38 @@ function findPython() {
 }
 const PY = findPython();
 
+function findPython311() {
+  const cands = [];
+  if (process.env.PYTHON311) cands.push(process.env.PYTHON311);
+  cands.push('/usr/local/bin/python3', '/opt/homebrew/bin/python3');
+  try {
+    const fw = '/Library/Frameworks/Python.framework/Versions';
+    for (const v of readdirSync(fw).sort().reverse()) cands.push(join(fw, v, 'bin', 'python3'));
+  } catch (e) {}
+  cands.push('python3');
+  for (const c of cands) {
+    if (!c) continue;
+    if (c.includes('/') && !existsSync(c)) continue;
+    const r = spawnSync(c, ['-c', 'import sys; print(1 if sys.version_info >= (3, 11) else 0)'], { encoding: 'utf8' });
+    if (r.status === 0 && String(r.stdout || '').trim() === '1') return c;
+  }
+  return '';
+}
+const PY311 = findPython311();
+
+function makeZipapp(outPath, mainSource) {
+  if (!PY311) throw new Error('No Python >= 3.11 available to build a zipapp');
+  const srcDir = outPath + '.src';
+  rmSync(srcDir, { recursive: true, force: true });
+  rmSync(outPath, { force: true });
+  mkdirSync(srcDir, { recursive: true });
+  writeFileSync(join(srcDir, '__main__.py'), mainSource);
+  const r = spawnSync(PY311, ['-m', 'zipapp', srcDir, '-p', '/usr/bin/env python3', '-o', outPath], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error('zipapp build failed: ' + (r.stderr || r.stdout || r.status));
+  try { chmodSync(outPath, 0o755); } catch (e) {}
+  return outPath;
+}
+
 // ---------------- static checks ----------------
 for (const s of [
   'id="ytPanel"',
@@ -302,16 +334,18 @@ print(json.dumps({'id': 'modVid12345', 'title': 'Module Video', 'uploader': 'Mod
 `);
 
 function runHelper(args, extraEnv = {}, timeout = 20000) {
-  const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools') }, extraEnv);
+  const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools'), AMV_YT_INNERTUBE: '0' }, extraEnv);
   if (extraEnv.AMV_YTDLP === null) delete env.AMV_YTDLP;
   if (extraEnv.AMV_YT_TOOLS_DIR === null) delete env.AMV_YT_TOOLS_DIR;
+  if (extraEnv.AMV_YT_INNERTUBE === null) delete env.AMV_YT_INNERTUBE;
   return spawnSync(PY, [helperPath, ...args], { env, encoding: 'utf8', timeout });
 }
 function runHelperAsync(args, extraEnv = {}, timeout = 40000) {
   return new Promise((resolve) => {
-    const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools') }, extraEnv);
+    const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools'), AMV_YT_INNERTUBE: '0' }, extraEnv);
     if (extraEnv.AMV_YTDLP === null) delete env.AMV_YTDLP;
     if (extraEnv.AMV_YT_TOOLS_DIR === null) delete env.AMV_YT_TOOLS_DIR;
+    if (extraEnv.AMV_YT_INNERTUBE === null) delete env.AMV_YT_INNERTUBE;
     const child = spawn(PY, [helperPath, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '', settled = false;
     child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
@@ -361,17 +395,32 @@ async function testPythonHelper() {
   // OS asset URL selection (macOS / Windows / Linux)
   {
     const code = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps({k: y.ytdlp_asset_for_os(k) for k in ("darwin", "win32", "linux")}))';
-    const ar = spawnSync(PY, ['-c', code], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: 'https://example.invalid/release/' }) });
+    const ar = spawnSync(PY, ['-c', code], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: 'https://example.invalid/release/', AMV_YT_PYTHON: PY311 }) });
     let assets = null;
     try { assets = JSON.parse((ar.stdout || '').trim()); } catch (e) {}
-    check(ar.status === 0 && assets && assets.darwin && assets.darwin.url === 'https://example.invalid/release/yt-dlp_macos' && assets.darwin.target === 'yt-dlp', 'asset: macOS selects yt-dlp_macos -> <tools>/yt-dlp', assets && assets.darwin);
-    check(assets && assets.win32 && assets.win32.url === 'https://example.invalid/release/yt-dlp.exe' && assets.win32.target === 'yt-dlp.exe', 'asset: Windows selects yt-dlp.exe -> <tools>/yt-dlp.exe', assets && assets.win32);
-    check(assets && assets.linux && assets.linux.url === 'https://example.invalid/release/yt-dlp_linux' && assets.linux.target === 'yt-dlp', 'asset: Linux fallback selects yt-dlp_linux', assets && assets.linux);
+    check(ar.status === 0 && PY311 && assets && assets.darwin && assets.darwin.url === 'https://example.invalid/release/yt-dlp' && assets.darwin.asset === 'yt-dlp' && assets.darwin.target === 'yt-dlp' && assets.darwin.packaging === 'zipapp', 'asset: macOS with suitable Python selects official yt-dlp zipapp -> <tools>/yt-dlp', assets && assets.darwin);
+    check(assets && assets.win32 && assets.win32.url === 'https://example.invalid/release/yt-dlp.exe' && assets.win32.target === 'yt-dlp.exe' && assets.win32.asset === 'yt-dlp.exe', 'asset: Windows selects yt-dlp.exe -> <tools>/yt-dlp.exe', assets && assets.win32);
+    check(assets && assets.linux && assets.linux.url === 'https://example.invalid/release/yt-dlp' && assets.linux.target === 'yt-dlp' && assets.linux.packaging === 'zipapp', 'asset: Linux with suitable Python selects yt-dlp zipapp', assets && assets.linux);
+
+    const arNoPy = spawnSync(PY, ['-c', code], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: 'https://example.invalid/release/', AMV_YT_PYTHON: '' }) });
+    let assetsNoPy = null;
+    try { assetsNoPy = JSON.parse((arNoPy.stdout || '').trim()); } catch (e) {}
+    check(arNoPy.status === 0 && assetsNoPy && assetsNoPy.darwin && assetsNoPy.darwin.url === 'https://example.invalid/release/yt-dlp_macos' && assetsNoPy.darwin.target === 'yt-dlp' && assetsNoPy.darwin.packaging === 'native', 'asset: macOS without suitable Python falls back to yt-dlp_macos native binary', assetsNoPy && assetsNoPy.darwin);
+    check(assetsNoPy && assetsNoPy.linux && assetsNoPy.linux.url === 'https://example.invalid/release/yt-dlp_linux' && assetsNoPy.linux.target === 'yt-dlp', 'asset: Linux without suitable Python falls back to yt-dlp_linux', assetsNoPy && assetsNoPy.linux);
+
     const code2 = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps([y.ytdlp_asset_for_os("darwin")["url"], y.ytdlp_asset_for_os("win32")["url"]]))';
-    const ar2 = spawnSync(PY, ['-c', code2], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: '' }) });
+    const baseEnv2 = Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: '' });
+    delete baseEnv2.AMV_YT_PYTHON;
+    baseEnv2.AMV_YT_PYTHON = '';
+    const ar2 = spawnSync(PY, ['-c', code2], { encoding: 'utf8', env: baseEnv2 });
     let urls = null;
     try { urls = JSON.parse((ar2.stdout || '').trim()); } catch (e) {}
-    check(Array.isArray(urls) && urls[0] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos' && urls[1] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', 'asset: default GitHub Releases latest/download URLs', urls);
+    check(Array.isArray(urls) && urls[0] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos' && urls[1] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', 'asset: default GitHub Releases latest/download URLs (native fallback)', urls);
+    const baseEnv3 = Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: '', AMV_YT_PYTHON: PY311 });
+    const ar3 = spawnSync(PY, ['-c', code2], { encoding: 'utf8', env: baseEnv3 });
+    let urls3 = null;
+    try { urls3 = JSON.parse((ar3.stdout || '').trim()); } catch (e) {}
+    check(Array.isArray(urls3) && urls3[0] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp' && urls3[1] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', 'asset: default GitHub Releases URLs use official zipapp when Python >= 3.11 exists', urls3);
   }
 
   // Lookup priority: managed binary in tools dir beats PATH / Homebrew / module
@@ -389,6 +438,104 @@ async function testPythonHelper() {
     r = runHelper(['probe', envOut], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: managedDir, PATH: join(TMP, 'bin') + ':/usr/bin:/bin', PYTHONPATH: '' });
     res = readJson(envOut);
     check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === managedBin, 'priority: AMV_YT_TOOLS_DIR managed binary detected', res && res.ytdlp);
+  }
+
+  // Zipapp vs native detection + [python, zipapp] invocation + graceful fallback
+  if (PY311) {
+    console.log('\n[Python helper: zipapp magic detection / python >= 3.11 runner / fallback]');
+    const zdir = join(TMP, 'pack-detect');
+    rmSync(zdir, { recursive: true, force: true });
+    mkdirSync(zdir, { recursive: true });
+    const zipFile = makeZipapp(join(zdir, 'yt-dlp-zipapp'), "print('2026.12.13-zipapp')\n");
+    const pyScriptFile = join(zdir, 'yt-dlp-pyscript');
+    writeFileSync(pyScriptFile, `#!${PY311}\nprint('py-script')\n`);
+    chmodSync(pyScriptFile, 0o755);
+    const shScriptFile = join(zdir, 'yt-dlp-sh');
+    writeFileSync(shScriptFile, '#!/bin/sh\necho native-sh\n');
+    chmodSync(shScriptFile, 0o755);
+    const machoFile = join(zdir, 'yt-dlp-macho');
+    writeFileSync(machoFile, Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]));
+    chmodSync(machoFile, 0o755);
+    const detectCode = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps([y.ytdlp_packaging(p) for p in sys.argv[1:]]))';
+    const dr = spawnSync(PY, ['-c', detectCode, zipFile, pyScriptFile, shScriptFile, machoFile], { encoding: 'utf8' });
+    let detected = null;
+    try { detected = JSON.parse((dr.stdout || '').trim()); } catch (e) {}
+    check(dr.status === 0 && Array.isArray(detected) && detected[0] === 'zipapp' && detected[1] === 'python' && detected[2] === 'native' && detected[3] === 'native', 'packaging: magic bytes classify zipapp, python script, shell script, native binary', detected);
+
+    const pyPickCode = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; r=y.find_suitable_python(); print(json.dumps(r and r.get("exe") or ""))';
+    const pr1 = spawnSync(PY, ['-c', pyPickCode], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YT_PYTHON: PY311 }) });
+    check((pr1.stdout || '').trim() === JSON.stringify(PY311), 'python: find_suitable_python honors AMV_YT_PYTHON when >= 3.11', (pr1.stdout || '').trim());
+    const pr2 = spawnSync(PY, ['-c', pyPickCode], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YT_PYTHON: '' }) });
+    check((pr2.stdout || '').trim() === '""', 'python: empty AMV_YT_PYTHON disables suitable Python detection', (pr2.stdout || '').trim());
+
+    // Managed zipapp: probe invokes [suitable_python, managed_zipapp, --version] and reports packaging=zipapp
+    const zipTools = join(TMP, 'zip-tools');
+    rmSync(zipTools, { recursive: true, force: true });
+    mkdirSync(zipTools, { recursive: true });
+    const zipBin = makeZipapp(join(zipTools, 'yt-dlp'), "print('2026.12.13-zipapp')\n");
+    const zipProbeOut = join(TMP, 'zip-probe.json');
+    let zr = runHelper(['probe', zipProbeOut, zipTools], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: zipTools, AMV_YT_PYTHON: PY311, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    let zres = readJson(zipProbeOut);
+    check(zr.status === 0 && zres && zres.ok === true && zres.ytdlp && zres.ytdlp.kind === 'managed' && zres.ytdlp.path === zipBin && zres.ytdlp.packaging === 'zipapp' && zres.ytdlp.version === '2026.12.13-zipapp' && zres.ytdlp.exe === PY311 && (zres.ytdlp.args || []).includes(zipBin), 'zipapp probe: managed zipapp runs via [python >= 3.11, zipapp] and reports packaging=zipapp', zres && zres.ytdlp);
+
+    // Managed zipapp with no suitable Python: do not hit /usr/bin/python3 shebang; report NO_PYTHON clearly.
+    const zipProbeOut2 = join(TMP, 'zip-probe-nopy.json');
+    zr = runHelper(['probe', zipProbeOut2, zipTools], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: zipTools, AMV_YT_PYTHON: '', PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    zres = readJson(zipProbeOut2);
+    check(zres && zres.ok === false && zres.code === 'NO_PYTHON' && /Python 3\.11/i.test(zres.error || ''), 'zipapp probe: no suitable Python -> clear NO_PYTHON instead of broken shebang run', zres);
+
+    // Managed zipapp without suitable Python falls back to native yt-dlp on PATH.
+    const pathFallbackDir = join(TMP, 'zip-path-fallback');
+    rmSync(pathFallbackDir, { recursive: true, force: true });
+    mkdirSync(pathFallbackDir, { recursive: true });
+    const pathFallbackBin = join(pathFallbackDir, 'yt-dlp');
+    writeFileSync(pathFallbackBin, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 2026.12.12-path-native; exit 0; fi\necho "{}"\n');
+    chmodSync(pathFallbackBin, 0o755);
+    const zipProbeOut3 = join(TMP, 'zip-probe-path.json');
+    zr = runHelper(['probe', zipProbeOut3, zipTools], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: zipTools, AMV_YT_PYTHON: '', PATH: pathFallbackDir + ':/usr/bin:/bin', PYTHONPATH: '' });
+    zres = readJson(zipProbeOut3);
+    check(zres && zres.ok === true && zres.ytdlp && zres.ytdlp.kind === 'path' && zres.ytdlp.path === pathFallbackBin && zres.ytdlp.version === '2026.12.12-path-native', 'zipapp probe: no suitable Python falls back to native yt-dlp on PATH', zres && zres.ytdlp);
+
+    // Managed zipapp is used for probe, search fallback, resolve, stream-url, download.
+    const zipAllTools = join(TMP, 'zip-all-tools');
+    rmSync(zipAllTools, { recursive: true, force: true });
+    mkdirSync(zipAllTools, { recursive: true });
+    const zipAllBin = makeZipapp(join(zipAllTools, 'yt-dlp'), mockScript.split('\n').slice(1).join('\n'));
+    const zipBaseEnv = { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: zipAllTools, AMV_YT_PYTHON: PY311, AMV_YT_INNERTUBE: '0', PATH: join(TMP, 'empty'), PYTHONPATH: '' };
+    const zpOut = join(TMP, 'zip-all-probe.json');
+    zr = runHelper(['probe', zpOut, zipAllTools], zipBaseEnv);
+    zres = readJson(zpOut);
+    check(zres && zres.ok === true && zres.ytdlp && zres.ytdlp.packaging === 'zipapp' && zres.ytdlp.version === '2026.12.12-mock' && zres.ytdlp.exe === PY311 && (zres.ytdlp.args || []).includes(zipAllBin), 'zipapp all: probe runs managed zipapp via suitable Python', zres && zres.ytdlp);
+    const zsOut = join(TMP, 'zip-all-search.json');
+    zr = runHelper(['search', 'zip fallback q', zsOut], zipBaseEnv);
+    zres = readJson(zsOut);
+    check(zres && zres.ok === true && zres.count === 2 && zres.items && zres.items[0] && zres.items[0].id === 'vidOne12345', 'zipapp all: search yt-dlp fallback runs via [python, zipapp]', zres);
+    const zrOut = join(TMP, 'zip-all-resolve.json');
+    zr = runHelper(['resolve', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', zrOut], zipBaseEnv);
+    zres = readJson(zrOut);
+    check(zres && zres.ok === true && zres.kind === 'track' && zres.items && zres.items[0].title === 'Mock Single Video', 'zipapp all: resolve runs via [python, zipapp]', zres);
+    const zstOut = join(TMP, 'zip-all-stream.json');
+    zr = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', zstOut], zipBaseEnv);
+    zres = readJson(zstOut);
+    check(zres && zres.ok === true && zres.streamable === true && zres.id === 'streamVid001', 'zipapp all: stream-url runs via [python, zipapp]', zres);
+    const zdlOut = join(TMP, 'zip-all-dl');
+    const zdlStatus = join(TMP, 'zip-all-dl.status');
+    zr = runHelper(['download', 'https://www.youtube.com/watch?v=dlVid1234567', 'dlVid1234567', zdlOut, zdlStatus, zdlStatus + '.abort'], Object.assign({}, zipBaseEnv, { MOCK_YT_DELAY: '0.01' }));
+    zres = readJson(zdlStatus);
+    check(zres && zres.state === 'done' && zres.path && existsSync(zres.path), 'zipapp all: download runs via [python, zipapp]', zres);
+  } else {
+    console.log('\nSKIP zipapp tests: no Python >= 3.11 found');
+  }
+
+  {
+    // Framework Python (used to run the zipapp) may lack a CA bundle; helper must export the macOS one.
+    if (existsSync('/etc/ssl/cert.pem')) {
+      const certEnv = Object.assign({}, process.env);
+      delete certEnv.SSL_CERT_FILE;
+      const certCode = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps(y._env_without_fake().get("SSL_CERT_FILE", "")))';
+      const cr = spawnSync(PY, ['-c', certCode], { encoding: 'utf8', env: certEnv });
+      check((cr.stdout || '').trim() === JSON.stringify('/etc/ssl/cert.pem'), 'zipapp env: child yt-dlp inherits SSL_CERT_FILE=/etc/ssl/cert.pem for framework Python TLS', (cr.stdout || '').trim());
+    }
   }
 
   console.log('\n[Python helper: search / resolve / errors / timeouts / safe args]');
@@ -591,21 +738,166 @@ async function testPythonHelper() {
   check(res && res.state === 'error' && res.code === 'NO_YTDLP' && res.hints && res.hints.macos, 'download: missing yt-dlp -> structured error with hints', res);
 }
 
+async function testInnerTubeSearch() {
+  console.log('\n[Python helper: direct InnerTube search / fallback / abort]');
+  const reqs = [];
+  let mode = 'ok';
+  let delayMs = 0;
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d.toString('utf8'); });
+    req.on('end', () => {
+      reqs.push({ url: req.url, body });
+      const send = (status, text) => {
+        if (res.destroyed || res.writableEnded) return;
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Connection': 'close' });
+        res.end(text);
+      };
+      const respond = () => {
+        if (mode === 'fail') { send(500, JSON.stringify({ error: 'mock innertube failure' })); return; }
+        if (mode === 'badjson') { send(200, 'not json at all'); return; }
+        if (mode === 'empty') { send(200, JSON.stringify({ contents: { sectionListRenderer: { contents: [] } } })); return; }
+        if (mode === 'novalid') {
+          const bad = { musicResponsiveListItemRenderer: { flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'No id here' }] } } }] } };
+          send(200, JSON.stringify({ contents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [bad] } }] } } }));
+          return;
+        }
+        const mk = (it) => ({
+          musicResponsiveListItemRenderer: {
+            thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: it.thumbs } } },
+            flexColumns: [
+              { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: it.title, navigationEndpoint: { watchEndpoint: { videoId: it.vid } } }] } } },
+              { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [
+                { text: it.artist },
+                ...(it.album ? [{ text: ' • ' }, { text: it.album }] : []),
+                ...(it.dur ? [{ text: ' • ' }, { text: it.dur }] : []),
+              ] } } },
+              { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: '1 Tr lượt phát' }] } } },
+            ],
+            ...(it.fixedDur ? { fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: { runs: [{ text: it.fixedDur }] } } }] } : {}),
+          },
+        });
+        const items = [
+          { title: 'IT Song One', artist: 'IT Artist', album: 'IT Album', dur: '3:45', vid: 'itVid000001', thumbs: [
+            { url: 'https://lh3.googleusercontent.com/thumb=w60', width: 60 },
+            { url: 'https://lh3.googleusercontent.com/thumb=w120', width: 120 },
+          ] },
+          { title: 'IT Video Two', artist: 'IT Channel', album: '', dur: '1:02:03', vid: 'itVid000002', thumbs: [] },
+          { title: 'IT Fixed Column', artist: 'IT Fixed Artist', album: 'IT Fixed Album', vid: 'itVid000003', fixedDur: '4:05', thumbs: [] },
+        ];
+        send(200, JSON.stringify({ contents: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: items.map(mk) } }] } } }));
+      };
+      if (mode === 'slow') {
+        setTimeout(() => { try { respond(); } catch (e) {} }, delayMs || 500);
+        return;
+      }
+      respond();
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const itUrl = `http://127.0.0.1:${srv.address().port}/youtubei/v1/search?prettyPrint=false`;
+  try {
+    const out = join(TMP, 'inner-search.json');
+    const unusedArgv = join(TMP, 'inner-argv-unused.json');
+    try { rmSync(unusedArgv, { force: true }); } catch (e) {}
+    let r = await runHelperAsync(['search', 'mỹ tâm', out], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl, MOCK_YT_ARGV_FILE: unusedArgv });
+    let res = readJson(out);
+    check(r.status === 0 && res && res.ok === true && res.state === 'done' && res.kind === 'search' && res.query === 'mỹ tâm' && res.count === 3 && Array.isArray(res.items) && res.items.length === 3, 'innertube: direct search returns existing top-level JSON shape', res);
+    const a0 = res && res.items && res.items[0];
+    check(a0 && a0.id === 'itVid000001' && a0.title === 'IT Song One' && a0.artist === 'IT Artist' && a0.duration === 225 && a0.thumbnail === 'https://lh3.googleusercontent.com/thumb=w120' && a0.url === 'https://www.youtube.com/watch?v=itVid000001' && Object.keys(a0).sort().join(',') === 'artist,duration,id,thumbnail,title,url', 'innertube: item exact shape, m:ss duration, best thumbnail, watch URL', a0);
+    const a1 = res && res.items && res.items[1];
+    check(a1 && a1.id === 'itVid000002' && a1.duration === 3723 && a1.artist === 'IT Channel' && /^https:\/\/i\.ytimg\.com\/vi\/itVid000002\/hqdefault\.jpg$/.test(a1.thumbnail || ''), 'innertube: h:mm:ss duration parsed + thumbnail fallback', a1);
+    const a2 = res && res.items && res.items[2];
+    check(a2 && a2.id === 'itVid000003' && a2.artist === 'IT Fixed Artist' && a2.duration === 245, 'innertube: duration also parsed from fixedColumns renderer', a2);
+    check(reqs.length === 1 && /\/youtubei\/v1\/search/.test(reqs[0].url || '') && /"query":\s*"mỹ tâm"/.test(reqs[0].body || '') && /"clientName":\s*"WEB_REMIX"/.test(reqs[0].body || ''), 'innertube: POSTs WEB_REMIX query directly to music.youtube.com InnerTube path', reqs);
+    check(!existsSync(unusedArgv), 'innertube: success returns without spawning yt-dlp', existsSync(unusedArgv));
+
+    // Fallback on HTTP error / empty results / no valid items / timeout
+    for (const m of ['fail', 'empty', 'novalid', 'badjson']) {
+      mode = m;
+      const fbOut = join(TMP, 'inner-fallback-' + m + '.json');
+      const fbArgv = join(TMP, 'inner-fallback-argv-' + m + '.json');
+      try { rmSync(fbArgv, { force: true }); } catch (e) {}
+      r = await runHelperAsync(['search', 'fallback ' + m, fbOut], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl, MOCK_YT_ARGV_FILE: fbArgv });
+      res = readJson(fbOut);
+      const argv = readJson(fbArgv);
+      check(res && res.ok === true && res.state === 'done' && res.kind === 'search' && res.count === 2 && res.items && res.items[0] && res.items[0].id === 'vidOne12345', 'innertube: ' + m + ' falls back automatically to yt-dlp search', res);
+      check(Array.isArray(argv) && argv.includes('ytsearch20:fallback ' + m), 'innertube: ' + m + ' fallback invokes yt-dlp ytsearch20:', argv);
+    }
+    mode = 'slow'; delayMs = 600;
+    const toOut = join(TMP, 'inner-fallback-timeout.json');
+    r = await runHelperAsync(['search', 'fallback timeout', toOut], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl, AMV_YT_INNERTUBE_TIMEOUT: '0.25' });
+    res = readJson(toOut);
+    check(res && res.ok === true && res.items && res.items[0] && res.items[0].id === 'vidOne12345', 'innertube: short timeout falls back to yt-dlp search', res);
+
+    // YouTube URL query uses existing yt-dlp/url behavior (skips InnerTube)
+    mode = 'ok';
+    const urlQ = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const urlOut = join(TMP, 'inner-url-query.json');
+    const urlArgv = join(TMP, 'inner-url-argv.json');
+    const reqsBefore = reqs.length;
+    r = await runHelperAsync(['search', urlQ, urlOut], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl, MOCK_YT_ARGV_FILE: urlArgv });
+    res = readJson(urlOut);
+    const uargv = readJson(urlArgv);
+    check(reqs.length === reqsBefore && Array.isArray(uargv) && uargv.includes('ytsearch20:' + urlQ) && res && res.ok === true, 'innertube: YouTube URL query skips InnerTube and keeps yt-dlp search path', { reqs: reqs.length - reqsBefore, uargv, res });
+
+    // --abort-file before request and mid-flight
+    const abBeforeOut = join(TMP, 'inner-abort-before.json');
+    const abBeforeFlag = abBeforeOut + '.abort';
+    try { rmSync(abBeforeFlag, { force: true }); } catch (e) {}
+    writeFileSync(abBeforeFlag, '');
+    const reqsBeforeAbort = reqs.length;
+    r = await runHelperAsync(['search', 'abort before', abBeforeOut, '--abort-file', abBeforeFlag], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl });
+    res = readJson(abBeforeOut);
+    check(r.status === 0 && res && res.state === 'cancelled' && res.code === 'CANCELLED' && reqs.length === reqsBeforeAbort && !existsSync(abBeforeFlag), 'innertube: --abort-file present before request cancels with no HTTP call', { res, reqs: reqs.length - reqsBeforeAbort });
+
+    mode = 'slow'; delayMs = 420;
+    const abMidOut = join(TMP, 'inner-abort-mid.json');
+    const abMidFlag = abMidOut + '.abort';
+    const abMidArgv = join(TMP, 'inner-abort-mid-argv.json');
+    try { rmSync(abMidFlag, { force: true }); rmSync(abMidArgv, { force: true }); } catch (e) {}
+    const reqsBeforeMid = reqs.length;
+    const pMid = runHelperAsync(['search', 'abort mid', abMidOut, '--abort-file', abMidFlag], { AMV_YT_INNERTUBE: '1', AMV_YT_INNERTUBE_URL: itUrl, MOCK_YT_ARGV_FILE: abMidArgv }, 10000);
+    for (let i = 0; i < 100; i++) {
+      if (reqs.length > reqsBeforeMid) break;
+      await sleep(10);
+    }
+    writeFileSync(abMidFlag, '');
+    r = await pMid;
+    res = readJson(abMidOut);
+    check(r.status === 0 && res && res.state === 'cancelled' && res.code === 'CANCELLED' && !existsSync(abMidFlag) && !existsSync(abMidArgv), 'innertube: --abort-file during request cancels after response and skips yt-dlp fallback', { res, flag: existsSync(abMidFlag), fallbackSpawned: existsSync(abMidArgv) });
+  } finally {
+    mode = 'ok';
+    if (typeof srv.closeAllConnections === 'function') { try { srv.closeAllConnections(); } catch (e) {} }
+    await new Promise((resolve) => srv.close(resolve));
+  }
+}
+
 async function testManagedInstallPython() {
   console.log('\n[Python helper: managed atomic download / update / verify]');
   const reqs = [];
   const pad = '# padding\n'.repeat(12000);
   const script = (ver, ok = true) => `#!/bin/sh\n${ok ? `echo ${ver}\nexit 0\n` : 'echo broken >&2\nexit 9\n'}${pad}`;
+  let zipappBuf = null;
+  if (PY311) {
+    const zipSrc = join(TMP, 'install-good-zipapp');
+    rmSync(zipSrc, { recursive: true, force: true });
+    mkdirSync(zipSrc, { recursive: true });
+    const zipFile = makeZipapp(join(zipSrc, 'yt-dlp'), "print('2026.12.13-dl-zipapp')\n");
+    zipappBuf = readFileSync(zipFile);
+  }
   const srv = createServer((req, res) => {
     reqs.push({ url: req.url, ua: req.headers['user-agent'] || '' });
     const u = req.url || '';
     let body = null;
-    if (u === '/good/yt-dlp_macos') body = script('2026.12.13-dl-macos');
+    if (u === '/good/yt-dlp') body = zipappBuf || script('2026.12.13-dl-zipapp');
+    else if (u === '/good/yt-dlp_macos') body = script('2026.12.13-dl-macos');
     else if (u === '/good/yt-dlp.exe') body = script('2026.12.13-dl-windows');
     else if (u === '/good/yt-dlp_linux') body = script('2026.12.13-dl-linux');
     else if (u === '/bad-verify/yt-dlp_macos') body = script('broken', false);
+    else if (u === '/bad-verify/yt-dlp') body = zipappBuf || script('broken', false);
     else { res.writeHead(404); res.end('not found'); return; }
-    const buf = Buffer.from(body, 'utf8');
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.length) });
     const split = Math.min(64 * 1024, Math.max(1, Math.floor(buf.length / 2)));
     res.write(buf.subarray(0, split));
@@ -614,12 +906,12 @@ async function testManagedInstallPython() {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
   try {
-    // macOS asset download + progress + atomic move + executable bit
+    // macOS + suitable Python >= 3.11: download official zipapp asset yt-dlp -> <tools>/yt-dlp
     const toolsMac = join(TMP, 'install-tools-mac');
     rmSync(toolsMac, { recursive: true, force: true });
     const statusMac = join(TMP, 'install-mac.status');
     rmSync(statusMac, { force: true });
-    const pMac = runHelperAsync(['install', toolsMac, statusMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
+    const pMac = runHelperAsync(['install', toolsMac, statusMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, AMV_YT_OS: 'darwin', AMV_YT_PYTHON: PY311, AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
     let settled = false;
     pMac.then(() => { settled = true; });
     let sawRunning = false, sawProgress = false;
@@ -634,30 +926,45 @@ async function testManagedInstallPython() {
     let r = await pMac;
     let res = readJson(statusMac);
     const targetMac = join(toolsMac, 'yt-dlp');
-    check(r.status === 0 && res && res.state === 'done' && res.path === targetMac && res.version === '2026.12.13-dl-macos', 'install macOS: downloads yt-dlp_macos -> yt-dlp and verifies --version', res);
+    check(r.status === 0 && res && res.state === 'done' && res.path === targetMac && res.version === '2026.12.13-dl-zipapp' && res.asset === 'yt-dlp' && res.packaging === 'zipapp', 'install macOS: suitable Python downloads official yt-dlp zipapp -> yt-dlp and verifies via python', res);
     check(sawRunning && sawProgress, 'install: streams running/progress JSON while downloading', { sawRunning, sawProgress });
-    check(existsSync(targetMac) && (statSync(targetMac).mode & 0o111) !== 0, 'install macOS: target exists and is chmod +x', existsSync(targetMac) ? statSync(targetMac).mode.toString(8) : 'missing');
+    check(existsSync(targetMac) && (statSync(targetMac).mode & 0o111) !== 0, 'install macOS zipapp: target exists and is chmod +x', existsSync(targetMac) ? statSync(targetMac).mode.toString(8) : 'missing');
+    check(existsSync(targetMac) && readFileSync(targetMac).subarray(0, 40).includes(Buffer.from('PK\x03\x04', 'binary')), 'install macOS zipapp: downloaded file keeps zipapp magic + shebang', existsSync(targetMac) ? readFileSync(targetMac).subarray(0, 40).toString('utf8') : 'missing');
     check(!existsSync(join(toolsMac, 'yt-dlp.tmp')) && !existsSync(join(toolsMac, 'yt-dlp.tmp.exe')), 'install: .tmp file removed after atomic move', readdirSync(toolsMac));
-    const macReq = reqs.find((x) => x.url === '/good/yt-dlp_macos');
-    check(!!macReq && /FoobarReborn-ytdlp-installer/.test(macReq.ua), 'install: requests yt-dlp_macos with installer User-Agent', macReq);
+    const macReq = reqs.find((x) => x.url === '/good/yt-dlp');
+    check(!!macReq && /FoobarReborn-ytdlp-installer/.test(macReq.ua), 'install zipapp: requests asset yt-dlp with installer User-Agent', macReq);
 
     const probeOut = join(TMP, 'install-probe.json');
-    r = runHelper(['probe', probeOut, toolsMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    r = runHelper(['probe', probeOut, toolsMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, AMV_YT_PYTHON: PY311, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
     res = readJson(probeOut);
-    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetMac && res.ytdlp.version === '2026.12.13-dl-macos', 'install: probe finds newly installed managed binary', res && res.ytdlp);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetMac && res.ytdlp.version === '2026.12.13-dl-zipapp' && res.ytdlp.packaging === 'zipapp' && res.ytdlp.exe === PY311 && (res.ytdlp.args || []).includes(targetMac), 'install zipapp: probe finds managed zipapp and runs it through suitable Python', res && res.ytdlp);
+
+    // macOS fallback: no suitable Python -> download native yt-dlp_macos as before
+    const toolsMacFb = join(TMP, 'install-tools-mac-fallback');
+    rmSync(toolsMacFb, { recursive: true, force: true });
+    const statusMacFb = join(TMP, 'install-mac-fallback.status');
+    rmSync(statusMacFb, { force: true });
+    r = await runHelperAsync(['install', toolsMacFb, statusMacFb], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMacFb, AMV_YT_OS: 'darwin', AMV_YT_PYTHON: '', AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
+    res = readJson(statusMacFb);
+    const targetMacFb = join(toolsMacFb, 'yt-dlp');
+    check(r.status === 0 && res && res.state === 'done' && res.path === targetMacFb && res.version === '2026.12.13-dl-macos' && res.asset === 'yt-dlp_macos' && res.packaging === 'native' && existsSync(targetMacFb) && readFileSync(targetMacFb, 'utf8').startsWith('#!/bin/sh'), 'install macOS fallback: no suitable Python downloads native yt-dlp_macos', res);
+    const probeOutFb = join(TMP, 'install-probe-fallback.json');
+    r = runHelper(['probe', probeOutFb, toolsMacFb], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMacFb, AMV_YT_PYTHON: '', PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    res = readJson(probeOutFb);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetMacFb && res.ytdlp.version === '2026.12.13-dl-macos' && res.ytdlp.packaging === 'native' && res.ytdlp.exe === targetMacFb, 'install macOS fallback: probe uses native managed binary directly', res && res.ytdlp);
 
     // Windows asset selection through full mocked install
     const toolsWin = join(TMP, 'install-tools-win');
     rmSync(toolsWin, { recursive: true, force: true });
     const statusWin = join(TMP, 'install-win.status');
-    r = await runHelperAsync(['install', toolsWin, statusWin], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsWin, AMV_YT_OS: 'win32', AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
+    r = await runHelperAsync(['install', toolsWin, statusWin], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsWin, AMV_YT_OS: 'win32', AMV_YT_PYTHON: PY311, AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
     res = readJson(statusWin);
     const targetWin = join(toolsWin, 'yt-dlp.exe');
     check(r.status === 0 && res && res.state === 'done' && res.path === targetWin && res.version === '2026.12.13-dl-windows' && existsSync(targetWin) && reqs.some((x) => x.url === '/good/yt-dlp.exe'), 'install Windows: downloads yt-dlp.exe -> <tools>/yt-dlp.exe', { status: r.status, res });
     const probeWinOut = join(TMP, 'install-win-probe.json');
     r = runHelper(['probe', probeWinOut, toolsWin], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsWin, AMV_YT_OS: 'win32', PATH: join(TMP, 'empty'), PYTHONPATH: '' });
     res = readJson(probeWinOut);
-    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetWin, 'install Windows: probe uses managed yt-dlp.exe', res && res.ytdlp);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetWin && res.ytdlp.packaging === 'native', 'install Windows: probe uses managed yt-dlp.exe directly', res && res.ytdlp);
 
     // Failed --version verification keeps the old binary and cleans the tmp file
     const toolsBad = join(TMP, 'install-tools-bad');
@@ -667,14 +974,14 @@ async function testManagedInstallPython() {
     writeFileSync(oldBin, 'OLD-BINARY-SENTINEL');
     chmodSync(oldBin, 0o755);
     const statusBad = join(TMP, 'install-bad.status');
-    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/bad-verify' }, 20000);
+    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YT_PYTHON: '', AMV_YTDLP_BASE_URL: base + '/bad-verify' }, 20000);
     res = readJson(statusBad);
     check(r.status !== 0 && res && res.state === 'error' && res.code === 'VERIFY_FAILED' && /failed --version/i.test(res.error || ''), 'install update: failed --version -> structured VERIFY_FAILED error', res);
     check(readFileSync(oldBin, 'utf8') === 'OLD-BINARY-SENTINEL' && !existsSync(join(toolsBad, 'yt-dlp.tmp')), 'install update: old binary kept + tmp cleaned when verification fails', { content: readFileSync(oldBin, 'utf8'), files: readdirSync(toolsBad) });
 
     // Download failure (HTTP 404) also keeps old binary
     rmSync(statusBad, { force: true });
-    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/legacy' }, 20000);
+    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YT_PYTHON: '', AMV_YTDLP_BASE_URL: base + '/legacy' }, 20000);
     res = readJson(statusBad);
     check(r.status !== 0 && res && res.state === 'error' && res.code === 'DOWNLOAD_FAILED' && readFileSync(oldBin, 'utf8') === 'OLD-BINARY-SENTINEL', 'install update: HTTP error -> structured DOWNLOAD_FAILED, old binary kept', res);
   } finally {
@@ -2567,10 +2874,12 @@ async function runPlaywright() {
         stream: window.__amvYouTube.streamState('bgVid00001'),
         inputVal: input.value,
         pendingCount: row.querySelectorAll('.ytSpin').length,
+        connectingTextCount: (row.textContent.match(/Đang kết nối/g) || []).length,
       };
     }, rowA);
     check(conn.state === 'connecting' && /Đang kết nối/.test(conn.badge) && /connecting/.test(conn.badgeClass), 'NB-121: Play click shows immediate connecting badge before stream-url finishes', { latency: clickLatency, conn });
-    check(conn.playDisabled && conn.playBusy && /Đang kết nối/.test(conn.playText) && conn.stream && conn.stream.state === 'connecting', 'NB-121: play button disabled + spinner/busy + stream state connecting immediately', conn);
+    check(conn.playDisabled && !conn.playBusy && /^Phát$/.test(String(conn.playText || '').trim()) && conn.stream && conn.stream.state === 'connecting', 'NB-121: play button stays compact disabled Phát (status/spinner owned by badge only)', conn);
+    check(conn.connectingTextCount === 1, 'NB-121: connecting text + spinner appears in exactly one place per row (no duplicate pill)', { connectingTextCount: conn.connectingTextCount, badge: conn.badge, playText: conn.playText });
     check(conn.inputVal === 'still-responsive', 'NB-121: UI stays responsive while stream-url job is pending', conn.inputVal);
     // Wait until the detached stream-url job is actually launched (probe may run first) while UI remains connecting.
     let pend0 = [];
@@ -2635,19 +2944,29 @@ async function runPlaywright() {
     await page.evaluate(() => window.__ytHost('finishStream', { url: 'bgVid00002' }));
     await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 6000 }).catch(() => {});
     await page.waitForFunction(() => /Đang đệm/.test((document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
-    const playedB = await page.evaluate(() => ({
-      played: window.__mock.played.slice(),
-      queue: window.__amvNowPlaying.getQueue(),
-      badge: (document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).textContent || '',
-      badgeClass: (document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).className || '',
-      stateB: document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"]').dataset.state,
-      streams: window.__amvYouTube.snapshot().streams || {},
-    }));
+    const playedB = await page.evaluate(() => {
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"]');
+      const badge = row.querySelector('.ytBadge');
+      const play = row.querySelector('[data-yt-act="play"]');
+      return {
+        played: window.__mock.played.slice(),
+        queue: window.__amvNowPlaying.getQueue(),
+        badge: (badge || {}).textContent || '',
+        badgeClass: (badge || {}).className || '',
+        stateB: row.dataset.state,
+        streams: window.__amvYouTube.snapshot().streams || {},
+        playText: (play || {}).textContent || '',
+        playBusy: play ? play.classList.contains('busy') : false,
+        playDisabled: play ? play.disabled : false,
+        bufferingTextCount: (row.textContent.match(/Đang đệm/g) || []).length,
+      };
+    });
     playedB.jobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
     playedB.spawns = await page.evaluate(() => window.__ytHost('spawns'));
     check(playedB.played.length === 1 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(playedB.played[0].path || ''), 'NB-121: B plays via local proxy HTTP stream URL (m3u8 expanded in Now Playing playlist)', playedB.played);
     check(playedB.queue && playedB.queue.tracks && playedB.queue.tracks.length === 1 && playedB.queue.tracks[0].path === playedB.played[0].path && playedB.queue.tracks[0].url === playedB.played[0].path, 'NB-121: Now Playing queue adopts HTTP stream URL as remote (not local)', playedB.queue);
     check(playedB.jobs.length === 1 && playedB.jobs[0].cachePath.endsWith('bgVid00002.m4a') && /Đang đệm/.test(playedB.badge) && /buffering/.test(playedB.badgeClass), 'NB-121: proxy registered and row transitions connecting -> buffering %', { jobs: playedB.jobs, badge: playedB.badge });
+    check(playedB.playDisabled && !playedB.playBusy && /^Phát$/.test(String(playedB.playText || '').trim()) && playedB.bufferingTextCount === 1, 'NB-121: buffering status + spinner lives only in row badge (play button compact disabled Phát)', { playText: playedB.playText, playBusy: playedB.playBusy, playDisabled: playedB.playDisabled, bufferingTextCount: playedB.bufferingTextCount, badge: playedB.badge });
     await page.evaluate((id) => window.__ytHost('proxyFinish', { id }), playedB.jobs[0].id);
     await page.waitForFunction(() => !!window.__amvYouTube.cacheEntry('bgVid00002'), null, { timeout: 5000 }).catch(() => {});
     const doneB = await page.evaluate(() => ({
@@ -2729,6 +3048,7 @@ async function runLiveProbe() {
 
 async function main() {
   await testPythonHelper();
+  await testInnerTubeSearch();
   await testManagedInstallPython();
   await testLiveDetachedSearch();
   await runPlaywright();
