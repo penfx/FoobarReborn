@@ -321,6 +321,7 @@
     overflow: hidden;
     line-height: 1.2;
   }
+  .libBrowseTrackRow .iaFmt.buf-loading { width: auto; max-width: none; min-width: 54px; }
   .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: var(--amv-font-10); font-weight: 700; letter-spacing: -0.02em; }
   .libBrowseTrackRow .ln {
     width: 42px;

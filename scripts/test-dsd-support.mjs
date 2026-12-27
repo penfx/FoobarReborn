@@ -503,7 +503,11 @@ async function runBrowserChecks() {
     title: (r.querySelector('.tt')?.textContent || '').trim(),
     fmt: (r.querySelector('.iaFmtLbl')?.textContent || '').trim(),
   })));
-  ok(dc.length === 5 && dc.map((r) => r.fmt).join(',') === 'DSF,DFF,DSD,ISO,FLAC', 'Downcode G-Drive lists DSD/ISO files with labels DSF/DFF/DSD/ISO/FLAC', JSON.stringify(dc));
+  const dcFmts = dc.map((r) => {
+    const m = /^\(\d+%\) - (.+)$/.exec(r.fmt);
+    return m ? m[1] : r.fmt;
+  });
+  ok(dc.length === 5 && dcFmts.join(',') === 'DSF,DFF,DSD,ISO,FLAC' && dc.every((r) => /^\(\d+%\) - [A-Z0-9]+$/.test(r.fmt)), 'Downcode G-Drive lists DSD/ISO files with labels (x%) - DSF/DFF/DSD/ISO/FLAC', JSON.stringify(dc));
 
   await browser.close();
   await new Promise((r) => srv.close(r));

@@ -593,7 +593,7 @@ async function run() {
     });
     ok(dcCheck.rowCount === 5, 'Bug8: Downcode G-Drive album renders 5 track rows', JSON.stringify(dcCheck));
     ok(dcCheck.labels.length === 5 && dcCheck.labels.every((x) => x.length > 0), 'Bug8: ALL 5 Downcode rows show non-empty format badge', JSON.stringify(dcCheck.labels));
-    ok(dcCheck.labels[0] === 'FLAC' && dcCheck.labels[1] === 'WAV' && dcCheck.labels[2] === 'MP3' && dcCheck.labels[3] === 'ALAC' && dcCheck.labels[4] === 'DSF', 'Bug8: exact labels FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
+    ok(dcCheck.labels[0] === '(0%) - FLAC' && dcCheck.labels[1] === '(0%) - WAV' && dcCheck.labels[2] === '(0%) - MP3' && dcCheck.labels[3] === '(0%) - ALAC' && dcCheck.labels[4] === '(0%) - DSF', 'Bug8: exact labels (0%) - FLAC, WAV, MP3, ALAC, DSF', JSON.stringify(dcCheck.labels));
     const dcPassUi = await page.evaluate(() => {
       const box = document.getElementById('dcPassBox');
       const inp = document.getElementById('dcPassInput');

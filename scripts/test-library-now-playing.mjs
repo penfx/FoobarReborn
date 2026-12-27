@@ -1356,7 +1356,7 @@ async function run() {
       const lbl = r && r.querySelector('.iaFmtLbl');
       return lbl ? String(lbl.textContent || '').trim() : '';
     });
-    ok(row07Pct === '28%', 'NB-84: Play Next row shows 28% while FLAC downloads (' + row07Pct + ')');
+    ok(row07Pct === '(28%) - FLAC', 'NB-84: Play Next row shows (28%) - FLAC while FLAC downloads (' + row07Pct + ')');
 
     const fmt01 = await p84.evaluate(() => {
       const rows = [...document.querySelectorAll('#npQueueList .npQRow')];

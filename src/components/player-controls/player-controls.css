@@ -434,6 +434,7 @@
   .plRow.playing .ar { color: var(--amv-white-a82); }
   .plRow .br { width: 66px; flex: none; text-align: right; font-size: var(--amv-font-xs); color: var(--amv-white-a55); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .plRow .iaFmt { width: 54px; flex: none; font-size: var(--amv-font-10); padding: var(--amv-space-05) var(--amv-space-px-5); text-align: center; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+  .plRow .iaFmt.buf-loading { width: auto; max-width: none; min-width: 54px; }
   .plRow .iaFmt.buf-loading .iaFmtLbl { font-size: var(--amv-font-10); font-weight: 700; letter-spacing: -0.02em; }
   .plRow .br.hasBufFmt { display: none; }
   .plRow .ln { width: 42px; flex: none; text-align: right; font-size: var(--amv-font-115); color: var(--amv-white-a66); font-variant-numeric: tabular-nums; }

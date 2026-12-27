@@ -91,7 +91,7 @@
       if (!fmt) {
         const lbl = pill.querySelector('.iaFmtLbl');
         const cur = lbl ? String(lbl.textContent || '').trim() : '';
-        if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) fmt = cur;
+        if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur) && !/^\(\d+%\)(?: - .+)?$/.test(cur)) fmt = cur;
       }
     }
     return fmt;
@@ -379,18 +379,17 @@
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      // NB-110: queued track pills that have not transferred bytes keep their format label (Bug8);
-      // staged playlist download pills (plDlPill) keep the explicit "Chờ" queued badge.
-      const npQ = pill.classList.contains('npQSyncPill');
-      const waitLabel = plDl ? T('pl.dl.queued') : (waiting && fmt && !npQ ? fmt : '…');
-      // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
-      const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
-      label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';
-      pctStr = (pct === null ? 0 : pct) + '%';
-      indet = waiting || pct === null || notStarted;
+      // NB-116: every downloading/queued track pill shows live "(x%) - FMT" (0% until progress ticks arrive).
+      let pctNum = Number(pct);
+      if (!Number.isFinite(pctNum)) pctNum = 0;
+      pctNum = Math.max(0, Math.min(100, Math.floor(pctNum)));
+      const pctLabel = '(' + pctNum + '%)';
+      label = fmt ? pctLabel + ' - ' + fmt : pctLabel;
+      pctStr = pctNum + '%';
+      indet = waiting || pct === null || pctNum <= 0;
       title = waiting || pct === null
         ? T('buf.loadingEllipsis')
-        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + label);
+        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pctNum }) : 'Downloading ' + label);
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
     } else {
       label = fmt;

@@ -59,6 +59,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .npQRow .npQSyncPill.buf-loading { max-width: none; width: auto; }
+  .npQRow .npQSyncPill.buf-loading .iaFmtLbl { max-width: none; overflow: visible; }
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQSyncPill.npQSyncFmt { color: var(--amv-white-a82); }
   .npQSec { display: flex; align-items: baseline; gap: var(--amv-space-2); padding: var(--amv-space-3) var(--amv-space-2) var(--amv-space-1); font-size: var(--amv-font-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--amv-white-a55); }

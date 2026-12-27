@@ -363,7 +363,7 @@ async function tryPlaywright() {
     const lbl = document.querySelector('#npQueueList .npQRow .iaFmtLbl');
     return lbl ? String(lbl.textContent || '').trim() : '';
   });
-  check(pillTxt === '28%', 'NB-84: npQueueList row paints live download pct (' + pillTxt + ')');
+  check(pillTxt === '(28%) - FLAC', 'NB-84: npQueueList row paints live download pct (' + pillTxt + ')');
 
   // NB-84 leaves track 07 downloading; reset it so NB-83 sidebar aggregate assertions see only 01-a at 2%.
   await page.evaluate((u) => {
@@ -541,9 +541,9 @@ async function tryPlaywright() {
   const dcAt37 = await page.waitForFunction(() => {
     const row = document.querySelector('#dcTracks .dcTrk[data-i="0"]');
     const lbl = row && row.querySelector('.iaFmtLbl');
-    return !!(lbl && lbl.textContent.trim() === '37%');
+    return !!(lbl && lbl.textContent.trim() === '(37%) - FLAC');
   }, null, { timeout: 6000 }).then(() => true).catch(() => false);
-  check(dcAt37, 'NB-93: clicked transfer.it track pill shows 37%');
+  check(dcAt37, 'NB-93: clicked transfer.it track pill shows (37%) - FLAC');
   const p37 = await page.evaluate(() => {
     const row = document.querySelector('#dcTracks .dcTrk[data-i="0"]');
     if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
@@ -561,9 +561,9 @@ async function tryPlaywright() {
     };
   });
   check(
-    p37.text === '37%' && p37.display !== 'none' && p37.w > 0 && p37.h > 0 && p37.inView &&
+    p37.text === '(37%) - FLAC' && p37.display !== 'none' && p37.w > 0 && p37.h > 0 && p37.inView &&
       p37.pct === '37%' && p37.cls.includes('buf-loading') && !p37.cls.includes('buf-indet'),
-    'NB-93: track 1 pill is visible in viewport with 37% fill',
+    'NB-93: track 1 pill is visible in viewport with (37%) - FLAC fill',
   );
   const side37 = await page.evaluate(() => {
     window.__amvShell.paintNavDownloads();
@@ -595,9 +595,9 @@ async function tryPlaywright() {
     };
   });
   check(
-    /^(…|\.\.\.|Chờ|FLAC)$/.test(qState.text) && qState.display !== 'none' &&
+    qState.text === '(0%) - FLAC' && qState.display !== 'none' &&
       qState.cls.includes('buf-loading') && qState.cls.includes('buf-indet'),
-    'NB-93: queued transfer.it track shows queued/indeterminate pill (format label kept while queued, NB-110) (' + qState.text + ')',
+    'NB-93: queued transfer.it track shows steady (0%) - FLAC pill (' + qState.text + ')',
   );
 
   await page.evaluate(() => {
@@ -612,7 +612,7 @@ async function tryPlaywright() {
   if (jobH1) jobH1.got = Math.floor(DC_TOTAL * 0.63);
   const dcAt63 = await page.waitForFunction(() => {
     const lbl = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmtLbl');
-    return !!(lbl && lbl.textContent.trim() === '63%');
+    return !!(lbl && lbl.textContent.trim() === '(63%) - FLAC');
   }, null, { timeout: 5000 }).then(() => true).catch(() => false);
   const dcFlicker = await page.evaluate(() => {
     const pill = document.querySelector('#dcTracks .dcTrk[data-i="0"] .iaFmt');
@@ -624,7 +624,7 @@ async function tryPlaywright() {
     };
   });
   check(
-    dcAt63 && dcFlicker.same && dcFlicker.childList === 0 && dcFlicker.pct === '63%' && dcFlicker.text === '63%',
+    dcAt63 && dcFlicker.same && dcFlicker.childList === 0 && dcFlicker.pct === '63%' && dcFlicker.text === '(63%) - FLAC',
     'NB-93: #dcTracks pill updates in place with zero child-list rebuilds',
   );
 
@@ -826,7 +826,7 @@ async function tryPlaywright() {
   });
   check(
     ['ia', 'pl', 'np'].every((k) =>
-      shared28.out[k] && shared28.out[k].same && shared28.out[k].text === '28%' &&
+      shared28.out[k] && shared28.out[k].same && shared28.out[k].text === '(28%) - FLAC' &&
       shared28.out[k].cls.includes('buf-loading') && shared28.out[k].pct === '28%' &&
       shared28.out[k].display !== 'none') &&
       shared28.out.dc && shared28.out.dc.same && shared28.out.dc.display !== 'none',
@@ -853,7 +853,7 @@ async function tryPlaywright() {
   });
   check(
     ['ia', 'pl', 'np'].every((k) =>
-      shared63.out[k] && shared63.out[k].connected && shared63.out[k].text === '63%' &&
+      shared63.out[k] && shared63.out[k].connected && shared63.out[k].text === '(63%) - FLAC' &&
       shared63.out[k].pct === '63%') &&
       shared63.out.dc && shared63.out.dc.connected && shared63.childList === 0,
     'NB-93: shared pill updates to 63% with zero child-list rebuilds',
@@ -982,8 +982,8 @@ async function tryPlaywright() {
     'NB-107: lossless Archive.org track renders FLAC primary + MP3 secondary pill (' + JSON.stringify(altRows[0]) + ')',
   );
   check(
-    altRows[1] && altRows[1].fmt === 'FLAC' && !altRows[1].alt,
-    'NB-107: FLAC-only track renders no secondary pill',
+    altRows[1] && altRows[1].fmt === '(0%) - FLAC' && !altRows[1].alt,
+    'NB-107: FLAC-only track downloading at 0% renders no secondary pill (' + JSON.stringify(altRows[1]) + ')',
   );
   check(
     altRows[2] && altRows[2].fmt === 'MP3' && !altRows[2].alt,
@@ -1010,7 +1010,7 @@ async function tryPlaywright() {
     const row = document.querySelector('#iaTracks .iaTrk');
     const lbl = row && row.querySelector('.iaFmtLbl');
     const alt = row && row.querySelector('.iaAltFmt');
-    return !!(lbl && lbl.textContent.trim() === '35%' && alt && alt.classList.contains('alt-playing'));
+    return !!(lbl && lbl.textContent.trim() === '(35%) - FLAC' && alt && alt.classList.contains('alt-playing'));
   }, null, { timeout: 5000 }).then(() => true).catch(() => false);
   const altPlayingState = await page.evaluate(() => {
     const row = document.querySelector('#iaTracks .iaTrk');
@@ -1028,7 +1028,7 @@ async function tryPlaywright() {
     };
   });
   check(
-    altLiveOk && altPlayingReady && altPlayingState.primaryText === '35%' &&
+    altLiveOk && altPlayingReady && altPlayingState.primaryText === '(35%) - FLAC' &&
       altPlayingState.primaryCls.includes('buf-loading') &&
       altPlayingState.altText === 'MP3' && altPlayingState.altCls.includes('alt-playing') &&
       altPlayingState.altDisplay !== 'none' && altPlayingState.altTitle === altPlayingState.expectedTitle,
@@ -1078,7 +1078,7 @@ async function tryPlaywright() {
   });
   check(
     altFlicker.sameRow && altFlicker.samePill && altFlicker.sameAlt && altFlicker.childList === 0 &&
-      altFlicker.primaryText === '35%' && altFlicker.altText === 'MP3' && altFlicker.altCls.includes('alt-playing'),
+      altFlicker.primaryText === '(35%) - FLAC' && altFlicker.altText === 'MP3' && altFlicker.altCls.includes('alt-playing'),
     'NB-107: secondary pill updates in place with zero child-list rebuilds on sync:status ticks (' + JSON.stringify(altFlicker) + ')',
   );
 
