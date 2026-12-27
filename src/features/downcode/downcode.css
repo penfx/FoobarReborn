@@ -189,7 +189,8 @@
   .dcRowDetailsBtn:hover { background: var(--amv-accent-a40); border-color: var(--amv-accent-a75); }
   .dcDetailsBtn:active,
   .dcRowDetailsBtn:active { transform: scale(.97); }
-  .iaMsg .dcDetailsBtn { margin-top: var(--amv-space-2); margin-left: var(--amv-space-15); vertical-align: middle; }
+  .iaMsg.hasDetails { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--amv-space-2) var(--amv-space-15); }
+  .iaMsg.hasDetails > span { min-width: 0; overflow-wrap: anywhere; }
   .dcRowDetailsBtn { height: 22px; padding: 0 var(--amv-space-2); font-size: var(--amv-font-10); }
   .dcRowDetailsBtn[hidden] { display: none !important; }
   #dcArchiveCard .dcArchDetails { border-color: var(--amv-accent-a55); background: var(--amv-accent-a24); }
@@ -244,10 +245,15 @@
   .dcDetailTab:hover { background: var(--amv-white-a14); color: var(--amv-white); }
   .dcDetailTab.on { border-color: var(--amv-accent-a55); background: var(--amv-accent-a24); color: var(--amv-white); }
   .dcDetailBody {
-    flex: 1; min-height: 220px; overflow: hidden; border-radius: var(--amv-radius-px-14);
+    flex: 1; min-height: 220px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--amv-radius-px-14);
     border: 1px solid var(--amv-white-a14); background: var(--amv-white);
   }
-  .dcDetailFrame { display: block; width: 100%; height: 100%; min-height: 220px; border: 0; background: var(--amv-white); }
+  .dcDetailNote {
+    flex: none; padding: var(--amv-space-2) var(--amv-space-25); border-bottom: 1px solid var(--amv-accent-a24);
+    background: var(--amv-accent-a24); color: var(--amv-hex-fde68a); font-size: var(--amv-font-10); font-weight: 600; line-height: 1.45;
+  }
+  .dcDetailNote[hidden] { display: none !important; }
+  .dcDetailFrame { display: block; width: 100%; flex: 1; height: 100%; min-height: 220px; border: 0; background: var(--amv-white); }
   .dcDetailRaw,
   .dcDetailHeaders {
     display: block; height: 100%; min-height: 220px; margin: 0; padding: var(--amv-space-25); box-sizing: border-box;

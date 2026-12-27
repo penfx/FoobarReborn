@@ -84,6 +84,7 @@ for (const s of [
   'id="dcDetailRaw"',
   'id="dcDetailHeaders"',
   'id="dcDetailOpenBrowser"',
+  'id="dcDetailNote"',
   'data-dc-detail-tab="frame"',
   'data-dc-detail-tab="raw"',
   'data-dc-detail-tab="headers"',
@@ -108,7 +109,7 @@ for (const s of [
   check(html.includes(s), 'built html contains: ' + s);
 }
 const i18nSrc = readFileSync(join(SRC, 'core/i18n.view.js'), 'utf8');
-for (const key of ['dc.detailsBtn', 'dc.detailTitle', 'dc.detailOpenBrowser', 'dc.detailTabFrame', 'dc.detailTabRaw', 'dc.detailTabHeaders', 'dc.reason.quota', 'dc.reason.login', 'dc.reason.virus_confirm_failed', 'dlmgr.details']) {
+for (const key of ['dc.detailsBtn', 'dc.detailTitle', 'dc.detailOpenBrowser', 'dc.detailTabFrame', 'dc.detailTabRaw', 'dc.detailTabHeaders', 'dc.detailBlankHtml', 'dc.reason.quota', 'dc.reason.login', 'dc.reason.virus_confirm_failed', 'dlmgr.details']) {
   const n = (i18nSrc.match(new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g')) || []).length;
   check(n >= 2, 'i18n has vi + en key: ' + key, n);
 }
@@ -129,6 +130,11 @@ const virusHtml = (action, method) => '<!DOCTYPE html><html><head><title>Google 
   + '<input type="submit" value="Vẫn tải xuống"><input type="hidden" name="id" value="virusFile000001"><input type="hidden" name="export" value="download">'
   + '<input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="uuid-1234"><input type="hidden" name="at" value="at-token"></form></body></html>';
 
+const folderPageHtml = (title, entries) => '<!DOCTYPE html><html><head><title>' + title + '</title></head><body><div class="flip-contents flip-list-view">'
+  + entries.map((e) => '<div class="flip-entry" id="entry-' + e.id + '"><a href="https://drive.google.com/file/d/' + e.id + '/view">open</a><div class="flip-entry-title">' + e.name + '</div></div>').join('')
+  + '</div></body></html>';
+const fileTitlePageHtml = (title) => '<!DOCTYPE html><html><head><title>' + title + '</title></head><body class="flip-embedded"><div id="flip-contents" class="flip-contents flip-list-view">'
+  + '<script>var fragmentHandler = function() { var contentsEl = document.getElementById("flip-contents"); };</script><div class="flip-entries"></div></div></body></html>';
 const serverEvents = [];
 let serverBase = '';
 const gdSrv = createServer((req, res) => {
@@ -144,7 +150,41 @@ const gdSrv = createServer((req, res) => {
       res.writeHead(status, headers || {});
       res.end(data == null ? '' : data);
     };
+    if (u.pathname === '/embeddedfolderview') {
+      const htmlHead = { 'Content-Type': 'text/html; charset=utf-8' };
+      if (id === 'gdFolderListing001') {
+        send(200, htmlHead, folderPageHtml('Fixture Folder', [
+          { id: 'okAudioFixture001', name: 'Fixture Audio.flac' },
+          { id: 'fileRarFixture01', name: 'Linn Records - The Super Audio Collection Volume 5 (2011) [24-96].rar' },
+          { id: 'ignoredText000001', name: 'notes.txt' },
+        ]));
+        return;
+      }
+      if (id === 'gdEmptyFolder00001') { send(200, htmlHead, folderPageHtml('Empty Folder', [])); return; }
+      if (id === 'fileRarFixture01') { send(200, htmlHead, fileTitlePageHtml('Linn Records - The Super Audio Collection Volume 5 (2011) [24-96].rar')); return; }
+      if (id === 'okAudioFixture001') { send(200, htmlHead, fileTitlePageHtml('Fixture Audio.flac')); return; }
+      if (id === 'folderPerm0000001') { send(403, htmlHead, '<html><body>You need access. Request access</body></html>'); return; }
+      if (id === 'folderNotFnd000001') { send(404, htmlHead, '<html><body>File not found</body></html>'); return; }
+      if (id === 'folderQuota0000001') { send(200, htmlHead, quotaEnHtml); return; }
+      if (id === 'folderLogin0000001') { send(200, htmlHead, '<html><body>Bạn cần đăng nhập để tiếp tục</body></html>'); return; }
+      if (id === 'folderVirus000001') { send(200, htmlHead, virusHtml('https://drive.usercontent.google.com/download', 'get')); return; }
+      send(404, htmlHead, '<html><body>File not found</body></html>');
+      return;
+    }
     if (u.pathname === '/download') {
+      if (id === 'fileRarFixture01' || id === 'okAudioFixture001') {
+        const isRar = id === 'fileRarFixture01';
+        const filename = isRar ? 'Linn Records - The Super Audio Collection Volume 5 (2011) [24-96].rar' : 'Fixture Audio.flac';
+        const ctype = isRar ? 'application/x-rar-compressed' : 'audio/flac';
+        const size = isRar ? 1260000000 : 42000000;
+        if (req.method === 'HEAD') {
+          send(200, { 'Content-Type': ctype, 'Content-Disposition': 'attachment; filename="' + filename + '"', 'Content-Length': String(size), 'Accept-Ranges': 'bytes' }, '');
+        } else {
+          const data = isRar ? Buffer.from('RARDATA') : Buffer.from('FLACDATA');
+          send(200, { 'Content-Type': ctype, 'Content-Disposition': 'attachment; filename="' + filename + '"', 'Content-Length': String(data.length), 'Accept-Ranges': 'bytes' }, data);
+        }
+        return;
+      }
       if (id === 'confirm' || id === 'confirm-post' || id === 'confirm-loop') {
         const cookie = String(req.headers.cookie || '');
         if (id === 'confirm-loop') {
@@ -234,7 +274,13 @@ def dl_url(fid, rk=''):
         q.append(('resourcekey', rk))
     return base + '/download?' + urllib.parse.urlencode(q)
 mod._gd_download_url = dl_url
-mod._gd_title = lambda fid, rk='': ('Fixture Song.flac', None)
+mod.GD_EMBEDDED_BASE = base + '/embeddedfolderview'
+_orig_gd_title = mod._gd_title
+def _gd_title(fid, rk=''):
+    if str(fid).startswith('badQuota'):
+        return ('Fixture Song.flac', None)
+    return _orig_gd_title(fid, rk)
+mod._gd_title = _gd_title
 res = {}
 for name, fid in [('quotaVi','quotaVi'), ('quota403','quota403'), ('quotaEn','quotaEn'), ('login','login'), ('perm','perm'), ('notfound','notfound'), ('html','html'), ('big','big'), ('virusLoop','virusLoop')]:
     reader, err = mod._gd_open(fid, '', timeout=5, operation='gdlist', stage='probe')
@@ -265,6 +311,23 @@ if isinstance(rel_req, dict) and isinstance(rel_req.get('data'), bytes):
 res['confirmRelative'] = {'req': rel_req}
 # cmd_gdlist file-path failure via probe/local URL
 res['gdlist'] = {'out': mod.cmd_gdlist('badQuotaFile01', 'file', '')}
+# embeddedfolderview listing / folder->file fallback / URL classification
+et, ee = mod._gd_embedded_text('gdFolderListing001')
+res['embeddedFolder'] = {'text': et, 'err': ee}
+res['gdlistFolder'] = {'out': mod.cmd_gdlist('gdFolderListing001', 'folder', '')}
+res['titleRar'] = {'out': mod._gd_title('fileRarFixture01')}
+res['gdlistFileRar'] = {'out': mod.cmd_gdlist('fileRarFixture01', 'file', '')}
+res['gdlistFolderFallbackRar'] = {'out': mod.cmd_gdlist('fileRarFixture01', 'folder', '')}
+res['gdlistFolderFallbackAudio'] = {'out': mod.cmd_gdlist('okAudioFixture001', 'folder', '')}
+res['gdlistFolderEmpty'] = {'out': mod.cmd_gdlist('gdEmptyFolder00001', 'folder', '')}
+res['gdlistFolderPerm'] = {'out': mod.cmd_gdlist('folderPerm0000001', 'folder', '')}
+res['gdlistFolderNotFound'] = {'out': mod.cmd_gdlist('folderNotFnd000001', 'folder', '')}
+res['gdlistFolderQuota'] = {'out': mod.cmd_gdlist('folderQuota0000001', 'folder', '')}
+res['gdlistFolderVirus'] = {'out': mod.cmd_gdlist('folderVirus000001', 'folder', '')}
+res['resolveOpen'] = {'out': mod.cmd_resolve_input('https://drive.google.com/open?id=1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo')}
+res['resolveUc'] = {'out': mod.cmd_resolve_input('https://drive.google.com/uc?id=1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo')}
+res['resolveFileD'] = {'out': mod.cmd_resolve_input('https://drive.google.com/file/d/1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo/view')}
+res['resolveShortlike'] = {'out': mod._gd_parse_link('https://drive.google.com/file/d/1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo/view')}
 # cmd_gdprepare failure with status file
 archive = os.path.join(work, 'archive.zip')
 extract = os.path.join(work, 'extracted')
@@ -349,6 +412,36 @@ if (py) {
   check(py.prepare.status && py.prepare.status.state === 'error' && py.prepare.status.diag && py.prepare.status.diag.category === 'QUOTA_EXCEEDED', 'gdprepare status file persists diag before cleanup', py.prepare.status);
   check(!!py.gdgetFile.out && py.gdgetFile.out.ok === false && py.gdgetFile.out.diag && py.gdgetFile.out.diag.category === 'QUOTA_EXCEEDED' && py.gdgetFile.status.diag && py.gdgetFile.status.diag.category === 'QUOTA_EXCEEDED', 'gdget file failure persists diag in result + status file', { out: py.gdgetFile.out, status: py.gdgetFile.status });
   check(!!py.gdgetZip.out && py.gdgetZip.out.ok === false && py.gdgetZip.out.diag && py.gdgetZip.out.diag.category === 'QUOTA_EXCEEDED' && py.gdgetZip.status.diag && py.gdgetZip.status.diag.category === 'QUOTA_EXCEEDED', 'gdget zip failure persists diag in result + status file', { out: py.gdgetZip.out, status: py.gdgetZip.status });
+
+  // embeddedfolderview normal 200 pages + folder->file fallback + URL classification
+  const emb = py.embeddedFolder || {};
+  check(!!emb.text && emb.err === null && emb.text.includes('flip-entry') && emb.text.includes('Fixture Audio.flac'), '_gd_embedded_text returns normal HTTP 200 folder listing page as text', { err: emb.err, len: String(emb.text || '').length });
+  const gdFolder = py.gdlistFolder && py.gdlistFolder.out;
+  check(!!gdFolder && gdFolder.ok === true && gdFolder.gdriveType === 'folder' && gdFolder.format === 'folder' && Array.isArray(gdFolder.nodes) && gdFolder.nodes.some((n) => /Fixture Audio\.flac$/.test(n.name || '')) && !gdFolder.nodes.some((n) => /notes\.txt$/.test(n.name || '')), 'gdlist folder on normal embedded page succeeds and lists supported entries', gdFolder);
+  const titleRar = py.titleRar && py.titleRar.out;
+  check(Array.isArray(titleRar) && titleRar[1] === null && /The Super Audio Collection Volume 5.*\.rar$/.test(String(titleRar[0] || '')), '_gd_title on 200 file title page keeps the .rar title', titleRar);
+  const gdRar = py.gdlistFileRar && py.gdlistFileRar.out;
+  check(!!gdRar && gdRar.ok === true && gdRar.pending === true && gdRar.gdriveType === 'file' && gdRar.archiveExt === 'rar' && /super audio collection volume 5/i.test(String(gdRar.title || '')) && String(gdRar.archivePath || '').endsWith('/archive.rar') && Number(gdRar.archiveSize) === 1260000000, 'gdlist file mode on 200 .rar embedded page returns pending archive with .rar title', gdRar);
+  const gdFallbackRar = py.gdlistFolderFallbackRar && py.gdlistFolderFallbackRar.out;
+  check(!!gdFallbackRar && gdFallbackRar.ok === true && gdFallbackRar.pending === true && gdFallbackRar.gdriveType === 'file' && gdFallbackRar.archiveExt === 'rar' && gdFallbackRar.cacheKey === 'gdrive-fileRarFixture01' && /super audio collection volume 5/i.test(String(gdFallbackRar.title || '')), 'cmd_gdlist(folder) falls back to file for 200 non-folder .rar page', gdFallbackRar);
+  const gdFallbackAudio = py.gdlistFolderFallbackAudio && py.gdlistFolderFallbackAudio.out;
+  check(!!gdFallbackAudio && gdFallbackAudio.ok === true && gdFallbackAudio.gdriveType === 'file' && gdFallbackAudio.format === 'file' && gdFallbackAudio.cacheKey === 'gdrive-okAudioFixture001' && (gdFallbackAudio.nodes || []).some((n) => n.name === 'Fixture Audio.flac'), 'cmd_gdlist(folder) falls back to file for 200 non-folder audio page', gdFallbackAudio);
+  const gdEmpty = py.gdlistFolderEmpty && py.gdlistFolderEmpty.out;
+  check(!!gdEmpty && gdEmpty.ok === true && gdEmpty.gdriveType === 'folder' && gdEmpty.format === 'folder' && Array.isArray(gdEmpty.nodes) && gdEmpty.nodes.length === 0 && gdEmpty.cacheKey === 'gdrive-folder-gdEmptyFolder00001', 'genuinely empty folder keeps empty folder result when file probe fails', gdEmpty);
+  const gdPerm = py.gdlistFolderPerm && py.gdlistFolderPerm.out;
+  check(!!gdPerm && gdPerm.ok === false && gdPerm.diag && gdPerm.diag.category === 'PERMISSION_DENIED' && gdPerm.diag.httpStatus === 403 && gdPerm.diag.body && gdPerm.diag.headers, 'permission error on folder is reported with full diag, not file fallback', gdPerm);
+  const gdNotFound = py.gdlistFolderNotFound && py.gdlistFolderNotFound.out;
+  check(!!gdNotFound && gdNotFound.ok === false && gdNotFound.diag && gdNotFound.diag.category === 'NOT_FOUND' && gdNotFound.diag.httpStatus === 404, 'not-found error on folder is reported, not file fallback', gdNotFound);
+  const gdQuota = py.gdlistFolderQuota && py.gdlistFolderQuota.out;
+  check(!!gdQuota && gdQuota.ok === false && gdQuota.diag && gdQuota.diag.category === 'QUOTA_EXCEEDED' && gdQuota.diag.httpStatus === 200, 'quota page on folder is reported with diag, not file fallback', gdQuota);
+  const gdVirus = py.gdlistFolderVirus && py.gdlistFolderVirus.out;
+  check(!!gdVirus && gdVirus.ok === false && gdVirus.diag && gdVirus.diag.category === 'VIRUS_SCAN_CONFIRM' && gdVirus.diag.reasonKey === 'virus_scan' && gdVirus.diag.body.includes('download-form') && gdVirus.diag.httpStatus === 200, 'virus-scan warning page becomes a diag error from embedded text', gdVirus);
+  const rOpen = py.resolveOpen && py.resolveOpen.out;
+  const rUc = py.resolveUc && py.resolveUc.out;
+  const rFileD = py.resolveFileD && py.resolveFileD.out;
+  check(!!rOpen && rOpen.ok === true && rOpen.kind === 'gdrive' && rOpen.gdriveType === 'file' && rOpen.gdriveId === '1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo', 'Drive open?id= URL resolves as gdriveType file', rOpen);
+  check(!!rUc && rUc.ok === true && rUc.kind === 'gdrive' && rUc.gdriveType === 'file' && rUc.gdriveId === '1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo', 'Drive uc?id= URL resolves as gdriveType file', rUc);
+  check(!!rFileD && rFileD.ok === true && rFileD.kind === 'gdrive' && rFileD.gdriveType === 'file' && rFileD.gdriveId === '1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo', 'Drive file/d/ URL resolves as gdriveType file', rFileD);
 }
 
 // ---------------- 3. Playwright UI tests ----------------
@@ -498,7 +591,7 @@ await page.exposeFunction('__hostCall', async (method, params) => {
     const cmd = ['resolve_input', 'gdlist', 'gdprepare', 'gdget', 'list', 'tilist', 'get'].find((c) => args.includes(c)) || '';
     if (cmd === 'resolve_input') {
       const input = args.find((a) => /^https?:\/\//.test(a)) || '';
-      const isFolder = mode === 'trackError' || /\/folders\//.test(input);
+      const isFolder = mode === 'trackError' || mode === 'folderToListFile' || /\/folders\//.test(input);
       const fm = /(?:file\/d\/|folders\/|id=)([A-Za-z0-9_-]{8,})/.exec(input);
       const fid = fm ? fm[1] : (isFolder ? 'demoFolder000001' : 'demoFile000001');
       const res = {
@@ -527,6 +620,17 @@ await page.exposeFunction('__hostCall', async (method, params) => {
           nodes: [{
             t: 0, h: 'demoTrack00000001', id: 'demoTrack00000001', name: '01 - Demo.flac', path: '01 - Demo.flac',
             size: 12345, resourceKey: '', gdrive: { mode: 'file', id: 'demoTrack00000001', resourceKey: '' },
+          }],
+        };
+        if (outPath) vfs.set(outPath, JSON.stringify(listing));
+      } else if (mode === 'folderToListFile') {
+        const listing = {
+          ok: true, kind: 'gdrive', gdriveType: 'file', gdriveId: 'demoFolderFile01',
+          title: 'Folder File Track', total: 12345, cacheKey: 'gdrive-demoFolderFile01', resourceKey: '',
+          format: 'file', archiveSize: 12345,
+          nodes: [{
+            t: 0, h: 'demoFoldTrack00001', id: 'demoFoldTrack00001', name: '01 - Real File.flac', path: '01 - Real File.flac',
+            size: 12345, resourceKey: '', gdrive: { mode: 'file', id: 'demoFoldTrack00001', resourceKey: '' },
           }],
         };
         if (outPath) vfs.set(outPath, JSON.stringify(listing));
@@ -570,6 +674,7 @@ async function modalState() {
     }));
     const raw = document.getElementById('dcDetailRaw');
     const headers = document.getElementById('dcDetailHeaders');
+    const note = document.getElementById('dcDetailNote');
     const rect = modal && modal.querySelector('.dcDetailCard') ? modal.querySelector('.dcDetailCard').getBoundingClientRect() : null;
     const frect = frame ? frame.getBoundingClientRect() : null;
     return {
@@ -587,6 +692,9 @@ async function modalState() {
       headersHidden: headers ? headers.hidden : null,
       rawText: raw ? raw.textContent : '',
       headersText: headers ? headers.textContent : '',
+      noteHidden: note ? note.hidden : null,
+      noteText: note ? note.textContent : '',
+      noteVisible: !!(note && !note.hidden && note.getClientRects().length > 0),
       tabOn: [...document.querySelectorAll('#dcDetailModal [data-dc-detail-tab]')].filter((b) => b.classList.contains('on')).map((b) => b.dataset.dcDetailTab),
       openBrowserLabel: (document.getElementById('dcDetailOpenBrowser') || {}).textContent || '',
       tabsLabels: [...document.querySelectorAll('#dcDetailModal [data-dc-detail-tab]')].map((b) => b.textContent.trim()),
@@ -610,6 +718,44 @@ const msgBtnVisible = await waitFor('#dcMsg .dcDetailsBtn');
 check(msgBtnVisible, 'Downcode error state shows Xem chi tiết button');
 const msgBtnText = await page.evaluate(() => { const b = document.querySelector('#dcMsg .dcDetailsBtn'); return b ? b.textContent.trim() : ''; });
 check(msgBtnText === 'Xem chi tiết', 'Downcode error button text is Xem chi tiết', msgBtnText);
+const dcMsgAlign = () => page.evaluate(() => {
+  const box = document.querySelector('#dcMsg .iaMsg.hasDetails');
+  if (!box) return null;
+  const textEl = Array.from(box.children).find((el) => el.tagName === 'SPAN' && !el.classList.contains('iaSpin'));
+  const btn = box.querySelector('.dcDetailsBtn');
+  if (!textEl || !btn) return null;
+  const tr = textEl.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  const tc = tr.top + tr.height / 2;
+  const bc = br.top + br.height / 2;
+  return {
+    tc, bc, diff: Math.abs(tc - bc),
+    textRight: tr.right, btnLeft: br.left, textBottom: tr.bottom, btnTop: br.top,
+    boxRight: box.getBoundingClientRect().right, btnRight: br.right,
+  };
+});
+const viAlign = await dcMsgAlign();
+check(!!viAlign && viAlign.diff <= 1, 'VI Downcode error label and Xem chi tiết button vertical centers align (<=1px)', viAlign);
+const longWrap = await page.evaluate(() => {
+  const box = document.querySelector('#dcMsg .iaMsg.hasDetails');
+  const textEl = box && Array.from(box.children).find((el) => el.tagName === 'SPAN' && !el.classList.contains('iaSpin'));
+  const btn = box && box.querySelector('.dcDetailsBtn');
+  if (!textEl || !btn) return null;
+  const old = textEl.textContent;
+  textEl.textContent = Array(8).fill('Google Drive đã vượt quá hạn mức lượt tải cho tệp này.').join(' ');
+  const bx = box.getBoundingClientRect();
+  const tr = textEl.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  const out = {
+    fits: tr.left >= bx.left - 1 && tr.right <= bx.right + 1 && br.left >= bx.left - 1 && br.right <= bx.right + 1 && box.scrollWidth <= box.clientWidth + 1,
+    below: br.top >= tr.bottom - 0.5,
+    centered: Math.abs((br.left + br.right) / 2 - (bx.left + bx.right) / 2) <= 1,
+    textHeight: tr.height, btnTop: br.top, textBottom: tr.bottom,
+  };
+  textEl.textContent = old;
+  return out;
+});
+check(!!longWrap && longWrap.fits && longWrap.below && longWrap.centered, 'long Downcode error label wraps inside column with centered details button below', longWrap);
 await openModalTrigger('#dcMsg .dcDetailsBtn');
 let st = await modalState();
 check(st.open && st.ariaHidden === 'false', 'clicking Xem chi tiết opens detail modal');
@@ -673,8 +819,77 @@ check(st.reason.toLowerCase().includes('quota'), 'EN modal reason uses English l
 check(st.openBrowserLabel === 'Open in browser' && st.tabsLabels.includes('Google response page') && st.tabsLabels.includes('Raw HTML / text') && st.tabsLabels.includes('Headers'), 'EN modal action + tabs labels', { open: st.openBrowserLabel, tabs: st.tabsLabels });
 const enBtnTxt = await page.evaluate(() => (document.querySelector('#dcMsg .dcDetailsBtn') || {}).textContent || '');
 check(enBtnTxt.trim() === 'View details', 'EN Downcode details button live text', enBtnTxt);
+const enAlign = await dcMsgAlign();
+check(!!enAlign && enAlign.diff <= 1, 'EN Downcode error label and View details button vertical centers align (<=1px)', enAlign);
 await page.evaluate(() => window.__amvLang.set('vi'));
 await sleep(180);
+await page.keyboard.press('Escape');
+await sleep(100);
+
+// 3.1b Blank/script-only HTML body notice (and normal HTML page has no notice)
+const blankHtml = '<!DOCTYPE html><html><head><title>Linn Records - The Super Audio Collection Volume 5 (2011) [24-96].rar</title></head><body><div class="flip-entries"></div><script>var fragmentHandler = function() { return "not visible"; };</script></body></html>';
+await page.evaluate((body) => {
+  window.__amvDriveDetails.open({
+    source: 'gdrive', operation: 'gdlist', stage: 'folder', code: 'html', category: 'HTML_RESPONSE', reasonKey: 'html',
+    reasonVi: 'Google Drive trả về trang HTML thay vì nội dung tệp.', reasonEn: 'Google Drive returned an HTML page instead of file data.',
+    httpStatus: 200, method: 'GET', url: 'https://drive.google.com/embeddedfolderview?id=1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo',
+    finalUrl: 'https://drive.google.com/embeddedfolderview?id=1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo',
+    contentType: 'text/html; charset=utf-8', headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': String(body.length) },
+    body, bodyBytes: body.length, bodyTruncated: false, link: 'https://drive.google.com/file/d/1ECKvEHfIPcm_okarmGgGbYtMCky0_DCo/view',
+  });
+}, blankHtml);
+await sleep(320);
+st = await modalState();
+check(st.open && st.noteVisible && st.noteHidden === false && /không có văn bản/i.test(st.noteText) && /HTML \/ văn bản gốc/.test(st.noteText), 'blank/script-only HTML shows visible notice pointing to raw tab', { noteHidden: st.noteHidden, noteText: st.noteText });
+check(st.sandboxAttr === '' && st.rawHidden === false && st.frameHidden === true && st.rawText.includes('flip-entries'), 'blank HTML auto-selects raw tab and keeps sandbox=""', { tab: st.tabOn, sandbox: st.sandboxAttr });
+await page.evaluate(() => window.__amvLang.set('en'));
+await sleep(220);
+st = await modalState();
+check(st.noteVisible && /no visible text/i.test(st.noteText) && /Raw HTML \/ text/.test(st.noteText), 'blank HTML notice localizes to EN', st.noteText);
+await page.evaluate(() => window.__amvLang.set('vi'));
+await sleep(180);
+await page.keyboard.press('Escape');
+await sleep(120);
+await page.evaluate((diag) => window.__amvDriveDetails.open(diag), quotaDiag);
+await sleep(320);
+st = await modalState();
+check(st.open && st.noteHidden === true && st.noteText === '' && st.frameHidden === false && st.tabOn.join(',') === 'frame', 'normal HTML page with text has no blank notice and keeps frame tab', { noteHidden: st.noteHidden, noteText: st.noteText, tab: st.tabOn });
+await page.keyboard.press('Escape');
+await sleep(120);
+
+// 3.1c Listing requested as folder but returned as gdriveType file adopts file metadata
+await page.evaluate(() => {
+  try {
+    localStorage.removeItem('amv.dcRecent');
+    localStorage.removeItem('amv.dcRecentLabels');
+    localStorage.removeItem('amv.searchHistory.v1');
+    localStorage.removeItem('amv.searchHistoryMigrated');
+  } catch (e) {}
+});
+await page.evaluate(() => window.__gdSetMode('folderToListFile'));
+await page.fill('#dcCode', 'https://drive.google.com/drive/folders/demoFolderFile01');
+await page.click('#dcSubmit');
+const adoptRowOk = await waitFor('#dcTracks .dcTrk');
+await sleep(200);
+const adoptState = await page.evaluate(() => {
+  const row = document.querySelector('#dcTracks .dcTrk');
+  const recent = JSON.parse(localStorage.getItem('amv.dcRecent') || '[]');
+  const labels = JSON.parse(localStorage.getItem('amv.dcRecentLabels') || '{}');
+  const hist = JSON.parse(localStorage.getItem('amv.searchHistory.v1') || '[]');
+  const entry = hist.find((h) => h && h.kind === 'dc' && /demoFolderFile01/.test([h.gdriveId, h.url, h.input, h.cacheKey].join(' ')));
+  return {
+    rowText: row ? row.textContent : '',
+    recent,
+    labels,
+    entry,
+    itemVisible: !!document.querySelector('#dcItemView.show'),
+    view: document.getElementById('dcItemView') ? document.getElementById('dcItemView').className : '',
+  };
+});
+check(adoptRowOk && /Real File/.test(adoptState.rowText) && /FLAC/.test(adoptState.rowText) && adoptState.itemVisible, 'folder->file listing renders album/track as file', adoptState);
+check(!!adoptState.entry && adoptState.entry.gdriveType === 'file' && adoptState.entry.cacheKey === 'gdrive-demoFolderFile01' && /drive\.google\.com\/file\/d\/demoFolderFile01\/view/.test(adoptState.entry.url || ''), 'history entry metadata updates folder->file (gdriveType/cacheKey/url)', adoptState.entry);
+check(adoptState.recent.includes('https://drive.google.com/file/d/demoFolderFile01/view') && !adoptState.recent.some((x) => /folders\/demoFolderFile01/.test(String(x))), 'recent pill value updates folder->file URL', adoptState.recent);
+check(!!adoptState.labels['https://drive.google.com/file/d/demoFolderFile01/view'], 'recent pill label keyed by updated file URL', adoptState.labels);
 await page.keyboard.press('Escape');
 await sleep(100);
 

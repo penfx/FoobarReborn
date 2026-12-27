@@ -57,6 +57,9 @@
       identifier: histClean(raw.identifier),
       query: histClean(raw.query),
       resultCount: Math.max(0, parseInt(raw.resultCount, 10) || 0),
+      gdriveType: histClean(raw.gdriveType),
+      gdriveId: histClean(raw.gdriveId),
+      cacheKey: histClean(raw.cacheKey),
     };
     e.key = histKeyFor(e);
     return e.key ? e : null;
@@ -104,6 +107,9 @@
     if (clean.query) merged.query = clean.query;
     if (clean.trackCount > 0 || !old) merged.trackCount = clean.trackCount;
     if (clean.kind === 'ia-search' || !old) merged.resultCount = clean.resultCount;
+    if (clean.gdriveType) merged.gdriveType = clean.gdriveType;
+    if (clean.gdriveId) merged.gdriveId = clean.gdriveId;
+    if (clean.cacheKey) merged.cacheKey = clean.cacheKey;
     merged.kind = clean.kind;
     merged.key = clean.key;
     merged.ts = Date.now();
@@ -126,7 +132,34 @@
       source: info.source || (isLink ? histSourceForInput(norm) : 'Downcode'),
       trackCount: info.trackCount || 0,
       cover: info.cover || '',
+      gdriveType: info.gdriveType || '',
+      gdriveId: info.gdriveId || '',
+      cacheKey: info.cacheKey || '',
     });
+  }
+  function histGdriveFolderUrlFor(text, fid) {
+    const s = String(text || '');
+    if (!fid || s.indexOf(fid) < 0) return false;
+    return new RegExp('/folders/' + fid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:[/?#]|$)', 'i').test(s);
+  }
+  function histSetGdriveFile(fid, fileUrl) {
+    const id = String(fid || '').trim();
+    if (!id) return;
+    let changed = false;
+    const key = 'gdrive-' + id;
+    for (const e of hist) {
+      if (!e || e.kind !== 'dc') continue;
+      const blob = [e.gdriveId, e.url, e.input, e.cacheKey, e.cover].join(' ');
+      if (blob.indexOf(id) < 0) continue;
+      if (e.gdriveType !== 'file') { e.gdriveType = 'file'; changed = true; }
+      if (e.gdriveId !== id) { e.gdriveId = id; changed = true; }
+      if (e.cacheKey !== key) { e.cacheKey = key; changed = true; }
+      if (fileUrl && histGdriveFolderUrlFor(e.url, id)) { e.url = fileUrl; changed = true; }
+    }
+    if (changed) {
+      histSave();
+      histRenderAll();
+    }
   }
   function histRecordIaAlbum(info) {
     info = info || {};

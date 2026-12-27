@@ -444,6 +444,7 @@ def _cs(xh, seq, body, with_x=True):
     return {'ok': False, 'code': 'network', 'error': 'Không kết nối được transfer.it'}
 
 GD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+GD_EMBEDDED_BASE = 'https://drive.google.com/embeddedfolderview'
 GD_AUDIO_EXT = {'wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'}
 GD_IMG_EXT = {'jpg', 'jpeg', 'png', 'webp'}
 GD_ARCHIVE_EXT = {'zip', 'rar', '7z'}
@@ -1024,7 +1025,7 @@ def _gd_embedded_text(fid, rk='', operation='gdlist', stage='folder'):
     q = [('id', fid)]
     if rk:
         q.append(('resourcekey', rk))
-    url = 'https://drive.google.com/embeddedfolderview?' + urlencode(q)
+    url = GD_EMBEDDED_BASE + '?' + urlencode(q)
     link = _gd_link_for(fid, rk)
     req = urllib.request.Request(url, headers=_gd_headers(fid, rk))
     jar = http.cookiejar.CookieJar()
@@ -1052,10 +1053,19 @@ def _gd_embedded_text(fid, rk='', operation='gdlist', stage='folder'):
         if err:
             return None, err
     text = _decode_text(raw, '')
-    err = _gd_error_from(status, raw, final, False, req_url=url, headers=headers,
-                         operation=operation, stage=stage, link=link)
-    if err:
-        return None, err
+    kind = _gd_detect_kind(status, raw, final)
+    if kind:
+        code, category, reason_key = kind
+        if category == 'VIRUS_SCAN_CONFIRM':
+            diag = _gd_make_diag(code, category, reason_key, status=status, url=url, final_url=final,
+                                 content_type=_gd_headers_content_type(headers), headers=headers, body=_gd_text(raw),
+                                 operation=operation, stage=stage, link=link)
+            return None, _gd_err(code, _gd_err_message(code, category, reason_key, status), diag)
+        if category != 'HTML_RESPONSE':
+            err = _gd_error_from(status, raw, final, True, req_url=url, headers=headers,
+                                 operation=operation, stage=stage, link=link)
+            if err:
+                return None, err
     return text, None
 
 def _gd_title_from_html(text):
@@ -1524,21 +1534,7 @@ def _gd_pending_archive(fid, rk, base_title, ext, size):
         'extractDir': extract_dir,
     }
 
-def cmd_gdlist(fid, typ, rk):
-    fid = str(fid or '').strip()
-    typ = str(typ or 'file').strip().lower()
-    rk = _gd_norm_rk(rk)
-    if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid):
-        return _gd_err('invalid', 'Link Google Drive không hợp lệ')
-    if typ == 'folder':
-        title, nodes, err = _gd_list_folder(fid, rk)
-        if err:
-            return err
-        return {
-            'ok': True, 'kind': 'gdrive', 'gdriveType': 'folder', 'gdriveId': fid, 'resourceKey': rk,
-            'format': 'folder', 'title': title or 'Google Drive', 'total': 0,
-            'cacheKey': 'gdrive-folder-' + fid, 'nodes': nodes,
-        }
+def _gd_list_file(fid, rk):
     title, err = _gd_title(fid, rk)
     if err:
         return err
@@ -1575,6 +1571,41 @@ def cmd_gdlist(fid, typ, rk):
     else:
         msg = 'Định dạng file này chưa được hỗ trợ. Bạn có thể mở link để tải thủ công.'
     return _gd_err('unsupported', msg)
+
+def _gd_is_generic_html_err(err):
+    if not isinstance(err, dict) or err.get('ok'):
+        return False
+    diag = err.get('diag') if isinstance(err.get('diag'), dict) else {}
+    cat = str(diag.get('category') or '').upper()
+    reason = str(diag.get('reasonKey') or '').lower()
+    if cat == 'HTML_RESPONSE' or reason == 'html':
+        return True
+    return err.get('code') == 'html' and not cat
+
+def cmd_gdlist(fid, typ, rk):
+    fid = str(fid or '').strip()
+    typ = str(typ or 'file').strip().lower()
+    rk = _gd_norm_rk(rk)
+    if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid):
+        return _gd_err('invalid', 'Link Google Drive không hợp lệ')
+    if typ == 'folder':
+        title, nodes, err = _gd_list_folder(fid, rk)
+        if err:
+            if _gd_is_generic_html_err(err):
+                fres = _gd_list_file(fid, rk)
+                if fres.get('ok') or not _gd_is_generic_html_err(fres):
+                    return fres
+            return err
+        if not nodes:
+            fres = _gd_list_file(fid, rk)
+            if fres.get('ok'):
+                return fres
+        return {
+            'ok': True, 'kind': 'gdrive', 'gdriveType': 'folder', 'gdriveId': fid, 'resourceKey': rk,
+            'format': 'folder', 'title': title or 'Google Drive', 'total': 0,
+            'cacheKey': 'gdrive-folder-' + fid, 'nodes': nodes,
+        }
+    return _gd_list_file(fid, rk)
 
 def _gd_check_abort(abort_path):
     return bool(abort_path and os.path.exists(abort_path))
@@ -3830,12 +3861,27 @@ if __name__ == '__main__':
     if (/(?:^|\/\/|\.)archive\.org(?:\/|$)/i.test(s)) return 'Archive.org';
     return dcShortChipLabel(s, 24);
   }
+  function dcDriveIdFromText(s) {
+    const m = /drive\.google\.com\/(?:file\/d|drive\/(?:u\/\d+\/)?folders|folders|open|uc)[^A-Za-z0-9_-]*([A-Za-z0-9_-]{10,})/i.exec(String(s || ''));
+    return m ? m[1] : '';
+  }
   function dcSetRecentMeta(value, label) {
     const s = String(value || '').trim();
     const l = String(label || '').trim();
     if (!s || !l || /^\d{4}-\d{4}$/.test(s)) return;
-    if (dc.recentMeta[s] === l) return;
-    dc.recentMeta[s] = l;
+    let key = s;
+    if (!dc.recent.includes(key)) {
+      const fid = dcDriveIdFromText(s);
+      if (fid) {
+        const hit = dc.recent.find((r) => {
+          const v = typeof r === 'string' ? r : (r && (r.v || r.url || r.input)) || '';
+          return String(v).indexOf(fid) >= 0;
+        });
+        if (hit) key = typeof hit === 'string' ? hit : String(hit.v || hit.url || hit.input || '');
+      }
+    }
+    if (dc.recentMeta[key] === l) return;
+    dc.recentMeta[key] = l;
     try { localStorage.setItem(DC_RECENT_LABEL_KEY, JSON.stringify(dc.recentMeta)); } catch (e) {}
     dcRenderRecent();
   }
@@ -3850,6 +3896,88 @@ if __name__ == '__main__':
       b.addEventListener('click', () => { dcCode.value = c; dcClear.classList.toggle('show', true); dcSubmitCode(); });
       dcRecent.appendChild(b);
     }
+  }
+  function dcGdriveFolderUrlFor(text, fid) {
+    const s = String(text || '');
+    if (!fid || s.indexOf(fid) < 0) return false;
+    const esc = String(fid).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('/folders/' + esc + '(?:[/?#]|$)', 'i').test(s);
+  }
+  function dcSetGdriveFileMeta(fid, link) {
+    const id = String(fid || '').trim();
+    if (!id) return;
+    const fileKey = 'gdrive-' + id;
+    let recentChanged = false;
+    const nextRecent = [];
+    for (const item of dc.recent) {
+      if (typeof item === 'string') {
+        let v = item;
+        if (v && link && dcGdriveFolderUrlFor(v, id)) { v = link; recentChanged = true; }
+        if (v && !nextRecent.includes(v)) nextRecent.push(v);
+      } else if (item && typeof item === 'object') {
+        const o = Object.assign({}, item);
+        const v = String(o.v || o.url || o.input || '');
+        if (v && link && dcGdriveFolderUrlFor(v, id)) {
+          if (o.v != null) o.v = link;
+          if (o.url != null) o.url = link;
+          if (o.input != null) o.input = link;
+          recentChanged = true;
+        }
+        for (const k of ['gdriveType', 'type']) {
+          if (k in o && String(o[k] || '').toLowerCase() !== 'file') { o[k] = 'file'; recentChanged = true; }
+        }
+        if ('cacheKey' in o && /^gdrive-folder-/.test(String(o.cacheKey || ''))) { o.cacheKey = fileKey; recentChanged = true; }
+        nextRecent.push(o);
+      }
+    }
+    if (recentChanged) dc.recent = nextRecent.slice(0, 6);
+    let metaChanged = false;
+    if (dc.recentMeta && typeof dc.recentMeta === 'object') {
+      for (const k of Object.keys(dc.recentMeta)) {
+        const val = dc.recentMeta[k];
+        if (k && link && k !== link && dcGdriveFolderUrlFor(k, id)) {
+          dc.recentMeta[link] = val;
+          delete dc.recentMeta[k];
+          metaChanged = true;
+          continue;
+        }
+        if (val && typeof val === 'object') {
+          let vchg = false;
+          for (const kk of ['gdriveType', 'type']) {
+            if (kk in val && String(val[kk] || '').toLowerCase() !== 'file') { val[kk] = 'file'; vchg = true; }
+          }
+          if ('cacheKey' in val && /^gdrive-folder-/.test(String(val.cacheKey || ''))) { val.cacheKey = fileKey; vchg = true; }
+          if (vchg) metaChanged = true;
+        }
+      }
+    }
+    if (recentChanged || metaChanged) { dcSaveRecent(); dcRenderRecent(); }
+    if (typeof histSetGdriveFile === 'function') histSetGdriveFile(id, link);
+    if (dcRecoverAlbums && typeof dcRecoverAlbums.delete === 'function') {
+      for (const k of Array.from(dcRecoverAlbums.keys())) {
+        if (String(k) === 'gdrive-folder-' + id) dcRecoverAlbums.delete(k);
+      }
+    }
+  }
+  function dcAdoptGdriveListingType(res, lx, norm) {
+    if (!res || !lx) return;
+    const lxType = String(lx.gdriveType || '').toLowerCase();
+    const resType = String(res.gdriveType || '').toLowerCase();
+    if (lxType !== 'file' || resType === 'file') return;
+    const id = String(lx.gdriveId || res.gdriveId || '').trim();
+    res.gdriveType = 'file';
+    if (String(lx.gdriveType || '').toLowerCase() !== 'file') lx.gdriveType = 'file';
+    if (!id) return;
+    const fileKey = 'gdrive-' + id;
+    if (!res.cacheKey || /^gdrive-folder-/.test(String(res.cacheKey))) res.cacheKey = fileKey;
+    if (!lx.cacheKey || /^gdrive-folder-/.test(String(lx.cacheKey))) lx.cacheKey = fileKey;
+    let fileUrl = '';
+    if (/\/folders\//i.test(String(res.link || ''))) {
+      fileUrl = 'https://drive.google.com/file/d/' + id + '/view';
+      if (res.resourceKey) fileUrl += '?resourcekey=' + encodeURIComponent(res.resourceKey);
+      res.link = fileUrl;
+    }
+    dcSetGdriveFileMeta(id, fileUrl);
   }
   function dcNormalizeCode(raw) {
     const s = String(raw || '').trim();
@@ -4019,13 +4147,43 @@ if __name__ == '__main__':
     if (/^\s*</.test(raw) || /<(?:html|head|body|div|p|form|title|table)\b/i.test(raw) || /text\/html/i.test(String(diag.contentType || ''))) return raw;
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + style + '</style></head><body><pre>' + dcDetailEscapeHtml(raw) + '</pre></body></html>';
   }
+  function dcDetailBlankFrameHtml() {
+    const style = 'html,body{margin:0;padding:0}body{padding:14px;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#444;background:#fff;word-break:break-word}pre{margin:0;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + style + '</style></head><body><pre>' + dcDetailEscapeHtml(T('dc.detailBlankHtml')) + '</pre></body></html>';
+  }
+  function dcDetailBodyIsHtml(diag, raw) {
+    return /^\s*</.test(raw) || /<(?:html|head|body|div|p|form|title|table|script|style)\b/i.test(raw) || /text\/html/i.test(String((diag && diag.contentType) || ''));
+  }
+  function dcDetailHtmlHasVisibleText(raw) {
+    const src = String(raw || '');
+    if (!src.trim()) return false;
+    try {
+      const doc = new DOMParser().parseFromString(src, 'text/html');
+      doc.querySelectorAll('script,style,noscript,template,head').forEach((n) => { try { n.remove(); } catch (e) {} });
+      const body = doc.body || doc.documentElement;
+      const txt = String((body && body.textContent) || '').replace(/\s+/g, ' ').trim();
+      return txt.length > 0;
+    } catch (e) {
+      const stripped = src.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+      return stripped.length > 0;
+    }
+  }
+  function dcDetailBodyBlank(diag) {
+    const raw = String((diag && diag.body) || '');
+    if (!raw.trim()) return false;
+    if (!dcDetailBodyIsHtml(diag, raw)) return false;
+    const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(raw);
+    if (bodyMatch) return !dcDetailHtmlHasVisibleText(bodyMatch[1]);
+    return !dcDetailHtmlHasVisibleText(raw);
+  }
   const dcDetailUI = { open: false, diag: null, tab: 'frame' };
   function dcDetailEls() {
     return {
       modal: $('dcDetailModal'), backdrop: $('dcDetailBackdrop'), close: $('dcDetailClose'),
       title: $('dcDetailTitle'), reason: $('dcDetailReason'), meta: $('dcDetailMeta'),
       openBtn: $('dcDetailOpenBrowser'), frame: $('dcDetailFrame'), raw: $('dcDetailRaw'),
-      headers: $('dcDetailHeaders'),
+      headers: $('dcDetailHeaders'), note: $('dcDetailNote'),
     };
   }
   function dcDetailSetTab(tab) {
@@ -4060,7 +4218,7 @@ if __name__ == '__main__':
         const frag = tpl.content.cloneNode(true);
         const node = frag.querySelector('iframe');
         if (node) {
-          host.insertBefore(frag, host.firstChild);
+          host.insertBefore(frag, (els.note && els.note.parentNode === host) ? els.note.nextSibling : host.firstChild);
           frame = node;
           els.frame = frame;
         }
@@ -4094,11 +4252,16 @@ if __name__ == '__main__':
         r.appendChild(k); r.appendChild(v); els.meta.appendChild(r);
       }
     }
+    const blank = dcDetailBodyBlank(diag);
     if (frame) {
       frame.setAttribute('sandbox', '');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       try { frame.title = T('dc.detailFrameTitle'); } catch (e) {}
-      frame.srcdoc = dcDetailFrameHtml(diag);
+      frame.srcdoc = blank ? dcDetailBlankFrameHtml() : dcDetailFrameHtml(diag);
+    }
+    if (els.note) {
+      els.note.hidden = !blank;
+      els.note.textContent = blank ? T('dc.detailBlankHtml') : '';
     }
     if (els.raw) els.raw.textContent = diag.body || diag.error || T('dc.detailNoBody');
     if (els.headers) {
@@ -4129,7 +4292,7 @@ if __name__ == '__main__':
     let diag = dcNormalizeDiag(raw, { link: opts.link || (raw && raw.link) || '' });
     if (!diag.link && opts.link) diag.link = String(opts.link);
     dcDetailUI.diag = diag;
-    dcDetailUI.tab = 'frame';
+    dcDetailUI.tab = dcDetailBodyBlank(diag) ? 'raw' : 'frame';
     dcDetailUI.open = true;
     const els = dcDetailEls();
     if (!els.modal) return diag;
@@ -4533,8 +4696,14 @@ if __name__ == '__main__':
   }
   function dcBuildAlbum(res, lx) {
     const isGd = res.kind === 'gdrive' || lx.kind === 'gdrive';
+    const lxType = String((lx && lx.gdriveType) || '').toLowerCase();
+    const resType = String((res && res.gdriveType) || '').toLowerCase();
+    const gdType = (lxType === 'file' || resType === 'file') ? 'file' : (resType || lxType);
+    const gdId = String((res && res.gdriveId) || (lx && lx.gdriveId) || '');
     const xh = isGd
-      ? String(lx.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + res.gdriveId) : ('gdrive-' + res.gdriveId)))
+      ? ((gdType === 'file' && gdId)
+        ? ('gdrive-' + gdId)
+        : String(lx.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + res.gdriveId) : ('gdrive-' + res.gdriveId))))
       : String(res.xh || lx.xh || '');
     const nodes = Array.isArray(lx.nodes) ? lx.nodes : [];
     const audio = nodes.filter((n) => n && n.t === 0 && DC_AUDIO_EXT.includes(dcExt(n.name)) && !/^thumbs\.db$/i.test(n.name));
@@ -4622,8 +4791,8 @@ if __name__ == '__main__':
       xh, code: res.norm || dc.code, link: res.link, host: res.host || (isGd ? 'drive.google.com' : 'transfer.it'),
       note: res.note || '', transferTitle: decodeDisplayText(lx.title || ''), title, tracks, cover, archives, total: lx.total || 0,
       source: isGd ? 'gdrive' : 'transfer',
-      gdriveId: res.gdriveId || lx.gdriveId || '',
-      gdriveType: res.gdriveType || lx.gdriveType || '',
+      gdriveId: gdId,
+      gdriveType: gdType || res.gdriveType || lx.gdriveType || '',
       resourceKey: res.resourceKey || lx.resourceKey || '',
       archiveSize: lx.archiveSize || 0,
       format: lx.format || '',
@@ -4763,6 +4932,9 @@ if __name__ == '__main__':
         title: '',
         trackCount: 0,
         cover: '',
+        gdriveType: res.gdriveType || '',
+        gdriveId: res.gdriveId || '',
+        cacheKey: res.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + (res.gdriveId || '')) : ('gdrive-' + (res.gdriveId || ''))),
       });
     }
     dcSetHint(isLink ? T('dc.processed') : T('dc.decodedCode', { code: norm }));
@@ -4806,6 +4978,7 @@ if __name__ == '__main__':
       dcFootR.textContent = res.host || 'drive.google.com';
       let lx = await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
       if (seq !== dc.seq) return;
+      if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
       dc.archivePrepCtx = {
         seq, res, lx: (lx && lx.pending) ? lx : null,
         afterPrep: async (lx2) => {
@@ -5214,6 +5387,7 @@ if __name__ == '__main__':
     if (seq !== dc.seq) return;
     const isLink = !!opts.isLink;
     const fromRestore = !!opts.fromRestore;
+    if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
     if (!lx || !lx.ok) {
       if (lx && lx.code === 'cancelled') {
         dcArchiveCardUpdate({ stage: 'cancelled' }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { cancelled: true });
@@ -5265,6 +5439,9 @@ if __name__ == '__main__':
         source: histSourceLabel(res, isLink, norm),
         trackCount: album.tracks.length,
         cover: histDcCover(album),
+        gdriveType: album.gdriveType || '',
+        gdriveId: album.gdriveId || '',
+        cacheKey: album.xh || '',
       });
     }
     if (res.gdriveType === 'folder') {
@@ -7277,6 +7454,7 @@ if __name__ == '__main__':
       const res = await dcRunJson('resolve_input', [source]);
       if (!res || !res.ok || res.kind !== 'gdrive') return null;
       let lx = await dcRunJson('gdlist', [res.gdriveId || ref.id, res.gdriveType || (ref.folder ? 'folder' : 'file'), res.resourceKey || '-']);
+      if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, source);
       if (lx && lx.ok && lx.pending) lx = await dcPrepGdriveArchive(dc.seq, res, lx);
       if (!lx || !lx.ok) return null;
       const album = dcBuildAlbum(res, lx);
