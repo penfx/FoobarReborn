@@ -35,6 +35,9 @@ function testVersionCompare() {
   assert.equal(compareVersion('2026.12.23.16', '2026.12.23.8'), 1);
   assert.equal(compareVersion('2026.12.23.16', '2026.12.23.16'), 0);
   assert.ok(compareVersion('1.10.0', '1.9.0') > 0, 'numeric segments, not strings');
+  assert.equal(compareVersion('v2026.12.27.2', '2026.12.27.3'), -1, 'leading v ignored');
+  assert.equal(compareVersion('v2026.12.27.2', 'v2026.12.27.3'), -1, 'both leading v');
+  assert.equal(compareVersion('v2026.12.27.3', '2026.12.27.3'), 0, 'v vs plain equal');
 }
 
 function testThrottlePolicy() {

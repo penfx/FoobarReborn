@@ -8,6 +8,7 @@ export const PERIODIC_CHECK_MS = 45 * 60 * 1000;
 export function compareVersion(a, b) {
   const pa = String(a ?? '')
     .trim()
+    .replace(/^v+/i, '')
     .split(/[.\-_]/)
     .map((x) => {
       const n = parseInt(x, 10);
@@ -15,6 +16,7 @@ export function compareVersion(a, b) {
     });
   const pb = String(b ?? '')
     .trim()
+    .replace(/^v+/i, '')
     .split(/[.\-_]/)
     .map((x) => {
       const n = parseInt(x, 10);

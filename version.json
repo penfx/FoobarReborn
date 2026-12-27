@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.27.3",
-  "sha256": "7de9d6b677efc42810c23a31886ae05eb45aa083cedf39fbf6c3c69e3a381eb7",
+  "version": "v2026.12.27.3",
+  "sha256": "91a574ddc29a7ec488dc7aa7cf476c4717deb9ec11648c6188ec37261db4795c",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
   "notes": "YouTube Music tab, buffer-stream playback, non-blocking background search/play/proxy/decode, steady download badge, OTA version fix",
   "mode": "auto"

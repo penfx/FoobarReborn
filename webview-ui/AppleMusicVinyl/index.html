@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AppleMusicVinyl</title>
 <script>
-  const AMV_VERSION = '2026.12.27.3'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
+  const AMV_VERSION = 'v2026.12.27.3'; // AMV_VERSION (synced by scripts/update-ota-manifest.sh)
   (function () {
     var mode = 'vinyl';
     try { if (localStorage.getItem('amv.artMode') === 'cover') mode = 'cover'; } catch (e) {}
@@ -40456,10 +40456,10 @@ except Exception:
     function otaEnabled() { return lsGet('amv.otaEnabled') !== '0'; }
 
     function compareVersion(a, b) {
-      var pa = String(a == null ? '' : a).trim().split(/[.\-_]/).map(function (x) {
+      var pa = String(a == null ? '' : a).trim().replace(/^v+/i, '').split(/[.\-_]/).map(function (x) {
         var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
       });
-      var pb = String(b == null ? '' : b).trim().split(/[.\-_]/).map(function (x) {
+      var pb = String(b == null ? '' : b).trim().replace(/^v+/i, '').split(/[.\-_]/).map(function (x) {
         var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
       });
       var len = Math.max(pa.length, pb.length);

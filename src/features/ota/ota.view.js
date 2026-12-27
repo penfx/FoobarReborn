@@ -74,10 +74,10 @@
     function otaEnabled() { return lsGet('amv.otaEnabled') !== '0'; }
 
     function compareVersion(a, b) {
-      var pa = String(a == null ? '' : a).trim().split(/[.\-_]/).map(function (x) {
+      var pa = String(a == null ? '' : a).trim().replace(/^v+/i, '').split(/[.\-_]/).map(function (x) {
         var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
       });
-      var pb = String(b == null ? '' : b).trim().split(/[.\-_]/).map(function (x) {
+      var pb = String(b == null ? '' : b).trim().replace(/^v+/i, '').split(/[.\-_]/).map(function (x) {
         var n = parseInt(x, 10); return isNaN(n) ? String(x).toLowerCase() : n;
       });
       var len = Math.max(pa.length, pb.length);
