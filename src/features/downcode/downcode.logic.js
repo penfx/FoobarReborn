@@ -3788,6 +3788,7 @@ if __name__ == '__main__':
   const dc = {
     view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
     jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null, pending: new Map(),
+    linkJobs: new Map(), linkSeq: 0, focusJobId: '',
     pass: null, passBusy: false,
     streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
   };
@@ -4582,10 +4583,12 @@ if __name__ == '__main__':
     card.classList.toggle('done', !!opts.done);
   }
   function dcArchiveCancelActive() {
-    const job = dc.prepare;
-    if (job) {
-      job.cancelled = true;
-      try { dcTouchAbort(job.abortPath).catch(() => {}); } catch (e) {}
+    const job = dcLinkJobByFocus();
+    if (job) { dcLinkJobCancel(job); return; }
+    const prep = dc.prepare;
+    if (prep) {
+      prep.cancelled = true;
+      try { dcTouchAbort(prep.abortPath).catch(() => {}); } catch (e) {}
       dc.prepare = null;
     }
     const ctx = dc.archivePrepCtx || {};
@@ -4594,14 +4597,8 @@ if __name__ == '__main__':
     dcSetHint(T('dc.archStageCancelled'));
   }
   async function dcArchiveRetryActive() {
-    const ctx = dc.archivePrepCtx;
-    if (!ctx || ctx.seq !== dc.seq) return;
-    dcCancelGdrivePrepare();
-    await new Promise((r) => setTimeout(r, 280));
-    if (ctx.seq !== dc.seq) return;
-    const lx = await dcPrepGdriveArchive(ctx.seq, ctx.res, ctx.lx, ctx.password || undefined);
-    if (ctx.seq !== dc.seq) return;
-    if (typeof ctx.afterPrep === 'function') await ctx.afterPrep(lx);
+    const job = dcLinkJobByFocus();
+    if (job) dcLinkJobRetry(job);
   }
   function dcShowTextResult(res) {
     showDcView('msg');
@@ -4876,6 +4873,992 @@ if __name__ == '__main__':
     if (res.code === 'zip_aes' || res.code === 'zip_aes_unsupported') return T('dc.zipAesUnsupported');
     return fallback || T('dc.unknownErr');
   }
+  function dcLinkJobByFocus() {
+    if (!dc.focusJobId) return null;
+    return dc.linkJobs.get(dc.focusJobId) || null;
+  }
+  function dcLinkJobFocused(job) { return !!(job && !job.hidden && dc.focusJobId === job.id); }
+  function dcLinkJobSourceForText(s) {
+    const v = String(s || '');
+    if (/drive\.google\.com|docs\.google\.com/i.test(v)) return 'gdrive';
+    if (/transfer\.it/i.test(v)) return 'transfer';
+    if (/archive\.org/i.test(v)) return 'archive';
+    return 'downcode';
+  }
+  function dcLinkJobSourceForRes(res) {
+    if (!res) return 'downcode';
+    if (res.kind === 'gdrive') return 'gdrive';
+    if (res.kind === 'transfer') return 'transfer';
+    if (res.kind === 'archive') return 'archive';
+    const host = String(res.host || '');
+    if (/drive\.google\.com|docs\.google\.com/i.test(host)) return 'gdrive';
+    if (/transfer\.it/i.test(host)) return 'transfer';
+    if (/archive\.org/i.test(host)) return 'archive';
+    return 'downcode';
+  }
+  function dcLinkJobInitTitle(norm) {
+    const s = String(norm || '').trim();
+    if (!s) return 'Link';
+    if (/^\d{4}-\d{4}$/.test(s)) return s;
+    try { return dcRecentLabelFor(s) || dcShortChipLabel(s, 32) || s; } catch (e) { return dcShortChipLabel(s, 32) || s; }
+  }
+  function dcLinkJobUrlForInput(norm) {
+    const s = String(norm || '').trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    if (dcLooksLikeUrlInput(s)) return 'https://' + s.replace(/^\/+/, '');
+    return '';
+  }
+  function dcDowncodeTabActive() {
+    try { if (typeof ia !== 'undefined' && ia && ia.tab === 'dc') return true; } catch (e) {}
+    try {
+      const side = document.getElementById('side');
+      if (side && side.classList.contains('dcMode')) return true;
+    } catch (e) {}
+    return false;
+  }
+  function dcLinkJobRegisterDm(job) {
+    if (!job || job.hidden || job.dm === false || typeof dlMgrRegister !== 'function') return;
+    try {
+      dlMgrRegister({
+        id: job.id, key: job.id,
+        title: job.title || dcLinkJobInitTitle(job.norm),
+        source: 'downcode',
+        format: job.format || '',
+        state: job.state || 'resolving', phase: job.phase || 'resolving',
+        loaded: Number(job.loaded) || 0, total: Number(job.total) || 0, pct: Number(job.pct) || 0,
+        error: job.error || '', url: job.url || dcLinkJobUrlForInput(job.norm),
+        diag: job.diag || null,
+        jobKind: 'linkjob', _kind: 'linkjob',
+        cancel: () => dcLinkJobCancel(job),
+        retry: () => dcLinkJobRetry(job),
+      });
+    } catch (e) {}
+  }
+  function dcLinkJobUpdate(job, patch) {
+    if (!job) return;
+    patch = patch || {};
+    const p = Object.assign({}, patch);
+    if (p.source !== undefined) p.source = 'downcode';
+    if (p.phase && p.state === undefined) {
+      const ph = String(p.phase);
+      p.state = ph === 'ready' ? 'cached'
+        : ph === 'resolving' ? 'resolving'
+          : ph === 'error' ? 'error'
+            : ph === 'cancelled' ? 'cancelled'
+              : ph === 'downloading' || ph === 'extracting' ? (job.state === 'queued' ? 'queued' : 'downloading')
+                : job.state;
+    }
+    if (p.phase === 'ready' && p.pct === undefined) p.pct = 100;
+    for (const k of Object.keys(p)) if (p[k] !== undefined) job[k] = p[k];
+    if (job.hidden || job.dm === false) return;
+    try {
+      const patchDm = {};
+      for (const k of ['title', 'source', 'format', 'state', 'phase', 'loaded', 'total', 'pct', 'error', 'diag', 'url']) {
+        if (p[k] !== undefined) patchDm[k] = p[k];
+      }
+      if (p.state !== undefined || p.phase !== undefined) patchDm.jobKind = 'linkjob';
+      if (typeof dlMgrUpdate === 'function') dlMgrUpdate(job.id, patchDm);
+      else dcLinkJobRegisterDm(job);
+    } catch (e) {}
+  }
+  function dcLinkJobNew(norm, opts) {
+    const id = 'link:' + (++dc.linkSeq);
+    const job = {
+      id, norm, input: norm, isLink: dcLooksLikeUrlInput(norm),
+      fromRestore: !!(opts && opts.restore),
+      attempt: 1, cancelled: false, hidden: false, dm: true,
+      state: 'resolving', phase: 'resolving',
+      title: dcLinkJobInitTitle(norm), source: 'downcode',
+      format: '', loaded: 0, total: 0, pct: 0, error: '', diag: null,
+      url: dcLinkJobUrlForInput(norm),
+      res: null, lx: null, album: null, textResult: null, archiveAction: null,
+      prepare: null, prepareEverShown: false, waitingPassword: false, pendingPassword: null,
+      password: '', presetZip: null,
+    };
+    dc.linkJobs.set(job.id, job);
+    dcLinkJobRegisterDm(job);
+    return job;
+  }
+  function dcLinkJobFail(job, errMsg, opts) {
+    if (!job) return;
+    opts = opts || {};
+    if (job.cancelled) return;
+    const res = opts.res || job.res || null;
+    const code = String(opts.code || (res && res.code) || 'error');
+    const msg = String(errMsg || T('dc.unknownErr'));
+    const link = (res && res.link) || job.url || dcLinkJobUrlForInput(job.norm) || '';
+    let rawDiag = opts.rawDiag || opts.diag || null;
+    if (!rawDiag) {
+      rawDiag = dcFallbackDiag(code, opts.errorText || msg, {
+        source: dcLinkJobSourceForRes(res),
+        operation: opts.operation || 'gdlist', stage: opts.stage || 'list',
+        link,
+        id: (res && res.gdriveId) || '', resourceKey: (res && res.resourceKey) || '', type: (res && res.gdriveType) || 'file',
+      });
+    }
+    const diag = dcNormalizeDiag(rawDiag, { link });
+    dcEnsureDetailsLink(diag, link);
+    job.error = msg;
+    job.diag = diag;
+    job.waitingPassword = false;
+    job.pendingPassword = null;
+    dcLinkJobUpdate(job, { state: 'error', phase: 'error', error: msg, diag });
+  }
+  function dcLinkJobCancel(job, opts) {
+    if (!job) return true;
+    opts = opts || {};
+    if (job.hidden) { job.cancelled = true; if (job.prepare) job.prepare.cancelled = true; return true; }
+    if (job.state === 'cancelled' && job.cancelled) return true;
+    if (job.state === 'cached' && !job.prepare) return false;
+    job.cancelled = true;
+    const prep = job.prepare;
+    if (prep) {
+      prep.cancelled = true;
+      try { dcTouchAbort(prep.abortPath).catch(() => {}); } catch (e) {}
+      if (job.prepare === prep) job.prepare = null;
+    }
+    try {
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('linkjob:' + job.id);
+      if (typeof dlSchedCancelWait === 'function' && job._schedId) dlSchedCancelWait(job._schedId);
+    } catch (e) {}
+    const wasWaitingPass = job.waitingPassword || !!(dc.pass && dc.pass.job === job);
+    job.waitingPassword = false;
+    job.pendingPassword = null;
+    job.password = '';
+    job.state = 'cancelled';
+    job.phase = 'cancelled';
+    job.error = '';
+    job.diag = null;
+    try { if (typeof dlMgrUpdate === 'function') dlMgrUpdate(job.id, { state: 'cancelled', phase: 'cancelled', error: '', diag: null }); } catch (e) {}
+    if (dcLinkJobFocused(job)) {
+      if (wasWaitingPass || opts.uiMsg === 'zip') {
+        if (dc.pass && dc.pass.job === job) dcZipClearPrompt();
+        showDcView('msg');
+        dcShowMsg(T('dc.zipCancelled'));
+        dcSetFoot(T('dc.zipCancelled'));
+        dcSetHint(T('dc.zipCancelled'));
+        dcUpdateButtons();
+      } else if ($('dcArchiveCard') && job.prepareEverShown) {
+        dcArchiveCardUpdate({ stage: 'cancelled' }, job.res, job.lx, { cancelled: true });
+        dcSetFoot(T('dc.archStageCancelled'));
+        dcSetHint(T('dc.archStageCancelled'));
+      } else {
+        dcSetFoot(T('dc.archStageCancelled'));
+        dcSetHint(T('dc.archStageCancelled'));
+        if (dc.view === 'msg') dcShowMsg(T('dc.archStageCancelled'), job.res ? { card: job.res } : {});
+      }
+    }
+    return true;
+  }
+  function dcLinkJobRetry(job) {
+    if (!job || job.hidden) return false;
+    if (job.state !== 'error' && job.state !== 'cancelled') return false;
+    const oldPrep = job.prepare;
+    if (oldPrep) {
+      oldPrep.cancelled = true;
+      try { dcTouchAbort(oldPrep.abortPath).catch(() => {}); } catch (e) {}
+      job.prepare = null;
+    }
+    try {
+      if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait('linkjob:' + job.id);
+      if (typeof dlSchedCancelWait === 'function' && job._schedId) dlSchedCancelWait(job._schedId);
+    } catch (e) {}
+    job.cancelled = false;
+    job.attempt = (job.attempt || 0) + 1;
+    job.error = '';
+    job.diag = null;
+    job.loaded = 0;
+    job.total = 0;
+    job.pct = 0;
+    job.waitingPassword = false;
+    job.pendingPassword = null;
+    job.res = null;
+    job.lx = null;
+    job.album = null;
+    job.textResult = null;
+    job.archiveAction = null;
+    job.prepareEverShown = false;
+    job.title = dcLinkJobInitTitle(job.norm);
+    job.source = 'downcode';
+    job.url = dcLinkJobUrlForInput(job.norm);
+    job.format = '';
+    job.state = 'resolving';
+    job.phase = 'resolving';
+    try {
+      if (typeof dlMgrUpdate === 'function') dlMgrUpdate(job.id, {
+        title: job.title, source: job.source, format: '',
+        state: 'resolving', phase: 'resolving', loaded: 0, total: 0, pct: 0, error: '', diag: null, url: job.url,
+      });
+    } catch (e) {}
+    if (dcLinkJobFocused(job)) {
+      dcZipClearPrompt();
+      dc.album = null;
+      dc.res = null;
+      dc.autoCache = false;
+      showDcView('msg');
+      const isLink = job.isLink;
+      dcShowMsg(isLink ? T('dc.processing') : T('dc.decoding'), { spin: true });
+      dcSetFoot(isLink ? T('dc.processing') : T('dc.decodingCode', { code: job.norm }));
+      dcSetHint(isLink ? T('dc.processing') : T('dc.decodingCode', { code: job.norm }));
+      dcFootR.textContent = isLink ? 'Link' : 'Downcode';
+    }
+    const p = dcLinkJobRun(job);
+    job.runPromise = p;
+    return true;
+  }
+  function dcLinkJobMarkReady(job, extra) {
+    if (!job) return;
+    const patch = { state: 'cached', phase: 'ready', pct: 100, error: '', diag: null };
+    if (extra && typeof extra === 'object') Object.assign(patch, extra);
+    if (job.total > 0 && patch.loaded === undefined) patch.loaded = job.total;
+    job.waitingPassword = false;
+    job.pendingPassword = null;
+    dcLinkJobUpdate(job, patch);
+  }
+  function dcLinkJobStart(raw, opts) {
+    const norm = dcNormalizeCode(String(raw || '').trim());
+    if (!norm) {
+      showDcView('msg'); dcSetFoot(T('dc.codeInvalid'), true); dcShowMsg(T('dc.codeInvalid'));
+      return null;
+    }
+    const isLink = dcLooksLikeUrlInput(norm);
+    const fromRestore = !!(opts && opts.restore);
+    if (dc.album) dcCancelAlbumDownloads(dc.album);
+    dcZipClearPrompt();
+    dc.album = null; dc.res = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
+    dc.code = norm;
+    dcCode.value = norm;
+    dcClear.classList.toggle('show', true);
+    dc.seq++;
+    const job = dcLinkJobNew(norm, { restore: fromRestore });
+    job.isLink = isLink;
+    dc.focusJobId = job.id;
+    showDcView('msg');
+    dcShowMsg(isLink ? T('dc.processing') : T('dc.decoding'), { spin: true });
+    dcSetFoot(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
+    dcFootR.textContent = isLink ? 'Link' : 'Downcode';
+    dcSetHint(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
+    job.runPromise = dcLinkJobRun(job).catch((e) => {
+      if (job.cancelled || !dcLinkJobFocused(job)) return;
+      const msg = dcErrDetail(e) || T('dc.unknownErr');
+      dcLinkJobFail(job, msg, { code: 'network', operation: 'linkjob', stage: job.phase || 'resolve' });
+      dcSetFoot(msg, true); dcSetHint(msg);
+      dcShowMsg(msg, job.res ? { card: job.res, diag: job.diag } : { diag: job.diag });
+    });
+    return job;
+  }
+  function dcLinkJobRenderAlbum(job, opts) {
+    if (!job || !job.album) return;
+    opts = opts || {};
+    const album = job.album;
+    const res = job.res || {};
+    if (album && !album.norm) album.norm = job.norm;
+    dc.album = album;
+    dc.res = res;
+    dc.code = job.norm;
+    dcCode.value = job.norm;
+    dcClear.classList.toggle('show', true);
+    album.code = job.norm;
+    if (dc.pass && dc.pass.job === job) dcZipClearPrompt();
+    dcRenderAlbum();
+    dcSetRecentMeta(job.norm, album.title);
+    if (res.gdriveType === 'folder') {
+      dc.autoCache = true;
+      dcPump();
+    }
+    if (album.tracks.length) dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
+    else dcSetFoot((album.archives || []).every((a) => String(a.ext || '').toLowerCase() === 'zip') ? T('dc.zipOpenHint') : T('dc.archiveOpenHint'));
+    dcSetHint(album.title);
+    dcFootR.textContent = res.host || 'drive.google.com';
+    dcUpdateButtons();
+    if (album.cover) {
+      if (album.cover.state === 'ready') dcRenderCover();
+      else dcDownloadFile(album, album.cover).catch(() => {});
+    }
+  }
+  function dcLinkJobBuildZipRes(job) {
+    const preset = job.presetZip || {};
+    const archive = preset.archive || {};
+    const baseRes = preset.baseRes || {};
+    const norm = preset.norm || job.norm || '';
+    const isTransfer = baseRes.kind === 'transfer' || !!(archive.key || archive.transfer);
+    return isTransfer ? {
+      ok: true, kind: 'transfer', type: 0, norm,
+      link: baseRes.link || ('https://transfer.it/t/' + (baseRes.xh || '')),
+      host: baseRes.host || 'transfer.it',
+      xh: baseRes.xh || '',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
+    } : {
+      ok: true, kind: 'gdrive', type: 0, norm,
+      link: 'https://drive.google.com/file/d/' + archive.id + '/view',
+      host: baseRes.host || 'drive.google.com',
+      gdriveType: 'file', gdriveId: archive.id,
+      resourceKey: archive.resourceKey || '',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
+    };
+  }
+  async function dcLinkJobRunZipJob(job, token) {
+    const stale = () => job.cancelled || token !== job.attempt;
+    const preset = job.presetZip || {};
+    const archive = preset.archive || {};
+    const baseRes = preset.baseRes || {};
+    const norm = preset.norm || job.norm || '';
+    const isTransfer = baseRes.kind === 'transfer' || !!(archive.key || archive.transfer);
+    const zipRes = dcLinkJobBuildZipRes(job);
+    job.res = zipRes;
+    if (dcLinkJobFocused(job)) {
+      dc.res = zipRes;
+      dcShowMsg(T('dc.readingList'), { spin: true, card: zipRes });
+      dcSetFoot(T('dc.readingList'));
+      dcFootR.textContent = zipRes.host;
+    }
+    let lx = isTransfer
+      ? await dcRunJson('tilist', [zipRes.xh, archive.handle || archive.id, archive.key || '', String(archive.size || 0), archive.path || archive.name || 'archive.zip', 'multi'])
+      : await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
+    if (stale()) return null;
+    if (lx && lx.ok) dcAdoptGdriveListingType(zipRes, lx, norm);
+    if (stale()) return null;
+    return await dcLinkJobHandleListing(job, token, zipRes, lx, norm, { fromRestore: !!job.fromRestore, isLink: true, autoArchive: false });
+  }
+  async function dcLinkJobRun(job) {
+    const token = job.attempt;
+    const stale = () => job.cancelled || token !== job.attempt;
+    const focused = () => dcLinkJobFocused(job);
+    if (job.presetZip) return await dcLinkJobRunZipJob(job, token);
+    const norm = job.norm;
+    const isLink = job.isLink;
+    try {
+      dcLinkJobUpdate(job, {
+        state: 'resolving', phase: 'resolving', error: '', diag: null,
+        loaded: 0, total: 0, pct: 0,
+        title: job.title || dcLinkJobInitTitle(norm),
+        source: dcLinkJobSourceForText(norm),
+        url: dcLinkJobUrlForInput(norm) || job.url,
+      });
+      const res = await dcRunJson('resolve_input', [norm]);
+      if (stale()) return null;
+      if (!res || !res.ok) {
+        const fallbackErr = isLink ? T('dc.processFail') : T('dc.decodeFail');
+        const errText = dcErrorText(res, fallbackErr);
+        const rawDiag = res && res.diag ? res.diag : null;
+        const link = (res && res.link) || dcLinkJobUrlForInput(norm) || '';
+        let diag = rawDiag ? dcNormalizeDiag(rawDiag, { link }) : null;
+        if (!diag && (isLink || (res && res.kind === 'gdrive'))) {
+          diag = dcFallbackDiag((res && res.code) || 'network', errText, {
+            operation: 'resolve_input', stage: 'resolve', link,
+            id: (res && res.gdriveId) || '', resourceKey: (res && res.resourceKey) || '', type: (res && res.gdriveType) || 'file',
+          });
+        }
+        if (diag) dcEnsureDetailsLink(diag, link);
+        dcLinkJobFail(job, errText, { res: res && res.kind ? res : null, code: res && res.code, errorText: errText, operation: 'resolve_input', stage: 'resolve', rawDiag: diag });
+        if (focused()) {
+          dcSetFoot(errText, true);
+          dcSetHint(errText);
+          dcFootR.textContent = isLink ? 'Link' : 'Downcode';
+          dcShowMsg(errText, res && res.kind ? { card: res, diag: job.diag, link } : { diag: job.diag, link });
+        }
+        return null;
+      }
+      job.res = res;
+      if (focused()) dc.res = res;
+      const source = dcLinkJobSourceForRes(res);
+      const displayTitle = res.note || dcLinkJobInitTitle(norm);
+      dcLinkJobUpdate(job, { title: displayTitle, source, url: res.link || job.url });
+      dc.savedCode = norm;
+      dcAddRecent(norm);
+      if (!job.fromRestore && (res.kind === 'gdrive' || res.kind === 'transfer' || res.kind === 'archive') && typeof histRecordDc === 'function') {
+        histRecordDc(norm, {
+          url: res.link || (isLink ? norm : ''),
+          source: histSourceLabel(res, isLink, norm),
+          title: '',
+          trackCount: 0,
+          cover: '',
+          gdriveType: res.gdriveType || '',
+          gdriveId: res.gdriveId || '',
+          cacheKey: res.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + (res.gdriveId || '')) : ('gdrive-' + (res.gdriveId || ''))),
+        });
+      }
+      if (focused()) dcSetHint(isLink ? T('dc.processed') : T('dc.decodedCode', { code: norm }));
+      if (res.kind === 'text') {
+        job.textResult = res;
+        dcLinkJobMarkReady(job, { title: res.note || norm, source: 'downcode' });
+        if (focused()) dcShowTextResult(res);
+        return null;
+      }
+      if (res.kind === 'archive') {
+        const p = parseArchiveInput(res.link || '');
+        if (p && p.type === 'item') job.archiveAction = { kind: 'item', id: p.id, file: p.file || '' };
+        else job.archiveAction = { kind: 'search', link: res.link || norm };
+        const onDc = focused() && dcDowncodeTabActive();
+        let archTitle = '';
+        if (onDc) {
+          try {
+            if (job.archiveAction.kind === 'item') {
+              setSideTab('ia');
+              await openIaItem(p.id, p.file || '', { restore: job.fromRestore });
+              if (stale()) return null;
+              if (typeof ia !== 'undefined' && ia && ia.item && ia.item.title) archTitle = ia.item.title;
+              if (typeof showToast === 'function') showToast(T('dc.openedArchive'), { ms: 2600 });
+            } else {
+              iaSearch.value = res.link || '';
+              iaClear.classList.add('show');
+              setSideTab('ia');
+              submitIaSearch();
+            }
+            if (archTitle) dcSetRecentMeta(norm, archTitle);
+            if (!job.fromRestore && typeof histRecordDc === 'function') {
+              const it = (typeof ia !== 'undefined' && ia && ia.item) ? ia.item : null;
+              histRecordDc(norm, {
+                title: archTitle || '',
+                url: res.link || (isLink ? norm : ''),
+                source: 'Archive.org',
+                trackCount: it && Array.isArray(it.tracks) ? it.tracks.length : 0,
+                cover: it ? (it.coverUrl || '') : '',
+              });
+            }
+            dcSetFoot(T('dc.openedArchiveLink'));
+            dcFootR.textContent = 'archive.org';
+            dcSetRecentMeta(norm, archTitle || norm);
+          } catch (e) {}
+        }
+        dcLinkJobMarkReady(job, { title: archTitle || res.note || res.host || norm, source: 'archive' });
+        return null;
+      }
+      if (res.kind !== 'gdrive' && res.kind !== 'transfer') {
+        const host = res.host || T('dc.thisHost');
+        const errText = T('dc.unsupportedFoot', { host });
+        dcLinkJobFail(job, errText, { res, code: 'unsupported', errorText: errText, operation: 'resolve_input', stage: 'resolve' });
+        if (focused()) {
+          dcShowMsg(T('dc.unsupportedHost', { host }), { card: res, diag: job.diag, link: res.link || '' });
+          dcSetFoot(errText, true);
+          dcFootR.textContent = res.host || 'Downcode';
+        }
+        return null;
+      }
+      if (focused()) {
+        showDcView('msg');
+        dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+        dcSetFoot(T('dc.readingList'));
+        dcFootR.textContent = res.host || (res.kind === 'gdrive' ? 'drive.google.com' : 'transfer.it');
+      }
+      let lx = res.kind === 'gdrive'
+        ? await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-'])
+        : await dcRunJson('list', [res.xh]);
+      if (stale()) return null;
+      if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
+      if (stale()) return null;
+      return await dcLinkJobHandleListing(job, token, res, lx, norm, { fromRestore: job.fromRestore, isLink: job.isLink });
+    } catch (e) {
+      if (stale()) return null;
+      const msg = dcErrDetail(e) || T('dc.unknownErr');
+      dcLinkJobFail(job, msg, { code: 'network', operation: 'linkjob', stage: job.phase || 'resolve' });
+      if (focused()) {
+        dcSetFoot(msg, true); dcSetHint(msg);
+        dcShowMsg(msg, job.res ? { card: job.res, diag: job.diag, link: job.res.link || '' } : { diag: job.diag });
+      }
+      return null;
+    }
+  }
+  async function dcLinkJobStartArchiveForJob(job, token, res, lx, norm, opts, archive) {
+    if (!archive || (!archive.id && !archive.handle)) return null;
+    const stale = () => job.cancelled || token !== job.attempt;
+    const focused = () => dcLinkJobFocused(job);
+    const baseRes = res || {};
+    const isTransfer = baseRes.kind === 'transfer' || (lx && lx.kind === 'transfer') || !!(archive.key || archive.transfer);
+    const zipRes = isTransfer ? {
+      ok: true, kind: 'transfer', type: 0, norm,
+      link: baseRes.link || ('https://transfer.it/t/' + (baseRes.xh || '')),
+      host: baseRes.host || 'transfer.it',
+      xh: baseRes.xh || '',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
+    } : {
+      ok: true, kind: 'gdrive', type: 0, norm,
+      link: 'https://drive.google.com/file/d/' + archive.id + '/view',
+      host: baseRes.host || 'drive.google.com',
+      gdriveType: 'file', gdriveId: archive.id,
+      resourceKey: archive.resourceKey || '',
+      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
+    };
+    job.res = zipRes;
+    if (focused()) dc.res = zipRes;
+    dcLinkJobUpdate(job, { title: zipRes.note || job.title, source: dcLinkJobSourceForRes(zipRes), url: zipRes.link });
+    let zlx = isTransfer
+      ? await dcRunJson('tilist', [zipRes.xh, archive.handle || archive.id, archive.key || '', String(archive.size || 0), archive.path || archive.name || 'archive.zip', 'multi'])
+      : await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
+    if (stale()) return null;
+    if (zlx && zlx.ok) dcAdoptGdriveListingType(zipRes, zlx, norm);
+    if (stale()) return null;
+    return await dcLinkJobHandleListing(job, token, zipRes, zlx, norm, { fromRestore: !!opts.fromRestore, isLink: true, autoArchive: false });
+  }
+  async function dcLinkJobHandleListing(job, token, res, lx, norm, opts) {
+    opts = opts || {};
+    const stale = () => job.cancelled || token !== job.attempt;
+    const focused = () => dcLinkJobFocused(job);
+    if (stale()) return null;
+    if (res && !res.norm) res.norm = norm;
+    if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
+    if (stale()) return null;
+    if (lx && lx.ok && lx.pending) {
+      const pendingInfo = { job, res, lx, norm, fromRestore: !!opts.fromRestore, isLink: !!opts.isLink, badPassword: false, fileName: '' };
+      job.waitingPassword = false;
+      job.pendingPassword = null;
+      const r = await dcLinkJobRunPrepare(job, token, res, lx, Object.assign({}, opts, { pendingInfo }));
+      if (stale()) return null;
+      if (!r) return null;
+      if (r.needPassword) {
+        job.waitingPassword = true;
+        const info = Object.assign({}, pendingInfo, { badPassword: !!r.badPassword, fileName: r.fileName || '' });
+        job.pendingPassword = info;
+        if (focused() && !opts.fromSubmitPassword) dcShowZipPrompt(info);
+        return null;
+      }
+      if (!r.ok) return null;
+      lx = r;
+      if (stale()) return null;
+      res = job.res || res;
+      norm = job.norm || norm;
+    }
+    if (stale()) return null;
+    if (!lx || !lx.ok) {
+      if (lx && lx.code === 'cancelled') {
+        if (!job.cancelled) dcLinkJobCancel(job);
+        return null;
+      }
+      const msg = dcErrorText(lx, T('dc.readListFail'));
+      const isGdRes = !!(res && (res.kind === 'gdrive' || res.gdriveId));
+      let rawDiag = lx && lx.diag ? lx.diag : null;
+      if (!rawDiag && isGdRes) {
+        rawDiag = dcFallbackDiag((lx && lx.code) || 'network', msg, {
+          operation: 'gdlist', stage: 'list', link: res.link || '',
+          id: res.gdriveId || '', resourceKey: res.resourceKey || '', type: res.gdriveType || 'file',
+        });
+      }
+      dcLinkJobFail(job, msg, { res, rawDiag, code: lx && lx.code, operation: (res && res.kind === 'transfer') ? 'list' : 'gdlist', stage: 'list' });
+      if (focused()) {
+        if ($('dcArchiveCard')) {
+          dcArchiveCardUpdate({ stage: 'error', error: msg, diag: job.diag }, res, job.lx || (job.pendingPassword && job.pendingPassword.lx), {
+            error: true, errorText: msg, diag: job.diag, link: (res && res.link) || (job.diag && job.diag.link) || '',
+          });
+        } else {
+          dcShowMsg(msg, { card: res, diag: job.diag, link: (res && res.link) || (job.diag && job.diag.link) || '' });
+        }
+        dcSetFoot(msg, true);
+        dcSetHint(msg);
+      }
+      return null;
+    }
+    if (focused()) dcArchiveCardHide();
+    await amvWinResolveTempStatusRoot();
+    if (stale()) return null;
+    const album = dcBuildAlbum(res, lx);
+    if (!album.tracks.length && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
+      return await dcLinkJobStartArchiveForJob(job, token, res, lx, norm, opts, album.archives[0]);
+    }
+    if (!album.tracks.length && !(album.archives && album.archives.length)) {
+      const foot = T('dc.noPlayable');
+      const msg = T('dc.noPlayableInLink');
+      dcLinkJobFail(job, foot, { res, code: 'no_playable', errorText: msg, operation: res.kind === 'gdrive' ? 'gdlist' : 'list', stage: 'list' });
+      if (focused()) {
+        dcSetFoot(foot, true);
+        dcSetHint(foot);
+        dcShowMsg(msg, { card: res, diag: job.diag, link: (res && res.link) || '' });
+      }
+      return null;
+    }
+    job.album = album;
+    job.lx = lx;
+    job.res = res;
+    if (!job.fromRestore && typeof histRecordDc === 'function') {
+      histRecordDc(norm, {
+        title: album.title,
+        url: res.link || album.link || (job.isLink ? norm : ''),
+        source: histSourceLabel(res, job.isLink, norm),
+        trackCount: album.tracks.length,
+        cover: histDcCover(album),
+        gdriveType: album.gdriveType || '',
+        gdriveId: album.gdriveId || '',
+        cacheKey: album.xh || '',
+      });
+    }
+    const trackFmt = (album.tracks[0] && album.tracks[0].fmt) || '';
+    const archiveFmt = (album.archives && album.archives[0] && album.archives[0].ext) ? String(album.archives[0].ext).toUpperCase() : '';
+    dcLinkJobMarkReady(job, {
+      title: album.title || job.title,
+      source: dcLinkJobSourceForRes(res),
+      format: (album.format && album.format !== 'folder' ? String(album.format).toUpperCase() : '') || trackFmt || archiveFmt || job.format || '',
+    });
+    if (focused()) dcLinkJobRenderAlbum(job, { fromRestore: !!job.fromRestore, isLink: !!opts.isLink });
+    return album;
+  }
+  async function dcRelistAfterArchiveForJob(job, res, lx, token) {
+    const isTransfer = res.kind === 'transfer' || (lx && lx.kind === 'transfer');
+    if (isTransfer) {
+      if (lx.transferMulti && lx.transferHandle) {
+        const aext = String(lx.archiveExt || lx.ext || 'zip').replace(/^\./, '').toLowerCase() || 'zip';
+        const zipName = (lx.title || 'archive') + '.' + aext;
+        return await dcRunJson('tilist', [res.xh || lx.xh || '', lx.transferHandle, lx.transferKey || '', String(lx.archiveSize || 0), zipName, 'multi']);
+      }
+      return await dcRunJson('list', [res.xh || lx.xh || '']);
+    }
+    return await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
+  }
+  async function dcLinkJobRunPrepare(job, token, res, lx, opts) {
+    opts = opts || {};
+    const stale = () => job.cancelled || token !== job.attempt;
+    const focused = () => dcLinkJobFocused(job);
+    const password = opts.password || '';
+    await amvWinResolveTempStatusRoot();
+    if (stale()) return null;
+    const statusRoot = amvDcStatusRoot();
+    const isTransfer = res.kind === 'transfer' || (lx && lx.kind === 'transfer');
+    const statusPath = amvJoinPath(statusRoot, 'gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status');
+    const abortPath = statusPath + '.abort';
+    const passPath = password ? (statusPath + '.pass') : '';
+    const dropPass = async () => {
+      if (!passPath) return;
+      try { await call('file.delete', { path: passPath, moveToTrash: false }); } catch (e) {}
+    };
+    const prep = { statusPath, abortPath, passPath, cancelled: false, job };
+    job.prepare = prep;
+    job.prepareEverShown = false;
+    job.waitingPassword = false;
+    if (!job.hidden) {
+      job.res = res;
+      const archiveTitle = dcArchiveBaseName(res, lx) || job.title;
+      const aext = String(lx.archiveExt || dcExt(lx.title || lx.archivePath || '') || '').replace(/^\./, '').toUpperCase();
+      dcLinkJobUpdate(job, {
+        state: 'queued', phase: 'downloading', loaded: 0,
+        total: Number(lx.archiveSize || job.total || 0), pct: 0,
+        title: archiveTitle || job.title,
+        source: dcLinkJobSourceForRes(res),
+        format: aext || job.format || '',
+      });
+    }
+    const schedId = 'linkjob:' + job.id + ':' + (++dc.jobSeq);
+    job._schedId = schedId;
+    let schedRelease = null;
+    if (typeof dlSchedAcquire === 'function') {
+      try { schedRelease = await dlSchedAcquire(schedId, { kind: 'downcode' }); } catch (e) { schedRelease = null; }
+      if (stale()) {
+        try { if (typeof dlSchedCancelWait === 'function') dlSchedCancelWait(schedId); } catch (e) {}
+        try { if (schedRelease) schedRelease(); } catch (e) {}
+        if (job.prepare === prep) job.prepare = null;
+        await dcCleanupStatus(statusPath, abortPath);
+        await dropPass();
+        return null;
+      }
+      if (!schedRelease) {
+        if (job.prepare === prep) job.prepare = null;
+        await dcCleanupStatus(statusPath, abortPath);
+        await dropPass();
+        return null;
+      }
+    }
+    let slotReleased = false;
+    const relSlot = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      try { if (schedRelease) schedRelease(); } catch (e) {}
+    };
+    try {
+      try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
+      if (passPath) {
+        try { await callResult('file.write', { path: passPath, content: password }); } catch (e) {}
+      }
+      try { await call('file.mkdir', { path: lx.extractDir }); } catch (e) {}
+      if (stale()) {
+        await dcCleanupStatus(statusPath, abortPath);
+        await dropPass();
+        return null;
+      }
+      if (!job.hidden) dcLinkJobUpdate(job, { state: 'downloading', phase: 'downloading' });
+      if (focused() && !job.hidden) {
+        job.prepareEverShown = true;
+        showDcView('msg');
+        dcArchiveCardEnsure(res, lx);
+        dcArchiveCardUpdate({ stage: 'connecting', got: 0, total: lx.archiveSize || 0 }, res, lx);
+        dcSetFoot(T('dc.archStageDownloading'));
+      }
+      let spawnDiag = '';
+      const prepCmd = isTransfer ? 'tiprepare' : 'gdprepare';
+      const prepArgs = isTransfer
+        ? [res.xh || lx.xh || '', lx.transferHandle || '', lx.transferKey || '', lx.archivePath, lx.extractDir, lx.archiveExt || 'zip', String(lx.archiveSize || 0), statusPath]
+        : [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
+      if (passPath) prepArgs.push(passPath);
+      if (isTransfer && lx.transferMulti) prepArgs.push('multi');
+      dcBuildPyArgs(prepCmd, prepArgs).then((built) => {
+        return dcSpawnPython(built.args.slice((built.py.args || []).length));
+      }).then((sr) => {
+        if (!sr.ok) spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
+        else {
+          const note = dcSpawnDiag(sr.data);
+          if (note) spawnDiag = 'Tiến trình tải lỗi: ' + note;
+        }
+      }).catch((e) => { spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e); });
+      const started = Date.now();
+      let seen = false;
+      let lastLoaded = -1;
+      let lastLoadedAt = Date.now();
+      let stalled = false;
+      let lastData = null;
+      let lastDiag = null;
+      while (true) {
+        if (stale() || prep.cancelled || job.prepare !== prep) {
+          try { await dcTouchAbort(abortPath); } catch (e) {}
+          if (job.prepare === prep) job.prepare = null;
+          await dcCleanupStatus(statusPath, abortPath);
+          await dropPass();
+          if (focused() && !job.hidden && job.prepareEverShown && token === job.attempt && job.cancelled) {
+            dcArchiveCardUpdate(lastData || { stage: 'cancelled' }, res, lx, { cancelled: true });
+          }
+          return null;
+        }
+        if (!seen && spawnDiag) {
+          if (job.prepare === prep) job.prepare = null;
+          await dcCleanupStatus(statusPath, abortPath);
+          await dropPass();
+          dcLinkJobFail(job, spawnDiag, { res, code: 'spawn', errorText: spawnDiag, operation: prepCmd, stage: 'download' });
+          if (focused() && !job.hidden) {
+            dcArchiveCardUpdate({ stage: 'error', error: spawnDiag, diag: job.diag }, res, lx, { error: true, errorText: spawnDiag, diag: job.diag, link: (res && res.link) || '' });
+            dcSetFoot(spawnDiag, true);
+          }
+          return { ok: false, code: 'spawn', error: spawnDiag, diag: job.diag };
+        }
+        const rr = await call('file.read', { path: statusPath });
+        if (stale() || job.prepare !== prep) continue;
+        const txt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
+        if (txt) {
+          seen = true;
+          let data = null;
+          try { data = JSON.parse(txt); } catch (e) {}
+          if (data) {
+            lastData = data;
+            if (data.diag) lastDiag = data.diag;
+            const stage = String(data.stage || data.phase || 'downloading');
+            const loaded = Number(data.loaded != null ? data.loaded : data.got || 0);
+            const total = Number(data.total || 0);
+            const pct = Number(data.pct || 0);
+            if (stage === 'downloading' || stage === 'download' || (!data.phase && data.state === 'running')) {
+              if (loaded !== lastLoaded) {
+                lastLoaded = loaded;
+                lastLoadedAt = Date.now();
+                if (stalled) stalled = false;
+              } else if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
+                stalled = true;
+              }
+            } else {
+              stalled = false;
+              lastLoadedAt = Date.now();
+            }
+            if (data.state === 'needs_password' || (data.needPassword && data.state !== 'running')) {
+              if (job.prepare === prep) job.prepare = null;
+              await dcCleanupStatus(statusPath, abortPath);
+              await dropPass();
+              relSlot();
+              if (stale()) return null;
+              if (!job.hidden) {
+                job.waitingPassword = true;
+                dcLinkJobUpdate(job, {
+                  state: 'queued', phase: 'extracting',
+                  loaded: Math.max(0, loaded), total: Math.max(0, total), pct,
+                });
+              }
+              if (focused() && !job.hidden) dcArchiveCardHide();
+              return { ok: false, needPassword: true, badPassword: !!data.badPassword, fileName: data.fileName || '' };
+            } else if (data.state === 'running') {
+              if (!job.hidden) {
+                const phase = (stage === 'extracting' || stage === 'extract' || data.phase === 'extract') ? 'extracting' : 'downloading';
+                dcLinkJobUpdate(job, {
+                  state: 'downloading', phase,
+                  loaded: Math.max(0, loaded), total: Math.max(0, total), pct,
+                });
+              }
+              if (focused() && !job.hidden) {
+                dcArchiveCardUpdate(data, res, lx, { stalled: stalled });
+                const footStage = dcArchiveStageLabel(data, { stalled: stalled });
+                dcSetFoot(footStage);
+                dcSetHint(footStage);
+              }
+            } else if (data.state === 'done') {
+              if (job.prepare === prep) job.prepare = null;
+              await dcCleanupStatus(statusPath, abortPath);
+              await dropPass();
+              relSlot();
+              if (stale()) return null;
+              if (focused() && !job.hidden) {
+                dcArchiveCardUpdate(Object.assign({}, data, { pct: 100 }), res, lx, { done: true });
+                dcSetFoot(T('dc.readingList'));
+              }
+              if (!job.hidden) {
+                dcLinkJobUpdate(job, {
+                  state: 'resolving', phase: 'extracting',
+                  loaded: Number(data.size || loaded || 0),
+                  total: Number(data.size || total || lx.archiveSize || 0),
+                  pct: 100,
+                });
+              }
+              return await dcRelistAfterArchiveForJob(job, res, lx, token);
+            } else if (data.state === 'error') {
+              if (job.prepare === prep) job.prepare = null;
+              await dcCleanupStatus(statusPath, abortPath);
+              await dropPass();
+              relSlot();
+              if (stale()) return null;
+              let errMsg = data.error || T('dc.unzipFail');
+              if (data.code === 'missing_tool') errMsg = T(dcArchiveMissingToolKey());
+              else if (data.code === 'archive_tool_password_required') errMsg = T(dcArchiveNeedPasswordToolKey());
+              else if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
+              errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
+              const isGdRes = !!(res && (res.kind === 'gdrive' || res.gdriveId));
+              const rawDiag = data.diag || lastDiag || (isGdRes
+                ? dcFallbackDiag(data.code || 'error', errMsg, {
+                  operation: prepCmd, stage: data.stage || data.phase || 'download',
+                  link: (res && res.link) || '', id: lx.gdriveId || res.gdriveId || '',
+                  resourceKey: lx.resourceKey || res.resourceKey || '', type: 'file',
+                })
+                : null);
+              dcLinkJobFail(job, errMsg, {
+                res, rawDiag, code: data.code || 'error',
+                operation: prepCmd, stage: data.stage || data.phase || 'download',
+              });
+              if (focused() && !job.hidden) {
+                if ($('dcArchiveCard')) {
+                  dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg, diag: job.diag, link: (res && res.link) || (job.diag && job.diag.link) || '' });
+                  dcSetFoot(errMsg, true);
+                } else {
+                  dcShowMsg(errMsg, { card: res, diag: job.diag, link: (res && res.link) || (job.diag && job.diag.link) || '' });
+                  dcSetFoot(errMsg, true);
+                  dcSetHint(errMsg);
+                }
+              }
+              return { ok: false, code: data.code || 'error', error: errMsg, diag: job.diag };
+            } else if (data.state === 'cancelled') {
+              if (job.prepare === prep) job.prepare = null;
+              await dcCleanupStatus(statusPath, abortPath);
+              await dropPass();
+              relSlot();
+              if (!job.cancelled) {
+                job.cancelled = true;
+                job.state = 'cancelled';
+                job.phase = 'cancelled';
+                job.error = '';
+                job.diag = null;
+                try { if (typeof dlMgrUpdate === 'function') dlMgrUpdate(job.id, { state: 'cancelled', phase: 'cancelled', error: '', diag: null }); } catch (e) {}
+              }
+              if (focused() && !job.hidden) {
+                dcArchiveCardUpdate(data, res, lx, { cancelled: true });
+                dcSetFoot(T('dc.archStageCancelled'));
+                dcSetHint(T('dc.archStageCancelled'));
+              }
+              return null;
+            }
+          }
+        } else if (seen && lastData && String(lastData.stage || lastData.phase) === 'downloading') {
+          const loaded = Number(lastData.loaded != null ? lastData.loaded : lastData.got || 0);
+          if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
+            stalled = true;
+            if (focused() && !job.hidden) {
+              dcArchiveCardUpdate(lastData, res, lx, { stalled: true });
+              dcSetFoot(T('dc.archStageStalled'), true);
+            }
+          }
+        }
+        if (!seen && Date.now() - started > 15000) {
+          if (job.prepare === prep) job.prepare = null;
+          await dcCleanupStatus(statusPath, abortPath);
+          await dropPass();
+          relSlot();
+          const errMsg = spawnDiag || T('dc.statusMissing');
+          dcLinkJobFail(job, errMsg, { res, code: 'status', errorText: errMsg, operation: prepCmd, stage: 'download' });
+          if (focused() && !job.hidden) {
+            if ($('dcArchiveCard')) {
+              dcArchiveCardUpdate({ stage: 'error', error: errMsg, diag: job.diag }, res, lx, { error: true, errorText: errMsg, diag: job.diag, link: (res && res.link) || '' });
+              dcSetFoot(errMsg, true);
+            } else {
+              dcShowMsg(errMsg, { card: res, diag: job.diag, link: (res && res.link) || '' });
+              dcSetFoot(errMsg, true);
+            }
+          }
+          return { ok: false, code: 'status', error: errMsg, diag: job.diag };
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    } finally {
+      relSlot();
+      if (job.prepare === prep) job.prepare = null;
+    }
+  }
+  async function dcLinkJobOpenArchiveAction(job) {
+    const act = job && job.archiveAction;
+    if (!act) return false;
+    try {
+      if (act.kind === 'item') {
+        setSideTab('ia');
+        if (typeof openIaItem === 'function') await openIaItem(act.id, act.file || '', { restore: true });
+        return true;
+      }
+      if (act.kind === 'search') {
+        if (typeof iaSearch !== 'undefined' && iaSearch) {
+          iaSearch.value = act.link || '';
+          if (typeof iaClear !== 'undefined' && iaClear) iaClear.classList.add('show');
+        }
+        setSideTab('ia');
+        if (typeof submitIaSearch === 'function') submitIaSearch();
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function dcLinkJobOpen(id) {
+    const job = dc.linkJobs.get(String(id || ''));
+    if (!job || job.hidden) return false;
+    try { if (typeof setSideTab === 'function') setSideTab('dc'); } catch (e) {}
+    dc.focusJobId = job.id;
+    dc.seq++;
+    if (job.state === 'cached' || job.phase === 'ready') {
+      if (job.archiveAction) { dcLinkJobOpenArchiveAction(job); return true; }
+      if (job.textResult) { dcZipClearPrompt(); dcShowTextResult(job.textResult); return true; }
+      if (job.album) {
+        if (dc.album && dc.album !== job.album) dcCancelAlbumDownloads(dc.album);
+        dcLinkJobRenderAlbum(job, { fromRestore: true, isLink: job.isLink });
+        return true;
+      }
+    }
+    if (job.pendingPassword) {
+      dcZipClearPrompt();
+      if (job.res) dc.res = job.res;
+      dcShowZipPrompt(job.pendingPassword);
+      return true;
+    }
+    if (job.state === 'error' && job.diag) {
+      dcShowMsg(job.error || T('dc.unknownErr'), job.res ? { card: job.res, diag: job.diag, link: (job.res && job.res.link) || '' } : { diag: job.diag });
+      dcSetFoot(job.error || T('dc.unknownErr'), true);
+      dcSetHint(job.error || T('dc.unknownErr'));
+      return true;
+    }
+    return false;
+  }
+  window.__amvDowncodeJobs = {
+    list: () => [...dc.linkJobs.values()].map((j) => ({
+      id: j.id, norm: j.norm, title: j.title, source: j.source, state: j.state, phase: j.phase,
+      error: j.error || '', loaded: Number(j.loaded) || 0, total: Number(j.total) || 0, pct: Number(j.pct) || 0,
+    })),
+    get: (id) => {
+      const j = dc.linkJobs.get(String(id || ''));
+      if (!j) return null;
+      return { id: j.id, norm: j.norm, title: j.title, source: j.source, state: j.state, phase: j.phase, error: j.error || '' };
+    },
+    open: dcLinkJobOpen,
+    openTask: dcLinkJobOpen,
+    cancel: (id) => {
+      const j = dc.linkJobs.get(String(id || ''));
+      return j ? dcLinkJobCancel(j) : false;
+    },
+    retry: (id) => {
+      const j = dc.linkJobs.get(String(id || ''));
+      return j ? dcLinkJobRetry(j) : false;
+    },
+  };
   function dcSubmitCode() {
     const raw = String(dcCode.value || '').trim();
     const norm = dcNormalizeCode(raw);
@@ -4895,155 +5878,9 @@ if __name__ == '__main__':
     const norm = dcNormalizeCode(String(raw || '').trim());
     if (!norm) {
       showDcView('msg'); dcSetFoot(T('dc.codeInvalid'), true); dcShowMsg(T('dc.codeInvalid'));
-      return;
+      return null;
     }
-    const isLink = dcLooksLikeUrlInput(norm);
-    const fromRestore = !!(opts && opts.restore);
-    const seq = ++dc.seq;
-    if (dc.album) dcCancelAlbumDownloads(dc.album);
-    dcCancelGdrivePrepare();
-    dcZipClearPrompt(true);
-    dc.album = null; dc.res = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
-    dc.code = norm;
-    dcCode.value = norm;
-    dcClear.classList.toggle('show', true);
-    showDcView('msg');
-    dcShowMsg(isLink ? T('dc.processing') : T('dc.decoding'), { spin: true });
-    dcSetFoot(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
-    dcFootR.textContent = isLink ? 'Link' : 'Downcode';
-    dcSetHint(isLink ? T('dc.processing') : T('dc.decodingCode', { code: norm }));
-    const res = await dcRunJson('resolve_input', [norm]);
-    if (seq !== dc.seq) return;
-    if (!res || !res.ok) {
-      const fallbackErr = isLink ? T('dc.processFail') : T('dc.decodeFail');
-      const errText = dcErrorText(res, fallbackErr);
-      dcSetFoot(errText, true);
-      dcSetHint(errText);
-      dcShowMsg(errText);
-      return;
-    }
-    dc.res = res;
-    dc.savedCode = norm;
-    dcAddRecent(norm);
-    if (!fromRestore && (res.kind === 'gdrive' || res.kind === 'transfer' || res.kind === 'archive') && typeof histRecordDc === 'function') {
-      histRecordDc(norm, {
-        url: res.link || (isLink ? norm : ''),
-        source: histSourceLabel(res, isLink, norm),
-        title: '',
-        trackCount: 0,
-        cover: '',
-        gdriveType: res.gdriveType || '',
-        gdriveId: res.gdriveId || '',
-        cacheKey: res.cacheKey || ((res.gdriveType === 'folder') ? ('gdrive-folder-' + (res.gdriveId || '')) : ('gdrive-' + (res.gdriveId || ''))),
-      });
-    }
-    dcSetHint(isLink ? T('dc.processed') : T('dc.decodedCode', { code: norm }));
-    if (res.kind === 'text') {
-      dcShowTextResult(res);
-      return;
-    }
-    if (res.kind === 'archive') {
-      const p = parseArchiveInput(res.link || '');
-      let archTitle = '';
-      if (p && p.type === 'item') {
-        setSideTab('ia');
-        await openIaItem(p.id, p.file || '', { restore: fromRestore });
-        if (typeof ia !== 'undefined' && ia && ia.item && ia.item.title) archTitle = ia.item.title;
-        if (typeof showToast === 'function') showToast(T('dc.openedArchive'), { ms: 2600 });
-      } else {
-        iaSearch.value = res.link || '';
-        iaClear.classList.add('show');
-        setSideTab('ia');
-        submitIaSearch();
-      }
-      if (archTitle) dcSetRecentMeta(norm, archTitle);
-      if (!fromRestore && typeof histRecordDc === 'function') {
-        const it = (typeof ia !== 'undefined' && ia && ia.item) ? ia.item : null;
-        histRecordDc(norm, {
-          title: archTitle || '',
-          url: res.link || (isLink ? norm : ''),
-          source: 'Archive.org',
-          trackCount: it && Array.isArray(it.tracks) ? it.tracks.length : 0,
-          cover: it ? (it.coverUrl || '') : '',
-        });
-      }
-      dcSetFoot(T('dc.openedArchiveLink'));
-      dcFootR.textContent = 'archive.org';
-      return;
-    }
-    if (res.kind === 'gdrive') {
-      showDcView('msg');
-      dcShowMsg(T('dc.readingList'), { spin: true, card: res });
-      dcSetFoot(T('dc.readingList'));
-      dcFootR.textContent = res.host || 'drive.google.com';
-      let lx = await dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
-      if (seq !== dc.seq) return;
-      if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
-      dc.archivePrepCtx = {
-        seq, res, lx: (lx && lx.pending) ? lx : null,
-        afterPrep: async (lx2) => {
-          if (seq !== dc.seq) return;
-          if (lx2 && lx2.needPassword) {
-            dcShowZipPrompt({ seq, res, lx: (dc.archivePrepCtx && dc.archivePrepCtx.lx) || lx, norm, fromRestore, isLink, badPassword: !!lx2.badPassword, fileName: lx2.fileName || '' });
-            return;
-          }
-          await dcApplyGdriveListing(seq, res, lx2, norm, { fromRestore, isLink });
-        },
-      };
-      if (lx && lx.ok && lx.pending) {
-        const prep = await dcHandleGdrivePending(seq, res, lx, { norm, fromRestore, isLink });
-        if (seq !== dc.seq) return;
-        if (!prep || prep.needPassword) return;
-        lx = prep.lx;
-      }
-      await dcApplyGdriveListing(seq, res, lx, norm, { fromRestore, isLink });
-      return;
-    }
-    if (res.kind !== 'transfer') {
-      const host = res.host || T('dc.thisHost');
-      dcShowMsg(T('dc.unsupportedHost', { host: host }), { card: res });
-      dcSetFoot(T('dc.unsupportedFoot', { host: host }), true);
-      dcFootR.textContent = res.host || 'Downcode';
-      return;
-    }
-    showDcView('msg');
-    dcShowMsg(T('dc.readingList'), { spin: true, card: res });
-    dcSetFoot(T('dc.readingList'));
-    dcFootR.textContent = res.host || 'transfer.it';
-    let lx = await dcRunJson('list', [res.xh]);
-    if (seq !== dc.seq) return;
-    if (!lx || !lx.ok) {
-      const msg = dcErrorText(lx, T('dc.readListFail'));
-      dcSetFoot(msg, true);
-      dcSetHint(msg);
-      dcShowMsg(msg, { card: res });
-      return;
-    }
-    dc.archivePrepCtx = {
-      seq, res, lx: (lx && lx.pending) ? lx : null,
-      afterPrep: async (lx2) => {
-        if (seq !== dc.seq) return;
-        if (lx2 && lx2.needPassword) {
-          dcShowZipPrompt({ seq, res, lx: (dc.archivePrepCtx && dc.archivePrepCtx.lx) || lx, norm, fromRestore, isLink, badPassword: !!lx2.badPassword, fileName: lx2.fileName || '' });
-          return;
-        }
-        await dcApplyGdriveListing(seq, res, lx2, norm, { fromRestore, isLink });
-      },
-    };
-    if (lx && lx.ok && lx.pending) {
-      const prep = await dcHandleGdrivePending(seq, res, lx, { norm, fromRestore, isLink });
-      if (seq !== dc.seq) return;
-      if (!prep || prep.needPassword) return;
-      lx = prep.lx;
-    }
-    if (!lx || !lx.ok) {
-      const msg = dcErrorText(lx, T('dc.readListFail'));
-      dcSetFoot(msg, true);
-      dcSetHint(msg);
-      dcShowMsg(msg, { card: res });
-      return;
-    }
-    await dcApplyGdriveListing(seq, res, lx, norm, { fromRestore, isLink });
+    return dcLinkJobStart(norm, opts || {});
   }
   async function dcRestore(code) {
     const norm = dcNormalizeCode(code);
@@ -5167,344 +6004,64 @@ if __name__ == '__main__':
     }
   }
   function dcCancelGdrivePrepare() {
-    const job = dc.prepare;
-    if (!job) return;
-    dc.prepare = null;
-    job.cancelled = true;
-    try {
-      dcTouchAbort(job.abortPath).catch(() => {});
-    } catch (e) {}
+    const job = dcLinkJobByFocus();
+    if (!job || !job.prepare) return;
+    job.prepare.cancelled = true;
+    try { dcTouchAbort(job.prepare.abortPath).catch(() => {}); } catch (e) {}
   }
   async function dcPrepGdriveArchive(seq, res, lx, password) {
-    await amvWinResolveTempStatusRoot();
-    const statusRoot = amvDcStatusRoot();
-    const isTransfer = res.kind === 'transfer' || (lx && lx.kind === 'transfer');
-    const statusPath = amvJoinPath(statusRoot, 'gp' + Date.now().toString(36) + '-' + (++dc.jobSeq) + '.status');
-    const abortPath = statusPath + '.abort';
-    const passPath = password ? (statusPath + '.pass') : '';
-    const dropPass = async () => {
-      if (!passPath) return;
-      try { await call('file.delete', { path: passPath, moveToTrash: false }); } catch (e) {}
+    const j = {
+      id: 'recover-' + Date.now().toString(36) + '-' + (++dc.jobSeq),
+      norm: dc.code || '', attempt: 1, cancelled: false, hidden: true, dm: false,
+      isLink: true, fromRestore: true, state: 'resolving', phase: 'resolving',
+      res, lx, album: null, prepare: null, prepareEverShown: false,
     };
-    const job = { statusPath, abortPath, passPath, cancelled: false };
-    dc.prepare = job;
-    dc.archivePrepCtx = Object.assign(dc.archivePrepCtx || {}, { seq, res, lx });
-    try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
-    if (passPath) {
-      try { await callResult('file.write', { path: passPath, content: password }); } catch (e) {}
-    }
-    try { await call('file.mkdir', { path: lx.extractDir }); } catch (e) {}
-    showDcView('msg');
-    dcArchiveCardEnsure(res, lx);
-    dcArchiveCardUpdate({ stage: 'connecting', got: 0, total: lx.archiveSize || 0 }, res, lx);
-    dcSetFoot(T('dc.archStageDownloading'));
-    let spawnDiag = '';
-    const prepCmd = isTransfer ? 'tiprepare' : 'gdprepare';
-    const prepArgs = isTransfer
-      ? [res.xh || lx.xh || '', lx.transferHandle || '', lx.transferKey || '', lx.archivePath, lx.extractDir, lx.archiveExt || 'zip', String(lx.archiveSize || 0), statusPath]
-      : [lx.gdriveId || res.gdriveId || '', lx.resourceKey || res.resourceKey || '-', lx.archivePath, lx.extractDir, lx.archiveExt || '', String(lx.archiveSize || 0), statusPath];
-    if (passPath) prepArgs.push(passPath);
-    if (isTransfer && lx.transferMulti) prepArgs.push('multi');
-    const dcRelistAfterArchive = async () => {
-      if (isTransfer) {
-        if (lx.transferMulti && lx.transferHandle) {
-          const aext = String(lx.archiveExt || lx.ext || 'zip').replace(/^\./, '').toLowerCase() || 'zip';
-          const zipName = (lx.title || 'archive') + '.' + aext;
-          return dcRunJson('tilist', [res.xh || lx.xh || '', lx.transferHandle, lx.transferKey || '', String(lx.archiveSize || 0), zipName, 'multi']);
-        }
-        return dcRunJson('list', [res.xh || lx.xh || '']);
-      }
-      return dcRunJson('gdlist', [res.gdriveId, res.gdriveType || 'file', res.resourceKey || '-']);
-    };
-    dcBuildPyArgs(prepCmd, prepArgs).then((built) => {
-      return dcSpawnPython(built.args.slice((built.py.args || []).length));
-    }).then((sr) => {
-      if (!sr.ok) spawnDiag = 'Không khởi động được tiến trình tải: spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
-      else {
-        const note = dcSpawnDiag(sr.data);
-        if (note) spawnDiag = 'Tiến trình tải lỗi: ' + note;
-      }
-    }).catch((e) => { spawnDiag = 'Không khởi động được tiến trình tải: ' + dcErrDetail(e); });
-    const started = Date.now();
-    let seen = false;
-    let lastLoaded = -1;
-    let lastLoadedAt = Date.now();
-    let stalled = false;
-    let lastData = null;
-    let lastDiag = null;
-    while (true) {
-      if (job.cancelled || seq !== dc.seq) {
-        try {
-          await dcTouchAbort(abortPath);
-        } catch (e) {}
-        if (dc.prepare === job) dc.prepare = null;
-        await dcCleanupStatus(statusPath, abortPath);
-        await dropPass();
-        dcArchiveCardUpdate(lastData || { stage: 'cancelled' }, res, lx, { cancelled: true });
-        return null;
-      }
-      if (!seen && spawnDiag) {
-        if (dc.prepare === job) dc.prepare = null;
-        await dcCleanupStatus(statusPath, abortPath);
-        await dropPass();
-        dcArchiveCardUpdate({ stage: 'error', error: spawnDiag }, res, lx, { error: true, errorText: spawnDiag });
-        dcSetFoot(spawnDiag, true);
-        return { ok: false, code: 'spawn', error: spawnDiag };
-      }
-      const rr = await call('file.read', { path: statusPath });
-      const txt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
-      if (txt) {
-        seen = true;
-        let data = null;
-        try { data = JSON.parse(txt); } catch (e) {}
-        if (data) {
-          lastData = data;
-          if (data.diag) lastDiag = data.diag;
-          const stage = String(data.stage || data.phase || 'downloading');
-          const loaded = Number(data.loaded != null ? data.loaded : data.got || 0);
-          if (stage === 'downloading' || stage === 'download' || (!data.phase && data.state === 'running')) {
-            if (loaded !== lastLoaded) {
-              lastLoaded = loaded;
-              lastLoadedAt = Date.now();
-              if (stalled) stalled = false;
-            } else if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
-              stalled = true;
-            }
-          } else {
-            stalled = false;
-            lastLoadedAt = Date.now();
-          }
-          if (data.state === 'needs_password' || (data.needPassword && data.state !== 'running')) {
-            if (dc.prepare === job) dc.prepare = null;
-            await dcCleanupStatus(statusPath, abortPath);
-            await dropPass();
-            if (seq !== dc.seq) return null;
-            dcArchiveCardHide();
-            return { ok: false, needPassword: true, badPassword: !!data.badPassword, fileName: data.fileName || '' };
-          } else if (data.state === 'running') {
-            dcArchiveCardUpdate(data, res, lx, { stalled: stalled });
-            const footStage = dcArchiveStageLabel(data, { stalled: stalled });
-            dcSetFoot(footStage);
-            dcSetHint(footStage);
-          } else if (data.state === 'done') {
-            if (dc.prepare === job) dc.prepare = null;
-            await dcCleanupStatus(statusPath, abortPath);
-            await dropPass();
-            if (seq !== dc.seq) return null;
-            dcArchiveCardUpdate(Object.assign({}, data, { pct: 100 }), res, lx, { done: true });
-            dcSetFoot(T('dc.readingList'));
-            return await dcRelistAfterArchive();
-          } else if (data.state === 'error') {
-            if (dc.prepare === job) dc.prepare = null;
-            await dcCleanupStatus(statusPath, abortPath);
-            await dropPass();
-            let errMsg = data.error || T('dc.unzipFail');
-            if (data.code === 'missing_tool') errMsg = T(dcArchiveMissingToolKey());
-            else if (data.code === 'archive_tool_password_required') errMsg = T(dcArchiveNeedPasswordToolKey());
-            else if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
-            errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
-            const isGdRes = res && (res.kind === 'gdrive' || res.gdriveId);
-            const rawDiag = data.diag || lastDiag || (isGdRes
-              ? dcFallbackDiag(data.code || 'error', errMsg, {
-                operation: 'gdprepare', stage: data.stage || data.phase || 'download',
-                link: (res && res.link) || '', id: lx.gdriveId || res.gdriveId || '',
-                resourceKey: lx.resourceKey || res.resourceKey || '', type: 'file',
-              })
-              : null);
-            const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (res && res.link) || '' }) : null;
-            dcEnsureDetailsLink(errDiag, res && res.link);
-            dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '' });
-            dcSetFoot(errMsg, true);
-            return { ok: false, code: data.code || 'error', error: errMsg, diag: errDiag };
-          } else if (data.state === 'cancelled') {
-            if (dc.prepare === job) dc.prepare = null;
-            await dcCleanupStatus(statusPath, abortPath);
-            await dropPass();
-            dcArchiveCardUpdate(data, res, lx, { cancelled: true });
-            return null;
-          }
-        }
-      } else if (seen && lastData && String(lastData.stage || lastData.phase) === 'downloading') {
-        const loaded = Number(lastData.loaded != null ? lastData.loaded : lastData.got || 0);
-        if (loaded > 0 && Date.now() - lastLoadedAt > DC_ARCH_STALL_MS) {
-          stalled = true;
-          dcArchiveCardUpdate(lastData, res, lx, { stalled: true });
-          dcSetFoot(T('dc.archStageStalled'), true);
-        }
-      }
-      if (!seen && Date.now() - started > 15000) {
-        if (dc.prepare === job) dc.prepare = null;
-        await dcCleanupStatus(statusPath, abortPath);
-        await dropPass();
-        const errMsg = spawnDiag || T('dc.statusMissing');
-        dcArchiveCardUpdate({ stage: 'error', error: errMsg }, res, lx, { error: true, errorText: errMsg });
-        return { ok: false, code: 'status', error: errMsg };
-      }
-      await new Promise((r) => setTimeout(r, 450));
-    }
+    return await dcLinkJobRunPrepare(j, j.attempt, res, lx, { password: password || '' });
   }
-  async function dcHandleGdrivePendingResult(seq, res, lx, ctx, r) {
-    ctx = ctx || {};
-    if (seq !== dc.seq || !r) return null;
-    if (r.needPassword) {
-      if (!(ctx && ctx.password)) {
-        dcShowZipPrompt({
-          seq, res, lx, norm: ctx.norm || dc.code, fromRestore: !!ctx.fromRestore, isLink: !!ctx.isLink,
-          badPassword: !!r.badPassword, fileName: r.fileName || '',
-        });
-      }
-      return { needPassword: true };
-    }
-    return { lx: r };
-  }
-  async function dcHandleGdrivePending(seq, res, lx, ctx) {
-    ctx = ctx || {};
-    dc.archivePrepCtx = Object.assign({}, dc.archivePrepCtx || {}, {
-      seq, res, lx, password: ctx.password || '',
-      afterPrep: async (lx2) => {
-        if (seq !== dc.seq) return;
-        const prep2 = await dcHandleGdrivePendingResult(seq, res, lx, ctx, lx2);
-        if (!prep2 || prep2.needPassword) return;
-        await dcApplyGdriveListing(seq, res, prep2.lx, ctx.norm || dc.code, { fromRestore: !!ctx.fromRestore, isLink: !!ctx.isLink, autoArchive: ctx.autoArchive });
-      },
-    });
-    const r = await dcPrepGdriveArchive(seq, res, lx, ctx.password);
-    if (seq !== dc.seq || !r) return null;
-    if (r.ok === false && !r.needPassword) return null;
-    if (r.needPassword) {
-      if (!(ctx && ctx.password)) {
-        dcShowZipPrompt({
-          seq, res, lx, norm: ctx.norm || dc.code, fromRestore: !!ctx.fromRestore, isLink: !!ctx.isLink,
-          badPassword: !!r.badPassword, fileName: r.fileName || '',
-        });
-      }
-      return { needPassword: true };
-    }
-    return { lx: r };
-  }
-  async function dcApplyGdriveListing(seq, res, lx, norm, opts) {
-    opts = opts || {};
-    if (seq !== dc.seq) return;
-    const isLink = !!opts.isLink;
-    const fromRestore = !!opts.fromRestore;
-    if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
-    if (!lx || !lx.ok) {
-      if (lx && lx.code === 'cancelled') {
-        dcArchiveCardUpdate({ stage: 'cancelled' }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { cancelled: true });
-        return;
-      }
-      const msg = dcErrorText(lx, T('dc.readListFail'));
-      const isGdRes = !!(res && (res.kind === 'gdrive' || res.gdriveId));
-      let rawDiag = lx && lx.diag ? lx.diag : null;
-      if (!rawDiag && isGdRes) {
-        rawDiag = dcFallbackDiag((lx && lx.code) || 'network', msg, {
-          operation: 'gdlist', stage: 'list', link: res.link || '',
-          id: res.gdriveId || '', resourceKey: res.resourceKey || '', type: res.gdriveType || 'file',
-        });
-      }
-      const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (res && res.link) || '' }) : null;
-      dcEnsureDetailsLink(errDiag, res && res.link);
-      if ($('dcArchiveCard')) {
-        dcArchiveCardUpdate({ stage: 'error', error: msg, diag: errDiag }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, {
-          error: true, errorText: msg, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '',
-        });
-      } else {
-        dcShowMsg(msg, { card: res, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '' });
-      }
-      dcSetFoot(msg, true);
-      dcSetHint(msg);
-      return;
-    }
-    dcArchiveCardHide();
-    await amvWinResolveTempStatusRoot();
-    const album = dcBuildAlbum(res, lx);
-    if (!album.tracks.length && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
-      await dcOpenGdriveZip(album.archives[0], { norm, isLink, fromRestore, res });
-      return;
-    }
-    if (!album.tracks.length && !(album.archives && album.archives.length)) {
-      dcSetFoot(T('dc.noPlayable'), true);
-      dcSetHint(T('dc.noPlayable'));
-      dcShowMsg(T('dc.noPlayableInLink'), { card: res });
-      return;
-    }
-    album.code = norm;
-    dc.album = album;
-    dcRenderAlbum();
-    dcSetRecentMeta(norm, album.title);
-    if (!fromRestore && typeof histRecordDc === 'function') {
-      histRecordDc(norm, {
-        title: album.title,
-        url: res.link || album.link || (isLink ? norm : ''),
-        source: histSourceLabel(res, isLink, norm),
-        trackCount: album.tracks.length,
-        cover: histDcCover(album),
-        gdriveType: album.gdriveType || '',
-        gdriveId: album.gdriveId || '',
-        cacheKey: album.xh || '',
-      });
-    }
-    if (res.gdriveType === 'folder') {
-      dc.autoCache = true;
-      dcPump();
-    }
-    if (album.tracks.length) dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
-    else dcSetFoot((album.archives || []).every((a) => String(a.ext || '').toLowerCase() === 'zip') ? T('dc.zipOpenHint') : T('dc.archiveOpenHint'));
-    dcSetHint(album.title);
-    dcFootR.textContent = res.host || 'drive.google.com';
-    dcUpdateButtons();
-    if (album.cover) {
-      if (album.cover.state === 'ready') dcRenderCover();
-      else dcDownloadFile(album, album.cover).catch(() => {});
-    }
-  }
-  async function dcOpenGdriveZip(archive, ctx) {
-    if (!archive || (!archive.id && !archive.handle)) return;
+  function dcOpenGdriveZip(archive, ctx) {
+    if (!archive || (!archive.id && !archive.handle)) return null;
     ctx = ctx || {};
     const norm = ctx.norm || dc.code || '';
     const baseRes = ctx.res || dc.res || {};
     const fromRestore = !!ctx.fromRestore;
     const isTransfer = baseRes.kind === 'transfer' || (dc.album && dc.album.source === 'transfer') || !!(archive.key || archive.transfer);
     if (dc.album) dcCancelAlbumDownloads(dc.album);
-    dcCancelGdrivePrepare();
     dcZipClearPrompt();
-    const seq = ++dc.seq;
-    dc.album = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
-    const zipRes = isTransfer ? {
-      ok: true, kind: 'transfer', type: 0, norm,
-      link: baseRes.link || ('https://transfer.it/t/' + (baseRes.xh || '')),
-      host: baseRes.host || 'transfer.it',
-      xh: baseRes.xh || '',
-      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
-    } : {
-      ok: true, kind: 'gdrive', type: 0, norm,
-      link: 'https://drive.google.com/file/d/' + archive.id + '/view',
-      host: baseRes.host || 'drive.google.com',
-      gdriveType: 'file', gdriveId: archive.id,
-      resourceKey: archive.resourceKey || '',
-      note: archive.path || archive.name || ('archive.' + (archive.ext || 'zip')),
-    };
+    dc.album = null; dc.res = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
+    dc.seq++;
+    const job = dcLinkJobNew(norm, { restore: fromRestore });
+    job.isLink = true;
+    job.presetZip = { archive, baseRes, norm, fromRestore };
+    job.title = archive.path || archive.name || job.title;
+    job.source = isTransfer ? 'transfer' : 'gdrive';
+    job.url = baseRes.link || job.url;
+    job.format = (archive.ext ? String(archive.ext).toUpperCase() : '') || job.format;
+    dc.focusJobId = job.id;
+    dcLinkJobUpdate(job, {
+      title: job.title, source: job.source, url: job.url, format: job.format,
+      state: 'resolving', phase: 'resolving', error: '', diag: null, loaded: 0, total: 0, pct: 0,
+    });
+    const zipRes = dcLinkJobBuildZipRes(job);
+    job.res = zipRes;
     dc.res = zipRes;
     showDcView('msg');
     dcShowMsg(T('dc.readingList'), { spin: true, card: zipRes });
     dcSetFoot(T('dc.readingList'));
     dcFootR.textContent = zipRes.host;
-    let lx = isTransfer
-      ? await dcRunJson('tilist', [zipRes.xh, archive.handle || archive.id, archive.key || '', String(archive.size || 0), archive.path || archive.name || 'archive.zip', 'multi'])
-      : await dcRunJson('gdlist', [zipRes.gdriveId, 'file', zipRes.resourceKey || '-']);
-    if (seq !== dc.seq) return;
-    dc.archivePrepCtx = { seq, res: zipRes, lx: (lx && lx.pending) ? lx : null };
-    if (lx && lx.ok && lx.pending) {
-      const prep = await dcHandleGdrivePending(seq, zipRes, lx, { norm, fromRestore, isLink: true, autoArchive: false });
-      if (seq !== dc.seq) return;
-      if (!prep || prep.needPassword) return;
-      lx = prep.lx;
-    }
-    await dcApplyGdriveListing(seq, zipRes, lx, norm, { fromRestore, isLink: true, autoArchive: false });
+    job.runPromise = dcLinkJobRun(job).catch((e) => {
+      if (job.cancelled || !dcLinkJobFocused(job)) return;
+      const msg = dcErrDetail(e) || T('dc.unknownErr');
+      dcLinkJobFail(job, msg, { res: zipRes, code: 'network', operation: 'linkjob', stage: job.phase || 'resolve' });
+      dcSetFoot(msg, true); dcSetHint(msg);
+      dcShowMsg(msg, { card: zipRes, diag: job.diag, link: zipRes.link || '' });
+    });
+    return job;
   }
   async function dcSubmitZipPassword() {
     const info = dc.pass;
     if (!info || dc.passBusy) return;
+    const job = info.job;
+    if (!job) { dcZipClearPrompt(); return; }
     const pwd = dcPassInput ? String(dcPassInput.value || '') : '';
     if (!pwd) {
       if (dcPassErr) dcPassErr.textContent = dcZipPasswordRequiredText(info);
@@ -5513,83 +6070,81 @@ if __name__ == '__main__':
     }
     if (dcPassErr) dcPassErr.textContent = '';
     dcZipSetBusy(true);
-    const seq = info.seq;
+    const token = job.attempt;
+    job.password = pwd;
+    job.waitingPassword = false;
+    job.pendingPassword = null;
     let r = null;
-    dc.archivePrepCtx = Object.assign({}, dc.archivePrepCtx || {}, {
-      seq, res: info.res, lx: info.lx, password: pwd,
-      afterPrep: async (lx2) => {
-        if (seq !== dc.seq) return;
-        if (!lx2) return;
-        if (lx2.needPassword) {
-          dcShowZipPrompt(Object.assign({}, info, { badPassword: !!lx2.badPassword }));
-          return;
-        }
-        if (!lx2.ok) return;
-        dcZipClearPrompt();
-        await dcApplyGdriveListing(seq, info.res, lx2, info.norm || dc.code, { fromRestore: info.fromRestore, isLink: info.isLink, autoArchive: false });
-      },
-    });
     try {
-      r = await dcPrepGdriveArchive(info.seq, info.res, info.lx, pwd);
+      r = await dcLinkJobRunPrepare(job, token, info.res, info.lx, Object.assign({}, info, { password: pwd, fromSubmitPassword: true }));
     } catch (e) {
       r = { ok: false, code: 'network', error: dcErrDetail(e) };
     }
+    job.password = '';
     if (dcPassInput) dcPassInput.value = '';
-    if (seq !== dc.seq) { dcZipSetBusy(false); return; }
+    if (job.cancelled || token !== job.attempt) { dcZipSetBusy(false); return; }
     dcZipSetBusy(false);
     if (!r) {
-      dcZipClearPrompt();
-      showDcView('msg');
-      dcShowMsg(T('dc.zipCancelled'));
-      dcSetFoot(T('dc.zipCancelled'));
+      if (!job.cancelled) {
+        dcZipClearPrompt();
+        showDcView('msg');
+        dcShowMsg(T('dc.zipCancelled'));
+        dcSetFoot(T('dc.zipCancelled'));
+        dcUpdateButtons();
+      }
       return;
     }
     if (r.needPassword) {
-      info.badPassword = !!r.badPassword;
-      if (r.fileName) info.fileName = r.fileName;
-      if (r.badPassword) {
-        if (dcPassErr) dcPassErr.textContent = dcZipWrongPasswordText(info);
-        dcShowMsg(dcZipNeedPasswordText(info), { card: info.res });
-        dcSetFoot(dcZipWrongPasswordText(info), true);
-        setTimeout(() => {
-          try {
-            if (dc.pass === info && dcPassInput) {
-              dcPassInput.focus();
-              dcPassInput.select();
-            }
-          } catch (e) {}
-        }, 30);
-      } else {
-        dcShowZipPrompt(info);
+      job.waitingPassword = true;
+      const info2 = Object.assign({}, info, { badPassword: !!r.badPassword, fileName: r.fileName || info.fileName || '' });
+      job.pendingPassword = info2;
+      if (dcLinkJobFocused(job)) {
+        if (r.badPassword) {
+          dc.pass = info2;
+          if (dcPassErr) dcPassErr.textContent = dcZipWrongPasswordText(info2);
+          showDcView('msg');
+          dcShowMsg(dcZipNeedPasswordText(info2), { card: info2.res });
+          dcSetFoot(dcZipWrongPasswordText(info2), true);
+          setTimeout(() => {
+            try {
+              if (dc.pass === info2 && dcPassInput) {
+                dcPassInput.focus();
+                dcPassInput.select();
+              }
+            } catch (e) {}
+          }, 30);
+        } else {
+          dcShowZipPrompt(info2);
+        }
       }
       return;
     }
     if (!r.ok) {
       dcZipClearPrompt();
-      const msg = dcErrorText(r, T('dc.unzipFail'));
-      const isGdRes = !!(info.res && (info.res.kind === 'gdrive' || info.res.gdriveId));
-      let rawDiag = r.diag || null;
-      if (!rawDiag && isGdRes) {
-        rawDiag = dcFallbackDiag(r.code || 'error', msg, {
-          operation: 'gdprepare', stage: 'prepare', link: info.res.link || '',
-          id: info.res.gdriveId || '', resourceKey: info.res.resourceKey || '', type: 'file',
-        });
+      if (dcLinkJobFocused(job)) {
+        const msg = job.error || dcErrorText(r, T('dc.unzipFail'));
+        showDcView('msg');
+        dcShowMsg(msg, { card: info.res, diag: job.diag, link: (info.res && info.res.link) || (job.diag && job.diag.link) || '' });
+        dcSetFoot(msg, true);
+        dcSetHint(msg);
       }
-      const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (info.res && info.res.link) || '' }) : null;
-      dcEnsureDetailsLink(errDiag, info.res && info.res.link);
-      showDcView('msg');
-      dcShowMsg(msg, { card: info.res, diag: errDiag, link: (info.res && info.res.link) || (errDiag && errDiag.link) || '' });
-      dcSetFoot(msg, true);
-      dcSetHint(msg);
       return;
     }
-    const norm = info.norm || dc.code;
-    dcZipClearPrompt();
-    await dcApplyGdriveListing(seq, info.res, r, norm, { fromRestore: info.fromRestore, isLink: info.isLink, autoArchive: false });
+    const norm = info.norm || job.norm || dc.code;
+    if (dcLinkJobFocused(job)) dcZipClearPrompt();
+    await dcLinkJobHandleListing(job, token, info.res, r, norm, {
+      fromRestore: !!info.fromRestore, isLink: !!info.isLink,
+      autoArchive: false, fromSubmitPassword: true,
+    });
   }
   function dcCancelZipPassword() {
     if (dc.passBusy) return;
     const had = !!dc.pass;
+    const job = dc.pass && dc.pass.job;
+    if (job) {
+      dcLinkJobCancel(job, { uiMsg: 'zip' });
+      return;
+    }
     dcCancelGdrivePrepare();
     dcZipClearPrompt();
     if (had) {

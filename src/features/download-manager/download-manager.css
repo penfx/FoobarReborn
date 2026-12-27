@@ -165,6 +165,12 @@
   .dlMgrRow[data-state="paused"] { border-color: var(--amv-white-a18); background: linear-gradient(160deg, var(--amv-white-a09), var(--amv-white-a04)); }
   .dlMgrRow[data-state="error"],
   .dlMgrRow[data-state="cancelled"] { border-color: var(--amv-rgba-29); background: linear-gradient(160deg, var(--amv-rgba-31), var(--amv-white-a03)); }
+  .dlMgrRow[data-job="linkjob"][data-state="cached"] { cursor: pointer; }
+  .dlMgrRow[data-job="linkjob"][data-phase="resolving"] .dlMgrProgressFill { animation: dlMgrResolvePulse 1.2s ease-in-out infinite; }
+  @keyframes dlMgrResolvePulse {
+    0%, 100% { opacity: .55; }
+    50% { opacity: 1; }
+  }
   .dlMgrRowTop {
     display: flex;
     align-items: flex-start;
