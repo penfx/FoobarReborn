@@ -1122,56 +1122,42 @@ def _gd_parse_folder(text):
     return title, entries
 
 def _gd_list_folder(fid, rk=''):
-    seen = set()
-    nodes = []
-
-    def walk(cur_id, cur_rk, prefix, depth, root):
-        if not cur_id or cur_id in seen or depth > 4:
-            return '', None
-        seen.add(cur_id)
-        text, err = _gd_embedded_text(cur_id, cur_rk)
-        if err:
-            return None, err
-        title, entries = _gd_parse_folder(text)
-        for e in entries:
-            name = str(e.get('name') or '').strip() or e['id']
-            if e.get('type') == 'folder':
-                sub_rk = e.get('resourceKey') or cur_rk
-                _, sub_err = walk(e['id'], sub_rk, prefix + name + '/', depth + 1, False)
-                if sub_err and root:
-                    return None, sub_err
-                continue
-            ext = _gd_ext(name)
-            if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT and ext not in GD_ARCHIVE_EXT:
-                continue
-            nodes.append({
-                'id': e['id'], 'name': name, 'path': prefix + name, 'size': 0,
-                'ext': ext, 'resourceKey': e.get('resourceKey') or '',
-            })
-        return title, None
-
-    root_title, err = walk(fid, rk, '', 0, True)
+    # Shallow listing: one embeddedfolderview request for this level only.
+    # Subfolder entries are returned alongside direct supported files so the
+    # UI can browse folder-by-folder without a recursive crawl.
+    text, err = _gd_embedded_text(fid, rk)
     if err:
         return None, None, err
-    nodes.sort(key=lambda n: _gd_nat_key(n.get('path') or n.get('name')))
+    title, entries = _gd_parse_folder(text)
     out = []
-    for i, n in enumerate(nodes):
-        ext = n.get('ext') or _gd_ext(n.get('name'))
-        if ext in GD_ARCHIVE_EXT:
+    for e in entries:
+        name = str(e.get('name') or '').strip() or e['id']
+        er_k = e.get('resourceKey') or ''
+        if e.get('type') == 'folder':
             out.append({
-                't': 2, 'h': 'z-' + n['id'], 'id': n['id'], 'name': n['name'], 'path': n['path'],
-                'size': int(n.get('size') or 0), 'ext': ext, 'resourceKey': n.get('resourceKey') or '',
-                'gdrive': {'mode': 'archive', 'id': n['id'], 'resourceKey': n.get('resourceKey') or ''},
+                't': 3, 'kind': 'folder', 'type': 'folder', 'isFolder': True,
+                'h': 'f-' + e['id'], 'id': e['id'], 'name': name, 'path': name,
+                'size': 0, 'ext': '', 'resourceKey': er_k,
+                'gdrive': {'mode': 'folder', 'id': e['id'], 'resourceKey': er_k},
             })
             continue
-        t = 0
-        gd = {'mode': 'file', 'id': n['id'], 'resourceKey': n.get('resourceKey') or ''}
+        ext = _gd_ext(name)
+        if ext not in GD_AUDIO_EXT and ext not in GD_IMG_EXT and ext not in GD_ARCHIVE_EXT:
+            continue
+        if ext in GD_ARCHIVE_EXT:
+            out.append({
+                't': 2, 'h': 'z-' + e['id'], 'id': e['id'], 'name': name, 'path': name,
+                'size': 0, 'ext': ext, 'resourceKey': er_k,
+                'gdrive': {'mode': 'archive', 'id': e['id'], 'resourceKey': er_k},
+            })
+            continue
         out.append({
-            't': t, 'h': n['id'], 'id': n['id'], 'name': n['name'], 'path': n['path'],
-            'size': int(n.get('size') or 0), 'resourceKey': n.get('resourceKey') or '',
-            'gdrive': gd,
+            't': 0, 'h': e['id'], 'id': e['id'], 'name': name, 'path': name,
+            'size': 0, 'ext': ext, 'resourceKey': er_k,
+            'gdrive': {'mode': 'file', 'id': e['id'], 'resourceKey': er_k},
         })
-    return root_title or 'Google Drive', out, None
+    out.sort(key=lambda n: _gd_nat_key(n.get('name') or ''))
+    return title or 'Google Drive', out, None
 
 def _gd_probe(fid, rk='', title=''):
     size = 0
@@ -1589,21 +1575,24 @@ def cmd_gdlist(fid, typ, rk):
     if not re.match(r'^[A-Za-z0-9_-]{10,}$', fid):
         return _gd_err('invalid', 'Link Google Drive không hợp lệ')
     if typ == 'folder':
-        title, nodes, err = _gd_list_folder(fid, rk)
+        title, entries, err = _gd_list_folder(fid, rk)
         if err:
             if _gd_is_generic_html_err(err):
                 fres = _gd_list_file(fid, rk)
                 if fres.get('ok') or not _gd_is_generic_html_err(fres):
                     return fres
             return err
-        if not nodes:
+        entries = entries or []
+        folders = [n for n in entries if n.get('kind') == 'folder']
+        nodes = [n for n in entries if n.get('kind') != 'folder']
+        if not folders and not nodes:
             fres = _gd_list_file(fid, rk)
             if fres.get('ok'):
                 return fres
         return {
             'ok': True, 'kind': 'gdrive', 'gdriveType': 'folder', 'gdriveId': fid, 'resourceKey': rk,
             'format': 'folder', 'title': title or 'Google Drive', 'total': 0,
-            'cacheKey': 'gdrive-folder-' + fid, 'nodes': nodes,
+            'cacheKey': 'gdrive-folder-' + fid, 'nodes': nodes, 'folders': folders,
         }
     return _gd_list_file(fid, rk)
 
@@ -3769,6 +3758,9 @@ if __name__ == '__main__':
   const dcPanel = $('dcPanel'), dcCode = $('dcCode'), dcClear = $('dcClear'), dcSubmit = $('dcSubmit'), dcHint = $('dcHint');
   const dcRecent = $('dcRecent'), dcHomeView = $('dcHomeView'), dcMsgView = $('dcMsgView'), dcMsg = $('dcMsg');
   const dcItemView = $('dcItemView'), dcLinkCard = $('dcLinkCard'), dcCover = $('dcCover');
+  const dcFolderNav = $('dcFolderNav'), dcFolderBack = $('dcFolderBack'), dcFolderCrumbs = $('dcFolderCrumbs');
+  const dcFolderTools = $('dcFolderTools'), dcFolderSearch = $('dcFolderSearch'), dcFolderSearchClear = $('dcFolderSearchClear');
+  const dcFolders = $('dcFolders');
   const dcTitle = $('dcTitle'), dcSub = $('dcSub'), dcNote = $('dcNote');
   const dcPlayAll = $('dcPlayAll'), dcAddAll = $('dcAddAll'), dcSaveAll = $('dcSaveAll');
   const dcTracks = $('dcTracks'), dcArchives = $('dcArchives'), dcFootMsg = $('dcFootMsg'), dcFootR = $('dcFootR');
@@ -3787,6 +3779,7 @@ if __name__ == '__main__':
   }
   const dc = {
     view: 'home', seq: 0, code: '', savedCode: '', res: null, album: null,
+    folders: null, folderQuery: '',
     jobs: new Map(), playReq: 0, queue: null, autoCache: false, busy: false, jobSeq: 0, runSeq: 0, poolDepth: 0, slotWait: new Map(), recent: [], recentMeta: {}, prepare: null, pending: new Map(),
     pass: null, passBusy: false,
     streamWatch: new Map(), transferQueue: new Map(), transferWait: new Map(), transferPending: new Set(),
@@ -4399,6 +4392,14 @@ if __name__ == '__main__':
       box.appendChild(dcMakeDetailsBtn(d, { link: d.link }));
       box.classList.add('hasDetails');
     }
+    if (opts.back) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'iaBtn glass dcFolderMsgBack';
+      back.textContent = T('dc.folderBack');
+      back.addEventListener('click', (ev) => { ev.preventDefault(); dcFolderBackNav(); });
+      box.appendChild(back);
+    }
     dcMsg.appendChild(box);
     dcArchiveCardHide();
   }
@@ -4694,6 +4695,55 @@ if __name__ == '__main__':
     }
     return base || 'Downcode';
   }
+  function dcFolderKey(id, rk) {
+    return String(id || '') + '|' + String(rk || '');
+  }
+  function dcFolderUrl(id, rk) {
+    let u = 'https://drive.google.com/drive/folders/' + String(id || '');
+    if (rk) u += '?resourcekey=' + encodeURIComponent(rk);
+    return u;
+  }
+  function dcFoldersFromListing(lx) {
+    const raw = Array.isArray(lx && lx.folders) ? lx.folders
+      : (Array.isArray(lx && lx.nodes) ? lx.nodes.filter((n) => n && (n.kind === 'folder' || n.type === 'folder' || n.isFolder || (n.gdrive && n.gdrive.mode === 'folder'))) : []);
+    const seen = new Set();
+    const out = [];
+    for (const f of raw) {
+      const id = String((f && (f.id || (f.gdrive && f.gdrive.id))) || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const rk = String((f && (f.resourceKey || (f.gdrive && f.gdrive.resourceKey))) || '');
+      out.push({
+        id,
+        name: String((f && f.name) || id),
+        resourceKey: rk,
+        count: (f && typeof f.count === 'number' && isFinite(f.count)) ? f.count : null,
+      });
+    }
+    out.sort((a, b) => iaNatCmp(a.name, b.name));
+    return out;
+  }
+  function dcFolderResFor(st, id, rk, name) {
+    const root = (st && st.res) || {};
+    return {
+      ok: true, kind: 'gdrive', type: 0,
+      norm: root.norm || dc.code,
+      link: dcFolderUrl(id, rk),
+      host: root.host || 'drive.google.com',
+      gdriveType: 'folder', gdriveId: String(id || ''), resourceKey: String(rk || ''),
+      note: name || root.note || '',
+      cacheKey: 'gdrive-folder-' + String(id || ''),
+    };
+  }
+  function dcFolderNavPrepare() {
+    if (dc.album) dcCancelAlbumDownloads(dc.album);
+    dcCancelGdrivePrepare();
+    dcZipClearPrompt(true);
+    dc.album = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
+    dc.folderQuery = '';
+    if (dcFolderSearch) dcFolderSearch.value = '';
+    if (dcFolderSearchClear) dcFolderSearchClear.classList.remove('show');
+  }
   function dcBuildAlbum(res, lx) {
     const isGd = res.kind === 'gdrive' || lx.kind === 'gdrive';
     const lxType = String((lx && lx.gdriveType) || '').toLowerCase();
@@ -4789,7 +4839,9 @@ if __name__ == '__main__':
     }
     return {
       xh, code: res.norm || dc.code, link: res.link, host: res.host || (isGd ? 'drive.google.com' : 'transfer.it'),
-      note: res.note || '', transferTitle: decodeDisplayText(lx.title || ''), title, tracks, cover, archives, total: lx.total || 0,
+      note: res.note || '', transferTitle: decodeDisplayText(lx.title || ''), title, tracks, cover, archives,
+      folders: isGd ? dcFoldersFromListing(lx) : [],
+      total: lx.total || 0,
       source: isGd ? 'gdrive' : 'transfer',
       gdriveId: gdId,
       gdriveType: gdType || res.gdriveType || lx.gdriveType || '',
@@ -4904,6 +4956,7 @@ if __name__ == '__main__':
     dcCancelGdrivePrepare();
     dcZipClearPrompt(true);
     dc.album = null; dc.res = null; dc.autoCache = false; dc.busy = false; dc.playReq++;
+    dc.folders = null; dc.folderQuery = '';
     dc.code = norm;
     dcCode.value = norm;
     dcClear.classList.toggle('show', true);
@@ -4995,6 +5048,18 @@ if __name__ == '__main__':
         if (seq !== dc.seq) return;
         if (!prep || prep.needPassword) return;
         lx = prep.lx;
+      }
+      if (res.gdriveType === 'folder' && lx && lx.ok && !lx.pending) {
+        const rootId = String(res.gdriveId || lx.gdriveId || '');
+        const rootRk = String(res.resourceKey || lx.resourceKey || '');
+        const rootName = String(lx.title || res.note || '').trim() || 'Google Drive';
+        dc.folders = {
+          res, norm, restore: fromRestore,
+          stack: [{ id: rootId, rk: rootRk, name: rootName }],
+          cache: new Map([[dcFolderKey(rootId, rootRk), lx]]),
+        };
+      } else {
+        dc.folders = null;
       }
       await dcApplyGdriveListing(seq, res, lx, norm, { fromRestore, isLink });
       return;
@@ -5388,6 +5453,7 @@ if __name__ == '__main__':
     const isLink = !!opts.isLink;
     const fromRestore = !!opts.fromRestore;
     if (lx && lx.ok) dcAdoptGdriveListingType(res, lx, norm);
+    if (res && res.ok) dc.res = res;
     if (!lx || !lx.ok) {
       if (lx && lx.code === 'cancelled') {
         dcArchiveCardUpdate({ stage: 'cancelled' }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { cancelled: true });
@@ -5409,7 +5475,10 @@ if __name__ == '__main__':
           error: true, errorText: msg, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '',
         });
       } else {
-        dcShowMsg(msg, { card: res, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '' });
+        dcShowMsg(msg, {
+          card: res, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '',
+          back: !!(opts.folderNav && dc.folders && dc.folders.stack && dc.folders.stack.length > 1),
+        });
       }
       dcSetFoot(msg, true);
       dcSetHint(msg);
@@ -5418,11 +5487,12 @@ if __name__ == '__main__':
     dcArchiveCardHide();
     await amvWinResolveTempStatusRoot();
     const album = dcBuildAlbum(res, lx);
-    if (!album.tracks.length && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
+    const hasFolders = !!(album.folders && album.folders.length);
+    if (!album.tracks.length && !hasFolders && album.archives && album.archives.length === 1 && opts.autoArchive !== false) {
       await dcOpenGdriveZip(album.archives[0], { norm, isLink, fromRestore, res });
       return;
     }
-    if (!album.tracks.length && !(album.archives && album.archives.length)) {
+    if (!album.tracks.length && !hasFolders && !(album.archives && album.archives.length)) {
       dcSetFoot(T('dc.noPlayable'), true);
       dcSetHint(T('dc.noPlayable'));
       dcShowMsg(T('dc.noPlayableInLink'), { card: res });
@@ -5431,8 +5501,8 @@ if __name__ == '__main__':
     album.code = norm;
     dc.album = album;
     dcRenderAlbum();
-    dcSetRecentMeta(norm, album.title);
-    if (!fromRestore && typeof histRecordDc === 'function') {
+    if (!opts.folderNav) dcSetRecentMeta(norm, album.title);
+    if (!fromRestore && !opts.folderNav && typeof histRecordDc === 'function') {
       histRecordDc(norm, {
         title: album.title,
         url: res.link || album.link || (isLink ? norm : ''),
@@ -5449,6 +5519,7 @@ if __name__ == '__main__':
       dcPump();
     }
     if (album.tracks.length) dcSetFoot(T('dc.selectTrack', { n: album.tracks.length }));
+    else if (hasFolders) dcSetFoot(T('dc.folderCount', { n: album.folders.length }));
     else dcSetFoot((album.archives || []).every((a) => String(a.ext || '').toLowerCase() === 'zip') ? T('dc.zipOpenHint') : T('dc.archiveOpenHint'));
     dcSetHint(album.title);
     dcFootR.textContent = res.host || 'drive.google.com';
@@ -5457,6 +5528,62 @@ if __name__ == '__main__':
       if (album.cover.state === 'ready') dcRenderCover();
       else dcDownloadFile(album, album.cover).catch(() => {});
     }
+  }
+  async function dcFolderGo(seq, st, target, opts) {
+    if (!st || !target) return;
+    opts = opts || {};
+    const key = dcFolderKey(target.id, target.rk);
+    const res = dcFolderResFor(st, target.id, target.rk, target.name);
+    const ctx = { fromRestore: !!st.restore, isLink: true, folderNav: true };
+    const cached = st.cache && st.cache.get(key);
+    if (cached) {
+      dcApplyGdriveListing(seq, res, cached, st.norm, ctx);
+      return;
+    }
+    showDcView('msg');
+    dcShowMsg(T('dc.readingList'), { spin: true, card: res });
+    dcSetFoot(T('dc.readingList'));
+    dcFootR.textContent = res.host || 'drive.google.com';
+    let lx = await dcRunJson('gdlist', [target.id, 'folder', target.rk || '-']);
+    if (seq !== dc.seq) return;
+    if (lx && lx.ok) {
+      if (!st.cache) st.cache = new Map();
+      st.cache.set(key, lx);
+      const title = String(lx.title || '').trim();
+      if (title && !/^google drive$/i.test(title)) target.name = title;
+    }
+    await dcApplyGdriveListing(seq, res, lx, st.norm, ctx);
+  }
+  function dcFolderOpenChild(folder) {
+    const st = dc.folders;
+    if (!st || !Array.isArray(st.stack) || !st.stack.length || !folder || !folder.id) return;
+    const seq = ++dc.seq;
+    dcFolderNavPrepare();
+    st.stack.push({ id: String(folder.id), rk: String(folder.resourceKey || ''), name: String(folder.name || folder.id) });
+    dcFolderGo(seq, st, st.stack[st.stack.length - 1], { fromChild: true });
+  }
+  function dcFolderBackNav() {
+    const st = dc.folders;
+    if (!st || !Array.isArray(st.stack) || st.stack.length <= 1) return;
+    const seq = ++dc.seq;
+    dcFolderNavPrepare();
+    st.stack.pop();
+    dcFolderGo(seq, st, st.stack[st.stack.length - 1], {});
+  }
+  function dcFolderGoTo(index) {
+    const st = dc.folders;
+    if (!st || !Array.isArray(st.stack) || index < 0 || index >= st.stack.length - 1) return;
+    const seq = ++dc.seq;
+    dcFolderNavPrepare();
+    st.stack = st.stack.slice(0, index + 1);
+    dcFolderGo(seq, st, st.stack[st.stack.length - 1], {});
+  }
+  function dcFolderReloadCurrent() {
+    const st = dc.folders;
+    if (!st || !Array.isArray(st.stack) || !st.stack.length) return;
+    const seq = ++dc.seq;
+    dcFolderNavPrepare();
+    dcFolderGo(seq, st, st.stack[st.stack.length - 1], {});
   }
   async function dcOpenGdriveZip(archive, ctx) {
     if (!archive || (!archive.id && !archive.handle)) return;
@@ -5832,6 +5959,123 @@ if __name__ == '__main__':
       },
     };
   }
+  function dcFolderBadgeFor(folder, st) {
+    if (!folder) return '';
+    let n = (typeof folder.count === 'number' && isFinite(folder.count)) ? folder.count : null;
+    if (n == null && st && st.cache) {
+      const sub = st.cache.get(dcFolderKey(folder.id, folder.resourceKey || ''));
+      if (sub && sub.ok) {
+        n = dcFoldersFromListing(sub).length + (Array.isArray(sub.nodes) ? sub.nodes.length : 0);
+      }
+    }
+    return n == null ? '' : T('common.items', { n });
+  }
+  function dcRenderFolderRows(album) {
+    if (!dcFolders) return;
+    const folders = (album && Array.isArray(album.folders)) ? album.folders : [];
+    if (!folders.length) {
+      dcFolders.innerHTML = '';
+      dcFolders.hidden = true;
+      return;
+    }
+    const q = String(dc.folderQuery || '').trim().toLowerCase();
+    const list = q ? folders.filter((f) => String(f.name || '').toLowerCase().indexOf(q) >= 0) : folders;
+    dcFolders.hidden = false;
+    dcFolders.innerHTML = '';
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'dcFolderEmpty';
+      empty.textContent = T('dc.folderSearchEmpty');
+      dcFolders.appendChild(empty);
+      return;
+    }
+    const st = dc.folders;
+    list.forEach((f) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'iaTrk dcTrk dcFolderRow';
+      row.dataset.folderId = f.id;
+      row.dataset.folderRk = f.resourceKey || '';
+      row.title = f.name || f.id;
+      row.setAttribute('aria-label', T('dc.folderOpen', { name: f.name || f.id }));
+      const idx = document.createElement('span');
+      idx.className = 'idx';
+      idx.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4.2c0-.7.6-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.6 1.2 1.2v6.1c0 .7-.6 1.2-1.2 1.2H3c-.7 0-1.2-.6-1.2-1.2z" fill="currentColor"/></svg>';
+      const tt = document.createElement('div');
+      tt.className = 'tt';
+      tt.textContent = decodeDisplayText(f.name || f.id);
+      const ln = document.createElement('div');
+      ln.className = 'ln';
+      ln.textContent = '›';
+      row.appendChild(idx); row.appendChild(tt);
+      const badgeText = dcFolderBadgeFor(f, st);
+      if (badgeText) {
+        const badge = document.createElement('span');
+        badge.className = 'dcFolderBadge';
+        badge.textContent = badgeText;
+        row.appendChild(badge);
+      }
+      row.appendChild(ln);
+      row.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        dcFolderOpenChild(f);
+      });
+      row.addEventListener('dblclick', (ev) => ev.preventDefault());
+      dcFolders.appendChild(row);
+    });
+  }
+  function dcRenderFolders(album) {
+    const folders = (album && Array.isArray(album.folders)) ? album.folders : [];
+    const st = dc.folders;
+    const hasNav = !!(st && Array.isArray(st.stack) && st.stack.length);
+    if (dcFolderNav) dcFolderNav.hidden = !hasNav;
+    if (!hasNav) {
+      if (dcFolderTools) dcFolderTools.hidden = true;
+      if (dcFolders) { dcFolders.innerHTML = ''; dcFolders.hidden = true; }
+      return;
+    }
+    const cur = st.stack[st.stack.length - 1];
+    if (cur && album && album.title && (!cur.name || /^google drive$/i.test(String(cur.name)))) {
+      cur.name = String(album.title || '').trim() || cur.name;
+    }
+    if (dcFolderBack) dcFolderBack.disabled = st.stack.length <= 1;
+    if (dcFolderCrumbs) {
+      dcFolderCrumbs.innerHTML = '';
+      st.stack.forEach((item, i) => {
+        if (i > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'dcFolderCrumbSep';
+          sep.textContent = '›';
+          sep.setAttribute('aria-hidden', 'true');
+          dcFolderCrumbs.appendChild(sep);
+        }
+        const b = document.createElement('button');
+        b.type = 'button';
+        const isCur = i === st.stack.length - 1;
+        b.className = 'dcFolderCrumb' + (isCur ? ' cur' : '');
+        b.dataset.folderIndex = String(i);
+        const nm = decodeDisplayText(String(item.name || '').trim() || 'Google Drive');
+        b.textContent = nm;
+        b.title = nm;
+        if (isCur) b.setAttribute('aria-current', 'page');
+        else b.addEventListener('click', (ev) => { ev.preventDefault(); dcFolderGoTo(i); });
+        if (isCur) {
+          const sameFolder = !!(album && String(album.gdriveType || '').toLowerCase() === 'folder'
+            && String(album.gdriveId || '') === String(st.stack[i].id || ''));
+          if (!sameFolder) {
+            b.classList.add('reload');
+            b.title = T('dc.folderOpen', { name: nm });
+            b.addEventListener('click', (ev) => { ev.preventDefault(); dcFolderReloadCurrent(); });
+          }
+        }
+        dcFolderCrumbs.appendChild(b);
+      });
+    }
+    if (dcFolderTools) dcFolderTools.hidden = !folders.length;
+    if (dcFolderSearch) dcFolderSearch.value = dc.folderQuery || '';
+    if (dcFolderSearchClear) dcFolderSearchClear.classList.toggle('show', !!String(dc.folderQuery || ''));
+    dcRenderFolderRows(album);
+  }
   function dcRenderAlbum() {
     const album = dc.album;
     if (!album) return;
@@ -5840,14 +6084,23 @@ if __name__ == '__main__':
     if (dc.res) dcLinkCard.appendChild(dcMakeLinkCard(dc.res));
     dcTitle.textContent = decodeDisplayText(album.title);
     dcTitle.title = decodeDisplayText(album.title);
-    const subParts = [T('common.tracks', { n: album.tracks.length }), album.total ? fmtSize(album.total) : ''];
+    const albumFolders = Array.isArray(album.folders) ? album.folders : [];
+    const subParts = [];
+    if (albumFolders.length) subParts.push(T('dc.folderCount', { n: albumFolders.length }));
+    if (album.tracks.length || !albumFolders.length) subParts.push(T('common.tracks', { n: album.tracks.length }));
+    if (album.total) subParts.push(fmtSize(album.total));
     const transferTitle = decodeDisplayText(album.transferTitle || '');
     if (transferTitle && transferTitle !== decodeDisplayText(album.title)) subParts.push(transferTitle);
     dcSub.textContent = subParts.filter(Boolean).join(' · ');
     const notes = [album.host, album.note && album.note !== album.host ? album.note : ''].filter(Boolean).join(' · ');
     dcNote.textContent = notes;
     dcNote.title = notes;
+    if (dcItemView) {
+      dcItemView.classList.toggle('hasTracks', album.tracks.length > 0);
+      dcItemView.classList.toggle('hasFolders', albumFolders.length > 0);
+    }
     dcRenderCover();
+    dcRenderFolders(album);
     if (dcArchives) {
       dcArchives.innerHTML = '';
       const zips = Array.isArray(album.archives) ? album.archives : [];
@@ -5880,6 +6133,7 @@ if __name__ == '__main__':
       });
     }
     dcTracks.innerHTML = '';
+    dcTracks.hidden = !album.tracks.length;
     album.tracks.forEach((t, i) => {
       const el = document.createElement('div');
       el.className = 'iaTrk dcTrk';
@@ -7098,6 +7352,19 @@ if __name__ == '__main__':
   document.addEventListener('amv-lang-change', () => {
     try { dcRefreshZipPromptLang(); } catch (e) {}
     try { if (dc.view === 'item' && dc.album) dcRenderAlbum(); } catch (e) {}
+  });
+  if (dcFolderBack) dcFolderBack.addEventListener('click', (ev) => { ev.preventDefault(); dcFolderBackNav(); });
+  if (dcFolderSearch) dcFolderSearch.addEventListener('input', () => {
+    dc.folderQuery = String(dcFolderSearch.value || '');
+    if (dcFolderSearchClear) dcFolderSearchClear.classList.toggle('show', !!dc.folderQuery);
+    dcRenderFolderRows(dc.album);
+  });
+  if (dcFolderSearchClear) dcFolderSearchClear.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    dc.folderQuery = '';
+    if (dcFolderSearch) { dcFolderSearch.value = ''; dcFolderSearch.focus(); }
+    dcFolderSearchClear.classList.remove('show');
+    dcRenderFolderRows(dc.album);
   });
   dcPlayAll.addEventListener('click', () => { if (dc.album) dcPlayAlbumIndex(dc.album, 0); });
   dcAddAll.addEventListener('click', (ev) => {
