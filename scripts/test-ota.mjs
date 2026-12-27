@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   THROTTLE_RAPID_MS,
   compareVersion,
+  shouldSkipAutoStageForVersion,
   appendCacheBust,
   deriveFileTargetFromHref,
   fallbackCandidates,
@@ -38,6 +39,18 @@ function testVersionCompare() {
   assert.equal(compareVersion('v2026.12.27.2', '2026.12.27.3'), -1, 'leading v ignored');
   assert.equal(compareVersion('v2026.12.27.2', 'v2026.12.27.3'), -1, 'both leading v');
   assert.equal(compareVersion('v2026.12.27.3', '2026.12.27.3'), 0, 'v vs plain equal');
+}
+
+function testSameOrOlderManifestNeverAutoStages() {
+  assert.equal(shouldSkipAutoStageForVersion('2026.12.27.3', '2026.12.27.3'), true, 'same version skipped');
+  assert.equal(shouldSkipAutoStageForVersion('v2026.12.27.3', '2026.12.27.3'), true, 'same version with leading v skipped');
+  assert.equal(shouldSkipAutoStageForVersion('2026.12.27.2', '2026.12.27.3'), true, 'older manifest skipped');
+  assert.equal(shouldSkipAutoStageForVersion('2026.12.27.4', '2026.12.27.3'), false, 'newer manifest allowed');
+  assert.equal(shouldSkipAutoStageForVersion('', '2026.12.27.3'), false, 'missing manifest version keeps legacy hash check');
+  assert.equal(shouldSkipAutoStageForVersion(null, '2026.12.27.3'), false, 'null manifest version keeps legacy hash check');
+  const html = readFileSync(new URL('../webview-ui/AppleMusicVinyl/index.html', import.meta.url), 'utf8');
+  assert.match(html, /function shouldSkipAutoStageForVersion\(manifestVersion, localVersion\)/);
+  assert.match(html, /shouldSkipAutoStageForVersion\(manifest\.version, currentVersion\(\)\)/);
 }
 
 function testThrottlePolicy() {
@@ -208,6 +221,7 @@ function testManualLaunchCommands() {
 
 async function run() {
   testVersionCompare();
+  testSameOrOlderManifestNeverAutoStages();
   testThrottlePolicy();
   await testShaWithoutSubtle();
   testPathResolution();

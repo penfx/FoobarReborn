@@ -1494,8 +1494,8 @@ async function runPlaywright() {
         if (pm) {
           const pth = pm[1];
           const qs = new URLSearchParams(pm[2] || '');
-          if (pth === '/health') resp = json(200, { ok: true, jobs: host.proxyJobs.size, version: 2 });
-          else if (pth === '/ping') resp = json(200, { ok: true, amv: 'stream-proxy', version: 2 });
+          if (pth === '/health') resp = json(200, { ok: true, jobs: host.proxyJobs.size, version: 3 });
+          else if (pth === '/ping') resp = json(200, { ok: true, amv: 'stream-proxy', version: 3 });
           else if (pth === '/register') {
             if (host.proxyMode === 'register-fail') resp = json(200, { ok: false, error: 'mock proxy register failed' });
             else {

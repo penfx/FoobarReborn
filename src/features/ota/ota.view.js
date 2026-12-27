@@ -92,6 +92,11 @@
       }
       return 0;
     }
+    function shouldSkipAutoStageForVersion(manifestVersion, localVersion) {
+      var rv = String(manifestVersion == null ? '' : manifestVersion).trim();
+      if (!rv) return false;
+      return compareVersion(rv, localVersion) <= 0;
+    }
     function cacheBustUrl(url) {
       var u = String(url || '');
       if (!u) return u;
@@ -699,6 +704,14 @@
             if (localHash === manifest.sha256) {
               tr.action = 'up-to-date';
               await removePending(pendingPathFor(tr.path));
+              continue;
+            }
+            // Same/older manifest version must never overwrite a locally built index.html
+            // just because its hash differs from the published build.
+            if (shouldSkipAutoStageForVersion(manifest.version, currentVersion())) {
+              tr.action = 'up-to-date';
+              await removePending(pendingPathFor(tr.path));
+              logQuiet('skip same/older manifest', manifest.version, 'local', currentVersion());
               continue;
             }
             tr.action = 'outdated';

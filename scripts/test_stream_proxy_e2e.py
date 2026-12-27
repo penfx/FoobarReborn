@@ -110,6 +110,153 @@ def start_upstream(payload: bytes) -> tuple[HTTPServer, int]:
     return srv, port
 
 
+def start_handler(handler_cls) -> tuple[HTTPServer, int]:
+    port = free_port()
+    srv = HTTPServer(("127.0.0.1", port), handler_cls)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, port
+
+
+class _BaseHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+
+class NoLengthHandler(_BaseHandler):
+    """HTTP/1.0 close-delimited body: no Content-Length and no Content-Range total."""
+
+    payload = WAV_BODY
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mp4")
+        self.end_headers()
+        for i in range(0, len(self.payload), 4096):
+            self.wfile.write(self.payload[i : i + 4096])
+            self.wfile.flush()
+
+
+class SlowRangeHandler(_BaseHandler):
+    """Delays the response headers so job.total is still 0 when the client request arrives."""
+
+    payload = WAV_BODY
+    pre_delay = 0.25
+
+    def do_GET(self):
+        time.sleep(self.pre_delay)
+        data = self.payload
+        rng = self.headers.get("Range")
+        start, end = 0, len(data) - 1
+        if rng and rng.startswith("bytes="):
+            part = rng[6:].split("-")
+            start = int(part[0] or 0)
+            end = int(part[1]) if len(part) > 1 and part[1] else len(data) - 1
+        end = min(end, len(data) - 1)
+        chunk = data[start : end + 1]
+        if rng:
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{start + len(chunk) - 1}/{len(data)}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(chunk)))
+        self.end_headers()
+        for i in range(0, len(chunk), 2048):
+            self.wfile.write(chunk[i : i + 2048])
+            self.wfile.flush()
+
+
+class GooglevideoLikeHandler(_BaseHandler):
+    """Continuous GET works, but the 2nd chunked Range request gets 403."""
+
+    payload = WAV_BODY * 60
+    lock = threading.Lock()
+    range_requests = []
+    seen_headers = []
+    forbidden = 0
+
+    def do_GET(self):
+        rng = self.headers.get("Range")
+        with self.lock:
+            self.__class__.seen_headers.append(dict(self.headers))
+            if rng:
+                self.__class__.range_requests.append(rng)
+            n_range = len(self.__class__.range_requests)
+        data = self.payload
+        if rng:
+            if n_range > 1:
+                with self.lock:
+                    self.__class__.forbidden += 1
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            part = rng[6:].split("-")
+            start = int(part[0] or 0)
+            end = int(part[1]) if len(part) > 1 and part[1] else len(data) - 1
+            end = min(end, len(data) - 1)
+            chunk = data[start : end + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{start + len(chunk) - 1}/{len(data)}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.end_headers()
+            self.wfile.write(chunk)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        for i in range(0, len(data), 65536):
+            self.wfile.write(data[i : i + 65536])
+            self.wfile.flush()
+            time.sleep(0.005)
+
+
+def http_get_raw(port: int, path: str, extra_headers: dict | None = None, timeout: float = 30.0):
+    """Minimal raw HTTP/1.1 client (like foobar2000) returning status/headers/body."""
+    lines = [f"GET {path} HTTP/1.1", "Host: 127.0.0.1", "Connection: close"]
+    for k, v in (extra_headers or {}).items():
+        lines.append(f"{k}: {v}")
+    req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    s.sendall(req)
+    buf = b""
+    s.settimeout(timeout)
+    try:
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    finally:
+        s.close()
+    head, sep, body = buf.partition(b"\r\n\r\n")
+    head_lines = head.split(b"\r\n") if head else []
+    status = 0
+    if head_lines:
+        parts = head_lines[0].decode("latin1").split()
+        if len(parts) >= 2 and parts[1].isdigit():
+            status = int(parts[1])
+    headers = {}
+    for line in head_lines[1:]:
+        if b":" in line:
+            k, v = line.split(b":", 1)
+            headers[k.decode("latin1").strip().lower()] = v.decode("latin1").strip()
+    return {"status": status, "headers": headers, "body": body, "complete_headers": bool(sep), "raw_head": head}
+
+
+def proxy_status(port: int, tok: str, sid: str) -> dict:
+    return json.loads(
+        urlreq.urlopen(
+            urlreq.Request(
+                f"http://127.0.0.1:{port}/status?id={sid}",
+                headers={"X-AMV-Token": tok},
+            ),
+            timeout=5,
+        ).read()
+    )
+
+
 def start_proxy(tmp: str) -> tuple[subprocess.Popen, int, str]:
     port = free_port()
     tok = "testtok"
@@ -154,6 +301,152 @@ def fetch_range(stream_url: str, tok: str, start: int, end: int) -> bytes:
     )
     r = urlreq.urlopen(req, timeout=30)
     return r.read()
+
+
+def wait_status(port: int, tok: str, sid: str, pred, timeout: float = 20.0) -> dict:
+    deadline = time.time() + timeout
+    st = {}
+    while time.time() < deadline:
+        st = proxy_status(port, tok, sid)
+        if pred(st):
+            return st
+        time.sleep(0.05)
+    return st
+
+
+def run_regression_cases(tmp: str) -> None:
+    # 1) Unknown total (0) + explicit byte range: valid 206 with "/*", no TypeError/truncated headers.
+    NoLengthHandler.payload = WAV_BODY
+    _, up = start_handler(NoLengthHandler)
+    proxy_p, port, tok = start_proxy(tmp)
+    try:
+        cache = os.path.join(tmp, "nolen.mp4")
+        desc = {
+            "id": "nolen",
+            "sourceType": "http",
+            "url": f"http://127.0.0.1:{up}/v.mp4",
+            "headers": {},
+            "cachePath": cache,
+            "filename": "v.mp4",
+            "contentLength": 0,
+            "ext": "mp4",
+        }
+        res = register(port, tok, desc)
+        r = http_get_raw(port, res["streamUrl"].split(str(port), 1)[1], {"Range": "bytes=0-1023"})
+        assert r["status"] == 206, r
+        assert r["complete_headers"], r["raw_head"]
+        assert r["headers"].get("content-range") == "bytes 0-1023/*", r["headers"]
+        assert r["headers"].get("content-length") == "1024", r["headers"]
+        assert r["body"][:1024] == WAV_BODY[:1024], len(r["body"])
+        assert len(r["body"]) == 1024, len(r["body"])
+    finally:
+        proxy_p.kill()
+        proxy_p.wait(timeout=5)
+
+    # 2) Suffix range bytes=-N returns the exact last N bytes with valid 206 Content-Range.
+    _, up = start_upstream(WAV_BODY)
+    proxy_p, port, tok = start_proxy(tmp)
+    try:
+        cache = os.path.join(tmp, "suffix.wav")
+        desc = {
+            "id": "suffix",
+            "sourceType": "http",
+            "url": f"http://127.0.0.1:{up}/file.wav",
+            "headers": {},
+            "cachePath": cache,
+            "filename": "test.wav",
+            "contentLength": len(WAV_BODY),
+        }
+        res = register(port, tok, desc)
+        path = res["streamUrl"].split(str(port), 1)[1]
+        r = http_get_raw(port, path, {"Range": "bytes=-1024"})
+        total = len(WAV_BODY)
+        assert r["status"] == 206, r
+        assert r["complete_headers"], r["raw_head"]
+        assert r["headers"].get("content-range") == f"bytes {total - 1024}-{total - 1}/{total}", r["headers"]
+        assert r["headers"].get("content-length") == "1024", r["headers"]
+        assert r["body"] == WAV_BODY[-1024:], (len(r["body"]), r["body"][:64])
+        # start >= total > 0 -> 416
+        r416 = http_get_raw(port, path, {"Range": f"bytes={total}-{total + 100}"})
+        assert r416["status"] == 416, r416
+    finally:
+        proxy_p.kill()
+        proxy_p.wait(timeout=5)
+
+    # 3) job.total populated during wait_ready(): headers must use the real total.
+    SlowRangeHandler.payload = WAV_BODY
+    _, up = start_handler(SlowRangeHandler)
+    proxy_p, port, tok = start_proxy(tmp)
+    try:
+        cache = os.path.join(tmp, "slow.wav")
+        desc = {
+            "id": "slowready",
+            "sourceType": "http",
+            "url": f"http://127.0.0.1:{up}/slow.wav",
+            "headers": {},
+            "cachePath": cache,
+            "filename": "slow.wav",
+            "contentLength": 0,
+        }
+        res = register(port, tok, desc)
+        path = res["streamUrl"].split(str(port), 1)[1]
+        r = http_get_raw(port, path, {"Range": "bytes=0-"})
+        total = len(WAV_BODY)
+        assert r["status"] == 206, r
+        assert r["complete_headers"], r["raw_head"]
+        assert r["headers"].get("content-range") == f"bytes 0-{total - 1}/{total}", r["headers"]
+        assert r["headers"].get("content-length") == str(total), r["headers"]
+        assert r["body"] == WAV_BODY, len(r["body"])
+    finally:
+        proxy_p.kill()
+        proxy_p.wait(timeout=5)
+
+    # 4) googlevideo-like upstream: 403 on 2nd chunked Range request; proxy must use one
+    #    continuous GET with the custom headers, write progressively, and complete/cleanly serve.
+    payload = WAV_BODY * 60
+    GooglevideoLikeHandler.payload = payload
+    GooglevideoLikeHandler.range_requests = []
+    GooglevideoLikeHandler.seen_headers = []
+    GooglevideoLikeHandler.forbidden = 0
+    _, up = start_handler(GooglevideoLikeHandler)
+    proxy_p, port, tok = start_proxy(tmp)
+    try:
+        cache = os.path.join(tmp, "yt.wav")
+        desc = {
+            "id": "ytstream",
+            "sourceType": "http",
+            "url": f"http://127.0.0.1:{up}/videoplayback",
+            "headers": {"User-Agent": "MockYTAgent/1.0", "Referer": "https://www.youtube.com/", "Accept": "*/*"},
+            "cachePath": cache,
+            "filename": "yt.wav",
+            "contentLength": 12345,  # wrong on purpose: upstream Content-Length is authoritative
+        }
+        res = register(port, tok, desc)
+        path = res["streamUrl"].split(str(port), 1)[1]
+        head = http_get_raw(port, path, {"Range": "bytes=0-1023"})
+        assert head["status"] == 206, head
+        assert head["complete_headers"], head["raw_head"]
+        assert head["headers"].get("content-range") == f"bytes 0-1023/{len(payload)}", head["headers"]
+        assert head["headers"].get("content-length") == "1024", head["headers"]
+        assert head["body"] == payload[:1024], len(head["body"])
+        tail = http_get_raw(port, path, {"Range": "bytes=-1024"})
+        assert tail["status"] == 206, tail
+        assert tail["headers"].get("content-range") == f"bytes {len(payload) - 1024}-{len(payload) - 1}/{len(payload)}", tail["headers"]
+        assert tail["headers"].get("content-length") == "1024", tail["headers"]
+        assert tail["body"] == payload[-1024:], len(tail["body"])
+        st = wait_status(port, tok, "ytstream", lambda s: s.get("complete") or s.get("error"))
+        assert st.get("complete") and not st.get("error"), st
+        assert st.get("percent") == 100 and st.get("total") == len(payload), st
+        with open(cache, "rb") as f:
+            assert f.read() == payload
+        assert GooglevideoLikeHandler.forbidden == 0, GooglevideoLikeHandler.forbidden
+        assert GooglevideoLikeHandler.range_requests == [], GooglevideoLikeHandler.range_requests
+        assert GooglevideoLikeHandler.seen_headers, "upstream never called"
+        h0 = GooglevideoLikeHandler.seen_headers[0]
+        assert h0.get("User-Agent") == "MockYTAgent/1.0" and h0.get("Referer") == "https://www.youtube.com/", h0
+    finally:
+        proxy_p.kill()
+        proxy_p.wait(timeout=5)
 
 
 def main() -> int:
@@ -309,6 +602,8 @@ def main() -> int:
         with open(dcache, "rb") as f:
             assert f.read() == WAV_BODY
         proxy_p.kill()
+
+        run_regression_cases(tmp)
 
         subprocess.run([sys.executable, "-m", "py_compile", PROXY], check=True)
         print("OK: progressive stream, range seek, stored/deflate zip, disk cache, status/health")

@@ -20,7 +20,7 @@ from urllib import request as urlreq
 
 CHUNK = 262144
 IDLE_SEC_DEFAULT = 1800
-PROXY_VERSION = 2
+PROXY_VERSION = 3
 TRANSFER_MAX_ATTEMPTS = 4
 TRANSFER_RETRY_DELAYS = (1.0, 2.0, 4.0)
 AUDIO_CT = {
@@ -240,6 +240,35 @@ class _RetryableCdnError(Exception):
     pass
 
 
+def _response_upstream_total(resp):
+    """Authoritative total size advertised by an upstream HTTP response, or 0."""
+    try:
+        status = getattr(resp, "status", None)
+        if status is None:
+            status = resp.getcode()
+    except Exception:
+        status = None
+    try:
+        cr = resp.headers.get("Content-Range") or ""
+    except Exception:
+        cr = ""
+    m = re.search(r"/(\d+)\s*$", cr)
+    if m:
+        try:
+            v = int(m.group(1))
+            if v > 0:
+                return v
+        except Exception:
+            pass
+    try:
+        cl = int(resp.headers.get("Content-Length") or 0)
+    except Exception:
+        cl = 0
+    if status == 200 and cl > 0:
+        return cl
+    return 0
+
+
 def _open_cdn_url(url, timeout=45):
     req = urlreq.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"})
     try:
@@ -338,6 +367,7 @@ class StreamJob:
         self._thread = None
         self._prio = threading.Event()
         self._prio_range = None
+        self._headers_done = False
         # gdrive zip
         self.gdrive_id = str(desc.get("gdriveId") or "")
         self.resource_key = str(desc.get("resourceKey") or "")
@@ -381,6 +411,44 @@ class StreamJob:
             self.avail = n
         with self.lock:
             self.lock.notify_all()
+
+    def _adopt_upstream_total(self, total):
+        """Record upstream headers: prefer the real Content-Length/Content-Range total."""
+        with self.lock:
+            if self.source == "http" and self.range_offset == 0 and total > 0:
+                self.total = int(total)
+            self._headers_done = True
+            self.lock.notify_all()
+
+    def _is_youtube_host(self):
+        try:
+            host = (urlparse.urlparse(self.url).hostname or "").lower()
+        except Exception:
+            host = ""
+        return host.endswith("googlevideo.com") or host.endswith("youtube.com")
+
+    def _is_continuous_http(self):
+        """Direct streams with custom headers (YouTube/googlevideo) must use one continuous GET."""
+        if self.source != "http" or self.range_offset != 0 or not self.url:
+            return False
+        if self._is_youtube_host():
+            return True
+        headers = {}
+        try:
+            for k, v in (self.headers or {}).items():
+                ks = str(k).strip().lower()
+                if ks:
+                    headers[ks] = str(v).strip()
+        except Exception:
+            headers = {}
+        if not headers:
+            return False
+        if (
+            set(headers.keys()) == {"user-agent"}
+            and headers.get("user-agent") == "AppleMusicVinyl/1.0 (foobar2000)"
+        ):
+            return False
+        return True
 
     def _wait_range(self, start, length):
         need = start + length
@@ -445,10 +513,21 @@ class StreamJob:
         if th and th.is_alive() and th is not threading.current_thread():
             th.join(timeout=2.0)
 
+    def _needs_upstream_headers(self):
+        if self.source in ("http", "transfer_zip"):
+            return True
+        return self.source == "http_zip" and self.method != 8
+
     def wait_ready(self, timeout=120):
         deadline = time.time() + timeout
+        need_headers = self._needs_upstream_headers()
         with self.lock:
-            while not self._stop and not self.error and not self.complete and self.avail <= 0:
+            while (
+                not self._stop
+                and not self.error
+                and not self.complete
+                and (self.avail <= 0 or (need_headers and not self._headers_done))
+            ):
                 left = deadline - time.time()
                 if left <= 0:
                     break
@@ -457,8 +536,22 @@ class StreamJob:
                 raise InterruptedError()
             if self.error:
                 raise RuntimeError(self.error)
-            if self.avail <= 0 and not self.complete:
+            if (self.avail <= 0 and not self.complete) or (need_headers and not self._headers_done and not self.complete):
                 raise RuntimeError("timeout")
+
+    def wait_total(self, timeout=30):
+        deadline = time.time() + timeout
+        with self.lock:
+            while not self._stop and not self.error and not self.complete and self.total <= 0:
+                left = deadline - time.time()
+                if left <= 0:
+                    break
+                self.lock.wait(timeout=min(0.25, left))
+            if self._stop:
+                raise InterruptedError()
+            if self.error:
+                raise RuntimeError(self.error)
+        return self.total
 
     def read_some(self, start, maxlen):
         if maxlen <= 0:
@@ -536,6 +629,9 @@ class StreamJob:
         self._mark_avail(self.avail)
 
     def _run_http(self):
+        if self._is_continuous_http():
+            self._run_http_continuous()
+            return
         part = self.part_path
         mode = "ab" if os.path.isfile(part) else "wb"
         pos = os.path.getsize(part) if os.path.isfile(part) else 0
@@ -560,20 +656,8 @@ class StreamJob:
             except Exception as e:
                 self.error = str(e)
                 break
-            if self.total <= 0:
-                # yt-dlp often only has filesize_approx; learn the exact size from the range reply.
-                try:
-                    cr = resp.headers.get("Content-Range") or ""
-                    m_cr = re.search(r"/(\d+)\s*$", cr)
-                    if m_cr:
-                        self.total = int(m_cr.group(1))
-                    else:
-                        status = getattr(resp, "status", None)
-                        cl = int(resp.headers.get("Content-Length") or 0)
-                        if status == 200 and cl > 0:
-                            self.total = cl
-                except Exception:
-                    pass
+            upstream_total = _response_upstream_total(resp)
+            self._adopt_upstream_total(upstream_total)
             with open(part, mode) as out:
                 while not self._stop:
                     chunk = resp.read(CHUNK)
@@ -598,6 +682,124 @@ class StreamJob:
             if cl <= 0:
                 break
         if not self.error:
+            self._finalize()
+
+    def _sleep_retry(self, attempt):
+        delay = TRANSFER_RETRY_DELAYS[min(attempt - 1, len(TRANSFER_RETRY_DELAYS) - 1)]
+        end = time.time() + delay
+        while time.time() < end and not self._stop:
+            time.sleep(min(0.1, max(0.0, end - time.time())))
+
+    def _run_http_continuous(self):
+        """Single continuous GET from byte 0 (resume via Range only after a drop mid-stream)."""
+        part = self.part_path
+        if not part:
+            self._set_error("missing cachePath")
+            return
+        self._ensure_dir()
+        pos = os.path.getsize(part) if os.path.isfile(part) else 0
+        self._mark_avail(pos)
+        attempts = 0
+        while not self._stop:
+            headers = dict(self.headers)
+            if pos > 0:
+                headers["Range"] = "bytes=%d-" % pos
+            elif self._is_youtube_host():
+                # googlevideo throttles un-ranged GETs (~32 KB/s); bytes=0- is still one
+                # continuous full-file GET from byte 0, just without the throttle profile.
+                headers["Range"] = "bytes=0-"
+            drop_err = None
+            try:
+                resp = urlreq.urlopen(urlreq.Request(self.url, headers=headers), timeout=45)
+            except urlerr.HTTPError as e:
+                body = b""
+                try:
+                    body = e.read(65536)
+                except Exception:
+                    pass
+                if e.code == 416 and pos > 0:
+                    break
+                msg = "http " + str(e.code)
+                if body:
+                    msg += " " + body[:200].decode("utf-8", "replace")
+                self.error = msg
+                break
+            except Exception as e:
+                drop_err = e
+                attempts += 1
+                if attempts >= TRANSFER_MAX_ATTEMPTS:
+                    self.error = str(e) or "network"
+                    break
+                self._sleep_retry(attempts)
+                continue
+            try:
+                upstream_total = _response_upstream_total(resp)
+                self._adopt_upstream_total(upstream_total)
+                status = getattr(resp, "status", None)
+                if status is None:
+                    try:
+                        status = resp.getcode()
+                    except Exception:
+                        status = None
+                skip = 0
+                if pos > 0:
+                    if status == 206:
+                        cr = resp.headers.get("Content-Range") or ""
+                        m = re.match(r"bytes\s+(\d+)-", cr)
+                        if m:
+                            up_start = int(m.group(1))
+                            if up_start < pos:
+                                skip = pos - up_start
+                            elif up_start > pos:
+                                raise RuntimeError("bad resume range")
+                    elif status == 200:
+                        skip = pos
+                with open(part, "ab" if pos > 0 else "wb") as out:
+                    while not self._stop:
+                        try:
+                            chunk = resp.read(CHUNK)
+                        except Exception as e:
+                            drop_err = e
+                            break
+                        if not chunk:
+                            break
+                        if skip > 0:
+                            if len(chunk) <= skip:
+                                skip -= len(chunk)
+                                continue
+                            chunk = chunk[skip:]
+                            skip = 0
+                        if self.total > 0 and pos + len(chunk) > self.total:
+                            chunk = chunk[: self.total - pos]
+                        if chunk:
+                            out.write(chunk)
+                            try:
+                                out.flush()
+                            except Exception:
+                                pass
+                            pos += len(chunk)
+                            self._mark_avail(pos)
+                        if self.total > 0 and pos >= self.total:
+                            break
+                if self._stop:
+                    break
+                if self.total > 0 and pos >= self.total:
+                    break
+                if drop_err is None and self.total <= 0:
+                    break
+                # Connection dropped / ended early: resume with Range from the bytes we already have.
+                attempts += 1
+                if attempts >= TRANSFER_MAX_ATTEMPTS:
+                    self.error = str(drop_err) if drop_err else ("short stream %d/%d" % (pos, self.total))
+                    break
+                self._sleep_retry(attempts)
+                continue
+            finally:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+        if not self._stop and not self.error:
             self._finalize()
 
     def _fetch_range_http(self, start, end, hole=False):
@@ -1028,6 +1230,8 @@ class StreamJob:
             self._set_error(str(e))
 
     def request_range_priority(self, start, end):
+        if self._is_continuous_http():
+            return
         end = min(end, self.total - 1) if self.total > 0 else end
         if self.avail >= end + 1:
             return
@@ -1224,6 +1428,44 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._serve_stream(job, m.group(2), head_only=True)
 
+    def _send_416(self, total=0):
+        try:
+            self.send_response(416)
+            if total > 0:
+                self.send_header("Content-Range", "bytes */%d" % total)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except Exception:
+            pass
+
+    def _parse_range_header(self, rng):
+        if not rng:
+            return None
+        s = str(rng).strip()
+        if not s.lower().startswith("bytes="):
+            return None
+        spec = s[6:].split(",", 1)[0].strip()
+        if "-" not in spec:
+            return {"invalid": True}
+        a, b = spec.split("-", 1)
+        a = a.strip()
+        b = b.strip()
+        if a == "":
+            if not b.isdigit():
+                return {"invalid": True}
+            return {"suffix": int(b)}
+        if not a.isdigit():
+            return {"invalid": True}
+        start = int(a)
+        if b == "":
+            return {"start": start, "end": None}
+        if not b.isdigit():
+            return {"invalid": True}
+        end = int(b)
+        if end < start:
+            return {"invalid": True}
+        return {"start": start, "end": end}
+
     def _serve_stream(self, job, fname, head_only=False):
         ext = fname.rsplit(".", 1)[-1].lower() if "." in fname else "bin"
         ct = AUDIO_CT.get(ext, "application/octet-stream")
@@ -1233,18 +1475,10 @@ class Handler(BaseHTTPRequestHandler):
         if job.complete and job.cache_path and os.path.isfile(job.cache_path):
             total = os.path.getsize(job.cache_path)
         rng = self.headers.get("Range") or self.headers.get("range")
-        start, end = 0, total - 1 if total > 0 else CHUNK * 64
-        if rng and rng.startswith("bytes="):
-            part = rng[6:].split("-")
-            try:
-                start = int(part[0]) if part[0] else 0
-                end = int(part[1]) if len(part) > 1 and part[1] else (total - 1 if total > 0 else start + CHUNK - 1)
-            except Exception:
-                pass
-        if total > 0:
-            end = min(end, total - 1)
-        unknown = total <= 0 and not rng
-        length = end - start + 1
+        range_spec = self._parse_range_header(rng)
+        if range_spec and range_spec.get("invalid"):
+            self._send_416(total)
+            return
         if not job.complete:
             try:
                 job.wait_ready()
@@ -1254,25 +1488,73 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
                 return
-            total = job.total
-            if total > 0 and unknown:
-                total = 0
-        if job.avail < end + 1 and not job.complete and not unknown:
-            job.request_range_priority(start, end)
-        try:
-            if rng:
-                self.send_response(206)
-                cr_end = start + (length if not unknown else CHUNK) - 1
-                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, cr_end, total if total > 0 else "*"))
+            if job.complete and job.cache_path and os.path.isfile(job.cache_path):
+                total = os.path.getsize(job.cache_path)
             else:
-                self.send_response(200)
-        except Exception:
-            return
-        self.send_header("Accept-Ranges", "bytes")
-        if not unknown:
-            self.send_header("Content-Length", str(length))
-        self.send_header("Content-Type", ct)
+                total = job.total
+        if range_spec and "suffix" in range_spec and total <= 0 and not job.complete:
+            try:
+                job.wait_total(30)
+            except Exception:
+                pass
+            total = job.total
+        if range_spec:
+            if "suffix" in range_spec:
+                suffix_len = range_spec["suffix"]
+                if suffix_len <= 0 or total <= 0:
+                    self._send_416(total)
+                    return
+                start = max(0, total - suffix_len)
+                end = total - 1
+            else:
+                start = range_spec["start"]
+                if total > 0 and start >= total:
+                    self._send_416(total)
+                    return
+                req_end = range_spec.get("end")
+                if req_end is not None:
+                    end = req_end
+                elif total > 0:
+                    end = total - 1
+                else:
+                    end = start + CHUNK - 1
+                if total > 0:
+                    end = min(end, total - 1)
+                if end < start:
+                    self._send_416(total)
+                    return
+            has_range = True
+            unknown = False
+            length = end - start + 1
+        else:
+            has_range = False
+            start = 0
+            if total > 0:
+                end = total - 1
+                unknown = False
+                length = total
+            else:
+                end = CHUNK * 64 - 1
+                unknown = True
+                length = 0
+        if not unknown and job.avail < end + 1 and not job.complete:
+            try:
+                job.request_range_priority(start, end)
+            except Exception:
+                pass
         try:
+            if has_range:
+                content_range = "bytes %d-%d/%s" % (start, end, str(total) if total > 0 else "*")
+                content_length = None if unknown else length
+                self.send_response(206)
+                self.send_header("Content-Range", content_range)
+            else:
+                content_length = None if unknown else length
+                self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            if content_length is not None:
+                self.send_header("Content-Length", str(content_length))
+            self.send_header("Content-Type", ct)
             self.end_headers()
         except Exception:
             return

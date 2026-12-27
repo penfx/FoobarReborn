@@ -37,6 +37,12 @@ export function compareVersion(a, b) {
   return 0;
 }
 
+export function shouldSkipAutoStageForVersion(manifestVersion, localVersion) {
+  const rv = String(manifestVersion ?? '').trim();
+  if (!rv) return false;
+  return compareVersion(rv, localVersion) <= 0;
+}
+
 export function cacheBustUrl(url) {
   const u = String(url || '');
   if (!u) return u;
