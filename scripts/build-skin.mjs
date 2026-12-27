@@ -14,6 +14,7 @@ const OUT_B = path.join(ROOT, 'AppleMusicCD/webview-ui/AppleMusicVinyl/index.htm
 const MANIFEST_PATH = path.join(ROOT, 'src/build.manifest.json');
 const STREAM_PROXY_PY = path.join(ROOT, 'scripts/amv_stream_proxy.py');
 const LOCAL_WALK_PY = path.join(ROOT, 'scripts/amv_local_walk.py');
+const YOUTUBE_PY = path.join(ROOT, 'scripts/amv_youtube.py');
 const MARKER = 'AMV_VERSION (synced by scripts/update-ota-manifest.sh)';
 
 const checkMode = process.argv.includes('--check');
@@ -58,6 +59,14 @@ function injectLocalWalkPy(js) {
   return js.replace(re, () => line);
 }
 
+function injectYoutubePy(js) {
+  const py = fs.readFileSync(YOUTUBE_PY, 'utf8');
+  const line = `  const AMV_YOUTUBE_PY = ${JSON.stringify(py)};`;
+  const re = /^  const AMV_YOUTUBE_PY = .*;.*$/m;
+  if (!re.test(js)) throw new Error('AMV_YOUTUBE_PY placeholder not found');
+  return js.replace(re, () => line);
+}
+
 function wrapScript(inner) {
   return `<script>\n${injectStreamProxy(inner)}</script>\n`;
 }
@@ -72,7 +81,7 @@ export function assemble(manifest = loadManifest()) {
   out += read('src/shell/body.html');
   out += wrapScript(readParts(manifest.i18nScript));
   out += read('src/shell/body-after-i18n.html');
-  out += wrapScript(injectLocalWalkPy(readParts(manifest.mainScript)));
+  out += wrapScript(injectYoutubePy(injectLocalWalkPy(readParts(manifest.mainScript))));
   out += wrapScript(readParts(manifest.otaScript));
   out += read('src/template-suffix.html');
   return out;

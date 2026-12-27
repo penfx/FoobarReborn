@@ -12,7 +12,8 @@
   }
   #sideTabs .seg[data-tab="lib"] { flex-grow: .84; }
   #sideTabs .seg[data-tab="ia"] { flex-grow: 1.24; }
-  #sideTabs .seg[data-tab="dc"] { flex-grow: 2.2; }
+  #sideTabs .seg[data-tab="dc"] { flex-grow: 2.1; }
+  #sideTabs .seg[data-tab="yt"] { flex-grow: 1.8; }
   #sideTabs .segLbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sideTabs .seg:hover { color: var(--amv-white); background: var(--amv-white-a07); }
   #sideTabs .seg.on {
@@ -31,7 +32,9 @@
   #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plSearchRow, #side.iaMode #plAddLocalWrap, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
   #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plSearchRow, #side.dcMode #plAddLocalWrap, #side.dcMode #plCols,
-  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
+  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow,
+  #side.ytMode #plPicker, #side.ytMode #searchWrap, #side.ytMode #plSearchRow, #side.ytMode #plAddLocalWrap, #side.ytMode #plCols,
+  #side.ytMode #plListWrap, #side.ytMode #plFoot, #side.ytMode #jumpNow { display: none !important; }
 
   /* ---- NB-100: "+ Thêm file / thư mục" local import button + 2-item popover ---- */
   #plSearchRow { display: flex; align-items: center; gap: var(--amv-space-15); min-width: 0; }

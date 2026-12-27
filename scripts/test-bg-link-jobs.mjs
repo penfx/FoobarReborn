@@ -86,7 +86,7 @@ function bgMockInit() {
   const ok = (o) => Object.assign({ success: true }, o || {});
   const state = {
     vfs: {}, resolveCfg: {}, gd: {}, transfer: {},
-    resolveSpawns: [], gdprepareSpawns: [], abortWrites: [], passWrites: [],
+    resolveSpawns: [], resolveWaits: [], gdprepareSpawns: [], abortWrites: [], passWrites: [],
     pendingResolve: {},
     archiveMode: 'downloading', archiveDone: {}, statusRuntime: {},
     calls: [],
@@ -185,6 +185,7 @@ function bgMockInit() {
         if (cmd === 'resolve_input') {
           const input = args[args.indexOf('resolve_input') + 1] || '';
           state.resolveSpawns.push(input);
+          state.resolveWaits.push(Number(params.waitForExitMs));
           const cfg = state.resolveCfg[input] || null;
           if (cfg && cfg.hold) {
             return await new Promise((resolve) => {
@@ -372,6 +373,16 @@ async function runPlaywright() {
   const submitMs = Date.now() - t0;
   check(submitMs < 1500, 'submit returns control immediately while resolve is pending', submitMs);
   await page.waitForFunction((u) => (window.__bgMock.pendingResolve[u] || []).length === 1, URL_A, { timeout: 3000 });
+  const resolveLoading = await page.evaluate(() => {
+    const msg = document.getElementById('dcMsg');
+    return {
+      text: (msg && msg.textContent) || '',
+      spin: !!(msg && msg.querySelector('.iaSpin')),
+      waits: window.__bgMock.resolveWaits.slice(),
+    };
+  });
+  check(resolveLoading.text.includes('Đang xử lý') && resolveLoading.spin, 'decode/link submit shows immediate loading spinner in Downcode view', resolveLoading);
+  check(resolveLoading.waits.length > 0 && resolveLoading.waits.every((w) => w === 0), 'decode/link resolve_input spawns detached (waitForExitMs: 0, never blocks UI)', resolveLoading.waits);
   const jobA0 = await waitJob(URL_A, (j) => j.state === 'resolving');
   check(!!jobA0 && jobA0.phase === 'resolving', 'job is created in resolving phase immediately', jobA0);
   const taskA0 = await dmTask(URL_A);

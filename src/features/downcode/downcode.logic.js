@@ -4867,31 +4867,52 @@ if __name__ == '__main__':
     if (d.timedOut === true || d.timeout === true) return 'hết thời gian chờ';
     return '';
   }
-  async function dcRunJson(cmd, rest) {
+  async function dcRunJson(cmd, rest, opts) {
     await amvWinResolveTempStatusRoot();
     const statusRoot = amvDcStatusRoot();
     const out = amvJoinPath(statusRoot, 'r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json');
+    const waitMs = Math.max(1000, Number(opts && opts.waitMs) || 30000);
     try {
       try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
-      let sr;
+      let built;
       try {
-        const built = await dcBuildPyArgs(cmd, rest, out);
-        sr = await dcSpawnPython(built.args.slice((built.py.args || []).length), 30000);
+        built = await dcBuildPyArgs(cmd, rest, out);
       } catch (e) {
         if (e && e.code === 'NO_PYTHON') return { ok: false, code: 'python', error: amvPythonMissingText() };
         throw e;
       }
       let spawnNote = '';
-      if (!sr.ok) spawnNote = 'spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
-      else spawnNote = dcSpawnDiag(sr.data);
-      const rr = await callResult('file.read', { path: out });
+      let spawnSettled = false;
+      // Fire detached (waitForExitMs: 0) and poll the atomic result file; never block the UI thread.
+      callResult('shell.spawn', { executable: built.py.exe, args: built.args, waitForExitMs: 0 }).then((sr) => {
+        spawnSettled = true;
+        if (!sr || !sr.ok) spawnNote = 'spawn lỗi' + ((sr && sr.code) ? ' ' + sr.code : '') + ((sr && sr.error) ? ': ' + sr.error : '');
+        else spawnNote = dcSpawnDiag(sr.data);
+      }).catch((e) => {
+        spawnSettled = true;
+        spawnNote = 'spawn lỗi: ' + dcErrDetail(e);
+      });
+      const started = Date.now();
       let txt = '';
       let readDetail = '';
-      if (rr.ok) {
-        const data = rr.data;
-        txt = data && typeof data.content === 'string' ? data.content.trim() : '';
-      } else {
-        readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+      while (true) {
+        const rr = await callResult('file.read', { path: out });
+        if (rr.ok) {
+          const data = rr.data;
+          txt = data && typeof data.content === 'string' ? data.content.trim() : '';
+          if (txt) break;
+        } else {
+          readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+        }
+        if (spawnSettled && spawnNote) {
+          // Give the process a last chance to flush its result file before reporting a spawn error.
+          await new Promise((r) => setTimeout(r, 80));
+          const rr2 = await callResult('file.read', { path: out });
+          if (rr2.ok && rr2.data && typeof rr2.data.content === 'string') txt = rr2.data.content.trim();
+          if (!txt) break;
+        }
+        if (Date.now() - started > waitMs) break;
+        await new Promise((r) => setTimeout(r, 80));
       }
       if (!txt) {
         let detail = readDetail || 'file kết quả trống';
@@ -7927,6 +7948,7 @@ if __name__ == '__main__':
         dcSetFoot(T('dc.saveNoFiles'), true);
         return;
       }
+      dcSetFoot(T('dc.saveBusy'));
       if (amvIsWindowsPlatform()) {
         await dcSaveCopyPy(albumDir, pairs);
       } else {
@@ -7939,7 +7961,25 @@ if __name__ == '__main__':
           '  cp -f "$src" "$dir/$name.part" && mv -f "$dir/$name.part" "$dir/$name" || exit 2',
           'done',
         ].join('\n');
-        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 60000 });
+        const spawnP = call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 0 });
+        let spawnFailed = false;
+        spawnP.then((sr) => { if (!sr) spawnFailed = true; }, () => { spawnFailed = true; });
+        const names = [];
+        for (let i = 1; i < pairs.length; i += 2) names.push(String(pairs[i] || ''));
+        const deadline = Date.now() + 120000;
+        while (Date.now() < deadline) {
+          if (spawnFailed) break;
+          let allOk = true;
+          for (const name of names) {
+            try {
+              const inf = await call('file.getInfo', { path: '~/Music/Downcode/' + albumDir + '/' + name });
+              if (!inf || inf.exists === false || !(Number(inf.size) > 0)) { allOk = false; break; }
+            } catch (e) { allOk = false; break; }
+          }
+          if (allOk) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        try { await spawnP; } catch (e) {}
       }
       const first = pairs[1];
       const full = '~/Music/Downcode/' + albumDir + '/' + first;
@@ -8250,7 +8290,12 @@ if __name__ == '__main__':
         }
       } catch (e) {}
     }
-    const r = await call('http.get', { url, async: false, responseType: 'base64' });
+    const r = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
+      setTimeout(() => finish(null), 12000);
+      Promise.resolve(call('http.get', { url, async: true, timeout: 12000, responseType: 'base64' })).then(finish, () => finish(null));
+    });
     let out = null;
     if (r && r.status === 200 && r.body) {
       const ct = (r.headers && (r.headers['content-type'] || '')) || 'image/jpeg';
@@ -8306,7 +8351,13 @@ if __name__ == '__main__':
     const am = archiveMetaFor(p);
     const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
     const buf = bufMetaForPath(p);
-    if (!am && !tag && !buf) return null;
+    if (!am && !tag && !buf) {
+      if (typeof ytDisplayFor === 'function') {
+        const yd = ytDisplayFor(p);
+        if (yd) return yd;
+      }
+      return null;
+    }
     const t = decodeDisplayText(title);
     const rawArtist = decodeDisplayText(artist);
     let outTitle = t;

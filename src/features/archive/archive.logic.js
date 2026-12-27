@@ -439,10 +439,22 @@ if __name__ == '__main__':
   async function iaReadAudioTags(path) {
     const out = '/tmp/amv-tag-' + Date.now().toString(36) + '-' + (++iaTagSeq) + '.json';
     try {
-      const sp = await call('shell.spawn', { executable: '/usr/bin/python3', args: ['-S', '-c', IA_TAG_SCRIPT, bufNormPath(path), out], waitForExitMs: 5000 });
-      if (!sp) return null;
-      const r = await call('file.read', { path: out });
-      const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
+      const py = (typeof amvResolvePython3 === 'function') ? await amvResolvePython3() : null;
+      const exe = (py && py.exe) || '/usr/bin/python3';
+      const pyArgs = (py && Array.isArray(py.args)) ? py.args : [];
+      let spawnFailed = false;
+      Promise.resolve(call('shell.spawn', { executable: exe, args: pyArgs.concat(['-S', '-c', IA_TAG_SCRIPT, bufNormPath(path), out]), waitForExitMs: 0 }))
+        .then((sp) => { if (!sp) spawnFailed = true; }, () => { spawnFailed = true; });
+      let txt = '';
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        try {
+          const r = await call('file.read', { path: out });
+          if (r && typeof r.content === 'string' && r.content.trim()) { txt = r.content.trim(); break; }
+        } catch (e) {}
+        if (spawnFailed) break;
+        await new Promise((res) => setTimeout(res, 60));
+      }
       if (!txt) return null;
       const tag = JSON.parse(txt);
       return tag && typeof tag === 'object' ? tag : null;
@@ -501,7 +513,12 @@ if __name__ == '__main__':
   }
 
   async function iaGetJson(url) {
-    const r = await call('http.get', { url, async: false, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } });
+    const r = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
+      setTimeout(() => finish(null), 8000);
+      Promise.resolve(call('http.get', { url, async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } })).then(finish, () => finish(null));
+    });
     if (!r) return { error: T('ia.networkError') };
     if (r.status !== 200 || !r.body) return { error: T('ia.httpError', { status: r.status }) };
     try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: T('ia.badData') }; }
@@ -821,12 +838,13 @@ if __name__ == '__main__':
       if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
     } catch (e) {}
     const raw = String(tab || 'lib');
-    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
+    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : raw === 'yt' ? 'yt' : 'lib');
     ia.tab = t;
     // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
     if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
+    sideEl.classList.toggle('ytMode', ia.tab === 'yt');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
     if (persist !== false) {
@@ -846,6 +864,9 @@ if __name__ == '__main__':
     }
     else if (ia.tab === 'ia') {
       if (typeof iaSubOnPanelShow === 'function') iaSubOnPanelShow();
+    }
+    else if (ia.tab === 'yt') {
+      if (typeof ytOnShow === 'function') ytOnShow();
     }
     if (ia.tab === 'ia' && !ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
     else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);
@@ -1401,9 +1422,9 @@ if __name__ == '__main__':
     const out = [];
     let start = 0;
     for (let guard = 0; guard < 100; guard++) {
-      const r = await call('playlist.getTracks', { playlistGuid: guid, start, count: 500, fields: ['path'] });
+      const r = await call('playlist.getTracks', { playlistGuid: guid, start, count: 500, fields: ['path', 'absolutePath', 'url'] });
       if (!r || !Array.isArray(r.tracks)) break;
-      for (const t of r.tracks) out.push(t.path || '');
+      for (const t of r.tracks) out.push(String((t && (t.absolutePath || t.path || t.url)) || ''));
       start += r.tracks.length;
       if (!r.tracks.length || start >= (r.total || 0)) break;
     }
@@ -1446,7 +1467,9 @@ if __name__ == '__main__':
         if (!isRemotePath(p)) { try { p = decodeURIComponent(p); } catch (e) {} }
         lines.push(p);
       }
-      const file = '~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/.amv-import-' + (++m3uSeq) + '.m3u8';
+      const importDir = (typeof amvDcStatusRoot === 'function' ? amvDcStatusRoot() : '/tmp/amv-downcode-status');
+      const file = (typeof amvJoinPath === 'function' ? amvJoinPath(importDir, '.amv-import-' + (++m3uSeq) + '.m3u8') : importDir + '/.amv-import-' + (++m3uSeq) + '.m3u8');
+      try { await call('file.mkdir', { path: importDir }); } catch (e) {}
       const w = await call('file.write', { path: file, content: lines.join('\n') + '\n' });
       if (w) {
         const before = (await readPlaylistPaths(guid)).length;
@@ -1608,6 +1631,7 @@ if __name__ == '__main__':
     }
     if (!list.length) return false;
     if (idxWanted < 0) idxWanted = Math.max(0, Math.min(playIndex, list.length - 1));
+    const listHasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
     const guid = await ensureNowPlayingPlaylist();
     if (!guid) return false;
     const pk = nowPlayingPathsKey(list);
@@ -1622,7 +1646,7 @@ if __name__ == '__main__':
     const same = nowPlayingLoaded.sig === albumSig && nowPlayingLoaded.pathsKey === pk && liveOk;
     if (!same) {
       await call('playlist.clear', { playlistGuid: guid });
-      const hasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
+      const hasRemote = listHasRemote;
       let grew = false;
       if (hasRemote) {
         const r = await addTracksSmart(guid, list.map((p) => ({ path: p, duration: 0, title: '' })), true);
@@ -1643,12 +1667,24 @@ if __name__ == '__main__':
       nowPlayingLoaded.sig = albumSig;
       nowPlayingLoaded.pathsKey = nowPlayingPathsKey(finalRows.length ? finalRows : list);
     }
-    const rows = await readPlaylistPaths(guid);
+    let rows = await readPlaylistPaths(guid);
     const want = typeof bufNormPath === 'function' ? bufNormPath(list[idxWanted]) : String(list[idxWanted] || '');
-    let idx = -1;
-    for (let i = 0; i < rows.length; i++) {
-      const got = typeof bufNormPath === 'function' ? bufNormPath(rows[i]) : String(rows[i] || '');
-      if (got === want) { idx = i; break; }
+    const findIdx = (rr) => {
+      for (let i = 0; i < rr.length; i++) {
+        const got = typeof bufNormPath === 'function' ? bufNormPath(rr[i]) : String(rr[i] || '');
+        if (got === want) return i;
+      }
+      return -1;
+    };
+    let idx = findIdx(rows);
+    // If m3u8 expansion produced a different/empty entry for a remote stream URL, retry with direct paths.
+    if (idx < 0 && listHasRemote) {
+      try {
+        await call('playlist.clear', { playlistGuid: guid });
+        await call('playlist.addPathsSequential', { playlistGuid: guid, paths: list });
+        rows = await readPlaylistPaths(guid);
+        idx = findIdx(rows);
+      } catch (e) {}
     }
     if (idx < 0) idx = Math.max(0, Math.min(idxWanted, Math.max(0, rows.length - 1)));
     if (!rows.length || !(await nowPlayingPathOk(rows[idx]))) return false;

@@ -98,7 +98,7 @@ async function run() {
 
   await sleep(2500);
 
-  if (await count(page, '#sideTabs .seg') !== 3) throw new Error('Expected 3 top-level tabs');
+  if (await count(page, '#sideTabs .seg') !== 4) throw new Error('Expected 4 top-level tabs');
   const sideTab = await page.evaluate(() => localStorage.getItem('amv.sideTab'));
   if (sideTab !== 'lib') throw new Error('Stale history sideTab should fall back to lib');
 

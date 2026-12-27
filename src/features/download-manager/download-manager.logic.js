@@ -132,6 +132,7 @@
     const u = dlMgrStr(url);
     if (ch === 'downcode') return 'downcode';
     if (ch === 'gdrive' || /drive\.google\.com|googleusercontent/i.test(u)) return 'gdrive';
+    if (ch === 'youtube' || ch === 'yt' || /youtube\.com|youtu\.be/i.test(u)) return 'youtube';
     if (ch === 'transfer.it' || ch === 'transfer' || /transfer\.it/i.test(u)) return 'transfer';
     if (ch === 'archive' || ch === 'quality-upgrade' || ch === 'buffer-cache' || /archive\.org/i.test(u)) return 'archive';
     return ch || 'archive';
@@ -143,12 +144,14 @@
     if (s === 'gdrive') return 'gdrive';
     if (s === 'transfer') return 'transfer.it';
     if (s === 'downcode') return 'downcode';
+    if (s === 'youtube') return 'youtube';
     return s || 'archive';
   }
 
   function dlMgrSyncMetaForTask(task) {
     if (!task) return null;
     if (task._kind === 'linkjob' || task.jobKind === 'linkjob') return null;
+    if (task._kind === 'youtube' || task.source === 'youtube') return null;
     if (task._syncMeta) return task._syncMeta;
     if (task._dcAlbum && task._dcItem) {
       return {
@@ -231,8 +234,9 @@
       jobKind: task.jobKind || task._kind || '',
     };
     const isLinkJob = task._kind === 'linkjob' || task.jobKind === 'linkjob';
-    out.canPause = !isLinkJob && (out.state === 'downloading' || out.state === 'queued');
-    out.canResume = !isLinkJob && out.state === 'paused';
+    const isYt = task._kind === 'youtube' || task.source === 'youtube';
+    out.canPause = !isLinkJob && !isYt && (out.state === 'downloading' || out.state === 'queued');
+    out.canResume = !isLinkJob && !isYt && out.state === 'paused';
     out.canCancel = out.state === 'downloading' || out.state === 'queued' || out.state === 'paused' || out.state === 'error';
     out.canRetry = out.state === 'error' || out.state === 'cancelled' || out.state === 'paused';
     out.pause = () => dlMgrPause(task.id);
@@ -496,6 +500,7 @@
     const t = dlMgrFindTask(idOrKey);
     if (!t) return Promise.resolve(false);
     if (t._kind === 'linkjob' || t.jobKind === 'linkjob') return Promise.resolve(false);
+    if (t._kind === 'youtube' || t.source === 'youtube') return Promise.resolve(false);
     if (t.state === 'cached' || t.state === 'cancelled') return Promise.resolve(false);
     if (t.state === 'paused') return Promise.resolve(true);
     t._prevState = t.state;
@@ -552,7 +557,7 @@
   }
 
   function dlMgrPauseAll() {
-    const list = [...dlMgrTasks.values()].filter((t) => (t.state === 'downloading' || t.state === 'queued') && t._kind !== 'linkjob' && t.jobKind !== 'linkjob');
+    const list = [...dlMgrTasks.values()].filter((t) => (t.state === 'downloading' || t.state === 'queued') && t._kind !== 'linkjob' && t.jobKind !== 'linkjob' && t._kind !== 'youtube' && t.source !== 'youtube');
     return Promise.all(list.map((t) => dlMgrPause(t.id))).then(() => true);
   }
   function dlMgrResumeAll() {

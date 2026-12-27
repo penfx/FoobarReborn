@@ -40,6 +40,28 @@
     const s = String(p || '');
     return /^https?:\/\/127\.0\.0\.1:\d+\/stream\//i.test(s);
   }
+  // Always use async native HTTP with a hard JS-side timeout so a slow/dead local proxy
+  // can never block the WebView main thread.
+  function strHttpGet(url, headers, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 4000;
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
+        resolve(v || null);
+      };
+      try { timer = setTimeout(() => finish(null), ms); } catch (e) { timer = 0; }
+      Promise.resolve(call('http.get', {
+        url,
+        async: true,
+        timeout: ms,
+        headers: headers || {},
+      })).then(finish, () => finish(null));
+    });
+  }
   function strStreamKey(url) {
     const m = /\/stream\/([^/]+)\//i.exec(String(url || ''));
     return m ? m[1] : '';
@@ -65,7 +87,7 @@
   }
   async function strProbePing(port, token) {
     try {
-      const pr = await call('http.get', { url: 'http://127.0.0.1:' + port + '/ping', async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
+      const pr = await strHttpGet('http://127.0.0.1:' + port + '/ping', { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 2500);
       if (!(pr && pr.status === 200 && pr.body && pr.body.indexOf('stream-proxy') >= 0)) return null;
       try {
         const j = JSON.parse(pr.body);
@@ -77,7 +99,7 @@
   async function strHealth(port, token) {
     const url = 'http://127.0.0.1:' + port + '/health';
     let r = null;
-    try { r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } }); } catch (e) { return false; }
+    try { r = await strHttpGet(url, { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 2500); } catch (e) { return false; }
     if (!(r && r.status === 200 && r.body && r.body.indexOf('"ok"') >= 0)) return false;
     // /health needs no token, so a foreign/stale proxy on this port would also answer 200.
     // Probe an authenticated endpoint: 403 means the proxy does not know our token -> not ours.
@@ -104,9 +126,9 @@
     if (!(pid > 0)) return;
     try {
       if (amvIsWindows()) {
-        await call('shell.spawn', { executable: 'taskkill', args: ['/PID', String(pid), '/F'], waitForExitMs: 1500 });
+        await call('shell.spawn', { executable: 'taskkill', args: ['/PID', String(pid), '/F'], waitForExitMs: 0 });
       } else {
-        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'kill -TERM "$1" 2>/dev/null || true', 'amvkill', String(pid)], waitForExitMs: 1500 });
+        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'kill -TERM "$1" 2>/dev/null || true', 'amvkill', String(pid)], waitForExitMs: 0 });
       }
     } catch (e) {}
   }
@@ -139,7 +161,8 @@
   }
   async function strEnsureProxyRun() {
     if (strProxy.ready === true) {
-      if (await strHealth(strProxy.port, strProxy.token)) return true;
+      if (strProxy.healthAt && Date.now() - strProxy.healthAt < 1500) return true;
+      if (await strHealth(strProxy.port, strProxy.token)) { strProxy.healthAt = Date.now(); return true; }
       strProxy.ready = null;   // proxy died, outdated or was replaced: start again
     }
     // a previous failure is retried after a short cooldown instead of disabling streaming forever
@@ -150,12 +173,12 @@
     if (!(await strHealth(strProxy.port, token))) {
       await strKillStaleProxy(strProxy.port, token);
     }
-    if (await strHealth(strProxy.port, token)) { strProxy.ready = true; return true; }
+    if (await strHealth(strProxy.port, token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
     if (strProxy.spawnBusy) {
       for (let i = 0; i < 50; i++) {
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
-        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; return true; }
+        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
       }
       return false;
     }
@@ -164,22 +187,23 @@
       if (!(await strWriteProxyScript())) { strProxy.ready = false; strProxy.failedAt = Date.now(); return false; }
       // Another webview/page may have started a healthy proxy meanwhile: adopt it.
       await strLoadInfo();
-      if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; return true; }
+      if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
       const py = await pyExecutableAsync();
       const port = Number(STR_PROXY_PORT);
       const spawnArgs = ['-S', strProxyScript(), '--port', String(port), '--token', token, '--idle', '1800', '--info', strProxyInfo()];
+      // Detached launch: never wait for the proxy process to exit on the WebView bridge.
       await call('shell.spawn', {
         executable: py,
         args: spawnArgs,
-        waitForExitMs: 1500,
+        waitForExitMs: 0,
       });
       for (let i = 0; i < 60; i++) {
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
-        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; return true; }
+        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
         if (i % 5 === 4) {
           for (let p = STR_PROXY_PORT; p < STR_PROXY_PORT + 8; p++) {
-            if (p !== strProxy.port && await strHealth(p, strProxy.token)) { strProxy.port = p; strProxy.ready = true; return true; }
+            if (p !== strProxy.port && await strHealth(p, strProxy.token)) { strProxy.port = p; strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
           }
         }
       }
@@ -192,8 +216,8 @@
       strProxy.spawnBusy = false;
     }
   }
-  async function strRegister(desc) {
-    const allowT = String((desc && desc.sourceType) || '') === 'transfer';
+  async function strRegister(desc, allowTransfer) {
+    const allowT = allowTransfer === true || String((desc && desc.sourceType) || '') === 'transfer';
     if (!(await strEnsureProxy(allowT))) return null;
     const port = strProxy.port;
     const token = strProxy.token;
@@ -202,7 +226,7 @@
     try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     await call('file.write', { path: regPath, content: JSON.stringify(desc) });
     const url = 'http://127.0.0.1:' + port + '/register?path=' + encodeURIComponent(regPath);
-    const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
+    const r = await strHttpGet(url, { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 4000);
     if (!r || r.status !== 200 || !r.body) return null;
     try {
       const data = JSON.parse(r.body);
@@ -238,7 +262,7 @@
   async function strStatus(streamId, allowTransfer) {
     if (!(await strEnsureProxy(allowTransfer))) return null;
     const url = 'http://127.0.0.1:' + strProxy.port + '/status?id=' + encodeURIComponent(streamId);
-    const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': strProxy.token } });
+    const r = await strHttpGet(url, { 'X-AMV-Token': strProxy.token }, 3000);
     if (!r || r.status !== 200 || !r.body) return null;
     try { return JSON.parse(r.body); } catch (e) { return null; }
   }
@@ -246,7 +270,7 @@
     if (!(await strEnsureProxy(allowTransfer))) return false;
     const url = 'http://127.0.0.1:' + strProxy.port + '/cancel?id=' + encodeURIComponent(streamId);
     try {
-      const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': strProxy.token } });
+      const r = await strHttpGet(url, { 'X-AMV-Token': strProxy.token }, 3000);
       return !!(r && r.status === 200);
     } catch (e) { return false; }
   }
@@ -774,12 +798,29 @@
     if (size < BUF_MIN_AUDIO_BYTES) ok = false;
     else {
       const res = p + '.chk';
+      let spawnDiag = false;
       try {
         const py = await pyExecutableAsync();
-        await call('shell.spawn', { executable: py, args: ['-S', '-c', BUF_VALIDATE_PY, p, exp ? String(exp) : '', res], waitForExitMs: 8000 });
-      } catch (e) {}
+        await call('shell.spawn', { executable: py, args: ['-S', '-c', BUF_VALIDATE_PY, p, exp ? String(exp) : '', res], waitForExitMs: 0 })
+          .then((sp) => { if (!sp) spawnDiag = true; }, () => { spawnDiag = true; });
+      } catch (e) { spawnDiag = true; }
       let txt = '';
-      try { const rr = await call('file.read', { path: res }); txt = rr && typeof rr.content === 'string' ? rr.content.trim() : ''; } catch (e) { txt = ''; }
+      const deadline = Date.now() + 8000;
+      // Poll the verdict file asynchronously; the validator runs detached (waitForExitMs: 0).
+      while (Date.now() < deadline) {
+        try {
+          const rr = await call('file.read', { path: res });
+          if (rr && typeof rr.content === 'string' && rr.content.trim()) { txt = rr.content.trim(); break; }
+        } catch (e) {}
+        if (spawnDiag) break;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      if (spawnDiag && !txt) {
+        try {
+          const rr = await call('file.read', { path: res });
+          if (rr && typeof rr.content === 'string') txt = rr.content.trim();
+        } catch (e) {}
+      }
       try { await call('file.delete', { path: res, moveToTrash: false }); } catch (e) {}
       if (txt === 'ok') ok = true;
       else if (txt.indexOf('bad') === 0 || txt === 'missing') ok = false;
@@ -919,14 +960,24 @@ exit 0
     const cp = entry.cachePath || bufCachePathFor(entry.url);
     const name = bufBase(cp);
     const keepPart = !!(opts && opts.keepPart);
+    const pidPath = bufDir() + '/' + name + '.pid';
     try {
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || '', keepPart ? '1' : ''], waitForExitMs: 3000 });
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || '', keepPart ? '1' : ''], waitForExitMs: 0 });
     } catch (e) {}
+    // Wait asynchronously (max ~1.5s) for the kill helper to finish its pid cleanup.
+    const killDeadline = Date.now() + 1500;
+    while (Date.now() < killDeadline) {
+      try {
+        const fi = await call('file.getInfo', { path: pidPath });
+        if (!fi || fi.exists === false) break;
+      } catch (e) { break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
     // safety net: never leave a partial file behind, never touch a completed file
     if (!keepPart) {
       try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
     }
-    try { await call('file.delete', { path: bufDir() + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: pidPath, moveToTrash: false }); } catch (e) {}
   }
 
   function bufJobStillValid(job, keepKeys) {

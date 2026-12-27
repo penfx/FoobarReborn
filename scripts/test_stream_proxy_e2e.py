@@ -219,6 +219,43 @@ def main() -> int:
         assert st.get("ok") and st.get("complete")
         proxy_p.kill()
 
+        # Unknown contentLength (e.g. yt-dlp filesize_approx-only): infer exact total from
+        # upstream Content-Range so the proxy streams the whole file instead of truncating at CHUNK.
+        big_payload = WAV_BODY * 60
+        _, big_up = start_upstream(big_payload)
+        proxy_p, pr_port, tok = start_proxy(tmp)
+        b_cache = os.path.join(tmp, "big-out.wav")
+        b_desc = {
+            "id": "bignolen",
+            "sourceType": "http",
+            "url": f"http://127.0.0.1:{big_up}/big.wav",
+            "headers": {},
+            "cachePath": b_cache,
+            "filename": "big.wav",
+            "contentLength": 0,
+        }
+        b_res = register(pr_port, tok, b_desc)
+        first = fetch_range(b_res["streamUrl"], tok, 0, 1023)
+        assert len(first) == 1024, len(first)
+        for _ in range(300):
+            if os.path.isfile(b_cache) and os.path.getsize(b_cache) == len(big_payload):
+                break
+            time.sleep(0.05)
+        assert os.path.isfile(b_cache), "cache file missing"
+        assert os.path.getsize(b_cache) == len(big_payload), (os.path.getsize(b_cache), len(big_payload))
+        with open(b_cache, "rb") as f:
+            assert f.read() == big_payload
+        bst = json.loads(
+            urlreq.urlopen(
+                urlreq.Request(
+                    f"http://127.0.0.1:{pr_port}/status?id=bignolen",
+                    headers={"X-AMV-Token": tok},
+                )
+            ).read()
+        )
+        assert bst.get("complete") and bst.get("total") == len(big_payload), bst
+        proxy_p.kill()
+
         # Stored ZIP entry over HTTP range window
         zip_blob, data_start = make_stored_zip(WAV_BODY)
         _, zip_up = start_upstream(zip_blob)

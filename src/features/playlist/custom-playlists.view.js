@@ -1739,7 +1739,7 @@
     if (pl.allMode) return false;
     if (isLiveNowPlayingSelected()) return false;
     if (pl.source !== 'all') return false;
-    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode'))) return false;
+    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode') || sideEl.classList.contains('ytMode'))) return false;
     if (!pl.guid || pl.rows.length < 2 || pl.reorderBusy) return false;
     if (pl.rows.some((r) => r && r._staged)) return false;
     if (String(pl.query || '').trim() || pl.view.length !== pl.rows.length) return false;
