@@ -263,6 +263,7 @@
   function strPollUi(streamId, reqId, onPct, origUrl) {
     strStopUiPoll();
     strUiTimer = setInterval(async () => {
+      if (document.hidden) return;
       if (reqId !== playRequestId && reqId !== dc.playReq) { strStopUiPoll(); return; }
       const st = await strStatus(streamId);
       if (!st || !st.ok) return;

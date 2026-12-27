@@ -186,7 +186,10 @@
         const armFrom = armAngle;
         let ok = await swapTween(SWAP_ARM_MS, gen, (t) => {
           armAngle = armFrom + (ARM_PARK - armFrom) * easeInOut(t);
-          armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
+          const armT = 'rotate(' + armAngle.toFixed(2) + 'deg)';
+          armGroupEl._armT = armT;
+          armGroupEl._armA = armAngle;
+          armGroupEl.style.transform = armT;
         });
         if (!ok || !alive()) return;
         armAngle = ARM_PARK;

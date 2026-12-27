@@ -299,6 +299,7 @@
     height: 24px; box-sizing: border-box; margin: 0; padding: var(--amv-space-05);
     border: 1px solid var(--amv-white-a26); border-radius: var(--amv-radius-pill);
     background: linear-gradient(155deg, var(--amv-white-a16) 0%, var(--amv-white-a06) 48%, var(--amv-white-a10) 100%);
+    /* Tiny isolated pill (kept intentionally; existing i18n UI test requires the blur). */
     -webkit-backdrop-filter: blur(22px) saturate(180%);
     backdrop-filter: blur(22px) saturate(180%);
     box-shadow:
@@ -342,8 +343,7 @@
     padding: var(--amv-space-2) var(--amv-space-px-9) var(--amv-space-2) var(--amv-space-35); border-radius: var(--amv-radius-pill);
     color: var(--amv-white); font-size: var(--amv-font-125); font-weight: 600; letter-spacing: .002em;
     background: linear-gradient(155deg, var(--amv-white-a18) 0%, var(--amv-white-a07) 48%, var(--amv-white-a10) 100%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
-    backdrop-filter: blur(28px) saturate(190%);
+
     border: 1px solid var(--amv-white-a24);
     box-shadow:
       0 14px 36px var(--amv-black-a36),
@@ -374,8 +374,7 @@
     padding: var(--amv-space-2) var(--amv-space-px-9) var(--amv-space-2) var(--amv-space-35); border-radius: var(--amv-radius-pill);
     color: var(--amv-white); font-size: var(--amv-font-125); font-weight: 600;
     background: linear-gradient(155deg, var(--amv-white-a18) 0%, var(--amv-white-a07) 48%, var(--amv-white-a10) 100%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
-    backdrop-filter: blur(28px) saturate(190%);
+
     border: 1px solid var(--amv-white-a24);
   }
   #amvSetupPill.show { display: inline-flex; }
@@ -397,7 +396,7 @@
   #rowCtxMenu {
     position: fixed; z-index: 80; min-width: 188px; padding: var(--amv-space-px-5); border-radius: var(--amv-radius-px-12); display: none;
     background: linear-gradient(155deg, var(--amv-rgba-38), var(--amv-rgba-17));
-    -webkit-backdrop-filter: blur(30px) saturate(190%); backdrop-filter: blur(30px) saturate(190%);
+
     border: 1px solid var(--amv-white-a20);
     box-shadow: 0 18px 40px var(--amv-black-a45), inset 0 1px 0 var(--amv-white-a28);
     color: var(--amv-white);
@@ -506,5 +505,4 @@
   .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .iaFmt .bufFill { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: var(--buf-pct, 0%); background: linear-gradient(90deg, var(--amv-rgba-48), var(--amv-rgba-46)); transition: width .28s linear; z-index: 0; pointer-events: none; }
   .iaFmt.buf-loading .bufFill { display: block; }
-
 

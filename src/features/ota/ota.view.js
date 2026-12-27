@@ -1038,6 +1038,7 @@
       }, delay);
       try {
         setInterval(function () {
+          if (document.hidden) return;
           try { runCheck(false).catch(function () {}); } catch (e2) {}
         }, PERIODIC_CHECK_MS);
       } catch (e3) {}

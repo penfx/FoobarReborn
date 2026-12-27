@@ -33,16 +33,22 @@
     transition: none;
   }
 
-  /* ---- Shared Liquid Glass utility ---- */
+  /* ---- Shared Liquid Glass utility (pre-blurred ambient; no live backdrop-filter) ---- */
   .glass {
     background: var(--amv-glass-bg);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    backdrop-filter: blur(26px) saturate(190%);
     border: 1px solid var(--amv-glass-border);
     box-shadow:
       0 14px 36px var(--amv-black-a36),
       0 2px 8px var(--amv-black-a22),
       inset 0 1px 0 var(--amv-white-a32),
       inset 0 -1px 0 var(--amv-white-a06);
+  }
+
+  /* Pause decorative CSS animations/transitions while the WebView is hidden/minimized. */
+  html.amv-hidden *,
+  html.amv-hidden *::before,
+  html.amv-hidden *::after {
+    animation-play-state: paused !important;
+    transition: none !important;
   }
 

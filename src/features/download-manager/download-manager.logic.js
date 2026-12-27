@@ -1058,6 +1058,7 @@
   } catch (e) {}
   try {
     setInterval(() => {
+      if (document.hidden) return;
       try { dlMgrReconcileWorkers(); } catch (e) {}
     }, 650);
   } catch (e) {}

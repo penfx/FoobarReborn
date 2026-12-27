@@ -22,7 +22,6 @@
   const tCurEl = $('tCur'), tDurEl = $('tDur');
   const lyricsBtn = $('lyricsBtn'), lyricsOverlay = $('lyricsOverlay'), lyricsScroll = $('lyricsScroll');
   const lyricsFoot = $('lyricsFoot'), lyricsSrc = $('lyricsSrc'), saveLyricsBtn = $('saveLyricsBtn');
-  const spinner = [artEl, fallbackEl];
   const coverWrap = $('coverWrap'), coverEl = $('cover'), coverArtEl = $('coverArt'), coverFallbackEl = $('coverFallback');
   const modeSwitchEl = $('artModeSwitch'), artModeBtns = Array.from(modeSwitchEl.querySelectorAll('[data-art-mode]'));
   let artMode = document.documentElement.getAttribute('data-art-mode') === 'cover' ? 'cover' : 'vinyl';
@@ -150,6 +149,7 @@
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
       time.at = performance.now();
+      wakeFrame();
     }
   });
   on('playback:seeked', (e) => {
@@ -157,6 +157,8 @@
     if (e && typeof e.position === 'number') {
       time.pos = Math.max(0, e.position);
       time.at = performance.now();
+      seekDirty = true;
+      wakeFrame();
     }
   });
 
@@ -179,31 +181,48 @@
     seekTrack.classList.add('dragging');
     try { seekTrack.setPointerCapture(ev.pointerId); } catch (e) {}
     time.dragPos = seekRatioFromEvent(ev) * time.dur;
+    seekDirty = true;
+    wakeFrame();
   });
   seekTrack.addEventListener('pointermove', (ev) => {
     if (!time.dragging) return;
     time.dragPos = seekRatioFromEvent(ev) * time.dur;
+    seekDirty = true;
+    wakeFrame();
   });
   function endDrag(ev) {
     if (!time.dragging) return;
     const target = seekRatioFromEvent(ev) * time.dur;
     time.dragging = false;
     seekTrack.classList.remove('dragging');
+    seekDirty = true;
     commitSeek(target);
+    wakeFrame();
   }
   seekTrack.addEventListener('pointerup', endDrag);
   seekTrack.addEventListener('pointercancel', () => {
     time.dragging = false;
     seekTrack.classList.remove('dragging');
+    seekDirty = true;
+    wakeFrame();
   });
 
-  let lastCurStr = '', lastDurStr = '';
+  let lastCurStr = '', lastDurStr = '', lastSeekCss = '', lastSeekWrite = -1, seekDirty = true;
   function updateSeekUI(now) {
     const pos = currentPos(now);
     const dur = state === 'stopped' ? ((typeof lsRestoredShowing === 'function' && lsRestoredShowing()) ? (restoredLastTrack.duration || 0) : 0) : time.dur;
     const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
-    seekFill.style.width = pct.toFixed(2) + '%';
-    seekThumb.style.left = pct.toFixed(2) + '%';
+    // 10 Hz max for the bar fill/thumb; writing every rAF forces style invalidation + repaints.
+    if (seekDirty || time.dragging || now - lastSeekWrite >= 100) {
+      const css = pct.toFixed(2) + '%';
+      if (css !== lastSeekCss) {
+        seekFill.style.width = css;
+        seekThumb.style.left = css;
+        lastSeekCss = css;
+      }
+      lastSeekWrite = now;
+      seekDirty = false;
+    }
     const cs = fmtTime(pos), ds = fmtTime(dur);
     if (cs !== lastCurStr) { tCurEl.textContent = cs; lastCurStr = cs; }
     if (ds !== lastDurStr) { tDurEl.textContent = ds; lastDurStr = ds; }
@@ -298,16 +317,26 @@
     if (!ap || ap.total <= 1) return tp;
     return Math.max(0, Math.min(1, (ap.idx0 + tp) / ap.total));
   }
+  function setArmTransform(ang) {
+    const last = armGroupEl._armA;
+    if (last !== undefined && Math.abs(ang - last) < 0.02) return;
+    const t = 'rotate(' + ang.toFixed(2) + 'deg)';
+    armGroupEl._armA = ang;
+    if (armGroupEl._armT === t) return;
+    armGroupEl._armT = t;
+    armGroupEl.style.transform = t;
+  }
   function tonearmStep(dt, progress) {
     if (swapCtl.armHold) {   // disc swap in progress: arm stays parked off the disc
-      armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
+      setArmTransform(armAngle);
       return;
     }
     let target = ARM_PARK;
     if (state === 'playing') target = ARM_OUTER + albumArmFrac(progress) * (ARM_INNER - ARM_OUTER);
     const tau = state === 'playing' ? 0.32 : 0.34;
     armAngle += (target - armAngle) * (1 - Math.exp(-dt / tau));
-    armGroupEl.setAttribute('transform', 'rotate(' + armAngle.toFixed(2) + ' 116 48)');
+    if (state !== 'playing' && Math.abs(target - armAngle) < 0.1) armAngle = target;
+    setArmTransform(armAngle);
   }
 
   // ---------- lyrics (local tags/.lrc + automatic online LRCLIB fallback) ----------
@@ -615,8 +644,8 @@
 
   let W = 0, H = 0, dpr = 1;
   const vu = [
-    { canvas: $('vuL'), label: 'L', value: -24, peak: false, peakHold: 0, w: 0, h: 0 },
-    { canvas: $('vuR'), label: 'R', value: -24, peak: false, peakHold: 0, w: 0, h: 0 },
+    { canvas: $('vuL'), label: 'L', value: -24, peak: false, peakHold: 0, w: 0, h: 0, staticCv: null },
+    { canvas: $('vuR'), label: 'R', value: -24, peak: false, peakHold: 0, w: 0, h: 0, staticCv: null },
   ];
   function uiScale() { return Math.max(0.72, Math.min(1.12, (W || 740) / 740)); }
   function codecBadgeLabel(codec) {
@@ -723,10 +752,12 @@
       m.canvas.style.width = vuW + 'px'; m.canvas.style.height = vuH + 'px';
       m.canvas.width = Math.round(vuW * dpr); m.canvas.height = Math.round(vuH * dpr);
       m.w = vuW; m.h = vuH;
+      m.staticCv = null; m._vuKey = '';
     }
     drawVUs();
     if (typeof miniPlace === 'function') miniPlace();
     if (typeof onPlaylistLayout === 'function') onPlaylistLayout();
+    if (typeof wakeFrame === 'function') wakeFrame();
   }
   window.addEventListener('resize', layout);
 
@@ -1098,6 +1129,7 @@
     layout();
     window.__amvLive = { state, track };
     if (window.__amvBus) window.__amvBus.emit('np:synced');
+    wakeFrame();
   }
 
   on('playback:trackChanged', (t) => {
@@ -1140,12 +1172,15 @@
     const want = (state === 'playing' && !swapCtl.spinHold) ? SPIN_DEG_PER_S : 0;
     const tau = want > spin ? 0.45 : 0.9;
     spin += (want - spin) * (1 - Math.exp(-dt / tau));
-    if (want === 0 && spin < 0.15) spin = 0;
+    if (want === 0 && spin < 2) spin = 0;
     if (spin > 0) {
       angle = (angle + spin * dt) % 360;
       const t = 'rotate(' + angle.toFixed(3) + 'deg)';
-      spinner[0].style.transform = t;
-      spinner[1].style.transform = t;
+      const target = artEl.style.display === 'none' ? fallbackEl : artEl;
+      if (target._spinT !== t) {
+        target._spinT = t;
+        target.style.transform = t;
+      }
     }
   }
 
@@ -1238,9 +1273,13 @@
     ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
   }
-  function drawVU(m) {
+  // Static VU artwork (glass, arc, ticks, labels) is cached once per canvas size;
+  // per-frame redraws only paint the needle, peak LED and pivot.
+  function paintVUStatic(m) {
     const w = m.w, h = m.h; if (w <= 0 || h <= 0) return;
-    const ctx = m.canvas.getContext('2d');
+    const cv = document.createElement('canvas');
+    cv.width = m.canvas.width; cv.height = m.canvas.height;
+    const ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.save();
@@ -1310,6 +1349,26 @@
     ctx.fillStyle = 'rgba(255,255,255,.64)';
     ctx.fillText(m.label, 12, h - 13);
 
+    ctx.restore(); // inner clip
+    ctx.restore(); // outer
+    m.staticCv = cv;
+  }
+  function drawVU(m) {
+    const w = m.w, h = m.h; if (w <= 0 || h <= 0) return;
+    if (!m.staticCv || m.staticCv.width !== m.canvas.width || m.staticCv.height !== m.canvas.height) paintVUStatic(m);
+    if (!m.staticCv) return;
+    const ctx = m.canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, m.canvas.width, m.canvas.height);
+    ctx.drawImage(m.staticCv, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pad = 4, iw = w - pad * 2, ih = h - pad * 2;
+    const px = w / 2, py = pad + ih + Math.round(ih * 0.28);
+    const rad = Math.min(iw * 0.52, py - pad - Math.max(22, ih * 0.24));
+    ctx.save();
+    roundRect(ctx, pad, pad, iw, ih, 14);
+    ctx.clip();
+
     // Glass Peak LED
     ctx.beginPath(); ctx.arc(w - 15, h - 13, 3.6, 0, Math.PI * 2);
     if (m.peak) {
@@ -1349,10 +1408,19 @@
     ctx.fillStyle = dome;
     ctx.beginPath(); ctx.arc(px, py, 6, Math.PI, 0); ctx.fill();
 
-    ctx.restore(); // inner clip
-    ctx.restore(); // outer
+    ctx.restore();
   }
-  function drawVUs() { for (const m of vu) drawVU(m); }
+  let vuDrawCount = 0;
+  function drawVUs(force) {
+    if (!shellIsStage() || vusEl.style.display === 'none') return;
+    for (const m of vu) {
+      const key = vuAngle(m.value).toFixed(3) + '|' + (m.peak ? 1 : 0) + '|' + (m.value > 0 ? 1 : 0);
+      if (!force && m._vuKey === key && m.staticCv) continue;
+      m._vuKey = key;
+      drawVU(m);
+      vuDrawCount++;
+    }
+  }
 
   function vuStep(dt, now) {
     const lv = readLevels(dt);
@@ -1367,10 +1435,55 @@
     });
   }
 
-  // ---------- main loop ----------
+  // ---------- main loop (event-driven / lifecycle gated) ----------
+  let frameRaf = 0, libTimer = 0, frameDirty = true;
+  let lastVuDraw = 0, frameRuns = 0;
+  function shellIsStage() {
+    const app = document.getElementById('app');
+    return !!(app && app.classList.contains('amv-stage-mode'));
+  }
+  function needsFullFrame() {
+    if (document.hidden || !shellIsStage()) return false;
+    if (frameDirty || state === 'playing' || swapCtl.active || swapCtl.spinHold) return true;
+    if (spin > 0.05) return true;
+    if (artMode !== 'cover' && Math.abs(armAngle - ARM_PARK) > 0.05) return true;
+    return vu.some((m) => m.peak || Math.abs(m.value + 60) > 0.05);
+  }
+  function libTick() {
+    libTimer = 0;
+    if (document.hidden || shellIsStage()) return;
+    try {
+      const now = performance.now();
+      const tInfo = updateSeekUI(now);
+      if (typeof amvFadeTickEot === 'function') amvFadeTickEot(tInfo.pos, tInfo.dur);
+    } catch (e) { console.error(e); }
+    if (state === 'playing' && !document.hidden && !shellIsStage()) libTimer = setTimeout(libTick, 250);
+  }
+  function wakeFrame() {
+    frameDirty = true;
+    if (document.hidden) return;
+    if (!shellIsStage()) {
+      if (frameRaf) { cancelAnimationFrame(frameRaf); frameRaf = 0; }
+      if (libTimer) { clearTimeout(libTimer); libTimer = 0; }
+      libTick();
+      return;
+    }
+    if (libTimer) { clearTimeout(libTimer); libTimer = 0; }
+    if (!frameRaf) {
+      lastFrame = performance.now();
+      frameRaf = requestAnimationFrame(frame);
+    }
+  }
   function frame(now) {
+    frameRaf = 0;
+    if (document.hidden) return;
+    if (!shellIsStage()) { wakeFrame(); return; }
+    // Cap the render loop at ~30 fps: the vinyl turns at 36 deg/s, the tonearm moves
+    // ~0.12 deg/s and the VU meters already redraw at 30 fps, so 60 fps only burns GPU.
+    if (!frameDirty && now - lastFrame < 30) { frameRaf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
+    frameRuns++;
     try {
       swapReleaseCheck(now);
       const tInfo = updateSeekUI(now);
@@ -1381,8 +1494,42 @@
       }
       updateLyricsSync(tInfo.pos);
       vuStep(dt, now);
-      drawVUs();
+      if (frameDirty || now - lastVuDraw >= 30) {
+        drawVUs(false);
+        lastVuDraw = now;
+      }
     } catch (e) { console.error(e); }
-    requestAnimationFrame(frame);
+    frameDirty = false;
+    if (needsFullFrame()) frameRaf = requestAnimationFrame(frame);
   }
+
+  function applyDocVisibility() {
+    const hidden = !!document.hidden;
+    document.documentElement.classList.toggle('amv-hidden', hidden);
+    if (hidden) {
+      if (frameRaf) { cancelAnimationFrame(frameRaf); frameRaf = 0; }
+      if (libTimer) { clearTimeout(libTimer); libTimer = 0; }
+    } else {
+      lastFrame = performance.now();
+      lastVuDraw = 0;
+      frameDirty = true;
+      wakeFrame();
+    }
+  }
+  document.addEventListener('visibilitychange', applyDocVisibility);
+  window.addEventListener('amv-shell-mode', () => {
+    if (libTimer) { clearTimeout(libTimer); libTimer = 0; }
+    frameDirty = true;
+    lastVuDraw = 0;
+    wakeFrame();
+  });
+  window.__amvPerf = {
+    frameRaf: () => frameRaf !== 0,
+    libTimer: () => libTimer !== 0,
+    loopActive: () => frameRaf !== 0 || libTimer !== 0,
+    frameRuns: () => frameRuns,
+    vuDraws: () => vuDrawCount,
+    state: () => state,
+    wake: wakeFrame,
+  };
 

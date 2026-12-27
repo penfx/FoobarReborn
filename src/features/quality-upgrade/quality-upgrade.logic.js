@@ -784,7 +784,7 @@ except Exception:
       } catch (e) {}
     }
   }
-  setInterval(() => { upgCheckReady().catch(() => {}); }, 700);
+  setInterval(() => { if (document.hidden) return; upgCheckReady().catch(() => {}); }, 700);
 
 
 
