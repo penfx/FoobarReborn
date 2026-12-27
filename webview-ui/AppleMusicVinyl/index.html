@@ -1062,7 +1062,8 @@
   }
   #sideTabs .seg[data-tab="lib"] { flex-grow: .84; }
   #sideTabs .seg[data-tab="ia"] { flex-grow: 1.24; }
-  #sideTabs .seg[data-tab="dc"] { flex-grow: 2.2; }
+  #sideTabs .seg[data-tab="dc"] { flex-grow: 2.1; }
+  #sideTabs .seg[data-tab="yt"] { flex-grow: 1.8; }
   #sideTabs .segLbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sideTabs .seg:hover { color: var(--amv-white); background: var(--amv-white-a07); }
   #sideTabs .seg.on {
@@ -1081,7 +1082,9 @@
   #side.iaMode #plPicker, #side.iaMode #searchWrap, #side.iaMode #plSearchRow, #side.iaMode #plAddLocalWrap, #side.iaMode #plCols,
   #side.iaMode #plListWrap, #side.iaMode #plFoot, #side.iaMode #jumpNow,
   #side.dcMode #plPicker, #side.dcMode #searchWrap, #side.dcMode #plSearchRow, #side.dcMode #plAddLocalWrap, #side.dcMode #plCols,
-  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow { display: none !important; }
+  #side.dcMode #plListWrap, #side.dcMode #plFoot, #side.dcMode #jumpNow,
+  #side.ytMode #plPicker, #side.ytMode #searchWrap, #side.ytMode #plSearchRow, #side.ytMode #plAddLocalWrap, #side.ytMode #plCols,
+  #side.ytMode #plListWrap, #side.ytMode #plFoot, #side.ytMode #jumpNow { display: none !important; }
 
   /* ---- NB-100: "+ Thêm file / thư mục" local import button + 2-item popover ---- */
   #plSearchRow { display: flex; align-items: center; gap: var(--amv-space-15); min-width: 0; }
@@ -4126,6 +4129,117 @@
 }
 #musicCacheErr { font-size: var(--amv-font-s); color: var(--amv-danger); }
 #musicCacheErr[hidden] { display: none; }
+  /* ==== NB-115: YouTube / YouTube Music panel ==== */
+  #ytPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  #side.ytMode #ytPanel { display: flex; }
+  #side.ytMode #iaPanel, #side.ytMode #dcPanel, #side.ytMode #favPanel { display: none !important; }
+
+  #ytSearchWrap { position: relative; padding: var(--amv-space-2) var(--amv-space-3) var(--amv-space-15); }
+  #ytSearchWrap .mag { position: absolute; left: 22px; top: 16px; width: 16px; height: 16px; color: var(--amv-white-a55); pointer-events: none; }
+  #ytSearch {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 var(--amv-space-px-30) 0 var(--amv-space-px-32); border-radius: var(--amv-radius-m);
+    background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16); box-shadow: inset 0 1px 0 var(--amv-white-a18);
+    color: var(--amv-white); font: inherit; font-size: var(--amv-font-m); outline: none; -webkit-user-select: text; user-select: text; cursor: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  #ytSearch::placeholder { color: var(--amv-white-a45); }
+  #ytSearch:focus { background: var(--amv-white-a14); border-color: var(--amv-accent-a65); }
+  #ytClear {
+    position: absolute; right: 18px; top: 14px; width: 20px; height: 20px; border-radius: var(--amv-radius-circle); border: 0; cursor: pointer;
+    background: var(--amv-white-a18); color: var(--amv-white); font-size: var(--amv-font-s); line-height: 20px; padding: 0; display: none;
+  }
+  #ytClear.show { display: block; }
+  #ytToolRow { display: flex; align-items: center; gap: var(--amv-space-2); padding: 0 var(--amv-space-3) var(--amv-space-2); }
+  #ytSubmit { flex: none; height: 28px; }
+  #ytHint { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #ytRecent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--amv-space-15); padding: 0 var(--amv-space-3) var(--amv-space-2); }
+  #ytRecent:empty { display: none; }
+  .ytRecentLbl { font-size: var(--amv-font-95); color: var(--amv-white-a45); text-transform: uppercase; letter-spacing: .04em; }
+  .ytRecentChip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ytRecentClear { height: 24px; padding: 0 var(--amv-space-25); border: 0; background: transparent; color: var(--amv-white-a45); font: inherit; font-size: var(--amv-font-105); cursor: pointer; }
+  .ytRecentClear:hover { color: var(--amv-white); }
+
+  #ytBody { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--amv-white-a08); }
+  .ytView { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .ytView.show { display: flex; }
+
+  .ytMsg { padding: var(--amv-space-px-28) var(--amv-space-px-18); text-align: center; color: var(--amv-white-a55); font-size: var(--amv-font-125); line-height: 1.5; }
+  .ytMsg b { color: var(--amv-white-a85); font-weight: 650; }
+  .ytMsg.ytCenter { margin: auto 0; }
+  .ytMsgTitle { font-size: var(--amv-font-l); font-weight: 750; color: var(--amv-white-a92); margin-bottom: var(--amv-space-15); }
+  .ytMsgDesc { margin-top: var(--amv-space-15); color: var(--amv-white-a58); }
+  .ytSpin {
+    display: inline-block; width: 14px; height: 14px; margin-right: var(--amv-space-15); vertical-align: -2px; border-radius: var(--amv-radius-circle);
+    border: 2px solid var(--amv-white-a22); border-top-color: var(--amv-white-a85); animation: ytspin .8s linear infinite;
+  }
+  @keyframes ytspin { to { transform: rotate(360deg); } }
+
+  .ytInstallCard {
+    margin: var(--amv-space-3); padding: var(--amv-space-3); border-radius: var(--amv-radius-px-12);
+    background: var(--amv-white-a08); border: 1px solid var(--amv-white-a16); box-shadow: inset 0 1px 0 var(--amv-white-a18);
+  }
+  .ytInstallTitle { display: flex; align-items: center; gap: var(--amv-space-15); font-size: var(--amv-font-m); font-weight: 750; color: var(--amv-white-a92); }
+  .ytInstallDesc { margin-top: var(--amv-space-15); font-size: var(--amv-font-115); line-height: 1.45; color: var(--amv-white-a60); }
+  .ytInstallHint { margin-top: var(--amv-space-2); padding: var(--amv-space-15) var(--amv-space-2); border-radius: var(--amv-radius-s); background: var(--amv-black-a25); color: var(--amv-white-a85); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: var(--amv-font-105); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  .ytInstallAct { margin-top: var(--amv-space-25); height: 28px; padding: 0 var(--amv-space-35); border-radius: var(--amv-radius-pill); cursor: pointer; color: var(--amv-white); font: inherit; font-size: var(--amv-font-s); font-weight: 650; background: var(--amv-accent-a24); border: 1px solid var(--amv-accent-a55); }
+  .ytInstallAct:hover { background: var(--amv-accent-a34); }
+
+  .ytTrk {
+    display: flex; align-items: center; gap: var(--amv-space-25); min-height: 56px; padding: var(--amv-space-px-5) var(--amv-space-2) var(--amv-space-px-5) var(--amv-space-15);
+    border-radius: var(--amv-radius-px-12); border: 1px solid transparent; transition: background .14s ease;
+  }
+  .ytTrk:hover { background: var(--amv-white-a09); }
+  .ytCov {
+    width: 46px; height: 46px; flex: none; border-radius: var(--amv-radius-px-8); overflow: hidden; position: relative; cursor: pointer;
+    background: var(--amv-white-a08); box-shadow: 0 1px 4px var(--amv-black-a35), inset 0 0 0 1px var(--amv-white-a12);
+  }
+  .ytCov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ytCov .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--amv-white-a30); font-size: var(--amv-font-18); }
+  .ytMeta { flex: 1; min-width: 0; cursor: pointer; }
+  .ytTitle { font-size: var(--amv-font-m); font-weight: 600; color: var(--amv-white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ytSub { font-size: var(--amv-font-115); color: var(--amv-white-a60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: var(--amv-space-05); }
+  .ytState { flex: none; display: flex; align-items: center; }
+  .ytBadge {
+    display: none; font-size: var(--amv-font-9); font-weight: 800; letter-spacing: .03em; text-transform: uppercase;
+    padding: var(--amv-space-05) var(--amv-space-15); border-radius: var(--amv-radius-s); white-space: nowrap;
+  }
+  .ytBadge.show { display: inline-block; }
+  .ytBadge.ready { color: var(--amv-ok-ready); background: var(--amv-rgba-41); border: 1px solid var(--amv-rgba-43); }
+  .ytBadge.downloading, .ytBadge.queued { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
+  .ytActs { flex: none; display: flex; align-items: center; gap: var(--amv-space-1); }
+  .ytAct {
+    height: 24px; padding: 0 var(--amv-space-15); border-radius: var(--amv-radius-pill); cursor: pointer; white-space: nowrap;
+    color: var(--amv-white-a85); font: inherit; font-size: var(--amv-font-10); font-weight: 650;
+    background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16);
+    transition: background .14s ease, color .14s ease;
+  }
+  .ytAct:hover { background: var(--amv-white-a18); color: var(--amv-white); }
+  .ytAct.primary { color: var(--amv-white); background: var(--amv-accent-a24); border-color: var(--amv-accent-a55); }
+  .ytAct.primary:hover { background: var(--amv-accent-a34); }
+  .ytAct:disabled { cursor: default; opacity: .55; }
+  @container sidePane (max-width: 340px) {
+    .ytActQueue { display: none; }
+  }
+
+  .ytPlTop { display: flex; align-items: center; gap: var(--amv-space-2); padding: var(--amv-space-2) var(--amv-space-3) 0; }
+  #ytBack { height: 26px; padding: 0 var(--amv-space-25) 0 var(--amv-space-2); border-radius: var(--amv-radius-pill); cursor: pointer; color: var(--amv-white); font: inherit; font-size: var(--amv-font-s); font-weight: 600; display: inline-flex; align-items: center; gap: var(--amv-space-1); }
+  #ytPlMeta { flex: 1; min-width: 0; text-align: right; font-size: var(--amv-font-105); color: var(--amv-white-a45); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ytHead { display: flex; gap: var(--amv-space-3); padding: var(--amv-space-25) var(--amv-space-3); align-items: flex-start; }
+  .ytHead .cov {
+    width: 84px; height: 84px; flex: none; border-radius: var(--amv-radius-px-12); overflow: hidden; position: relative;
+    background: var(--amv-white-a08); box-shadow: 0 6px 18px var(--amv-black-a40), inset 0 0 0 1px var(--amv-white-a16);
+  }
+  .ytHead .cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ytHead .cov .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--amv-white-a30); font-size: var(--amv-font-26); }
+  .ytHead .meta { flex: 1; min-width: 0; }
+  .ytHead .tt { font-size: var(--amv-font-14); font-weight: 700; color: var(--amv-white); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ytHead .ar { margin-top: var(--amv-space-05); font-size: var(--amv-font-115); color: var(--amv-white-a60); }
+  .ytHead .iaBtns { margin-top: var(--amv-space-2); }
+
+  #ytFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--amv-space-2); padding: var(--amv-space-15) var(--amv-space-3); border-top: 1px solid var(--amv-white-a08); font-size: var(--amv-font-105); color: var(--amv-white-a45); }
+  #ytFootMsg { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #ytFootMsg.err { color: var(--amv-hex-ffc0ca); }
+  #ytFootR { flex: none; font-variant-numeric: tabular-nums; }
   .npQThumb .ph, .thumb .ph { color: var(--amv-white-a46); font-size: var(--amv-font-14); line-height: 1; }
   .npQRow .npQSyncPill.npQSyncFmt, .plRow .iaFmt { display: inline-flex; align-items: center; justify-content: center; }
   .iaAltFmt {
@@ -4207,6 +4321,7 @@
           <div class="libNavLbl" data-i18n="shell.secOnline">ONLINE</div>
           <button type="button" class="libNavBtn" data-lib-nav="online-ia" data-lib-dl-ch="archive"><span class="libNavLblTxt" data-i18n="tabs.archive">Archive.org</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
           <button type="button" class="libNavBtn" data-lib-nav="online-dc" data-lib-dl-ch="downcode,gdrive,transfer.it"><span class="libNavLblTxt" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
+          <button type="button" class="libNavBtn" data-lib-nav="online-yt" data-lib-dl-ch="youtube"><span class="libNavLblTxt" data-i18n="tabs.youtube">YouTube Music</span><span class="libNavDlPct" aria-hidden="true"></span><span class="libNavDlBar" aria-hidden="true"><i></i></span></button>
         </section>
         <section class="libNavSec libNavSecPlaylists">
           <div class="libNavLblRow"><span class="libNavLbl" data-i18n="shell.secPlaylists">PLAYLISTS</span><button type="button" id="libNavPlNew" class="libNavPlNew" title="New playlist" data-i18n-title="plmenu.new">+</button></div>
@@ -4249,6 +4364,7 @@
         <button class="seg on" type="button" data-tab="lib"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 12V4.2l7-1.7v7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="10.3" r="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="segLbl" data-i18n="tabs.playlist">Playlist</span></button>
         <button class="seg" type="button" data-tab="ia"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span class="segLbl" data-i18n="tabs.archive">Archive.org</span></button>
         <button class="seg" type="button" data-tab="dc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 2.5 8 6 12M10 4l3.5 4L10 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="segLbl" data-i18n="tabs.downcode">Downcode &amp; G-Drive</span></button>
+        <button class="seg" type="button" data-tab="yt"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.6" y="3.4" width="12.8" height="9.2" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 6.1v3.8l3.4-1.9z" fill="currentColor"/></svg><span class="segLbl" data-i18n="tabs.youtube">YouTube Music</span></button>
       </div>
       <div id="plPicker">
         <button id="plPickBtn" type="button" title="Chọn playlist" data-i18n-title="picker.choose">
@@ -4436,6 +4552,42 @@
         <div id="dcHistList" class="histList"><div id="dcHistEmpty" class="histEmpty"></div></div>
         <div class="histFoot"><span id="dcHistCount" class="histCount">0 mục</span><button id="dcHistClearAll" class="clearAllBtn" type="button" title="Xóa lịch sử Downcode &amp; G-Drive" data-i18n-title="common.clearHistory">Xóa lịch sử</button></div>
       </div>
+    </div>
+    <div id="ytPanel">
+      <div id="ytSearchWrap">
+        <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="ytSearch" type="text" placeholder="Tìm bài hát, ca sĩ, album hoặc dán link YouTube..." data-i18n-placeholder="yt.placeholder" spellcheck="false" autocomplete="off">
+        <button id="ytClear" type="button" title="Xoá" data-i18n-title="common.clear">&#10005;</button>
+      </div>
+      <div id="ytToolRow">
+        <button id="ytSubmit" class="iaBtn glass primary" type="button" data-i18n="yt.search">Tìm</button>
+        <span id="ytHint" data-i18n="yt.hint">Tìm theo tên bài hát hoặc dán link YouTube / YouTube Music</span>
+      </div>
+      <div id="ytRecent"></div>
+      <div id="ytBody">
+        <div id="ytResView" class="ytView show">
+          <div id="ytRes" class="iaScroll"></div>
+        </div>
+        <div id="ytPlView" class="ytView">
+          <div class="ytPlTop">
+            <button id="ytBack" class="glass" type="button">&#8592; <span data-i18n="yt.back">Kết quả</span></button>
+            <span id="ytPlMeta"></span>
+          </div>
+          <div class="ytHead">
+            <div class="cov" id="ytPlCover"></div>
+            <div class="meta">
+              <div class="tt" id="ytPlTitle"></div>
+              <div class="ar" id="ytPlSub"></div>
+              <div class="iaBtns">
+                <button id="ytPlayAll" class="iaBtn glass primary" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4c0 .5.6.8 1 .5l6-4.2a.6.6 0 0 0 0-1L4 1.3c-.4-.3-1 0-1 .5z" fill="currentColor"/></svg><span data-i18n="yt.playAll">Phát tất cả</span></button>
+                <button id="ytDownloadAll" class="iaBtn glass" type="button" data-i18n="yt.downloadAll">Tải tất cả</button>
+              </div>
+            </div>
+          </div>
+          <div id="ytTracks" class="iaScroll"></div>
+        </div>
+      </div>
+      <div id="ytFoot"><span id="ytFootMsg" data-i18n="yt.foot">Nguồn: YouTube Music</span><span id="ytFootR"></span></div>
     </div>
     <div id="favPanel">
       <div id="favTools">
@@ -4803,6 +4955,7 @@
       'tabs.playlist': 'Playlist',
       'tabs.archive': 'Archive.org',
       'tabs.downcode': 'Downcode & G-Drive',
+      'tabs.youtube': 'YouTube Music',
       'shell.navAria': 'Điều hướng thư viện',
       'shell.brand': 'UT NINH - AUDIO',
       'shell.secLibrary': 'THƯ VIỆN',
@@ -5399,6 +5552,7 @@
       'dlmgr.source.downcode': 'Downcode',
       'dlmgr.source.gdrive': 'G-Drive',
       'dlmgr.source.transfer': 'transfer.it',
+      'dlmgr.source.youtube': 'YouTube Music',
       'dlmgr.summaryActive': '{active} đang tải · {queued} đang chờ',
       'dlmgr.summaryPaused': ' · {paused} tạm dừng',
       'dlmgr.summaryIdle': 'Không có tiến trình tải nào',
@@ -5408,7 +5562,7 @@
       'cache.title': 'Cache nhạc',
       'cache.desc': 'Cache nhạc lưu bài đã tải để lần sau phát nhanh hơn, không tải lại. File nằm trên ổ đĩa máy bạn.',
       'cache.why': 'Mặc định cache ở thư mục hồ sơ người dùng, tối đa 10 GB. Ổ hệ thống đầy thì nên chuyển sang ổ khác. Máy ít chỗ thì hạ giới hạn; nghe nhiều album lossless thì nâng lên.',
-      'cache.evict': 'Khi tổng file trong buffer + downcode vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.',
+      'cache.evict': 'Khi tổng file trong buffer + downcode + youtube vượt giới hạn, app xóa bài lâu không nghe nhất trước, cho đến khi dưới hạn. Bài đang phát và bài đang tải được giữ. File đã xóa sẽ tải lại khi nghe lại.',
       'cache.folder': 'Thư mục',
       'cache.pick': 'Chọn thư mục…',
       'cache.apply': 'Áp dụng',
@@ -5422,7 +5576,49 @@
       'cache.limitMin': 'Giới hạn tối thiểu 1 GB.',
       'cache.limitMax': 'Giới hạn vượt chỗ trống còn lại.',
       'cache.pickPrompt': 'Chọn thư mục cache nhạc',
-      'cache.pickFail': 'Không mở được hộp chọn thư mục.'
+      'cache.pickFail': 'Không mở được hộp chọn thư mục.',
+      'yt.placeholder': 'Tìm bài hát, ca sĩ, album hoặc dán link YouTube...',
+      'yt.search': 'Tìm',
+      'yt.hint': 'Tìm theo tên bài hát hoặc dán link YouTube / YouTube Music',
+      'yt.back': 'Quay lại',
+      'yt.playAll': 'Phát tất cả',
+      'yt.downloadAll': 'Tải tất cả',
+      'yt.foot': 'Nguồn: YouTube Music',
+      'yt.homeTitle': 'Tìm nhạc trên YouTube Music',
+      'yt.homeDesc': 'Tìm theo tên bài hát, ca sĩ, album hoặc dán link video / playlist YouTube.',
+      'yt.loadingSearch': 'Đang tìm trên YouTube…',
+      'yt.loadingResolve': 'Đang đọc link YouTube…',
+      'yt.emptyTitle': 'Không tìm thấy kết quả',
+      'yt.emptyDesc': 'Thử từ khóa khác hoặc dán link YouTube khác.',
+      'yt.errTitle': 'Không tải được YouTube',
+      'yt.err.badUrl': 'Link không hợp lệ. Dán link YouTube hoặc YouTube Music.',
+      'yt.err.timeout': 'YouTube phản hồi quá lâu. Thử lại sau.',
+      'yt.err.failed': 'yt-dlp không lấy được dữ liệu YouTube.',
+      'yt.err.noYtdlpTitle': 'Chưa cài yt-dlp',
+      'yt.err.noYtdlpDesc': 'YouTube Music cần yt-dlp để tìm kiếm và tải nhạc. Cài yt-dlp rồi bấm Kiểm tra lại.',
+      'yt.err.noFile': 'Không tìm thấy file nhạc đã tải.',
+      'yt.missingQuery': 'Nhập từ khóa hoặc dán link YouTube.',
+      'yt.installMac': 'macOS: brew install yt-dlp',
+      'yt.installWin': 'Windows: pip install yt-dlp hoặc winget install yt-dlp.yt-dlp',
+      'yt.installCheck': 'Kiểm tra lại',
+      'yt.recent': 'Tìm gần đây',
+      'yt.play': 'Phát',
+      'yt.queue': 'Thêm vào hàng đợi',
+      'yt.download': 'Tải về',
+      'yt.cached': 'Sẵn sàng',
+      'yt.downloading': 'Đang tải…',
+      'yt.queued': 'Đang chờ…',
+      'yt.resultCount': '{n} kết quả',
+      'yt.playlistMeta': '{n} bài',
+      'yt.toast.queued': 'Đã thêm vào hàng đợi: {title}',
+      'yt.toast.queuedAll': 'Đã thêm {n} bài vào hàng đợi',
+      'yt.toast.queueFail': 'Không thêm được vào hàng đợi',
+      'yt.toast.playFail': 'Không phát được bài này',
+      'yt.toast.needDownload': 'Đang tải trước khi phát…',
+      'yt.toast.dlStarted': 'Đang tải: {title}',
+      'yt.toast.dlAllStarted': 'Đang tải {n} bài…',
+      'yt.toast.ready': 'Đã sẵn sàng: {title}',
+      'yt.toast.alreadyReady': 'Các bài này đã có sẵn'
     },
     en: {
       'lang.switchTitle': 'Switch to Vietnamese (Tiếng Việt)',
@@ -5434,6 +5630,7 @@
       'tabs.playlist': 'Playlist',
       'tabs.archive': 'Archive.org',
       'tabs.downcode': 'Downcode & G-Drive',
+      'tabs.youtube': 'YouTube Music',
       'shell.navAria': 'Library navigation',
       'shell.brand': 'UT NINH - AUDIO',
       'shell.secLibrary': 'LIBRARY',
@@ -6030,6 +6227,7 @@
       'dlmgr.source.downcode': 'Downcode',
       'dlmgr.source.gdrive': 'G-Drive',
       'dlmgr.source.transfer': 'transfer.it',
+      'dlmgr.source.youtube': 'YouTube Music',
       'dlmgr.summaryActive': '{active} downloading · {queued} queued',
       'dlmgr.summaryPaused': ' · {paused} paused',
       'dlmgr.summaryIdle': 'No active downloads',
@@ -6039,7 +6237,7 @@
       'cache.title': 'Music cache',
       'cache.desc': 'Music cache keeps downloaded tracks so the next play is faster. Files stay on this computer.',
       'cache.why': 'The default folder is in your user profile, limited to 10 GB. Move it if the system drive is full. Lower the limit on a small drive; raise it if you play many lossless albums.',
-      'cache.evict': 'When buffer and downcode files exceed the limit, the app deletes the tracks you have not played for the longest time. The playing track and tracks still downloading are kept. A deleted file downloads again the next time you play it.',
+      'cache.evict': 'When buffer, downcode and YouTube files exceed the limit, the app deletes the tracks you have not played for the longest time. The playing track and tracks still downloading are kept. A deleted file downloads again the next time you play it.',
       'cache.folder': 'Folder',
       'cache.pick': 'Choose folder…',
       'cache.apply': 'Apply',
@@ -6053,7 +6251,49 @@
       'cache.limitMin': 'The minimum limit is 1 GB.',
       'cache.limitMax': 'The limit is larger than the remaining free space.',
       'cache.pickPrompt': 'Choose music cache folder',
-      'cache.pickFail': 'Could not open the folder picker.'
+      'cache.pickFail': 'Could not open the folder picker.',
+      'yt.placeholder': 'Search songs, artists, albums or paste a YouTube link...',
+      'yt.search': 'Search',
+      'yt.hint': 'Search by song name or paste a YouTube / YouTube Music link',
+      'yt.back': 'Back',
+      'yt.playAll': 'Play all',
+      'yt.downloadAll': 'Download all',
+      'yt.foot': 'Source: YouTube Music',
+      'yt.homeTitle': 'Search YouTube Music',
+      'yt.homeDesc': 'Search by song, artist or album, or paste a YouTube video / playlist link.',
+      'yt.loadingSearch': 'Searching YouTube…',
+      'yt.loadingResolve': 'Resolving YouTube link…',
+      'yt.emptyTitle': 'No results found',
+      'yt.emptyDesc': 'Try another keyword or paste another YouTube link.',
+      'yt.errTitle': 'Could not load YouTube',
+      'yt.err.badUrl': 'Invalid link. Paste a YouTube or YouTube Music URL.',
+      'yt.err.timeout': 'YouTube took too long to respond. Try again later.',
+      'yt.err.failed': 'yt-dlp could not fetch YouTube data.',
+      'yt.err.noYtdlpTitle': 'yt-dlp is not installed',
+      'yt.err.noYtdlpDesc': 'YouTube Music needs yt-dlp to search and download music. Install yt-dlp, then press Check again.',
+      'yt.err.noFile': 'Downloaded audio file was not found.',
+      'yt.missingQuery': 'Enter a search term or paste a YouTube link.',
+      'yt.installMac': 'macOS: brew install yt-dlp',
+      'yt.installWin': 'Windows: pip install yt-dlp or winget install yt-dlp.yt-dlp',
+      'yt.installCheck': 'Check again',
+      'yt.recent': 'Recent searches',
+      'yt.play': 'Play',
+      'yt.queue': 'Add to Queue',
+      'yt.download': 'Download',
+      'yt.cached': 'Ready',
+      'yt.downloading': 'Downloading…',
+      'yt.queued': 'Queued…',
+      'yt.resultCount': '{n} results',
+      'yt.playlistMeta': '{n} tracks',
+      'yt.toast.queued': 'Added to queue: {title}',
+      'yt.toast.queuedAll': 'Added {n} tracks to queue',
+      'yt.toast.queueFail': 'Could not add to queue',
+      'yt.toast.playFail': 'Could not play this track',
+      'yt.toast.needDownload': 'Downloading before playback…',
+      'yt.toast.dlStarted': 'Downloading: {title}',
+      'yt.toast.dlAllStarted': 'Downloading {n} tracks…',
+      'yt.toast.ready': 'Ready: {title}',
+      'yt.toast.alreadyReady': 'These tracks are already ready'
     }
   };
   let lang = 'vi';
@@ -6212,7 +6452,7 @@
   const amvVersionEl = $('amvVersion');
   const amvVersionStr = (typeof AMV_VERSION === 'string') ? AMV_VERSION.trim() : '';
   if (amvVersionEl) {
-    if (amvVersionStr) amvVersionEl.textContent = 'v' + amvVersionStr;
+    if (amvVersionStr) amvVersionEl.textContent = /^v/i.test(amvVersionStr) ? amvVersionStr : ('v' + amvVersionStr);
     else amvVersionEl.style.display = 'none';
   }
   const discWrap = $('discWrap'), artEl = $('art'), fallbackEl = $('fallback'), infoEl = $('info');
@@ -6743,7 +6983,7 @@
     if (key !== lyricsKey) return;
     let lyTitle = decodeDisplayText(tTitle || (track && track.title) || '');
     let lyArtist = decodeDisplayText(tArtist || tAlbumArtist || (track && track.artist) || '');
-    const lyD = isRemotePath(p) ? iaDisplayFor(p, lyTitle, lyArtist, '') : null;
+    const lyD = iaDisplayFor(p, lyTitle, lyArtist, '');
     if (lyD) { lyTitle = lyD.title || lyTitle; lyArtist = lyArtist || lyD.artist; }
     const online = await fetchOnlineLyrics(
       p,
@@ -6997,7 +7237,7 @@
     date = decodeDisplayText(date);
     const curPath = track ? (track.path || track.handle || '') : '';
     const trackTitle = decodeDisplayText((track && track.title) || '');
-    const iaD = isRemotePath(curPath) ? iaDisplayFor(curPath, title || trackTitle, artist || albumArtist, album) : null;
+    const iaD = iaDisplayFor(curPath, title || trackTitle, artist || albumArtist, album);
     if (iaD) {
       title = iaD.title;
       if (!artist && !albumArtist) artist = iaD.artist;
@@ -7011,7 +7251,7 @@
     subEl.textContent = who + (who && alb ? '  —  ' : '') + alb;
     stateEl.textContent = '';
     badgesEl.innerHTML = '';
-    if (iaD) badge('ARCHIVE.ORG');
+    if (iaD) badge(iaD.source === 'youtube' ? 'YOUTUBE MUSIC' : 'ARCHIVE.ORG');
     badge(codecBadgeLabel(codec));
     if (bitrate) badge(bitrate + ' kbps', true);
     badge(khz(sr));
@@ -7241,6 +7481,8 @@
     };
     img.onerror = () => {
       if (key !== artKey) return;
+      const ym = typeof ytMetaForPath === 'function' ? ytMetaForPath(p) : null;
+      if (ym && ym.thumbnail) { iaFallbackArt(key, { coverUrl: ym.thumbnail, identifier: '' }); return; }
       const am = isRemotePath(p) ? archiveMetaFor(p) : null;
       if (am) iaFallbackArt(key, am); else showFallback();
     };
@@ -9696,7 +9938,7 @@
     if (pl.allMode) return false;
     if (isLiveNowPlayingSelected()) return false;
     if (pl.source !== 'all') return false;
-    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode'))) return false;
+    if (typeof sideEl !== 'undefined' && (sideEl.classList.contains('iaMode') || sideEl.classList.contains('dcMode') || sideEl.classList.contains('ytMode'))) return false;
     if (!pl.guid || pl.rows.length < 2 || pl.reorderBusy) return false;
     if (pl.rows.some((r) => r && r._staged)) return false;
     if (String(pl.query || '').trim() || pl.view.length !== pl.rows.length) return false;
@@ -11936,12 +12178,13 @@ if __name__ == '__main__':
       if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
     } catch (e) {}
     const raw = String(tab || 'lib');
-    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
+    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : raw === 'yt' ? 'yt' : 'lib');
     ia.tab = t;
     // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
     if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
+    sideEl.classList.toggle('ytMode', ia.tab === 'yt');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
     if (persist !== false) {
@@ -11961,6 +12204,9 @@ if __name__ == '__main__':
     }
     else if (ia.tab === 'ia') {
       if (typeof iaSubOnPanelShow === 'function') iaSubOnPanelShow();
+    }
+    else if (ia.tab === 'yt') {
+      if (typeof ytOnShow === 'function') ytOnShow();
     }
     if (ia.tab === 'ia' && !ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
     else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);
@@ -13932,6 +14178,7 @@ if __name__ == '__main__':
   }
   function amvMusicBufDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'buffer'); }
   function amvMusicDcDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'downcode'); }
+  function amvMusicYtDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'youtube'); }
   function amvMusicCacheLimitBytes() { return amvMusicCfg.limitBytes; }
   function amvMusicAbsPath(fi) {
     if (!fi) return '';
@@ -14099,9 +14346,11 @@ if __name__ == '__main__':
     try { await call('file.mkdir', { path: root }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+    try { await call('file.mkdir', { path: amvMusicYtDir() }); } catch (e) {}
     if (/%[A-Za-z_]+%/.test(String(unresolved || '')) && root && !/%[A-Za-z_]+%/.test(root)) {
       try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'buffer'), amvMusicBufDir()); } catch (e) {}
       try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'downcode'), amvMusicDcDir()); } catch (e) {}
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'youtube'), amvMusicYtDir()); } catch (e) {}
     }
     try { await amvMusicCacheMigrateLegacy(); } catch (e) {}
     try { await amvMusicCacheEvict(); } catch (e) {}
@@ -14193,6 +14442,7 @@ if __name__ == '__main__':
     const files = [];
     try { await amvMusicListFiles(amvMusicBufDir(), 'buffer', files); } catch (e) {}
     try { await amvMusicListFiles(amvMusicDcDir(), 'downcode', files); } catch (e) {}
+    try { await amvMusicListFiles(amvMusicYtDir(), 'youtube', files); } catch (e) {}
     const bytes = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
     return { bytes, files };
   }
@@ -14311,6 +14561,9 @@ if __name__ == '__main__':
       if (total <= limit) break;
       if (f.kind === 'buffer') await amvMusicRestoreBufRow(f.path);
       try { await call('file.delete', { path: f.path, moveToTrash: false }); } catch (e) { continue; }
+      if (f.kind === 'youtube' && typeof amvYtForgetPath === 'function') {
+        try { amvYtForgetPath(f.path); } catch (e) {}
+      }
       deleted.push(f.path);
       total -= Number(f.size) || 0;
     }
@@ -14345,6 +14598,14 @@ if __name__ == '__main__':
       try { if (typeof dc !== 'undefined' && dc && dc.jobs && dc.jobs.size) downloading = true; } catch (e) {}
       try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicBufDir())) downloading = true; } catch (e) {}
       try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicDcDir())) downloading = true; } catch (e) {}
+      try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicYtDir())) downloading = true; } catch (e) {}
+      try {
+        if (window.__amvYouTube && typeof window.__amvYouTube.snapshot === 'function') {
+          const ys = window.__amvYouTube.snapshot();
+          const jobs = Array.isArray(ys && ys.jobs) ? ys.jobs : [];
+          if (jobs.some((j) => j && (j.state === 'queued' || j.state === 'downloading'))) downloading = true;
+        }
+      } catch (e) {}
       if (!cached && !downloading) return;
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -14353,6 +14614,7 @@ if __name__ == '__main__':
     root: () => amvMusicCfg.root,
     bufDir: amvMusicBufDir,
     dcDir: amvMusicDcDir,
+    ytDir: amvMusicYtDir,
     limitBytes: amvMusicCacheLimitBytes,
     ready: () => amvMusicCacheReady,
     usage: amvMusicCacheUsage,
@@ -14388,17 +14650,23 @@ if __name__ == '__main__':
       await amvMusicWaitPlayingCacheIdle();
       const oldBuf = amvMusicBufDir();
       const oldDc = amvMusicDcDir();
+      const oldYt = amvMusicYtDir();
       const newBuf = amvMusicJoin(next, 'buffer');
       const newDc = amvMusicJoin(next, 'downcode');
+      const newYt = amvMusicJoin(next, 'youtube');
       const movedBuf = await amvMusicMoveTree(oldBuf, newBuf);
       const movedDc = await amvMusicMoveTree(oldDc, newDc);
-      if (!movedBuf || !movedDc) return { ok: false, errorKey: 'cache.moveFail' };
+      const movedYt = await amvMusicMoveTree(oldYt, newYt);
+      if (!movedBuf || !movedDc || !movedYt) return { ok: false, errorKey: 'cache.moveFail' };
       await amvMusicRewriteStoredPaths(oldBuf, newBuf);
       await amvMusicRewriteStoredPaths(oldDc, newDc);
+      await amvMusicRewriteStoredPaths(oldYt, newYt);
+      try { if (typeof amvYtRewriteCachePaths === 'function') amvYtRewriteCachePaths(oldYt, newYt); } catch (e) {}
       try { await call('file.delete', { path: amvMusicCfg.root, moveToTrash: false }); } catch (e) {}
       amvMusicCacheSave({ root: next, limitBytes: amvMusicCfg.limitBytes });
       try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
       try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+      try { await call('file.mkdir', { path: amvMusicYtDir() }); } catch (e) {}
       try { await amvMusicCacheEvict(); } catch (e) {}
       return { ok: true };
     } finally {
@@ -23104,7 +23372,13 @@ if __name__ == '__main__':
     const am = archiveMetaFor(p);
     const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
     const buf = bufMetaForPath(p);
-    if (!am && !tag && !buf) return null;
+    if (!am && !tag && !buf) {
+      if (typeof ytDisplayFor === 'function') {
+        const yd = ytDisplayFor(p);
+        if (yd) return yd;
+      }
+      return null;
+    }
     const t = decodeDisplayText(title);
     const rawArtist = decodeDisplayText(artist);
     let outTitle = t;
@@ -30020,6 +30294,7 @@ except Exception:
     const u = dlMgrStr(url);
     if (ch === 'downcode') return 'downcode';
     if (ch === 'gdrive' || /drive\.google\.com|googleusercontent/i.test(u)) return 'gdrive';
+    if (ch === 'youtube' || ch === 'yt' || /youtube\.com|youtu\.be/i.test(u)) return 'youtube';
     if (ch === 'transfer.it' || ch === 'transfer' || /transfer\.it/i.test(u)) return 'transfer';
     if (ch === 'archive' || ch === 'quality-upgrade' || ch === 'buffer-cache' || /archive\.org/i.test(u)) return 'archive';
     return ch || 'archive';
@@ -30031,12 +30306,14 @@ except Exception:
     if (s === 'gdrive') return 'gdrive';
     if (s === 'transfer') return 'transfer.it';
     if (s === 'downcode') return 'downcode';
+    if (s === 'youtube') return 'youtube';
     return s || 'archive';
   }
 
   function dlMgrSyncMetaForTask(task) {
     if (!task) return null;
     if (task._kind === 'linkjob' || task.jobKind === 'linkjob') return null;
+    if (task._kind === 'youtube' || task.source === 'youtube') return null;
     if (task._syncMeta) return task._syncMeta;
     if (task._dcAlbum && task._dcItem) {
       return {
@@ -30119,8 +30396,9 @@ except Exception:
       jobKind: task.jobKind || task._kind || '',
     };
     const isLinkJob = task._kind === 'linkjob' || task.jobKind === 'linkjob';
-    out.canPause = !isLinkJob && (out.state === 'downloading' || out.state === 'queued');
-    out.canResume = !isLinkJob && out.state === 'paused';
+    const isYt = task._kind === 'youtube' || task.source === 'youtube';
+    out.canPause = !isLinkJob && !isYt && (out.state === 'downloading' || out.state === 'queued');
+    out.canResume = !isLinkJob && !isYt && out.state === 'paused';
     out.canCancel = out.state === 'downloading' || out.state === 'queued' || out.state === 'paused' || out.state === 'error';
     out.canRetry = out.state === 'error' || out.state === 'cancelled' || out.state === 'paused';
     out.pause = () => dlMgrPause(task.id);
@@ -30384,6 +30662,7 @@ except Exception:
     const t = dlMgrFindTask(idOrKey);
     if (!t) return Promise.resolve(false);
     if (t._kind === 'linkjob' || t.jobKind === 'linkjob') return Promise.resolve(false);
+    if (t._kind === 'youtube' || t.source === 'youtube') return Promise.resolve(false);
     if (t.state === 'cached' || t.state === 'cancelled') return Promise.resolve(false);
     if (t.state === 'paused') return Promise.resolve(true);
     t._prevState = t.state;
@@ -30440,7 +30719,7 @@ except Exception:
   }
 
   function dlMgrPauseAll() {
-    const list = [...dlMgrTasks.values()].filter((t) => (t.state === 'downloading' || t.state === 'queued') && t._kind !== 'linkjob' && t.jobKind !== 'linkjob');
+    const list = [...dlMgrTasks.values()].filter((t) => (t.state === 'downloading' || t.state === 'queued') && t._kind !== 'linkjob' && t.jobKind !== 'linkjob' && t._kind !== 'youtube' && t.source !== 'youtube');
     return Promise.all(list.map((t) => dlMgrPause(t.id))).then(() => true);
   }
   function dlMgrResumeAll() {
@@ -30982,6 +31261,1036 @@ except Exception:
   function dmRegisterTask(task) { return dlMgrRegister(task); }
   function dmUpdateTask(id, patch) { return dlMgrUpdate(id, patch); }
   function dmRefresh() { dlMgrNotify(); }
+  // ======================= NB-115: YouTube / YouTube Music (Python + yt-dlp) =======================
+  const AMV_YOUTUBE_PY = "#!/usr/bin/env python3\n\"\"\"FoobarReborn YouTube / YouTube Music helper (yt-dlp backend).\n\nCommands (all arguments are passed as argv, never through a shell):\n  probe <out.json>\n  search <query> <out.json>\n  resolve <url> <out.json>\n  download <url> <video_id> <out_dir> <status.json> [abort.flag]\n\nThe helper auto-detects yt-dlp (PATH, common Homebrew paths, or python -m yt_dlp),\nreturns structured JSON errors when yt-dlp is missing, uses timeouts on every\nnetwork call, and supports clean cancellation for downloads via an abort flag file.\n\"\"\"\n\nimport json\nimport os\nimport queue\nimport re\nimport shutil\nimport subprocess\nimport sys\nimport threading\nimport time\n\nAUDIO_EXTS = (\n    'm4a', 'mp3', 'opus', 'webm', 'ogg', 'oga', 'aac', 'flac', 'wav', 'mp4',\n    'mkv', 'm4v', '3gp',\n)\nDOWNLOAD_FORMAT = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio'\n\nPROBE_TIMEOUT = float(os.environ.get('AMV_YT_PROBE_TIMEOUT', '15'))\nSEARCH_TIMEOUT = float(os.environ.get('AMV_YT_SEARCH_TIMEOUT', '45'))\nRESOLVE_TIMEOUT = float(os.environ.get('AMV_YT_RESOLVE_TIMEOUT', '60'))\nDOWNLOAD_TIMEOUT = float(os.environ.get('AMV_YT_DOWNLOAD_TIMEOUT', '1800'))\n\nYT_HOSTS = ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')\n\nNO_YTDLP_HINTS = {\n    'macos': 'brew install yt-dlp',\n    'windows': 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)',\n}\n\n\ndef _reconfigure_stdio():\n    for stream in (sys.stdout, sys.stderr):\n        try:\n            stream.reconfigure(encoding='utf-8', errors='replace')\n        except Exception:\n            pass\n\n\ndef _win_creationflags():\n    if os.name == 'nt':\n        return getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n    return 0\n\n\ndef write_json(path, data):\n    if not path:\n        return\n    try:\n        parent = os.path.dirname(os.path.abspath(path))\n        if parent:\n            os.makedirs(parent, exist_ok=True)\n        tmp = path + '.tmp'\n        with open(tmp, 'w', encoding='utf-8') as f:\n            json.dump(data, f, ensure_ascii=False)\n        os.replace(tmp, path)\n    except Exception:\n        try:\n            with open(path, 'w', encoding='utf-8') as f:\n                json.dump(data, f, ensure_ascii=False)\n        except Exception:\n            pass\n\n\ndef no_ytdlp_result():\n    return {\n        'ok': False,\n        'code': 'NO_YTDLP',\n        'errorKey': 'yt.err.noYtdlpTitle',\n        'hintKey': 'yt.err.noYtdlpDesc',\n        'error': 'yt-dlp is not installed or could not be found',\n        'hints': dict(NO_YTDLP_HINTS),\n    }\n\n\ndef fail_result(code, error, error_key=None, **extra):\n    out = {'ok': False, 'code': code, 'error': str(error or code)}\n    if error_key:\n        out['errorKey'] = error_key\n    out.update(extra)\n    return out\n\n\ndef _env_without_fake():\n    env = os.environ.copy()\n    env.setdefault('PYTHONIOENCODING', 'utf-8')\n    # Never let yt-dlp block waiting for terminal input.\n    env['PYTHONUNBUFFERED'] = '1'\n    return env\n\n\ndef ytdlp_candidates():\n    seen = set()\n    out = []\n\n    def add(kind, exe, args):\n        if not exe:\n            return\n        key = (kind, str(exe), tuple(args))\n        if key in seen:\n            return\n        seen.add(key)\n        out.append({'kind': kind, 'exe': str(exe), 'args': list(args)})\n\n    override = os.environ.get('AMV_YTDLP', '').strip()\n    if override:\n        exe = override\n        if os.path.isdir(exe):\n            exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')\n        add('override', exe, [])\n\n    for name in ('yt-dlp', 'yt-dlp.exe'):\n        hit = shutil.which(name)\n        if hit:\n            add('path', hit, [])\n\n    if os.name != 'nt':\n        homes = [\n            '/opt/homebrew/bin/yt-dlp',\n            '/usr/local/bin/yt-dlp',\n            '/usr/bin/yt-dlp',\n            os.path.expanduser('~/.local/bin/yt-dlp'),\n        ]\n        for p in homes:\n            if os.path.isfile(p) and os.access(p, os.X_OK):\n                add('homebrew' if 'homebrew' in p or '/usr/local/bin' in p else 'path', p, [])\n\n    py_exes = []\n    if sys.executable:\n        py_exes.append(sys.executable)\n    for name in (('py', 'python', 'python3') if os.name == 'nt' else ('python3', 'python')):\n        hit = shutil.which(name)\n        if hit:\n            py_exes.append(hit)\n    for exe in py_exes:\n        base = os.path.basename(exe).lower()\n        if base in ('python3', 'python'):\n            base_noext = base\n        else:\n            base_noext = base\n        if os.name == 'nt' and base.startswith('py'):\n            add('module', exe, ['-3', '-m', 'yt_dlp'])\n        else:\n            add('module', exe, ['-m', 'yt_dlp'])\n    return out\n\n\ndef _probe_candidate(cand):\n    exe = cand['exe']\n    if not exe:\n        return None\n    # For a direct executable path, skip probing clearly missing files.\n    if cand['kind'] != 'module' and not os.path.isabs(exe) and os.sep not in exe and not shutil.which(exe):\n        return None\n    try:\n        if os.path.isabs(exe) and not os.path.exists(exe):\n            return None\n        p = subprocess.run(\n            [exe] + list(cand.get('args') or []) + ['--version'],\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=PROBE_TIMEOUT,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception:\n        return None\n    if p.returncode != 0:\n        return None\n    text = (p.stdout or b'').decode('utf-8', 'replace').strip()\n    ver = text.splitlines()[0].strip() if text else ''\n    return {\n        'kind': cand['kind'],\n        'exe': exe,\n        'args': list(cand.get('args') or []),\n        'path': exe if cand['kind'] != 'module' else '',\n        'version': ver,\n    }\n\n\ndef find_ytdlp():\n    for cand in ytdlp_candidates():\n        found = _probe_candidate(cand)\n        if found:\n            return found\n    return None\n\n\ndef _yt_cmd(yt, extra):\n    return [yt['exe']] + list(yt.get('args') or []) + list(extra)\n\n\ndef _run_capture(yt, args, timeout):\n    try:\n        p = subprocess.run(\n            _yt_cmd(yt, args),\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=timeout,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n        return {\n            'code': p.returncode,\n            'out': (p.stdout or b'').decode('utf-8', 'replace'),\n            'err': (p.stderr or b'').decode('utf-8', 'replace'),\n            'timeout': False,\n        }\n    except subprocess.TimeoutExpired as e:\n        out = e.stdout if isinstance(e.stdout, str) else (e.stdout or b'').decode('utf-8', 'replace')\n        err = e.stderr if isinstance(e.stderr, str) else (e.stderr or b'').decode('utf-8', 'replace')\n        return {'code': -1, 'out': out or '', 'err': err or '', 'timeout': True}\n    except Exception as e:\n        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False}\n\n\ndef _tail_error(text, limit=400):\n    lines = [l.strip() for l in str(text or '').splitlines() if l.strip()]\n    if not lines:\n        return ''\n    msg = lines[-1]\n    if len(msg) > limit:\n        msg = msg[:limit - 1] + '\\u2026'\n    return msg\n\n\ndef _parse_json_output(text):\n    s = str(text or '').strip()\n    if not s:\n        return None\n    try:\n        return json.loads(s)\n    except Exception:\n        pass\n    # Tolerate leading noise before a JSON object.\n    start = s.find('{')\n    if start > 0:\n        try:\n            return json.loads(s[start:])\n        except Exception:\n            pass\n    return None\n\n\ndef _num(v):\n    try:\n        n = float(v)\n    except Exception:\n        return 0\n    if n != n or n in (float('inf'), float('-inf')):\n        return 0\n    return int(round(n)) if n >= 0 else 0\n\n\ndef _best_thumbnail(entry, vid):\n    thumb = entry.get('thumbnail')\n    if isinstance(thumb, str) and re.match(r'^https?://', thumb):\n        return thumb\n    thumbs = entry.get('thumbnails')\n    if isinstance(thumbs, list) and thumbs:\n        best = None\n        best_w = -1\n        for t in thumbs:\n            if not isinstance(t, dict):\n                continue\n            u = t.get('url')\n            if not isinstance(u, str) or not re.match(r'^https?://', u):\n                continue\n            w = _num(t.get('width'))\n            if w >= best_w:\n                best_w = w\n                best = u\n        if best:\n            return best\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid\n    return ''\n\n\ndef _video_id_from_entry(entry):\n    vid = str(entry.get('id') or '').strip()\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return vid\n    for key in ('webpage_url', 'url', 'original_url'):\n        u = str(entry.get(key) or '')\n        m = re.search(r'(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{6,})', u)\n        if m:\n            return m.group(1)\n    return vid\n\n\ndef norm_item(entry):\n    if not isinstance(entry, dict):\n        return None\n    vid = _video_id_from_entry(entry)\n    title = str(entry.get('title') or entry.get('fulltitle') or '').strip() or vid or 'YouTube track'\n    artist = entry.get('artist')\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    if not artist:\n        artist = entry.get('creator') or entry.get('uploader') or entry.get('channel') or ''\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    artist = str(artist or '').strip()\n    dur = entry.get('duration')\n    if dur is None:\n        dur = entry.get('length')\n    duration = _num(dur)\n    thumb = _best_thumbnail(entry, vid)\n    url = ''\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        url = 'https://www.youtube.com/watch?v=' + vid\n    else:\n        for key in ('webpage_url', 'original_url'):\n            u = entry.get(key)\n            if isinstance(u, str) and re.match(r'^https?://', u):\n                url = u\n                break\n    return {\n        'id': vid,\n        'title': title,\n        'artist': artist,\n        'duration': duration,\n        'thumbnail': thumb,\n        'url': url,\n    }\n\n\ndef _is_youtube_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        if host not in YT_HOSTS and not host.endswith('.youtube.com'):\n            return False\n        return True\n    except Exception:\n        return False\n\n\ndef _is_playlist_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        qs = parse_qs(sp.query or '')\n        if host == 'youtu.be':\n            return bool(qs.get('list'))\n        path = (sp.path or '').lower()\n        if path.startswith('/playlist'):\n            return True\n        if qs.get('list'):\n            return True\n        return False\n    except Exception:\n        return False\n\n\ndef cmd_probe(out_path):\n    yt = find_ytdlp()\n    if not yt:\n        res = no_ytdlp_result()\n    else:\n        res = {'ok': True, 'code': 'OK', 'ytdlp': {\n            'kind': yt.get('kind') or '',\n            'path': yt.get('path') or yt.get('exe') or '',\n            'exe': yt.get('exe') or '',\n            'args': yt.get('args') or [],\n            'version': yt.get('version') or '',\n        }}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_search(query, out_path):\n    query = str(query or '').strip()\n    if not query:\n        res = fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp()\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    args = [\n        '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n        '--socket-timeout', '15', '--retries', '1',\n        'ytsearch20:' + query,\n    ]\n    r = _run_capture(yt, args, SEARCH_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp search timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n    items = []\n    for e in entries:\n        it = norm_item(e)\n        if it and it.get('id'):\n            items.append(it)\n    res = {'ok': True, 'kind': 'search', 'query': query, 'count': len(items), 'items': items}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_resolve(url, out_path):\n    url = str(url or '').strip()\n    if not url or not _is_youtube_url(url):\n        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp()\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    playlist = _is_playlist_url(url)\n    if playlist:\n        args = [\n            '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    else:\n        args = [\n            '--dump-single-json', '--no-warnings', '--no-colors', '--no-playlist',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    r = _run_capture(yt, args, RESOLVE_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp resolve timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    if playlist:\n        entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n        items = []\n        for e in entries:\n            it = norm_item(e)\n            if it and it.get('id'):\n                items.append(it)\n        title = str(data.get('title') or data.get('playlist_title') or '').strip()\n        if not title:\n            title = 'YouTube Playlist'\n        artist = data.get('uploader') or data.get('channel') or data.get('artist') or ''\n        if isinstance(artist, list):\n            artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n        res = {\n            'ok': True,\n            'kind': 'playlist',\n            'id': str(data.get('id') or ''),\n            'title': title,\n            'artist': str(artist or '').strip(),\n            'thumbnail': _best_thumbnail(data, '') or (items[0]['thumbnail'] if items else ''),\n            'url': url,\n            'count': len(items),\n            'items': items,\n        }\n    else:\n        item = norm_item(data)\n        if not item:\n            res = fail_result('EMPTY', 'Could not resolve this YouTube URL', 'yt.err.failed')\n            write_json(out_path, res)\n            return res\n        res = {\n            'ok': True,\n            'kind': 'track',\n            'id': item.get('id') or '',\n            'title': item.get('title') or '',\n            'item': item,\n            'count': 1,\n            'items': [item],\n            'url': url,\n        }\n    write_json(out_path, res)\n    return res\n\n\ndef _safe_id(raw):\n    s = re.sub(r'[^A-Za-z0-9_-]+', '_', str(raw or '').strip())\n    return s[:120] or 'track'\n\n\ndef _find_downloaded_file(dest_dir, vid):\n    if not os.path.isdir(dest_dir):\n        return ''\n    best = ''\n    best_size = -1\n    for root, _dirs, files in os.walk(dest_dir):\n        for name in files:\n            low = name.lower()\n            if low.endswith(('.part', '.ytdl', '.temp', '.tmp')):\n                continue\n            ext = low.rsplit('.', 1)[-1] if '.' in low else ''\n            if ext not in AUDIO_EXTS:\n                continue\n            p = os.path.join(root, name)\n            try:\n                size = os.path.getsize(p)\n            except Exception:\n                continue\n            if size <= 0:\n                continue\n            if vid and name.startswith(vid + '.'):\n                if size > best_size:\n                    best, best_size = p, size\n            elif size > best_size:\n                best, best_size = p, size\n    return best\n\n\ndef _cleanup_dest(dest_dir):\n    try:\n        if dest_dir and os.path.isdir(dest_dir):\n            shutil.rmtree(dest_dir, ignore_errors=True)\n    except Exception:\n        pass\n\n\ndef _read_num(line_token):\n    try:\n        return int(float(line_token))\n    except Exception:\n        return 0\n\n\ndef cmd_download(url, vid, out_dir, status_path, abort_path):\n    vid_safe = _safe_id(vid)\n    dest_dir = os.path.join(str(out_dir or ''), vid_safe)\n    write_json(status_path, {'state': 'running', 'got': 0, 'total': 0, 'pct': 0, 'phase': 'probing'})\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    yt = find_ytdlp()\n    if not yt:\n        res = no_ytdlp_result()\n        final = {\n            'state': 'error', 'code': 'NO_YTDLP', 'errorKey': 'yt.err.noYtdlpTitle',\n            'hintKey': 'yt.err.noYtdlpDesc', 'error': res['error'], 'hints': res['hints'],\n        }\n        write_json(status_path, final)\n        return final\n    try:\n        os.makedirs(dest_dir, exist_ok=True)\n    except Exception as e:\n        final = {'state': 'error', 'code': 'FS_ERROR', 'errorKey': 'yt.err.failed', 'error': 'Cannot create download folder: %s' % e}\n        write_json(status_path, final)\n        return final\n    template = os.path.join(dest_dir, '%(id)s.%(ext)s')\n    args = [\n        '--no-playlist', '--no-warnings', '--no-colors', '--newline',\n        '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1',\n        '-f', DOWNLOAD_FORMAT,\n        '-o', template,\n        '--progress-template',\n        'download:AMVP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.status)s',\n        str(url),\n    ]\n    cmd = _yt_cmd(yt, args)\n    try:\n        proc = subprocess.Popen(\n            cmd,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.DEVNULL,\n            text=True,\n            encoding='utf-8',\n            errors='replace',\n            bufsize=1,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'SPAWN_FAIL', 'errorKey': 'yt.err.failed', 'error': str(e)}\n        write_json(status_path, final)\n        return final\n\n    lines_q = queue.Queue()\n\n    def _reader():\n        try:\n            for line in proc.stdout:\n                lines_q.put(line.rstrip('\\r\\n'))\n        except Exception:\n            pass\n        finally:\n            lines_q.put(None)\n\n    th = threading.Thread(target=_reader, daemon=True)\n    th.start()\n\n    started = time.time()\n    last_progress_write = 0.0\n    got = 0\n    total = 0\n    tail = []\n    cancelled = False\n    timed_out = False\n    eof = False\n    while True:\n        now = time.time()\n        if abort_path and os.path.exists(abort_path):\n            cancelled = True\n            break\n        if now - started > DOWNLOAD_TIMEOUT:\n            timed_out = True\n            break\n        try:\n            line = lines_q.get(timeout=0.12)\n        except queue.Empty:\n            line = ''\n        if line is None:\n            eof = True\n            if proc.poll() is not None:\n                break\n            continue\n        if line:\n            if line.startswith('AMVP '):\n                parts = line.split()\n                if len(parts) >= 4:\n                    g = _read_num(parts[1])\n                    tb = _read_num(parts[2])\n                    te = _read_num(parts[3])\n                    if g >= 0:\n                        got = g\n                    if tb > 0:\n                        total = tb\n                    elif te > 0 and total <= 0:\n                        total = te\n                    pct = int(max(0, min(99, (got * 100 // total))) if total > 0 else 0)\n                    if now - last_progress_write >= 0.1:\n                        last_progress_write = now\n                        write_json(status_path, {\n                            'state': 'running', 'got': got, 'total': total, 'pct': pct,\n                        })\n            else:\n                tail.append(line)\n                if len(tail) > 40:\n                    tail = tail[-40:]\n        if eof and proc.poll() is not None:\n            break\n    if cancelled or timed_out:\n        try:\n            proc.terminate()\n        except Exception:\n            pass\n        try:\n            proc.wait(timeout=2)\n        except Exception:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n        _cleanup_dest(dest_dir)\n        if abort_path and os.path.exists(abort_path):\n            try:\n                os.remove(abort_path)\n            except Exception:\n                pass\n        if cancelled:\n            final = {'state': 'cancelled'}\n        else:\n            final = {'state': 'error', 'code': 'TIMEOUT', 'errorKey': 'yt.err.timeout', 'error': 'Download timed out'}\n        write_json(status_path, final)\n        return final\n    try:\n        exit_code = proc.wait(timeout=5)\n    except Exception:\n        exit_code = proc.poll()\n        if exit_code is None:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n            exit_code = -1\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        _cleanup_dest(dest_dir)\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    if exit_code != 0:\n        _cleanup_dest(dest_dir)\n        msg = _tail_error('\\n'.join(tail)) or ('yt-dlp exited with code %s' % exit_code)\n        final = {'state': 'error', 'code': 'YTDLP_FAILED', 'errorKey': 'yt.err.failed', 'error': msg, 'exitCode': exit_code}\n        write_json(status_path, final)\n        return final\n    outpath = _find_downloaded_file(dest_dir, vid_safe)\n    if not outpath:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'NO_FILE', 'errorKey': 'yt.err.noFile', 'error': 'yt-dlp finished without an audio file'}\n        write_json(status_path, final)\n        return final\n    try:\n        size = os.path.getsize(outpath)\n    except Exception:\n        size = got\n    ext = outpath.rsplit('.', 1)[-1].lower() if '.' in outpath else ''\n    final = {'state': 'done', 'path': outpath, 'ext': ext, 'size': size, 'got': size, 'total': size, 'pct': 100}\n    write_json(status_path, final)\n    return final\n\n\ndef main(argv):\n    _reconfigure_stdio()\n    if len(argv) < 2:\n        print(json.dumps(fail_result('USAGE', 'Missing command'), ensure_ascii=False))\n        return 2\n    cmd = argv[1]\n    argue = argv[2:]\n    if cmd == 'probe':\n        res = cmd_probe(argue[0] if len(argue) > 0 else '')\n        print(json.dumps(res, ensure_ascii=False))\n        return 0 if res.get('ok') else 0\n    if cmd == 'search':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'search <query> <out.json>'), ensure_ascii=False))\n            return 2\n        res = cmd_search(argue[0], argue[1])\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'resolve':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json>'), ensure_ascii=False))\n            return 2\n        res = cmd_resolve(argue[0], argue[1])\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'download':\n        if len(argue) < 4:\n            print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag]'}, ensure_ascii=False))\n            return 2\n        url, vid, out_dir, status_path = argue[0], argue[1], argue[2], argue[3]\n        abort_path = argue[4] if len(argue) > 4 else ''\n        res = cmd_download(url, vid, out_dir, status_path, abort_path)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    print(json.dumps(fail_result('UNKNOWN_CMD', 'Unknown command: %s' % cmd), ensure_ascii=False))\n    return 2\n\n\nif __name__ == '__main__':\n    try:\n        sys.exit(main(sys.argv))\n    except Exception as exc:\n        try:\n            print(json.dumps({'ok': False, 'code': 'INTERNAL', 'error': str(exc)}, ensure_ascii=False))\n        except Exception:\n            pass\n        sys.exit(1)\n";
+  const YT_SCRIPT_HASH_KEY = 'amv.ytScriptHash.v1';
+  const YT_RECENT_KEY = 'amv.ytRecent.v1';
+  const YT_CACHE_KEY = 'amv.ytCache.v1';
+  const YT_MAX_RECENT = 12;
+  const YT_SOURCE = 'youtube';
+  const YT_PROBE_WAIT_MS = 40000;
+  const YT_SEARCH_WAIT_MS = 60000;
+  const YT_RESOLVE_WAIT_MS = 80000;
+  const YT_SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const ytState = {
+    mode: 'home', // home | loading | results | playlist | error
+    query: '',
+    items: [],
+    playlist: null,
+    error: null,
+    loadingKind: '',
+    busy: false,
+    seq: 0,
+    ioSeq: 0,
+    probe: null,
+    probeAt: 0,
+    recent: [],
+    cache: {},
+    jobs: new Map(), // videoId -> job
+    listeners: new Set(),
+  };
+
+  function ytT(k, v) {
+    try {
+      if (typeof T === 'function') return T(k, v);
+      if (window.__amvLang && typeof window.__amvLang.t === 'function') return window.__amvLang.t(k, v);
+    } catch (e) {}
+    return k;
+  }
+  function ytToast(msg, opts) {
+    try { if (typeof showToast === 'function') { showToast(msg, opts || {}); return; } } catch (e) {}
+  }
+  function ytNotify() {
+    for (const fn of [...ytState.listeners]) {
+      try { fn(ytState); } catch (e) {}
+    }
+  }
+  function ytOnChange(fn) {
+    if (typeof fn !== 'function') return () => {};
+    ytState.listeners.add(fn);
+    return () => ytState.listeners.delete(fn);
+  }
+
+  // ---- persisted recent searches ----
+  function ytLoadRecent() {
+    try {
+      const v = JSON.parse(localStorage.getItem(YT_RECENT_KEY) || '[]');
+      if (Array.isArray(v)) return v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, YT_MAX_RECENT);
+    } catch (e) {}
+    return [];
+  }
+  function ytSaveRecent() {
+    try { localStorage.setItem(YT_RECENT_KEY, JSON.stringify(ytState.recent || [])); } catch (e) {}
+  }
+  function ytAddRecent(raw) {
+    const v = String(raw || '').trim();
+    if (!v) return;
+    const low = v.toLowerCase();
+    ytState.recent = [v].concat((ytState.recent || []).filter((x) => String(x || '').toLowerCase() !== low)).slice(0, YT_MAX_RECENT);
+    ytSaveRecent();
+  }
+  function ytClearRecent() {
+    ytState.recent = [];
+    ytSaveRecent();
+    ytNotify();
+  }
+  ytState.recent = ytLoadRecent();
+
+  // ---- persisted downloaded-file cache (id -> metadata + local path) ----
+  function ytLoadCache() {
+    try {
+      const v = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || '{}');
+      if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+    } catch (e) {}
+    return {};
+  }
+  function ytSaveCache() {
+    try { localStorage.setItem(YT_CACHE_KEY, JSON.stringify(ytState.cache || {})); } catch (e) {}
+  }
+  function ytNormPath(p) {
+    return String(p || '').replace(/\\/g, '/').replace(/^file:\/\//i, '').replace(/\/+$/, '');
+  }
+  function ytCacheEntry(id) {
+    const k = String(id || '');
+    if (!k) return null;
+    const e = ytState.cache && ytState.cache[k];
+    return e && typeof e === 'object' && e.path ? e : null;
+  }
+  function ytCacheSet(entry) {
+    if (!entry || !entry.id) return;
+    ytState.cache[String(entry.id)] = Object.assign({}, entry, { path: ytNormPath(entry.path), at: entry.at || Date.now() });
+    ytSaveCache();
+  }
+  function ytCacheDel(id) {
+    const k = String(id || '');
+    if (!k || !ytState.cache[k]) return false;
+    delete ytState.cache[k];
+    ytSaveCache();
+    return true;
+  }
+  ytState.cache = ytLoadCache();
+
+  function ytMetaForPath(p) {
+    const n = ytNormPath(p).toLowerCase();
+    if (!n) return null;
+    const cache = ytState.cache || {};
+    for (const id of Object.keys(cache)) {
+      const e = cache[id];
+      if (!e || !e.path) continue;
+      if (ytNormPath(e.path).toLowerCase() === n) {
+        return {
+          id: e.id || id, title: e.title || '', artist: e.artist || '', album: 'YouTube Music',
+          duration: Number(e.duration) || 0, thumbnail: e.thumbnail || '', ext: e.ext || '', url: e.url || '',
+          source: 'youtube',
+        };
+      }
+    }
+    const m = /(?:^|\/)youtube\/([A-Za-z0-9_-]{6,})\//i.exec(n);
+    if (m && cache[m[1]]) {
+      const e = cache[m[1]];
+      return {
+        id: m[1], title: e.title || '', artist: e.artist || '', album: 'YouTube Music',
+        duration: Number(e.duration) || 0, thumbnail: e.thumbnail || '', ext: e.ext || '', url: e.url || '',
+        source: 'youtube',
+      };
+    }
+    return null;
+  }
+  function ytDisplayFor(p) {
+    const m = ytMetaForPath(p);
+    if (!m) return null;
+    return {
+      title: m.title || '',
+      artist: m.artist || '',
+      album: m.album || 'YouTube Music',
+      year: '',
+      meta: m,
+      source: 'youtube',
+    };
+  }
+  function amvYtRewriteCachePaths(oldRoot, newRoot) {
+    const src = ytNormPath(oldRoot);
+    const dst = ytNormPath(newRoot);
+    if (!src || !dst) return 0;
+    const sl = src.toLowerCase();
+    let changed = 0;
+    const cache = ytState.cache || {};
+    for (const id of Object.keys(cache)) {
+      const e = cache[id];
+      if (!e || !e.path) continue;
+      const n = ytNormPath(e.path);
+      const nl = n.toLowerCase();
+      if (nl === sl || nl.indexOf(sl + '/') === 0) {
+        e.path = dst + n.slice(src.length);
+        changed++;
+      }
+    }
+    if (changed) ytSaveCache();
+    return changed;
+  }
+  function amvYtForgetPath(path) {
+    const n = ytNormPath(path).toLowerCase();
+    if (!n) return false;
+    let hit = false;
+    for (const id of Object.keys(ytState.cache || {})) {
+      const e = ytState.cache[id];
+      if (e && e.path && ytNormPath(e.path).toLowerCase() === n) {
+        delete ytState.cache[id];
+        hit = true;
+      }
+    }
+    if (hit) { ytSaveCache(); try { ytNotify(); } catch (e) {} }
+    return hit;
+  }
+
+  function ytCacheDir() {
+    try { if (typeof amvMusicYtDir === 'function') return amvMusicYtDir(); } catch (e) {}
+    return '/tmp/amv-music-cache/youtube';
+  }
+
+  async function ytFileOk(path) {
+    const p = String(path || '');
+    if (!p) return false;
+    try {
+      const r = await callResult('file.getInfo', { path: p });
+      if (r.ok && r.data && r.data.exists && r.data.isFile !== false) {
+        const size = Number(r.data.size);
+        if (Number.isFinite(size) && size > 0) return true;
+        if (!Number.isFinite(size)) return true;
+        return false;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  async function ytRefreshCache() {
+    const cache = ytState.cache || {};
+    let changed = false;
+    for (const id of Object.keys(cache)) {
+      const e = cache[id];
+      if (!e || !e.path) { delete cache[id]; changed = true; continue; }
+      if (!(await ytFileOk(e.path))) { delete cache[id]; changed = true; }
+    }
+    if (changed) { ytSaveCache(); ytNotify(); }
+    return changed;
+  }
+
+  // Resolve a cached local file for a track: persisted map first, then the deterministic
+  // cache layout (youtube/<id>/<id>.<ext>) so existing downloads are reused even if the
+  // metadata map was lost or the file was placed there by an earlier session.
+  async function ytFindCached(item) {
+    const id = String(item && item.id || '');
+    if (!id) return null;
+    const known = ytCacheEntry(id);
+    if (known && await ytFileOk(known.path)) return known;
+    if (known) ytCacheDel(id);
+    const base = amvJoinPath(ytCacheDir(), id);
+    const exts = ['m4a', 'mp3', 'opus', 'webm', 'ogg', 'aac', 'flac', 'wav'];
+    for (const ext of exts) {
+      const p = amvJoinPath(base, id + '.' + ext);
+      if (await ytFileOk(p)) {
+        const entry = {
+          id, title: (item && item.title) || '', artist: (item && item.artist) || '',
+          duration: Number(item && item.duration) || 0, thumbnail: (item && item.thumbnail) || '',
+          url: (item && item.url) || ytWatchUrl(id), path: p, ext,
+          size: await ytPathSize(p), at: Date.now(),
+        };
+        ytCacheSet(entry);
+        ytNotify();
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  // ---- yt-dlp helper spawning (mirrors Downcode Python flow on macOS + Windows) ----
+  function ytScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-youtube.py'); }
+  async function ytEnsureScript() {
+    try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
+    if (typeof amvWinResolveTempStatusRoot === 'function') { try { await amvWinResolveTempStatusRoot(); } catch (e) {} }
+    const scriptPath = ytScriptPath();
+    const hash = amvFnvHash32(AMV_YOUTUBE_PY);
+    let prev = '';
+    try { prev = localStorage.getItem(YT_SCRIPT_HASH_KEY) || ''; } catch (e) {}
+    let ready = false;
+    if (prev === hash) {
+      try {
+        const fi = await call('file.getInfo', { path: scriptPath });
+        if (fi && fi.exists && Number(fi.size || 0) > 1000) ready = true;
+      } catch (e) {}
+    }
+    if (!ready) {
+      try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
+      await call('file.write', { path: scriptPath, content: AMV_YOUTUBE_PY });
+      try { localStorage.setItem(YT_SCRIPT_HASH_KEY, hash); } catch (e) {}
+    }
+    return scriptPath;
+  }
+
+  async function ytSpawnArgs(cmd, args, waitMs) {
+    const py = await amvResolvePython3();
+    if (!py || !py.exe) return { ok: false, code: 'NO_PYTHON', error: ytT('dc.pythonMissing') };
+    const script = await ytEnsureScript();
+    const argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []);
+    const sr = await callResult('shell.spawn', { executable: py.exe, args: argv, waitForExitMs: waitMs });
+    return sr;
+  }
+
+  async function ytRunJson(cmd, args, waitMs) {
+    let statusRoot = amvDcStatusRoot();
+    if (typeof amvWinResolveTempStatusRoot === 'function') {
+      try { await amvWinResolveTempStatusRoot(); statusRoot = amvDcStatusRoot(); } catch (e) {}
+    }
+    try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
+    const out = amvJoinPath(statusRoot, 'ytr' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.json');
+    try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+    const sr = await ytSpawnArgs(cmd, (args || []).concat([out]), waitMs);
+    if (!sr || !sr.ok) {
+      if (sr && sr.code === 'NO_PYTHON') return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: sr.error || ytT('dc.pythonMissing') };
+      return {
+        ok: false, code: (sr && sr.code) || 'SPAWN_FAIL',
+        errorKey: (sr && sr.code === 'TIMEOUT') ? 'yt.err.timeout' : 'yt.err.failed',
+        error: (sr && sr.error) || 'Could not start YouTube helper',
+      };
+    }
+    let text = '';
+    try {
+      const rr = await callResult('file.read', { path: out });
+      if (rr.ok && rr.data && typeof rr.data.content === 'string') text = rr.data.content;
+    } catch (e) {}
+    if (!text) {
+      const d = sr.data || sr;
+      if (typeof d.stdout === 'string' && d.stdout.trim()) text = d.stdout;
+      else if (typeof d.output === 'string' && d.output.trim()) text = d.output;
+    }
+    try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+    if (!text) {
+      const d = sr.data || sr;
+      return {
+        ok: false, code: 'NO_RESULT', errorKey: 'yt.err.failed',
+        error: String(d.stderr || d.error || '').trim() || 'YouTube helper returned no result',
+      };
+    }
+    let data = null;
+    try { data = JSON.parse(text.trim()); } catch (e) {
+      const i = text.indexOf('{');
+      if (i > 0) { try { data = JSON.parse(text.slice(i)); } catch (e2) {} }
+    }
+    if (!data || typeof data !== 'object') {
+      return { ok: false, code: 'BAD_JSON', errorKey: 'yt.err.failed', error: 'Invalid response from YouTube helper' };
+    }
+    return data;
+  }
+
+  async function ytProbe(opts) {
+    const now = Date.now();
+    if (!(opts && opts.force) && ytState.probe && now - ytState.probeAt < 15000) return ytState.probe;
+    const res = await ytRunJson('probe', [], YT_PROBE_WAIT_MS);
+    ytState.probe = res;
+    ytState.probeAt = Date.now();
+    ytNotify();
+    return res;
+  }
+
+  // ---- search input parsing: text query or pasted YouTube / YouTube Music URL ----
+  function ytParseInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { type: 'empty' };
+    const looksUrl = /^https?:\/\//i.test(s) || /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(s);
+    if (!looksUrl) return { type: 'query', query: s };
+    let url = null;
+    try { url = new URL(/^https?:\/\//i.test(s) ? s : ('https://' + s)); } catch (e) { url = null; }
+    if (!url) return { type: 'badurl' };
+    const host = String(url.hostname || '').toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    if (host !== 'youtube.com' && host !== 'music.youtube.com' && host !== 'youtu.be' && !/\.youtube\.com$/i.test(host)) {
+      return { type: 'badurl' };
+    }
+    const full = /^https?:\/\//i.test(s) ? s : ('https://' + s);
+    const parts = String(url.pathname || '').split('/').filter(Boolean);
+    const list = String((url.searchParams && url.searchParams.get('list')) || '').trim();
+    if (host === 'youtu.be') {
+      const id = parts[0] || '';
+      if (list) return { type: 'url', kind: 'playlist', id: list, url: full };
+      if (/^[A-Za-z0-9_-]{6,}$/.test(id)) return { type: 'url', kind: 'video', id, url: full };
+      return { type: 'badurl' };
+    }
+    if (parts[0] === 'playlist' && list) {
+      return { type: 'url', kind: 'playlist', id: list, url: full };
+    }
+    if (parts[0] === 'watch') {
+      const v = String((url.searchParams && url.searchParams.get('v')) || '').trim();
+      if (list) return { type: 'url', kind: 'playlist', id: list, url: full };
+      if (/^[A-Za-z0-9_-]{6,}$/.test(v)) return { type: 'url', kind: 'video', id: v, url: full };
+      return { type: 'badurl' };
+    }
+    if ((parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live' || parts[0] === 'v') && parts[1]) {
+      const id = parts[1];
+      if (/^[A-Za-z0-9_-]{6,}$/.test(id)) {
+        if (list) return { type: 'url', kind: 'playlist', id: list, url: full };
+        return { type: 'url', kind: 'video', id, url: full };
+      }
+    }
+    return { type: 'badurl' };
+  }
+  function ytWatchUrl(id) {
+    return 'https://www.youtube.com/watch?v=' + encodeURIComponent(String(id || ''));
+  }
+
+  function ytErrText(res) {
+    if (!res) return ytT('yt.errTitle');
+    if (res.code === 'NO_YTDLP') return ytT('yt.err.noYtdlpTitle');
+    if (res.code === 'NO_PYTHON') return ytT('dc.pythonMissing');
+    const key = res.errorKey || (res.code === 'TIMEOUT' ? 'yt.err.timeout' : 'yt.err.failed');
+    let txt = ytT(key);
+    if (res.code === 'YTDLP_FAILED' && res.error) txt += ' — ' + String(res.error);
+    else if (res.code === 'BAD_URL' && res.errorKey) txt = ytT(res.errorKey);
+    return txt;
+  }
+  function ytInstallHintText(res) {
+    const hints = (res && res.hints) || {};
+    const win = (typeof amvIsWindowsPlatform === 'function' && amvIsWindowsPlatform()) || /Win/i.test(String(navigator.platform || ''));
+    const primary = win ? (hints.windows || 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)') : (hints.macos || 'brew install yt-dlp');
+    return primary;
+  }
+
+  async function ytSearch(query) {
+    const q = String(query || '').trim();
+    if (!q) return { ok: false, code: 'EMPTY_QUERY', errorKey: 'yt.missingQuery' };
+    return ytRunJson('search', [q], YT_SEARCH_WAIT_MS);
+  }
+  async function ytResolve(url) {
+    const u = String(url || '').trim();
+    if (!u) return { ok: false, code: 'BAD_URL', errorKey: 'yt.err.badUrl' };
+    return ytRunJson('resolve', [u], YT_RESOLVE_WAIT_MS);
+  }
+
+  async function ytSubmit(raw) {
+    const input = String(raw == null ? '' : raw).trim();
+    if (!input) {
+      ytState.mode = 'home';
+      ytState.query = '';
+      ytState.items = [];
+      ytState.playlist = null;
+      ytState.error = null;
+      ytState.busy = false;
+      ytNotify();
+      return null;
+    }
+    const parsed = ytParseInput(input);
+    const seq = ++ytState.seq;
+    ytState.query = input;
+    ytState.error = null;
+    ytState.playlist = null;
+    ytState.items = [];
+    if (parsed.type === 'badurl') {
+      ytState.mode = 'error';
+      ytState.busy = false;
+      ytState.error = { ok: false, code: 'BAD_URL', errorKey: 'yt.err.badUrl' };
+      ytNotify();
+      return ytState.error;
+    }
+    ytAddRecent(input);
+    ytState.mode = 'loading';
+    ytState.busy = true;
+    ytState.loadingKind = parsed.type === 'query' ? 'search' : 'resolve';
+    ytNotify();
+    let res;
+    try {
+      if (parsed.type === 'query') res = await ytSearch(parsed.query);
+      else res = await ytResolve(parsed.url);
+    } catch (e) {
+      res = { ok: false, code: 'EXCEPTION', errorKey: 'yt.err.failed', error: String((e && e.message) || e) };
+    }
+    if (seq !== ytState.seq) return res;
+    ytState.busy = false;
+    if (!res || !res.ok) {
+      ytState.mode = 'error';
+      ytState.error = res || { ok: false, code: 'FAILED', errorKey: 'yt.err.failed' };
+      if (res && res.code === 'NO_YTDLP') { ytState.probe = res; ytState.probeAt = Date.now(); }
+      ytNotify();
+      return res;
+    }
+    if (res.kind === 'playlist') {
+      ytState.mode = 'playlist';
+      ytState.playlist = res;
+      ytState.items = Array.isArray(res.items) ? res.items.slice() : [];
+    } else {
+      ytState.mode = 'results';
+      ytState.playlist = null;
+      ytState.items = Array.isArray(res.items) ? res.items.slice() : [];
+    }
+    ytNotify();
+    return res;
+  }
+
+  // ---- download queue: respects NB-110 global 2-concurrent scheduler, tracked in Download Manager ----
+  function ytJobTaskId(id) { return 'yt:' + String(id || ''); }
+  function ytTaskItem(item) {
+    return {
+      id: String(item && item.id || ''),
+      title: String(item && item.title || 'YouTube track'),
+      artist: String(item && item.artist || ''),
+      duration: Number(item && item.duration) || 0,
+      thumbnail: String(item && item.thumbnail || ''),
+      url: String(item && item.url || (item && item.id ? ytWatchUrl(item.id) : '')),
+    };
+  }
+  function ytCleanupStatus(statusPath, abortPath) {
+    const jobs = [];
+    if (statusPath) jobs.push(call('file.delete', { path: statusPath, moveToTrash: false }));
+    if (abortPath) jobs.push(call('file.delete', { path: abortPath, moveToTrash: false }));
+    return Promise.all(jobs.map((p) => Promise.resolve(p).catch(() => null)));
+  }
+  function ytDlErrorText(data) {
+    if (!data) return ytT('yt.err.failed');
+    if (data.code === 'NO_YTDLP') return ytT('yt.err.noYtdlpTitle') + ' — ' + ytInstallHintText(data);
+    if (data.errorKey === 'yt.err.timeout' || data.code === 'TIMEOUT') return ytT('yt.err.timeout');
+    if (data.errorKey === 'yt.err.noFile') return ytT('yt.err.noFile');
+    const baseRaw = ytT(data.errorKey || 'yt.err.failed');
+    const base = baseRaw.replace(/[.。]+$/g, '');
+    const detail = String(data.error || '').trim();
+    if (!detail || detail === baseRaw || detail === base) return base;
+    return base + ': ' + detail;
+  }
+  function ytFinishWaiters(job, entry, err) {
+    const list = (job && job.waiters) ? job.waiters : [];
+    job.waiters = [];
+    for (const w of list) {
+      try {
+        if (entry && typeof w.onReady === 'function') Promise.resolve(w.onReady(entry)).catch(() => {});
+        else if (!entry && typeof w.onError === 'function') Promise.resolve(w.onError(err)).catch(() => {});
+      } catch (e) {}
+    }
+  }
+  function ytJobSetState(job, state, extra) {
+    const taskId = job.taskId;
+    try { if (typeof dlMgrUpdate === 'function') dlMgrUpdate(taskId, Object.assign({ state }, extra || {})); } catch (e) {}
+  }
+
+  async function ytStartDownload(itemInput, opts) {
+    const item = ytTaskItem(itemInput);
+    const id = item.id;
+    const options = opts || {};
+    if (!id) return null;
+    if (options.skipCacheCheck !== true) {
+      const found = await ytFindCached(item);
+      if (found) {
+        const entry = Object.assign({}, found, item);
+        if (typeof options.onReady === 'function') { try { options.onReady(entry); } catch (e) {} }
+        return entry;
+      }
+    }
+    const prev = ytState.jobs.get(id);
+    if (prev && (prev.state === 'queued' || prev.state === 'downloading' || prev.state === 'resolving')) {
+      if (typeof options.onReady === 'function' || typeof options.onError === 'function') {
+        prev.waiters.push({ onReady: options.onReady, onError: options.onError });
+      }
+      return prev.promise;
+    }
+    if (prev) {
+      // stale error/cancelled job: clean up then start fresh
+      ytCleanupStatus(prev.statusPath, prev.abortPath).catch(() => {});
+      prev.statusPath = '';
+      prev.abortPath = '';
+    }
+    const taskId = ytJobTaskId(id);
+    const job = {
+      id, taskId, item, state: 'queued', cancelled: false,
+      statusPath: '', abortPath: '', release: null, promise: null, gen: (prev ? prev.gen + 1 : 1),
+      waiters: [], result: null, error: null, lastTotal: 0,
+    };
+    if (typeof options.onReady === 'function' || typeof options.onError === 'function') {
+      job.waiters.push({ onReady: options.onReady, onError: options.onError });
+    }
+    ytState.jobs.set(id, job);
+    try {
+      if (typeof dlMgrRegister === 'function') {
+        dlMgrRegister({
+          id: taskId, key: taskId, _kind: 'youtube', source: YT_SOURCE, _channel: 'youtube',
+          title: item.title, artist: item.artist, album: 'YouTube Music', format: '',
+          state: 'queued', loaded: 0, total: 0, pct: 0, error: '', url: item.url || ytWatchUrl(id),
+          localPath: '', diag: null,
+          cancel: () => ytCancelJob(id),
+          retry: () => ytRetryJob(id),
+          pause: () => false,
+          resume: () => ytRetryJob(id),
+        });
+      }
+    } catch (e) {}
+    ytNotify();
+    job.promise = (async () => {
+      let release = null;
+      try {
+        if (typeof dlSchedAcquire !== 'function') {
+          job.error = { code: 'NO_SCHEDULER', error: ytT('yt.err.failed') };
+          ytFailJob(job, job.error);
+          return null;
+        }
+        release = await dlSchedAcquire(taskId, { kind: 'youtube', priority: !!options.priority });
+        job.release = release;
+        if (!release) {
+          ytCancelFinish(job, true);
+          return null;
+        }
+        if (job.cancelled) {
+          ytCancelFinish(job, true);
+          return null;
+        }
+        if (ytState.jobs.get(id) !== job) return null;
+        await ytExecuteJob(job);
+        return job.result || null;
+      } catch (e) {
+        ytFailJob(job, { code: 'EXCEPTION', error: ytT('yt.err.failed') + ': ' + String((e && e.message) || e) });
+        return null;
+      } finally {
+        if (release) { try { release(); } catch (e) {} }
+        if (job.release === release) job.release = null;
+      }
+    })();
+    return job.promise;
+  }
+
+  function ytFailJob(job, data) {
+    if (!job) return;
+    job.state = 'error';
+    job.error = data || { error: ytT('yt.err.failed') };
+    const msg = ytDlErrorText(job.error);
+    ytJobSetState(job, 'error', { error: msg, loaded: 0, total: 0 });
+    ytFinishWaiters(job, null, job.error);
+    ytNotify();
+  }
+  function ytCancelFinish(job, alreadyUpdated) {
+    if (!job) return;
+    job.state = 'cancelled';
+    if (!alreadyUpdated) ytJobSetState(job, 'cancelled');
+    ytFinishWaiters(job, null, { code: 'CANCELLED', errorKey: 'yt.err.failed' });
+    ytNotify();
+  }
+  function ytCompleteJob(job, entry) {
+    job.state = 'done';
+    job.result = entry;
+    const size = Number(entry.size) || 0;
+    ytJobSetState(job, 'cached', {
+      loaded: size, total: size, pct: 100, localPath: entry.path,
+      format: String(entry.ext || '').toUpperCase(), error: '', diag: null,
+    });
+    ytFinishWaiters(job, entry, null);
+    try { ytState.jobs.delete(job.id); } catch (e) {}
+    ytNotify();
+  }
+
+  async function ytExecuteJob(job) {
+    const id = job.id;
+    const item = job.item;
+    const taskId = job.taskId;
+    let py = null;
+    try { py = await amvResolvePython3(); } catch (e) { py = null; }
+    if (!py || !py.exe) {
+      ytFailJob(job, { code: 'NO_PYTHON', error: ytT('dc.pythonMissing') });
+      return;
+    }
+    if (job.cancelled) { ytCancelFinish(job); return; }
+    let statusRoot = amvDcStatusRoot();
+    try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
+    const script = await ytEnsureScript();
+    const statusPath = amvJoinPath(statusRoot, 'yt-' + id + '-' + Date.now().toString(36) + '.status');
+    const abortPath = statusPath + '.abort';
+    job.statusPath = statusPath;
+    job.abortPath = abortPath;
+    try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {}
+    ytJobSetState(job, 'downloading', { loaded: 0, total: 0, pct: 0, error: '', diag: null });
+    job.state = 'downloading';
+    ytNotify();
+    const outDir = ytCacheDir();
+    const argv = (py.args || []).concat(['-S', script, 'download', item.url || ytWatchUrl(id), id, outDir, statusPath, abortPath]);
+    let spawnDiag = '';
+    let spawnSettled = false;
+    const spawnPromise = callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
+      spawnSettled = true;
+      if (!sr || !sr.ok) {
+        spawnDiag = 'Không khởi động được tiến trình tải' + (sr && sr.code ? ' [' + sr.code + ']' : '') + (sr && sr.error ? ': ' + sr.error : '');
+        return;
+      }
+      const d = sr.data || sr;
+      if (d && d.exitCode != null && Number(d.exitCode) !== 0 && !/status/i.test(String(d.stderr || ''))) {
+        // helper can exit non-zero after writing its own error status; keep polling status first
+      }
+    }).catch((e) => {
+      spawnSettled = true;
+      spawnDiag = 'Không khởi động được tiến trình tải: ' + String((e && e.message) || e);
+    });
+    const started = Date.now();
+    let seen = false;
+    try {
+      while (true) {
+        if (job.cancelled) {
+          if (job.abortPath) { try { await call('file.write', { path: job.abortPath, content: '' }); } catch (e) {} }
+          let sawCancel = false;
+          for (let i = 0; i < 8; i++) {
+            try {
+              const rr = await call('file.read', { path: statusPath });
+              const tt = rr && typeof rr.content === 'string' ? rr.content.trim() : '';
+              if (tt && tt.indexOf('"cancelled"') >= 0) { sawCancel = true; break; }
+            } catch (e) {}
+            await YT_SLEEP(60);
+          }
+          await ytCleanupStatus(statusPath, abortPath);
+          ytCancelFinish(job);
+          return;
+        }
+        if (!seen && spawnDiag && spawnSettled) {
+          await ytCleanupStatus(statusPath, abortPath);
+          ytFailJob(job, { code: 'SPAWN_FAIL', error: spawnDiag });
+          return;
+        }
+        let txt = '';
+        try {
+          const rr = await call('file.read', { path: statusPath });
+          if (rr && typeof rr.content === 'string') txt = rr.content.trim();
+        } catch (e) {}
+        if (txt) {
+          seen = true;
+          let data = null;
+          try { data = JSON.parse(txt); } catch (e) {}
+          if (data) {
+            if (data.state === 'running') {
+              const total = Number(data.total) || Number(job.lastTotal) || 0;
+              if (total > 0) job.lastTotal = total;
+              const got = Number(data.got) || 0;
+              const pct = Number.isFinite(Number(data.pct)) ? Number(data.pct) : (total > 0 ? Math.floor((got / total) * 100) : 0);
+              ytJobSetState(job, 'downloading', {
+                loaded: got, total: total, pct: Math.max(0, Math.min(99, Math.round(pct))),
+              });
+            } else if (data.state === 'done') {
+              const path = ytNormPath(data.path || '');
+              const size = Number(data.size) || 0;
+              const ext = String(data.ext || (path.split('.').pop() || '')).toLowerCase();
+              const okFile = path && await ytFileOk(path);
+              if (!okFile) {
+                await ytCleanupStatus(statusPath, abortPath);
+                ytFailJob(job, { code: 'NO_FILE', errorKey: 'yt.err.noFile', error: ytT('yt.err.noFile') });
+                return;
+              }
+              const entry = {
+                id, title: item.title, artist: item.artist, duration: item.duration,
+                thumbnail: item.thumbnail, url: item.url || ytWatchUrl(id),
+                path, ext: ext || 'audio', size: size || (await ytPathSize(path)), at: Date.now(),
+              };
+              ytCacheSet(entry);
+              await ytCleanupStatus(statusPath, abortPath);
+              ytCompleteJob(job, entry);
+              ytToast(ytT('yt.toast.ready', { title: item.title || id }), { ms: 2400 });
+              return;
+            } else if (data.state === 'error') {
+              await ytCleanupStatus(statusPath, abortPath);
+              ytFailJob(job, data);
+              return;
+            } else if (data.state === 'cancelled') {
+              await ytCleanupStatus(statusPath, abortPath);
+              ytCancelFinish(job);
+              return;
+            }
+          }
+        }
+        if (!seen && Date.now() - started > 15000) {
+          await ytCleanupStatus(statusPath, abortPath);
+          ytFailJob(job, { code: 'STATUS_MISSING', errorKey: 'yt.err.failed', error: ytT('yt.err.failed') });
+          return;
+        }
+        if (Date.now() - started > 1900000) {
+          try { if (job.abortPath) await call('file.write', { path: job.abortPath, content: '' }); } catch (e) {}
+          await ytCleanupStatus(statusPath, abortPath);
+          ytFailJob(job, { code: 'TIMEOUT', errorKey: 'yt.err.timeout', error: ytT('yt.err.timeout') });
+          return;
+        }
+        await YT_SLEEP(120);
+      }
+    } catch (e) {
+      await ytCleanupStatus(statusPath, abortPath);
+      ytFailJob(job, { code: 'EXCEPTION', errorKey: 'yt.err.failed', error: String((e && e.message) || e) });
+    } finally {
+      if (job.statusPath === statusPath) { job.statusPath = ''; job.abortPath = ''; }
+    }
+  }
+  async function ytPathSize(path) {
+    try {
+      const r = await callResult('file.getInfo', { path });
+      if (r.ok && r.data) return Number(r.data.size) || 0;
+    } catch (e) {}
+    return 0;
+  }
+
+  function ytCancelJob(id) {
+    const job = ytState.jobs.get(String(id || ''));
+    if (!job) return Promise.resolve(false);
+    if (job.state === 'done' || job.state === 'cancelled') return Promise.resolve(true);
+    job.cancelled = true;
+    const taskId = job.taskId;
+    ytJobSetState(job, 'cancelled');
+    if (!job.release && typeof dlSchedCancelWait === 'function') {
+      try { dlSchedCancelWait(taskId); } catch (e) {}
+    }
+    if (job.abortPath) {
+      try { Promise.resolve(call('file.write', { path: job.abortPath, content: '' })).catch(() => {}); } catch (e) {}
+    }
+    ytNotify();
+    return Promise.resolve(true);
+  }
+  function ytRetryJob(id) {
+    const key = String(id || '');
+    const prev = ytState.jobs.get(key);
+    if (!prev) return Promise.resolve(false);
+    const item = prev.item;
+    prev.cancelled = true;
+    if (!prev.release && typeof dlSchedCancelWait === 'function') {
+      try { dlSchedCancelWait(prev.taskId); } catch (e) {}
+    }
+    ytCleanupStatus(prev.statusPath, prev.abortPath).catch(() => {});
+    prev.statusPath = '';
+    prev.abortPath = '';
+    const go = () => {
+      if (ytState.jobs.get(key) === prev) ytState.jobs.delete(key);
+      ytStartDownload(item, { force: true });
+    };
+    const wait = prev.promise && typeof prev.promise.then === 'function'
+      ? Promise.resolve(prev.promise).catch(() => {}).then(go)
+      : Promise.resolve().then(go);
+    return wait.then(() => true);
+  }
+
+  // ---- playback / queue / download actions ----
+  async function ytPlayItems(items, startIndex, sourceTitle) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    const start = Math.max(0, Math.min(Number(startIndex) || 0, Math.max(0, list.length - 1)));
+    const paths = [];
+    const npItems = [];
+    let newIdx = -1;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const c = await ytFindCached(it);
+      if (!c) continue;
+      if (i === start) newIdx = npItems.length;
+      paths.push(c.path);
+      npItems.push({
+        path: c.path, local: c.path, localPath: c.path, url: '',
+        title: it.title || c.title || '', artist: it.artist || c.artist || '',
+        album: 'YouTube Music', duration: Number(it.duration || c.duration) || 0,
+        format: String(c.ext || '').toUpperCase(), thumbnail: it.thumbnail || c.thumbnail || '',
+        source: 'youtube',
+      });
+    }
+    if (!paths.length || newIdx < 0) return false;
+    if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+      try { window.__amvNowPlaying.adoptQueue(npItems, newIdx, { title: sourceTitle || 'YouTube Music' }); } catch (e) {}
+    }
+    if (typeof nowPlayingActivate === 'function') {
+      const sig = 'yt:' + list.map((x) => x.id).join(',');
+      let ok = false;
+      try { ok = await nowPlayingActivate(sig, paths, newIdx); } catch (e) { ok = false; }
+      if (ok) return true;
+    }
+    ytToast(ytT('yt.toast.playFail'), { err: true, ms: 2600 });
+    return false;
+  }
+  async function ytQueueItems(items) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    const ready = [];
+    for (const it of list) {
+      const c = await ytFindCached(it);
+      if (c) {
+        ready.push({ path: c.path, title: it.title || c.title || '', duration: Number(it.duration || c.duration) || 0, id: it.id });
+      }
+    }
+    if (!ready.length) {
+      ytToast(ytT('yt.toast.queueFail'), { err: true, ms: 2600 });
+      return false;
+    }
+    let ok = false;
+    if (window.__amvUserQueue && typeof window.__amvUserQueue.addLast === 'function') {
+      try { ok = await window.__amvUserQueue.addLast(ready.map((x) => ({ path: x.path }))); } catch (e) { ok = false; }
+    }
+    if (!ok && window.__amvNowPlaying && typeof window.__amvNowPlaying.getQueue === 'function' && typeof window.__amvNowPlaying.adoptQueue === 'function') {
+      try {
+        const q = window.__amvNowPlaying.getQueue();
+        const tracks = Array.isArray(q.tracks) ? q.tracks.slice() : [];
+        const insertAt = tracks.length;
+        for (const x of ready) {
+          tracks.push({
+            path: x.path, local: x.path, localPath: x.path, url: '',
+            title: x.title, artist: '', album: 'YouTube Music', duration: x.duration,
+            format: '', source: 'youtube',
+          });
+        }
+        window.__amvNowPlaying.adoptQueue(tracks, q.index || 0, q.sourceMeta || { title: 'YouTube Music' });
+        ok = true;
+      } catch (e) { ok = false; }
+    }
+    if (ok) {
+      if (ready.length > 1) ytToast(ytT('yt.toast.queuedAll', { n: ready.length }), { ms: 2400 });
+      else ytToast(ytT('yt.toast.queued', { title: ready[0].title || '' }), { ms: 2400 });
+    } else {
+      ytToast(ytT('yt.toast.queueFail'), { err: true, ms: 2600 });
+    }
+    return ok;
+  }
+
+  async function ytEnsureForAction(item, action) {
+    const it = ytTaskItem(item);
+    if (!it.id) return null;
+    const cached = await ytFindCached(it);
+    if (cached) {
+      if (action === 'play') return ytPlayItems([it], 0, 'YouTube Music');
+      if (action === 'queue') return ytQueueItems([it]);
+      return cached;
+    }
+    ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
+    const r = await ytStartDownload(it, {
+      priority: action === 'play',
+      onReady: (entry) => {
+        if (action === 'play') return ytPlayItems([it], 0, 'YouTube Music');
+        if (action === 'queue') return ytQueueItems([it]);
+        return true;
+      },
+      onError: () => {
+        ytToast(ytT(action === 'queue' ? 'yt.toast.queueFail' : 'yt.toast.playFail'), { err: true, ms: 3200 });
+      },
+    });
+    return action === 'play' ? false : r;
+  }
+  function ytUserPlay(item) { return ytEnsureForAction(item, 'play'); }
+  function ytUserQueue(item) { return ytEnsureForAction(item, 'queue'); }
+  async function ytUserDownload(item) {
+    const it = ytTaskItem(item);
+    if (!it.id) return null;
+    const cached = await ytFindCached(it);
+    if (cached) return cached;
+    const prev = ytState.jobs.get(it.id);
+    if (prev && (prev.state === 'queued' || prev.state === 'downloading')) return prev.promise;
+    ytToast(ytT('yt.toast.dlStarted', { title: it.title || it.id }), { ms: 2200 });
+    return ytStartDownload(it).catch(() => null);
+  }
+  function ytDownloadItems(items) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    let started = 0;
+    for (const raw of list) {
+      const it = ytTaskItem(raw);
+      if (!it.id) continue;
+      if (ytCacheEntry(it.id)) continue;
+      const prev = ytState.jobs.get(it.id);
+      if (prev && (prev.state === 'queued' || prev.state === 'downloading')) continue;
+      started++;
+      ytStartDownload(it).catch(() => null);
+    }
+    if (started) ytToast(ytT('yt.toast.dlAllStarted', { n: started }), { ms: 2200 });
+    else ytToast(ytT('yt.toast.alreadyReady'), { ms: 2000 });
+    return started;
+  }
+  async function ytPlayAll(items) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    if (!list.length) return false;
+    const missing = [];
+    for (const it of list) {
+      const c = await ytFindCached(it);
+      if (!c) missing.push(it);
+    }
+    if (!missing.length) return ytPlayItems(list, 0, (ytState.playlist && ytState.playlist.title) || 'YouTube Music');
+    ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
+    await Promise.all(missing.map((it) => ytStartDownload(it, { priority: true }).catch(() => null)));
+    let firstReady = -1;
+    for (let i = 0; i < list.length; i++) {
+      const c = await ytFindCached(list[i]);
+      if (c) { firstReady = i; break; }
+    }
+    if (firstReady < 0) {
+      ytToast(ytT('yt.toast.playFail'), { err: true, ms: 2600 });
+      return false;
+    }
+    return ytPlayItems(list, firstReady, (ytState.playlist && ytState.playlist.title) || 'YouTube Music');
+  }
+  async function ytPlayTask(taskId) {
+    const raw = String(taskId || '');
+    const id = raw.indexOf('yt:') === 0 ? raw.slice(3) : raw;
+    if (!id) return false;
+    const job = ytState.jobs.get(id);
+    const baseItem = job ? job.item : { id, title: '', artist: '', duration: 0, thumbnail: '', url: ytWatchUrl(id) };
+    const cached = await ytFindCached(baseItem);
+    if (cached) {
+      const it = { id, title: cached.title || '', artist: cached.artist || '', duration: cached.duration || 0, thumbnail: cached.thumbnail || '' };
+      return ytPlayItems([it], 0, 'YouTube Music');
+    }
+    if (job) return ytUserPlay(job.item);
+    return false;
+  }
+
+  function ytJobSnapshot(job) {
+    if (!job) return null;
+    return {
+      id: job.id, taskId: job.taskId, state: job.state, title: job.item.title,
+      artist: job.item.artist, error: job.error || null, cancelled: !!job.cancelled,
+    };
+  }
+  function ytSnapshot() {
+    return {
+      mode: ytState.mode,
+      query: ytState.query,
+      items: ytState.items.slice(),
+      playlist: ytState.playlist,
+      error: ytState.error,
+      loadingKind: ytState.loadingKind,
+      busy: ytState.busy,
+      probe: ytState.probe,
+      recent: ytState.recent.slice(),
+      cache: Object.assign({}, ytState.cache),
+      jobs: [...ytState.jobs.values()].map(ytJobSnapshot),
+    };
+  }
+
+  let ytViewReady = false;
+  function ytOnShow() {
+    if (!ytViewReady) return;
+    ytProbe().catch(() => {});
+    ytRefreshCache().catch(() => {});
+  }
+  function ytOnLangChange() {
+    if (!ytViewReady) return;
+    ytNotify();
+  }
+
+  window.__amvYouTube = {
+    isReady: () => ytViewReady,
+    markViewReady: () => { ytViewReady = true; },
+    onShow: ytOnShow,
+    onLangChange: ytOnLangChange,
+    onChange: ytOnChange,
+    probe: ytProbe,
+    parseInput: ytParseInput,
+    search: ytSearch,
+    resolve: ytResolve,
+    submit: ytSubmit,
+    playItem: ytUserPlay,
+    queueItem: ytUserQueue,
+    downloadItem: ytUserDownload,
+    downloadAll: ytDownloadItems,
+    playAll: ytPlayAll,
+    playTask: ytPlayTask,
+    playItems: ytPlayItems,
+    queueItems: ytQueueItems,
+    startDownload: ytStartDownload,
+    cancelDownload: ytCancelJob,
+    retryDownload: ytRetryJob,
+    cacheEntry: ytCacheEntry,
+    findCached: ytFindCached,
+    refreshCache: ytRefreshCache,
+    clearRecent: ytClearRecent,
+    peekCache: () => Object.assign({}, ytState.cache),
+    getJob: (id) => ytJobSnapshot(ytState.jobs.get(String(id || ''))),
+    snapshot: ytSnapshot,
+    cacheDir: ytCacheDir,
+    errorText: ytErrText,
+    installHintText: ytInstallHintText,
+    watchUrl: ytWatchUrl,
+  };
   // Cross-screen UI: shared format/status pill painter (.iaFmt / .bufFill / .iaFmtLbl).
   // ONE component paints every online track list (Archive.org, Downcode/Transfer.it/G-Drive,
   // playlist rows, Now Playing queue) from the unified sync-status store.
@@ -35636,9 +36945,11 @@ except Exception:
     function focusSearch() {
       const onIa = typeof ia !== 'undefined' && ia && ia.tab === 'ia';
       const onDc = typeof ia !== 'undefined' && ia && ia.tab === 'dc';
+      const onYt = typeof ia !== 'undefined' && ia && ia.tab === 'yt';
       let el = searchInput;
       if (onIa) el = document.getElementById('iaSearch');
       else if (onDc) el = document.getElementById('dcCode');
+      else if (onYt) el = document.getElementById('ytSearch');
       if (libGlobalSearch && document.activeElement !== libGlobalSearch) {
         libGlobalSearch.focus();
         libGlobalSearch.select();
@@ -35681,6 +36992,7 @@ except Exception:
       if (side) {
         if (side.classList.contains('iaMode')) return 'online-ia';
         if (side.classList.contains('dcMode')) return 'online-dc';
+        if (side.classList.contains('ytMode')) return 'online-yt';
       }
       try {
         if (typeof pl !== 'undefined' && pl && pl.source === 'local') return 'lib-local';
@@ -35714,7 +37026,7 @@ except Exception:
           if (host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === cur)) want = cur;
         }
         if (!want) {
-          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'smart-fav') want = 'lib-all';
+          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'online-yt' || cur === 'smart-fav') want = 'lib-all';
           else want = cur;
         }
       }
@@ -35731,6 +37043,7 @@ except Exception:
       'lib-all': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
       'online-ia': '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
       'online-dc': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-yt': '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.2 7.6v4.8l4.2-2.4z" fill="currentColor"/></svg>',
     };
 
     function syncLibTopChrome() {
@@ -35740,13 +37053,14 @@ except Exception:
       if (!side) return;
       const onIa = side.classList.contains('iaMode');
       const onDc = side.classList.contains('dcMode');
+      const onYt = side.classList.contains('ytMode');
       if (icon) {
         const navOn = libNav && libNav.querySelector('.libNavBtn.on');
         const nav = navOn ? navOn.dataset.libNav : '';
         const svg = LIB_VIEW_ICONS[nav] || '';
-        if (onIa || onDc) {
+        if (onIa || onDc || onYt) {
           icon.classList.add('hasIco');
-          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : 'online-dc'] || '';
+          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : onYt ? 'online-yt' : 'online-dc'] || '';
         } else if (svg) {
           icon.classList.add('hasIco');
           icon.innerHTML = svg;
@@ -35756,7 +37070,7 @@ except Exception:
         }
       }
       if (meta) {
-        if (onIa || onDc) meta.textContent = '';
+        if (onIa || onDc || onYt) meta.textContent = '';
         else if (!meta.textContent) meta.textContent = '';
       }
     }
@@ -35772,6 +37086,7 @@ except Exception:
       'smart-new': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
       'online-ia': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
       'online-dc': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-yt': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.2 7.6v4.8l4.2-2.4z" fill="currentColor"/></svg>',
       playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
       settings: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3.2v2.1M10 14.7v2.1M3.2 10h2.1M14.7 10h2.1M5.2 5.2l1.5 1.5M13.3 13.3l1.5 1.5M14.8 5.2l-1.5 1.5M6.7 13.3l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     };
@@ -35984,6 +37299,7 @@ except Exception:
       const nav = btn && btn.dataset.libNav;
       if (nav === 'online-ia') return ['archive'];
       if (nav === 'online-dc') return ['downcode', 'gdrive', 'transfer.it'];
+      if (nav === 'online-yt') return ['youtube'];
       return [];
     }
 
@@ -36018,7 +37334,7 @@ except Exception:
 
     function paintLibNavDownloads() {
       if (!libNav) return;
-      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"]')) {
+      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"], .libNavBtn[data-lib-nav="online-yt"]')) {
         paintLibNavDownload(btn, aggregateForNavBtn(btn));
       }
     }
@@ -36102,6 +37418,10 @@ except Exception:
         } else if (nav === 'online-dc') {
           clickTab('dc');
           if (titleEl) titleEl.textContent = T('tabs.downcode');
+          if (metaEl) metaEl.textContent = '';
+        } else if (nav === 'online-yt') {
+          clickTab('yt');
+          if (titleEl) titleEl.textContent = T('tabs.youtube');
           if (metaEl) metaEl.textContent = '';
         }
         syncLibTopChrome();
@@ -36628,6 +37948,7 @@ except Exception:
       gdrive: 'dlmgr.source.gdrive',
       transfer: 'dlmgr.source.transfer',
       'transfer.it': 'dlmgr.source.transfer',
+      youtube: 'dlmgr.source.youtube',
     };
 
     function setText(el, text) {
@@ -36693,6 +38014,13 @@ except Exception:
         if (st === 'cancelled') return ['retry'];
         if (st === 'cached') return ['open'];
         return ['cancel'];
+      }
+      if (task && (task.source === 'youtube' || task.jobKind === 'youtube')) {
+        if (st === 'error') return ['retry', 'cancel'];
+        if (st === 'cancelled') return ['retry'];
+        if (st === 'cached') return ['open'];
+        if (st === 'downloading' || st === 'queued' || st === 'resolving') return ['cancel'];
+        return [];
       }
       if (st === 'downloading' || st === 'queued') return ['pause', 'cancel'];
       if (st === 'paused') return ['resume', 'cancel'];
@@ -36873,7 +38201,7 @@ except Exception:
         if (paused > 0 && activeNow >= 0) txt += T('dlmgr.summaryPaused', { paused: paused });
         setText(summaryEl, txt);
       }
-      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => (t.state === 'downloading' || t.state === 'queued') && t.jobKind !== 'linkjob');
+      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => (t.state === 'downloading' || t.state === 'queued') && t.jobKind !== 'linkjob' && t.source !== 'youtube');
       if (resumeAllBtn) resumeAllBtn.disabled = !(tasks || []).some((t) => t.state === 'paused');
       if (clearDoneBtn) clearDoneBtn.disabled = !(tasks || []).some((t) => !ACTIVE_STATES[t.state]);
     }
@@ -36957,6 +38285,19 @@ except Exception:
       } catch (e) {}
       return ok;
     }
+    function openYoutubeTask(id) {
+      const api = window.__amvYouTube;
+      if (!api || typeof api.playTask !== 'function') return false;
+      let ok = false;
+      try { ok = api.playTask(id) !== false; } catch (e) { ok = false; }
+      if (ok) {
+        try {
+          const ui = window.__amvDownloadManagerUI;
+          if (ui && typeof ui.close === 'function') ui.close();
+        } catch (e) {}
+      }
+      return ok;
+    }
 
     listEl.addEventListener('click', (ev) => {
       const mgr = manager();
@@ -36970,6 +38311,9 @@ except Exception:
         if (task && task.jobKind === 'linkjob' && task.state === 'cached') {
           ev.preventDefault();
           openLinkJob(id);
+        } else if (task && task.source === 'youtube' && task.state === 'cached') {
+          ev.preventDefault();
+          openYoutubeTask(id);
         }
         return;
       }
@@ -36984,7 +38328,8 @@ except Exception:
         return;
       }
       if (act === 'open') {
-        openLinkJob(id);
+        if (task && task.source === 'youtube') openYoutubeTask(id);
+        else openLinkJob(id);
         return;
       }
       const fn = mgr[act];
@@ -37009,6 +38354,446 @@ except Exception:
     };
 
     try { paint(); } catch (e) {}
+  })();
+  // ======================= NB-115: YouTube / YouTube Music view =======================
+  (function () {
+    'use strict';
+    const panel = document.getElementById('ytPanel');
+    if (!panel) return;
+    const input = document.getElementById('ytSearch');
+    const clearBtn = document.getElementById('ytClear');
+    const submitBtn = document.getElementById('ytSubmit');
+    const hintEl = document.getElementById('ytHint');
+    const recentEl = document.getElementById('ytRecent');
+    const bodyEl = document.getElementById('ytBody');
+    const resView = document.getElementById('ytResView');
+    const resEl = document.getElementById('ytRes');
+    const plView = document.getElementById('ytPlView');
+    const tracksEl = document.getElementById('ytTracks');
+    const backBtn = document.getElementById('ytBack');
+    const plCover = document.getElementById('ytPlCover');
+    const plTitle = document.getElementById('ytPlTitle');
+    const plSub = document.getElementById('ytPlSub');
+    const plMeta = document.getElementById('ytPlMeta');
+    const playAllBtn = document.getElementById('ytPlayAll');
+    const downloadAllBtn = document.getElementById('ytDownloadAll');
+    const footMsg = document.getElementById('ytFootMsg');
+    const footR = document.getElementById('ytFootR');
+
+    function api() { return window.__amvYouTube || null; }
+    function txt(k, v) {
+      try {
+        if (window.__amvLang && typeof window.__amvLang.t === 'function') return window.__amvLang.t(k, v);
+      } catch (e) {}
+      return k;
+    }
+    function fmtDuration(sec) {
+      const n = Number(sec) || 0;
+      if (n <= 0) return '';
+      try { if (typeof fmtTime === 'function') return fmtTime(n); } catch (e) {}
+      const s = Math.floor(n);
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+      const rs = r < 10 ? '0' + r : '' + r;
+      return h > 0 ? (h + ':' + (m < 10 ? '0' + m : m) + ':' + rs) : (m + ':' + rs);
+    }
+    function validThumb(url) {
+      const s = String(url || '');
+      return /^https?:\/\//i.test(s) ? s : '';
+    }
+    function coverInto(el, url) {
+      if (!el) return;
+      el.textContent = '';
+      const ph = document.createElement('span');
+      ph.className = 'ph';
+      ph.textContent = '♫';
+      el.appendChild(ph);
+      const src = validThumb(url);
+      if (!src) return;
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => { if (ph.parentNode) ph.remove(); };
+      img.onerror = () => { try { img.remove(); } catch (e) {} };
+      img.src = src;
+      el.appendChild(img);
+    }
+    function showView(which) {
+      if (resView) resView.classList.toggle('show', which === 'res');
+      if (plView) plView.classList.toggle('show', which === 'pl');
+    }
+    function setFoot(msg, err, right) {
+      if (footMsg) {
+        footMsg.textContent = msg == null ? txt('yt.foot') : String(msg);
+        footMsg.classList.toggle('err', !!err);
+      }
+      if (footR) footR.textContent = right == null ? '' : String(right);
+    }
+    function makeMsg(title, desc, spin) {
+      const box = document.createElement('div');
+      box.className = 'ytMsg ytCenter';
+      if (spin) {
+        const sp = document.createElement('span');
+        sp.className = 'ytSpin';
+        box.appendChild(sp);
+      }
+      if (title) box.appendChild(document.createTextNode(String(title)));
+      if (desc) {
+        const d = document.createElement('div');
+        d.className = 'ytMsgDesc';
+        d.textContent = String(desc);
+        box.appendChild(d);
+      }
+      return box;
+    }
+    function buildInstallCard(res) {
+      const card = document.createElement('div');
+      card.className = 'ytInstallCard';
+      card.id = 'ytInstallCard';
+      const title = document.createElement('div');
+      title.className = 'ytInstallTitle';
+      title.textContent = '⚠ ' + txt('yt.err.noYtdlpTitle');
+      card.appendChild(title);
+      const desc = document.createElement('div');
+      desc.className = 'ytInstallDesc';
+      desc.textContent = txt('yt.err.noYtdlpDesc');
+      card.appendChild(desc);
+      const hints = (res && res.hints) || {};
+      const lines = [];
+      const mac = hints.macos ? ('macOS: ' + hints.macos) : txt('yt.installMac');
+      const win = hints.windows ? ('Windows: ' + hints.windows) : txt('yt.installWin');
+      lines.push(mac, win);
+      for (const line of lines) {
+        const h = document.createElement('div');
+        h.className = 'ytInstallHint';
+        h.textContent = line;
+        card.appendChild(h);
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ytInstallAct';
+      btn.id = 'ytInstallCheck';
+      btn.textContent = txt('yt.installCheck');
+      btn.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (!a) return;
+        btn.disabled = true;
+        const pr = await a.probe({ force: true });
+        if (pr && pr.ok) {
+          const q = String(input.value || '').trim();
+          if (q) a.submit(q);
+          else a.submit('');
+        } else {
+          render();
+        }
+      });
+      card.appendChild(btn);
+      return card;
+    }
+    function renderHome(snap) {
+      if (snap && snap.probe && snap.probe.ok === false && (snap.probe.code === 'NO_YTDLP' || snap.probe.code === 'NO_PYTHON')) {
+        const resEl2 = resEl;
+        resEl2.textContent = '';
+        resEl2.appendChild(buildInstallCard(snap.probe));
+        showView('res');
+        setFoot(txt('yt.foot'), true, '');
+        return;
+      }
+      resEl.textContent = '';
+      resEl.appendChild(makeMsg(txt('yt.homeTitle'), txt('yt.homeDesc'), false));
+      showView('res');
+      setFoot(txt('yt.foot'), false, '');
+    }
+    function renderLoading() {
+      resEl.textContent = '';
+      const snap = api() ? api().snapshot() : null;
+      const kind = snap && snap.loadingKind;
+      resEl.appendChild(makeMsg(txt(kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch'), '', true));
+      showView('res');
+      setFoot(txt(kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch'), false, '');
+    }
+    function renderError(snap) {
+      const res = snap && snap.error;
+      if (res && (res.code === 'NO_YTDLP' || res.code === 'NO_PYTHON')) {
+        resEl.textContent = '';
+        resEl.appendChild(buildInstallCard(res));
+        showView('res');
+        setFoot(txt('yt.foot'), true, '');
+        return;
+      }
+      const a = api();
+      const msg = a ? a.errorText(res) : txt('yt.errTitle');
+      resEl.textContent = '';
+      resEl.appendChild(makeMsg(txt('yt.errTitle'), msg, false));
+      showView('res');
+      setFoot(msg, true, '');
+    }
+    function rowBadgeState(item) {
+      const a = api();
+      if (!a) return { kind: '', text: '' };
+      const c = a.cacheEntry(item.id);
+      if (c) return { kind: 'ready', text: txt('yt.cached') };
+      const j = a.getJob(item.id);
+      if (j && j.state === 'downloading') return { kind: 'downloading', text: txt('yt.downloading') };
+      if (j && j.state === 'queued') return { kind: 'queued', text: txt('yt.queued') };
+      return { kind: '', text: '' };
+    }
+    function updateRowEl(row) {
+      if (!row || !row._ytItem) return;
+      const item = row._ytItem;
+      const st = rowBadgeState(item);
+      const badge = row.querySelector('.ytBadge');
+      if (badge) {
+        badge.className = 'ytBadge' + (st.kind ? (' show ' + st.kind) : '');
+        badge.textContent = st.text || '';
+      }
+      const dlBtn = row.querySelector('[data-yt-act="download"]');
+      if (dlBtn) {
+        const busy = st.kind === 'ready' || st.kind === 'downloading' || st.kind === 'queued';
+        dlBtn.disabled = busy;
+        dlBtn.textContent = st.kind === 'ready' ? txt('yt.cached') : st.kind === 'downloading' ? txt('yt.downloading') : st.kind === 'queued' ? txt('yt.queued') : txt('yt.download');
+      }
+      const playBtn = row.querySelector('[data-yt-act="play"]');
+      if (playBtn) playBtn.textContent = txt('yt.play');
+      const qBtn = row.querySelector('[data-yt-act="queue"]');
+      if (qBtn) {
+        qBtn.textContent = txt('yt.queue');
+        qBtn.title = txt('yt.queue');
+      }
+      row.dataset.state = st.kind || 'idle';
+    }
+    function updateAllRows() {
+      for (const row of panel.querySelectorAll('.ytTrk')) updateRowEl(row);
+    }
+    function buildRow(item) {
+      const row = document.createElement('div');
+      row.className = 'ytTrk';
+      row.dataset.ytId = String(item.id || '');
+      row._ytItem = item;
+      const cov = document.createElement('div');
+      cov.className = 'ytCov';
+      cov.title = item.title || '';
+      coverInto(cov, item.thumbnail);
+      const meta = document.createElement('div');
+      meta.className = 'ytMeta';
+      const t = document.createElement('div');
+      t.className = 'ytTitle';
+      t.textContent = item.title || '—';
+      const sub = document.createElement('div');
+      sub.className = 'ytSub';
+      const bits = [];
+      if (item.artist) bits.push(item.artist);
+      const dur = fmtDuration(item.duration);
+      if (dur) bits.push(dur);
+      sub.textContent = bits.join(' · ');
+      meta.appendChild(t);
+      meta.appendChild(sub);
+      const stateWrap = document.createElement('div');
+      stateWrap.className = 'ytState';
+      const badge = document.createElement('span');
+      badge.className = 'ytBadge';
+      stateWrap.appendChild(badge);
+      const acts = document.createElement('div');
+      acts.className = 'ytActs';
+      const mkBtn = (act, cls) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ytAct' + (cls ? ' ' + cls : '');
+        b.dataset.ytAct = act;
+        acts.appendChild(b);
+        return b;
+      };
+      mkBtn('play', 'primary');
+      mkBtn('queue', 'ytActQueue');
+      mkBtn('download');
+      row.appendChild(cov);
+      row.appendChild(meta);
+      row.appendChild(stateWrap);
+      row.appendChild(acts);
+      updateRowEl(row);
+      return row;
+    }
+    function renderRows(container, items) {
+      if (!container) return;
+      container.textContent = '';
+      for (const item of items || []) {
+        if (!item || !item.id) continue;
+        container.appendChild(buildRow(item));
+      }
+    }
+    function wireRowContainer(container) {
+      if (!container) return;
+      container.addEventListener('click', (ev) => {
+        const a = api();
+        if (!a) return;
+        const row = ev.target && ev.target.closest ? ev.target.closest('.ytTrk') : null;
+        if (!row || !row._ytItem) return;
+        const item = row._ytItem;
+        const b = ev.target.closest('[data-yt-act]');
+        const act = b ? b.dataset.ytAct : 'play';
+        if (b && b.disabled) return;
+        ev.preventDefault();
+        if (act === 'play') a.playItem(item).catch(() => {});
+        else if (act === 'queue') a.queueItem(item).catch(() => {});
+        else if (act === 'download') a.downloadItem(item).catch(() => {});
+      });
+    }
+    function renderResults(snap) {
+      const items = snap.items || [];
+      showView('res');
+      if (!items.length) {
+        resEl.textContent = '';
+        resEl.appendChild(makeMsg(txt('yt.emptyTitle'), txt('yt.emptyDesc'), false));
+        setFoot(txt('yt.foot'), false, '');
+        return;
+      }
+      renderRows(resEl, items);
+      setFoot(txt('yt.foot'), false, txt('yt.resultCount', { n: items.length }));
+    }
+    function renderPlaylist(snap) {
+      const pl = snap.playlist || {};
+      const items = Array.isArray(pl.items) ? pl.items : (snap.items || []);
+      showView('pl');
+      if (plTitle) plTitle.textContent = pl.title || 'YouTube Playlist';
+      if (plSub) plSub.textContent = [pl.artist || '', txt('yt.playlistMeta', { n: items.length })].filter(Boolean).join(' · ');
+      if (plMeta) plMeta.textContent = txt('yt.playlistMeta', { n: items.length });
+      coverInto(plCover, pl.thumbnail);
+      if (playAllBtn) playAllBtn.disabled = !items.length;
+      if (downloadAllBtn) downloadAllBtn.disabled = !items.length;
+      if (!items.length) {
+        tracksEl.textContent = '';
+        tracksEl.appendChild(makeMsg(txt('yt.emptyTitle'), txt('yt.emptyDesc'), false));
+      } else {
+        renderRows(tracksEl, items);
+      }
+      setFoot(txt('yt.foot'), false, txt('yt.resultCount', { n: items.length }));
+    }
+    function renderRecent(snap) {
+      if (!recentEl) return;
+      recentEl.textContent = '';
+      const list = (snap && snap.recent) || [];
+      if (!list.length) return;
+      const lbl = document.createElement('span');
+      lbl.className = 'ytRecentLbl';
+      lbl.textContent = txt('yt.recent');
+      recentEl.appendChild(lbl);
+      for (const q of list) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'iaChip ytRecentChip';
+        b.title = q;
+        b.textContent = q;
+        b.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          input.value = q;
+          if (clearBtn) clearBtn.classList.toggle('show', !!q);
+          runSubmit();
+        });
+        recentEl.appendChild(b);
+      }
+      const clr = document.createElement('button');
+      clr.type = 'button';
+      clr.className = 'ytRecentClear';
+      clr.textContent = txt('common.clearHistory');
+      clr.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (a) a.clearRecent();
+      });
+      recentEl.appendChild(clr);
+    }
+    function render() {
+      const a = api();
+      if (!a) return;
+      const snap = a.snapshot();
+      renderRecent(snap);
+      if (snap.mode === 'loading') renderLoading();
+      else if (snap.mode === 'error') renderError(snap);
+      else if (snap.mode === 'results') renderResults(snap);
+      else if (snap.mode === 'playlist') renderPlaylist(snap);
+      else renderHome(snap);
+      if (hintEl) {
+        // keep static hint text translated via i18n listener; do not overwrite with dynamic errors here.
+      }
+      if (submitBtn) submitBtn.disabled = false;
+    }
+    function runSubmit() {
+      const a = api();
+      if (!a) return;
+      const raw = String(input.value || '').trim();
+      a.submit(raw).catch(() => {});
+    }
+
+    wireRowContainer(resEl);
+    wireRowContainer(tracksEl);
+
+    if (input) {
+      input.addEventListener('input', () => {
+        if (clearBtn) clearBtn.classList.toggle('show', !!String(input.value || '').trim());
+      });
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); runSubmit(); }
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        input.value = '';
+        clearBtn.classList.remove('show');
+        const a = api();
+        if (a) a.submit('').catch(() => {});
+        try { input.focus(); } catch (e) {}
+      });
+    }
+    if (submitBtn) {
+      submitBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        runSubmit();
+      });
+    }
+    if (backBtn) {
+      backBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (a) {
+          if (input) input.value = '';
+          if (clearBtn) clearBtn.classList.remove('show');
+          a.submit('').catch(() => {});
+        }
+        showView('res');
+      });
+    }
+    if (playAllBtn) {
+      playAllBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        const snap = a && a.snapshot();
+        if (a && snap && snap.playlist) a.playAll(snap.playlist.items || []).catch(() => {});
+      });
+    }
+    if (downloadAllBtn) {
+      downloadAllBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        const snap = a && a.snapshot();
+        if (a && snap && snap.playlist) a.downloadAll(snap.playlist.items || []);
+      });
+    }
+
+    document.addEventListener('dlmgr:update', () => { try { updateAllRows(); } catch (e) {} });
+    document.addEventListener('amv-lang-change', () => {
+      try { const a = api(); if (a && typeof a.onLangChange === 'function') a.onLangChange(); } catch (e) {}
+    });
+    if (api() && typeof api().onChange === 'function') api().onChange(() => { try { render(); } catch (e) {} });
+
+    if (api() && typeof api().markViewReady === 'function') api().markViewReady();
+    render();
+    const side = document.getElementById('side');
+    if (side && side.classList.contains('ytMode')) {
+      try { const a = api(); if (a && typeof a.onShow === 'function') a.onShow(); } catch (e) {}
+    }
   })();
 (function () {
   'use strict';

@@ -29,6 +29,7 @@
   }
   function amvMusicBufDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'buffer'); }
   function amvMusicDcDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'downcode'); }
+  function amvMusicYtDir() { return amvMusicJoin(amvMusicCfg.root || amvMusicCacheDefaultRoot(), 'youtube'); }
   function amvMusicCacheLimitBytes() { return amvMusicCfg.limitBytes; }
   function amvMusicAbsPath(fi) {
     if (!fi) return '';
@@ -196,9 +197,11 @@
     try { await call('file.mkdir', { path: root }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
     try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+    try { await call('file.mkdir', { path: amvMusicYtDir() }); } catch (e) {}
     if (/%[A-Za-z_]+%/.test(String(unresolved || '')) && root && !/%[A-Za-z_]+%/.test(root)) {
       try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'buffer'), amvMusicBufDir()); } catch (e) {}
       try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'downcode'), amvMusicDcDir()); } catch (e) {}
+      try { await amvMusicRewriteStoredPaths(amvMusicJoin(unresolved, 'youtube'), amvMusicYtDir()); } catch (e) {}
     }
     try { await amvMusicCacheMigrateLegacy(); } catch (e) {}
     try { await amvMusicCacheEvict(); } catch (e) {}
@@ -290,6 +293,7 @@
     const files = [];
     try { await amvMusicListFiles(amvMusicBufDir(), 'buffer', files); } catch (e) {}
     try { await amvMusicListFiles(amvMusicDcDir(), 'downcode', files); } catch (e) {}
+    try { await amvMusicListFiles(amvMusicYtDir(), 'youtube', files); } catch (e) {}
     const bytes = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
     return { bytes, files };
   }
@@ -408,6 +412,9 @@
       if (total <= limit) break;
       if (f.kind === 'buffer') await amvMusicRestoreBufRow(f.path);
       try { await call('file.delete', { path: f.path, moveToTrash: false }); } catch (e) { continue; }
+      if (f.kind === 'youtube' && typeof amvYtForgetPath === 'function') {
+        try { amvYtForgetPath(f.path); } catch (e) {}
+      }
       deleted.push(f.path);
       total -= Number(f.size) || 0;
     }
@@ -442,6 +449,14 @@
       try { if (typeof dc !== 'undefined' && dc && dc.jobs && dc.jobs.size) downloading = true; } catch (e) {}
       try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicBufDir())) downloading = true; } catch (e) {}
       try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicDcDir())) downloading = true; } catch (e) {}
+      try { if (!downloading && await amvMusicDirHasLiveParts(amvMusicYtDir())) downloading = true; } catch (e) {}
+      try {
+        if (window.__amvYouTube && typeof window.__amvYouTube.snapshot === 'function') {
+          const ys = window.__amvYouTube.snapshot();
+          const jobs = Array.isArray(ys && ys.jobs) ? ys.jobs : [];
+          if (jobs.some((j) => j && (j.state === 'queued' || j.state === 'downloading'))) downloading = true;
+        }
+      } catch (e) {}
       if (!cached && !downloading) return;
       await new Promise((r) => setTimeout(r, 500));
     }
@@ -450,6 +465,7 @@
     root: () => amvMusicCfg.root,
     bufDir: amvMusicBufDir,
     dcDir: amvMusicDcDir,
+    ytDir: amvMusicYtDir,
     limitBytes: amvMusicCacheLimitBytes,
     ready: () => amvMusicCacheReady,
     usage: amvMusicCacheUsage,
@@ -485,17 +501,23 @@
       await amvMusicWaitPlayingCacheIdle();
       const oldBuf = amvMusicBufDir();
       const oldDc = amvMusicDcDir();
+      const oldYt = amvMusicYtDir();
       const newBuf = amvMusicJoin(next, 'buffer');
       const newDc = amvMusicJoin(next, 'downcode');
+      const newYt = amvMusicJoin(next, 'youtube');
       const movedBuf = await amvMusicMoveTree(oldBuf, newBuf);
       const movedDc = await amvMusicMoveTree(oldDc, newDc);
-      if (!movedBuf || !movedDc) return { ok: false, errorKey: 'cache.moveFail' };
+      const movedYt = await amvMusicMoveTree(oldYt, newYt);
+      if (!movedBuf || !movedDc || !movedYt) return { ok: false, errorKey: 'cache.moveFail' };
       await amvMusicRewriteStoredPaths(oldBuf, newBuf);
       await amvMusicRewriteStoredPaths(oldDc, newDc);
+      await amvMusicRewriteStoredPaths(oldYt, newYt);
+      try { if (typeof amvYtRewriteCachePaths === 'function') amvYtRewriteCachePaths(oldYt, newYt); } catch (e) {}
       try { await call('file.delete', { path: amvMusicCfg.root, moveToTrash: false }); } catch (e) {}
       amvMusicCacheSave({ root: next, limitBytes: amvMusicCfg.limitBytes });
       try { await call('file.mkdir', { path: amvMusicBufDir() }); } catch (e) {}
       try { await call('file.mkdir', { path: amvMusicDcDir() }); } catch (e) {}
+      try { await call('file.mkdir', { path: amvMusicYtDir() }); } catch (e) {}
       try { await amvMusicCacheEvict(); } catch (e) {}
       return { ok: true };
     } finally {

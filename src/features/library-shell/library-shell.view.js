@@ -56,9 +56,11 @@
     function focusSearch() {
       const onIa = typeof ia !== 'undefined' && ia && ia.tab === 'ia';
       const onDc = typeof ia !== 'undefined' && ia && ia.tab === 'dc';
+      const onYt = typeof ia !== 'undefined' && ia && ia.tab === 'yt';
       let el = searchInput;
       if (onIa) el = document.getElementById('iaSearch');
       else if (onDc) el = document.getElementById('dcCode');
+      else if (onYt) el = document.getElementById('ytSearch');
       if (libGlobalSearch && document.activeElement !== libGlobalSearch) {
         libGlobalSearch.focus();
         libGlobalSearch.select();
@@ -101,6 +103,7 @@
       if (side) {
         if (side.classList.contains('iaMode')) return 'online-ia';
         if (side.classList.contains('dcMode')) return 'online-dc';
+        if (side.classList.contains('ytMode')) return 'online-yt';
       }
       try {
         if (typeof pl !== 'undefined' && pl && pl.source === 'local') return 'lib-local';
@@ -134,7 +137,7 @@
           if (host && Array.from(host.querySelectorAll('.libNavBtn')).some((b) => b.dataset.libNav === cur)) want = cur;
         }
         if (!want) {
-          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'smart-fav') want = 'lib-all';
+          if (!cur || cur.startsWith('pl-') || cur === 'online-ia' || cur === 'online-dc' || cur === 'online-yt' || cur === 'smart-fav') want = 'lib-all';
           else want = cur;
         }
       }
@@ -151,6 +154,7 @@
       'lib-all': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
       'online-ia': '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
       'online-dc': '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-yt': '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.2 7.6v4.8l4.2-2.4z" fill="currentColor"/></svg>',
     };
 
     function syncLibTopChrome() {
@@ -160,13 +164,14 @@
       if (!side) return;
       const onIa = side.classList.contains('iaMode');
       const onDc = side.classList.contains('dcMode');
+      const onYt = side.classList.contains('ytMode');
       if (icon) {
         const navOn = libNav && libNav.querySelector('.libNavBtn.on');
         const nav = navOn ? navOn.dataset.libNav : '';
         const svg = LIB_VIEW_ICONS[nav] || '';
-        if (onIa || onDc) {
+        if (onIa || onDc || onYt) {
           icon.classList.add('hasIco');
-          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : 'online-dc'] || '';
+          icon.innerHTML = LIB_VIEW_ICONS[onIa ? 'online-ia' : onYt ? 'online-yt' : 'online-dc'] || '';
         } else if (svg) {
           icon.classList.add('hasIco');
           icon.innerHTML = svg;
@@ -176,7 +181,7 @@
         }
       }
       if (meta) {
-        if (onIa || onDc) meta.textContent = '';
+        if (onIa || onDc || onYt) meta.textContent = '';
         else if (!meta.textContent) meta.textContent = '';
       }
     }
@@ -192,6 +197,7 @@
       'smart-new': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
       'online-ia': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 10h12M10 4c2 2 2 10 0 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
       'online-dc': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5 3 10l3 5M14 5l3 5-3 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      'online-yt': '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.2 7.6v4.8l4.2-2.4z" fill="currentColor"/></svg>',
       playlist: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="15" cy="14" r="2.2" fill="currentColor"/></svg>',
       settings: '<svg class="libNavIco" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3.2v2.1M10 14.7v2.1M3.2 10h2.1M14.7 10h2.1M5.2 5.2l1.5 1.5M13.3 13.3l1.5 1.5M14.8 5.2l-1.5 1.5M6.7 13.3l-1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     };
@@ -404,6 +410,7 @@
       const nav = btn && btn.dataset.libNav;
       if (nav === 'online-ia') return ['archive'];
       if (nav === 'online-dc') return ['downcode', 'gdrive', 'transfer.it'];
+      if (nav === 'online-yt') return ['youtube'];
       return [];
     }
 
@@ -438,7 +445,7 @@
 
     function paintLibNavDownloads() {
       if (!libNav) return;
-      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"]')) {
+      for (const btn of libNav.querySelectorAll('.libNavBtn[data-lib-dl-ch], .libNavBtn[data-lib-nav="online-ia"], .libNavBtn[data-lib-nav="online-dc"], .libNavBtn[data-lib-nav="online-yt"]')) {
         paintLibNavDownload(btn, aggregateForNavBtn(btn));
       }
     }
@@ -522,6 +529,10 @@
         } else if (nav === 'online-dc') {
           clickTab('dc');
           if (titleEl) titleEl.textContent = T('tabs.downcode');
+          if (metaEl) metaEl.textContent = '';
+        } else if (nav === 'online-yt') {
+          clickTab('yt');
+          if (titleEl) titleEl.textContent = T('tabs.youtube');
           if (metaEl) metaEl.textContent = '';
         }
         syncLibTopChrome();

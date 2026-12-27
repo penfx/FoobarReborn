@@ -8306,7 +8306,13 @@ if __name__ == '__main__':
     const am = archiveMetaFor(p);
     const tag = typeof iaTagLookupForUrl === 'function' ? iaTagLookupForUrl(p) : null;
     const buf = bufMetaForPath(p);
-    if (!am && !tag && !buf) return null;
+    if (!am && !tag && !buf) {
+      if (typeof ytDisplayFor === 'function') {
+        const yd = ytDisplayFor(p);
+        if (yd) return yd;
+      }
+      return null;
+    }
     const t = decodeDisplayText(title);
     const rawArtist = decodeDisplayText(artist);
     let outTitle = t;

@@ -32,6 +32,7 @@
       gdrive: 'dlmgr.source.gdrive',
       transfer: 'dlmgr.source.transfer',
       'transfer.it': 'dlmgr.source.transfer',
+      youtube: 'dlmgr.source.youtube',
     };
 
     function setText(el, text) {
@@ -97,6 +98,13 @@
         if (st === 'cancelled') return ['retry'];
         if (st === 'cached') return ['open'];
         return ['cancel'];
+      }
+      if (task && (task.source === 'youtube' || task.jobKind === 'youtube')) {
+        if (st === 'error') return ['retry', 'cancel'];
+        if (st === 'cancelled') return ['retry'];
+        if (st === 'cached') return ['open'];
+        if (st === 'downloading' || st === 'queued' || st === 'resolving') return ['cancel'];
+        return [];
       }
       if (st === 'downloading' || st === 'queued') return ['pause', 'cancel'];
       if (st === 'paused') return ['resume', 'cancel'];
@@ -277,7 +285,7 @@
         if (paused > 0 && activeNow >= 0) txt += T('dlmgr.summaryPaused', { paused: paused });
         setText(summaryEl, txt);
       }
-      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => (t.state === 'downloading' || t.state === 'queued') && t.jobKind !== 'linkjob');
+      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => (t.state === 'downloading' || t.state === 'queued') && t.jobKind !== 'linkjob' && t.source !== 'youtube');
       if (resumeAllBtn) resumeAllBtn.disabled = !(tasks || []).some((t) => t.state === 'paused');
       if (clearDoneBtn) clearDoneBtn.disabled = !(tasks || []).some((t) => !ACTIVE_STATES[t.state]);
     }
@@ -361,6 +369,19 @@
       } catch (e) {}
       return ok;
     }
+    function openYoutubeTask(id) {
+      const api = window.__amvYouTube;
+      if (!api || typeof api.playTask !== 'function') return false;
+      let ok = false;
+      try { ok = api.playTask(id) !== false; } catch (e) { ok = false; }
+      if (ok) {
+        try {
+          const ui = window.__amvDownloadManagerUI;
+          if (ui && typeof ui.close === 'function') ui.close();
+        } catch (e) {}
+      }
+      return ok;
+    }
 
     listEl.addEventListener('click', (ev) => {
       const mgr = manager();
@@ -374,6 +395,9 @@
         if (task && task.jobKind === 'linkjob' && task.state === 'cached') {
           ev.preventDefault();
           openLinkJob(id);
+        } else if (task && task.source === 'youtube' && task.state === 'cached') {
+          ev.preventDefault();
+          openYoutubeTask(id);
         }
         return;
       }
@@ -388,7 +412,8 @@
         return;
       }
       if (act === 'open') {
-        openLinkJob(id);
+        if (task && task.source === 'youtube') openYoutubeTask(id);
+        else openLinkJob(id);
         return;
       }
       const fn = mgr[act];

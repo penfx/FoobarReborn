@@ -177,7 +177,7 @@ async function run() {
   ok(await page.evaluate(() => window.__amvLang && window.__amvLang.get() === 'vi'), '__amvLang.get() === vi');
   ok(await page.evaluate(() => typeof window.__amvLang.set === 'function' && typeof window.__amvLang.toggle === 'function' && typeof window.__amvLang.t === 'function'), '__amvLang exposes get/set/toggle/t');
   ok((await page.evaluate(() => window.__amvLang.t('pl.toast.added', { n: 2, name: 'Mix' }))) === 'Đã thêm 2 bài vào "Mix"', 't(key, vars) interpolates vi');
-  ok((await texts('#sideTabs .segLbl')).join('|') === 'Playlist|Archive.org|Downcode & G-Drive', 'top tabs vi');
+  ok((await texts('#sideTabs .segLbl')).join('|') === 'Playlist|Archive.org|Downcode & G-Drive|YouTube Music', 'top tabs vi');
   ok((await texts('#iaSubTabs .subSeg')).join('|').includes('Tìm kiếm') && (await texts('#iaSubTabs .subSeg')).join('|').includes('Lịch sử'), 'IA sub-tabs vi');
   ok((await texts('#dcSubTabs .subSeg')).join('|').includes('Tải mã & Link'), 'DC sub-tab vi');
   ok((await page.$$('#srcFilter .srcPill')).length === 0, 'filter pill bar removed vi');

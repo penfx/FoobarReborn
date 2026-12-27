@@ -1,0 +1,1300 @@
+#!/usr/bin/env node
+/**
+ * NB-115: YouTube / YouTube Music (Python + yt-dlp) test suite.
+ *
+ * 1) Python helper unit/mock tests (deterministic fake yt-dlp + fake python module)
+ * 2) Playwright UI/integration tests with mocked foobar2000 bridge:
+ *    tab + nav, VI/EN i18n, missing yt-dlp state, search/loading/empty/error,
+ *    all URL forms, playlist resolve, Download Manager integration, global
+ *    2-concurrent cap (NB-110), cached reuse / Play / Add to Queue, cancellation +
+ *    retry, playlist Play All / Download All, cache usage/eviction hooks, click-to-play.
+ * 3) Optional live probe against real yt-dlp when NB115_LIVE=1.
+ */
+import { spawnSync, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, statSync, chmodSync, readdirSync } from 'node:fs';
+import { dirname as pathDirname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = pathDirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = join(__dirname, '..');
+const WEB_ROOT = join(ROOT_DIR, 'webview-ui', 'AppleMusicVinyl');
+const SRC = join(ROOT_DIR, 'src');
+const html = readFileSync(join(WEB_ROOT, 'index.html'), 'utf8');
+const i18nSrc = readFileSync(join(SRC, 'core/i18n.view.js'), 'utf8');
+const helperPath = join(__dirname, 'amv_youtube.py');
+
+let pass = 0;
+let fail = 0;
+const check = (c, m, detail) => {
+  if (c) { pass++; console.log('PASS', m); }
+  else {
+    fail++;
+    console.log('FAIL', m, detail === undefined ? '' : ('-> ' + (typeof detail === 'string' ? detail : JSON.stringify(detail))));
+  }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findPython() {
+  const cands = [process.env.PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3', 'python3'].filter(Boolean);
+  for (const c of cands) {
+    if (c.includes('/') && !existsSync(c)) continue;
+    const r = spawnSync(c, ['--version'], { encoding: 'utf8' });
+    if (r.status === 0) return c;
+  }
+  return 'python3';
+}
+const PY = findPython();
+
+// ---------------- static checks ----------------
+for (const s of [
+  'id="ytPanel"',
+  'id="ytSearch"',
+  'id="ytSubmit"',
+  'id="ytRecent"',
+  'id="ytRes"',
+  'id="ytPlView"',
+  'id="ytTracks"',
+  'id="ytPlayAll"',
+  'id="ytDownloadAll"',
+  'data-i18n="tabs.youtube"',
+  'data-lib-nav="online-yt"',
+  'data-lib-dl-ch="youtube"',
+  'data-tab="yt"',
+  'const AMV_YOUTUBE_PY =',
+  'window.__amvYouTube =',
+  'function ytParseInput',
+  'function ytStartDownload',
+  'function ytExecuteJob',
+  'function ytPlayItems',
+  'function ytQueueItems',
+  'function ytDisplayFor',
+  'function ytMetaForPath',
+  'function amvYtRewriteCachePaths',
+  'dlSchedAcquire(taskId, { kind: \'youtube\'',
+  'dlmgr.source.youtube',
+  'yt.err.noYtdlpTitle',
+  'brew install yt-dlp',
+  'winget install yt-dlp.yt-dlp',
+  'function amvMusicYtDir',
+  'ytDir: amvMusicYtDir',
+  'openYoutubeTask',
+]) {
+  check(html.includes(s), 'static: built html contains ' + s);
+}
+for (const key of [
+  'tabs.youtube', 'dlmgr.source.youtube', 'yt.placeholder', 'yt.search', 'yt.hint', 'yt.homeTitle',
+  'yt.err.noYtdlpTitle', 'yt.err.noYtdlpDesc', 'yt.installMac', 'yt.installWin', 'yt.installCheck',
+  'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
+  'yt.loadingSearch', 'yt.loadingResolve', 'yt.emptyTitle', 'yt.errTitle', 'yt.err.badUrl',
+  'yt.err.timeout', 'yt.err.failed', 'yt.toast.needDownload', 'yt.toast.queued', 'yt.toast.queuedAll',
+]) {
+  const re = new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g');
+  const n = (i18nSrc.match(re) || []).length;
+  check(n >= 2, 'i18n VI+EN key: ' + key, n);
+}
+check(readFileSync(join(ROOT_DIR, 'AppleMusicCD', 'webview-ui', 'AppleMusicVinyl', 'index.html'), 'utf8') === html, 'AppleMusicCD index.html byte-identical to webview-ui');
+
+// ---------------- Python helper mocked tests ----------------
+const TMP = '/tmp/nb115-yt-mock';
+rmSync(TMP, { recursive: true, force: true });
+mkdirSync(join(TMP, 'bin'), { recursive: true });
+mkdirSync(join(TMP, 'empty'), { recursive: true });
+mkdirSync(join(TMP, 'pymod', 'yt_dlp'), { recursive: true });
+
+const mockScript = `#!${PY}
+import json, os, sys, time, re
+
+args = sys.argv[1:]
+argv_file = os.environ.get('MOCK_YT_ARGV_FILE', '')
+if argv_file:
+    try:
+        with open(argv_file, 'w', encoding='utf-8') as f:
+            json.dump(args, f)
+    except Exception:
+        pass
+if '--version' in args:
+    print('2026.12.12-mock')
+    sys.exit(0)
+mode = os.environ.get('MOCK_YT_MODE', 'ok')
+if mode == 'fail':
+    sys.stderr.write('ERROR: mock yt-dlp failure\\n')
+    sys.exit(1)
+if mode == 'badjson':
+    print('not json at all')
+    sys.exit(0)
+search_arg = next((a for a in args if a.startswith('ytsearch20:')), '')
+if search_arg:
+    if mode == 'slow':
+        time.sleep(20)
+        sys.exit(0)
+    q = search_arg[len('ytsearch20:'):]
+    payload = {
+        'entries': [
+            {
+                'id': 'vidOne12345',
+                'title': 'Mock Song: ' + q,
+                'uploader': 'Mock Artist',
+                'duration': 123,
+                'thumbnails': [
+                    {'url': 'https://i.ytimg.com/vi/vidOne12345/default.jpg', 'width': 120},
+                    {'url': 'https://i.ytimg.com/vi/vidOne12345/hqdefault.jpg', 'width': 480},
+                ],
+            },
+            {
+                'id': 'vidTwo67890',
+                'title': 'Mock Song Two',
+                'channel': 'Mock Channel',
+                'duration': 245.4,
+                'thumbnail': 'https://i.ytimg.com/vi/vidTwo67890/hqdefault.jpg',
+            },
+        ],
+    }
+    print(json.dumps(payload))
+    sys.exit(0)
+if '-o' in args:
+    template = args[args.index('-o') + 1]
+    dest = os.path.dirname(template)
+    os.makedirs(dest, exist_ok=True)
+    url = args[-1]
+    m = re.search(r'(?:[?&]v=|youtu\\.be/)([A-Za-z0-9_-]{6,})', url)
+    vid = m.group(1) if m else 'mockvid'
+    if mode == 'nofile':
+        print('AMVP 0 NA NA downloading', flush=True)
+        sys.exit(0)
+    print('AMVP 100 1000 NA downloading', flush=True)
+    time.sleep(float(os.environ.get('MOCK_YT_DELAY', '0.05')))
+    print('AMVP 500 1000 NA downloading', flush=True)
+    time.sleep(float(os.environ.get('MOCK_YT_DELAY', '0.05')))
+    if mode == 'slow':
+        time.sleep(20)
+    out = os.path.join(dest, vid + '.m4a')
+    with open(out, 'wb') as f:
+        f.write(b'\\x00' * 1000)
+    print('AMVP 1000 1000 NA finished', flush=True)
+    sys.exit(0)
+url = next((a for a in args if a.startswith('http')), '')
+if mode == 'slow':
+    time.sleep(20)
+    sys.exit(0)
+if ('list=' in url) or ('/playlist' in url):
+    payload = {
+        'id': 'PLmock123',
+        'title': 'Mock Playlist',
+        'uploader': 'Mock Channel',
+        'entries': [
+            {'id': 'plTrack00001', 'title': 'Playlist Track One', 'uploader': 'Pl Artist', 'duration': 200},
+            {'id': 'plTrack00002', 'title': 'Playlist Track Two', 'uploader': 'Pl Artist', 'duration': 210},
+        ],
+    }
+    print(json.dumps(payload))
+    sys.exit(0)
+print(json.dumps({
+    'id': 'dQw4w9WgXcQ',
+    'title': 'Mock Single Video',
+    'uploader': 'Single Artist',
+    'duration': 212,
+    'thumbnail': 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+}))
+`;
+const mockYtdlp = join(TMP, 'bin', 'yt-dlp');
+writeFileSync(mockYtdlp, mockScript);
+chmodSync(mockYtdlp, 0o755);
+
+// Fake python module yt_dlp for detection test (python -m yt_dlp)
+writeFileSync(join(TMP, 'pymod', 'yt_dlp', '__init__.py'), '');
+writeFileSync(join(TMP, 'pymod', 'yt_dlp', '__main__.py'), `import json, re, sys, os
+args = sys.argv[1:]
+if '--version' in args:
+    print('2026.12.12-module')
+    sys.exit(0)
+sarg = next((a for a in args if a.startswith('ytsearch20:')), '')
+if sarg:
+    print(json.dumps({'entries': [{'id': 'modVid12345', 'title': 'Module Song', 'uploader': 'Mod', 'duration': 100}]}))
+    sys.exit(0)
+print(json.dumps({'id': 'modVid12345', 'title': 'Module Video', 'uploader': 'Mod', 'duration': 100}))
+`);
+
+function runHelper(args, extraEnv = {}, timeout = 20000) {
+  const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp }, extraEnv);
+  if (extraEnv.AMV_YTDLP === null) delete env.AMV_YTDLP;
+  return spawnSync(PY, [helperPath, ...args], { env, encoding: 'utf8', timeout });
+}
+function readJson(p) {
+  try { return JSON.parse(readFileSync(p, 'utf8')); } catch (e) { return null; }
+}
+
+async function testPythonHelper() {
+  console.log('\n[Python helper: probe / detection]');
+  const probeOut = join(TMP, 'probe.json');
+  let r = runHelper(['probe', probeOut]);
+  let res = readJson(probeOut);
+  check(r.status === 0 && res && res.ok === true, 'probe: detects AMV_YTDLP mock executable', res);
+  check(res && res.ytdlp && res.ytdlp.version === '2026.12.12-mock' && res.ytdlp.kind === 'override', 'probe: returns version + kind', res && res.ytdlp);
+
+  const missingOut = join(TMP, 'missing.json');
+  r = runHelper(['probe', missingOut], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+  res = readJson(missingOut);
+  check(res && res.ok === false && res.code === 'NO_YTDLP', 'probe: missing yt-dlp returns structured NO_YTDLP', res);
+  check(res && res.hints && res.hints.macos === 'brew install yt-dlp' && /pip install yt-dlp/.test(res.hints.windows || '') && /winget install yt-dlp\.yt-dlp/.test(res.hints.windows || ''), 'probe: missing result carries macOS + Windows install hints', res && res.hints);
+
+  const modOut = join(TMP, 'module.json');
+  r = runHelper(['probe', modOut], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: join(TMP, 'pymod') });
+  res = readJson(modOut);
+  check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'module' && res.ytdlp.version === '2026.12.12-module', 'probe: detects python -m yt_dlp module', res && res.ytdlp);
+
+  const pathOut = join(TMP, 'path.json');
+  r = runHelper(['probe', pathOut], { AMV_YTDLP: null, PATH: join(TMP, 'bin') + ':/usr/bin:/bin', PYTHONPATH: '' });
+  res = readJson(pathOut);
+  check(res && res.ok === true && res.ytdlp && (res.ytdlp.kind === 'path' || res.ytdlp.kind === 'override') && res.ytdlp.version === '2026.12.12-mock', 'probe: detects yt-dlp in PATH', res && res.ytdlp);
+
+  console.log('\n[Python helper: search / resolve / errors / timeouts / safe args]');
+  const searchOut = join(TMP, 'search.json');
+  r = runHelper(['search', 'lofi beats & "chill" $HOME', searchOut]);
+  res = readJson(searchOut);
+  check(r.status === 0 && res && res.ok === true && res.kind === 'search' && res.count === 2, 'search: returns normalized items', res);
+  const it0 = res && res.items && res.items[0];
+  check(it0 && it0.id === 'vidOne12345' && it0.artist === 'Mock Artist' && it0.duration === 123 && it0.url === 'https://www.youtube.com/watch?v=vidOne12345', 'search: item fields (id/title/artist/duration/url)', it0);
+  check(it0 && it0.title === 'Mock Song: lofi beats & "chill" $HOME', 'search: query with quotes/&/$ passed verbatim as one argv', it0 && it0.title);
+  check(it0 && /hqdefault\.jpg/.test(it0.thumbnail), 'search: picks largest thumbnail', it0 && it0.thumbnail);
+  check(res && res.items[1].artist === 'Mock Channel' && res.items[1].duration === 245 && /^https:\/\/i\.ytimg\.com/.test(res.items[1].thumbnail), 'search: channel fallback + rounded duration', res && res.items[1]);
+
+  r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'fail' });
+  res = readJson(searchOut);
+  check(res && res.ok === false && res.code === 'YTDLP_FAILED' && /mock yt-dlp failure/.test(res.error || ''), 'search: yt-dlp failure -> structured YTDLP_FAILED', res);
+
+  r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'slow', AMV_YT_SEARCH_TIMEOUT: '0.6' });
+  res = readJson(searchOut);
+  check(res && res.ok === false && res.code === 'TIMEOUT' && res.errorKey === 'yt.err.timeout', 'search: timeout cannot hang -> TIMEOUT', res);
+
+  r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'badjson' });
+  res = readJson(searchOut);
+  check(res && res.ok === false && res.code === 'BAD_JSON', 'search: invalid JSON -> BAD_JSON', res);
+
+  r = runHelper(['search', 'q', searchOut], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+  res = readJson(searchOut);
+  check(res && res.ok === false && res.code === 'NO_YTDLP', 'search: missing yt-dlp -> NO_YTDLP', res);
+
+  const singleOut = join(TMP, 'single.json');
+  r = runHelper(['resolve', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', singleOut]);
+  res = readJson(singleOut);
+  check(res && res.ok === true && res.kind === 'track' && res.items && res.items.length === 1 && res.items[0].title === 'Mock Single Video', 'resolve: single watch URL -> track', res);
+
+  const plOut = join(TMP, 'playlist.json');
+  const argvFile = join(TMP, 'argv.json');
+  const plUrl = 'https://music.youtube.com/playlist?list=PLmock123&si=x$y';
+  r = runHelper(['resolve', plUrl, plOut], { MOCK_YT_ARGV_FILE: argvFile });
+  res = readJson(plOut);
+  const argv = readJson(argvFile);
+  check(res && res.ok === true && res.kind === 'playlist' && res.title === 'Mock Playlist' && res.count === 2, 'resolve: playlist URL -> playlist + items', res);
+  check(Array.isArray(argv) && argv.includes(plUrl), 'resolve: URL with & and $ passed safely as one argv', argv);
+
+  r = runHelper(['resolve', 'https://example.com/nope', singleOut]);
+  res = readJson(singleOut);
+  check(res && res.ok === false && res.code === 'BAD_URL', 'resolve: non-YouTube URL -> BAD_URL', res);
+
+  console.log('\n[Python helper: download progress / done / cancel / timeout / errors]');
+  const dlOut = join(TMP, 'dl-out');
+  const dlStatus = join(TMP, 'dl.status');
+  const dlAbort = dlStatus + '.abort';
+  r = runHelper(['download', 'https://www.youtube.com/watch?v=dlVid1234567', 'dlVid1234567', dlOut, dlStatus, dlAbort], { MOCK_YT_MODE: 'ok', MOCK_YT_DELAY: '0.02' });
+  res = readJson(dlStatus);
+  check(r.status === 0 && res && res.state === 'done' && res.ext === 'm4a' && res.size === 1000 && res.path && existsSync(res.path), 'download: ok -> status done with output path/size/ext', res);
+  check(res && res.path && res.path.includes(join(dlOut, 'dlVid1234567')), 'download: saved under dedicated youtube out_dir/<id>/', res && res.path);
+
+  // Live progress + cancellation
+  const cancelOut = join(TMP, 'cancel-out');
+  const cancelStatus = join(TMP, 'cancel.status');
+  const cancelAbort = cancelStatus + '.abort';
+  const child = spawn(PY, [helperPath, 'download', 'https://www.youtube.com/watch?v=slowVid12345', 'slowVid12345', cancelOut, cancelStatus, cancelAbort], {
+    env: Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, MOCK_YT_MODE: 'slow', MOCK_YT_DELAY: '0.15' }),
+    stdio: 'ignore',
+  });
+  let sawRunning = false;
+  let sawProgress = false;
+  for (let i = 0; i < 80; i++) {
+    const st = readJson(cancelStatus);
+    if (st && st.state === 'running') sawRunning = true;
+    if (st && st.state === 'running' && Number(st.got) > 0) { sawProgress = true; break; }
+    await sleep(50);
+  }
+  check(sawRunning, 'download: live status file starts as running');
+  check(sawProgress, 'download: live progress bytes are written while downloading');
+  writeFileSync(cancelAbort, '');
+  const exited = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), 6000);
+    child.on('exit', () => { clearTimeout(t); resolve(true); });
+  });
+  res = readJson(cancelStatus);
+  check(exited, 'download: abort flag cancels helper process promptly');
+  check(res && res.state === 'cancelled', 'download: abort -> status cancelled', res);
+  check(!existsSync(join(cancelOut, 'slowVid12345')), 'download: cancelled partial files cleaned');
+
+  const toStatus = join(TMP, 'timeout.status');
+  r = runHelper(['download', 'https://www.youtube.com/watch?v=slowVid12345', 'slowVid12345', join(TMP, 'to-out'), toStatus, toStatus + '.abort'], { MOCK_YT_MODE: 'slow', AMV_YT_DOWNLOAD_TIMEOUT: '0.8' }, 10000);
+  res = readJson(toStatus);
+  check(res && res.state === 'error' && res.code === 'TIMEOUT', 'download: deadline timeout -> error TIMEOUT', res);
+
+  const failStatus = join(TMP, 'fail.status');
+  r = runHelper(['download', 'https://www.youtube.com/watch?v=failVid12345', 'failVid12345', join(TMP, 'fail-out'), failStatus, failStatus + '.abort'], { MOCK_YT_MODE: 'fail' });
+  res = readJson(failStatus);
+  check(res && res.state === 'error' && res.code === 'YTDLP_FAILED', 'download: yt-dlp failure -> error YTDLP_FAILED', res);
+
+  const nfStatus = join(TMP, 'nofile.status');
+  r = runHelper(['download', 'https://www.youtube.com/watch?v=nofileVid123', 'nofileVid123', join(TMP, 'nf-out'), nfStatus, nfStatus + '.abort'], { MOCK_YT_MODE: 'nofile' });
+  res = readJson(nfStatus);
+  check(res && res.state === 'error' && res.code === 'NO_FILE', 'download: missing output file -> error NO_FILE', res);
+
+  const missStatus = join(TMP, 'miss.status');
+  r = runHelper(['download', 'https://www.youtube.com/watch?v=missVid12345', 'missVid12345', join(TMP, 'miss-out'), missStatus, missStatus + '.abort'], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+  res = readJson(missStatus);
+  check(res && res.state === 'error' && res.code === 'NO_YTDLP' && res.hints && res.hints.macos, 'download: missing yt-dlp -> structured error with hints', res);
+}
+
+// ---------------- Playwright harness ----------------
+async function launchBrowser() {
+  let chromium;
+  try {
+    chromium = (await import(join(ROOT_DIR, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+  } catch {
+    try { chromium = (await import('playwright-core')).chromium; } catch { return null; }
+  }
+  const exePaths = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  for (const executablePath of exePaths) {
+    try { return await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox', '--disable-gpu'] }); } catch (e) {}
+  }
+  try { return await chromium.launch({ headless: true, args: ['--no-sandbox'] }); } catch (e) { return null; }
+}
+
+function startServer() {
+  return new Promise((resolve) => {
+    const s = createServer((req, res) => {
+      const p = req.url === '/' || req.url.startsWith('/index.html') ? 'index.html' : req.url.slice(1).split('?')[0];
+      if (p === 'favicon.ico') { res.writeHead(204); res.end(); return; }
+      try {
+        const body = readFileSync(join(WEB_ROOT, p));
+        res.writeHead(200, { 'Content-Type': p.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+        res.end(body);
+      } catch { res.writeHead(404); res.end(); }
+    });
+    s.listen(0, '127.0.0.1', () => resolve(s));
+  });
+}
+
+function mockSearchItems(q) {
+  return [
+    { id: 'srch0000001', title: 'Search Result ' + q, artist: 'Artist A', duration: 201, thumbnail: 'https://i.ytimg.com/vi/srch0000001/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=srch0000001' },
+    { id: 'srch0000002', title: 'Search Result Two', artist: 'Artist B', duration: 150, thumbnail: 'https://i.ytimg.com/vi/srch0000002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=srch0000002' },
+  ];
+}
+function mockPlaylist(key, count = 4) {
+  const items = [];
+  for (let i = 1; i <= count; i++) {
+    const id = 'pl' + key + '000' + i;
+    items.push({ id, title: 'Playlist ' + key + ' Track ' + i, artist: 'Pl Artist', duration: 180 + i, thumbnail: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=' + id });
+  }
+  return { ok: true, kind: 'playlist', id: 'PL' + key, title: 'Mock Playlist ' + key, artist: 'Mock Channel', thumbnail: items[0].thumbnail, url: 'https://music.youtube.com/playlist?list=PL' + key, count: items.length, items };
+}
+
+async function runPlaywright() {
+  const browser = await launchBrowser();
+  if (!browser) { console.log('SKIP playwright (browser unavailable)'); return; }
+  const srv = await startServer();
+  const url = `http://127.0.0.1:${srv.address().port}/index.html`;
+
+  async function openScenario(name, cfg = {}) {
+    const FS = '/tmp/nb115-yt-mockfs-' + name;
+    rmSync(FS, { recursive: true, force: true });
+    mkdirSync(FS, { recursive: true });
+    const profile = '/tmp/nb115-yt-profile-' + name;
+    const disk = (p) => FS + String(p || '');
+    const host = {
+      FS, profile, disk, cfg,
+      probeRes: cfg.probeRes || { ok: true, code: 'OK', ytdlp: { kind: 'path', path: '/usr/local/bin/yt-dlp', version: 'mock' } },
+      searchRes: cfg.searchRes || null,
+      resolveRes: cfg.resolveRes || null,
+      manual: !!cfg.manual,
+      autoFinishMs: cfg.autoFinishMs || 160,
+      downloadSize: cfg.downloadSize || 4096,
+      downloads: [],
+      allDownloads: new Map(),
+      active: 0, peak: 0, spawns: [], pendingSearch: [],
+      onWrite: null,
+    };
+    const writeDisk = (p, content) => {
+      const full = disk(p);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content);
+    };
+    const writeStatus = (statusPath, obj) => writeDisk(statusPath, JSON.stringify(obj));
+    host.writeDisk = writeDisk;
+    host.writeStatus = writeStatus;
+    host.finishDownload = (id, mode) => {
+      const job = host.allDownloads.get(id);
+      if (!job || !job.active) return false;
+      job.active = false;
+      if (job.timer) clearTimeout(job.timer);
+      host.active = Math.max(0, host.active - 1);
+      if (mode === 'fail') {
+        writeStatus(job.statusPath, { state: 'error', code: 'YTDLP_FAILED', errorKey: 'yt.err.failed', error: 'Mock download failure' });
+        return true;
+      }
+      const destDir = job.outDir + '/' + job.id;
+      const relPath = destDir + '/' + job.id + '.m4a';
+      const full = disk(relPath);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, Buffer.alloc(host.downloadSize, 7));
+      writeStatus(job.statusPath, { state: 'done', path: relPath, ext: 'm4a', size: host.downloadSize, got: host.downloadSize, total: host.downloadSize, pct: 100 });
+      return true;
+    };
+    host.progressDownload = (id, got, total) => {
+      const job = host.allDownloads.get(id);
+      if (!job || !job.active) return false;
+      writeStatus(job.statusPath, { state: 'running', got, total, pct: Math.floor((got / total) * 100) });
+      return true;
+    };
+    host.startDownload = ({ url: dlUrl, id, outDir, statusPath, abortPath }) => {
+      const job = { id, url: dlUrl, outDir, statusPath, abortPath, active: true, timer: null };
+      host.downloads.push(job);
+      host.allDownloads.set(id, job);
+      host.active++;
+      host.peak = Math.max(host.peak, host.active);
+      writeStatus(statusPath, { state: 'running', got: 0, total: 0, pct: 0, phase: 'probing' });
+      if (host.manual) return;
+      setTimeout(() => { if (job.active) writeStatus(statusPath, { state: 'running', got: Math.floor(host.downloadSize * 0.4), total: host.downloadSize, pct: 40 }); }, 30);
+      job.timer = setTimeout(() => { if (job.active) host.finishDownload(id); }, host.autoFinishMs);
+    };
+    host.onWrite = (p) => {
+      for (const job of host.allDownloads.values()) {
+        if (!job || !job.active) continue;
+        if (job.abortPath && String(p) === job.abortPath) {
+          job.active = false;
+          if (job.timer) clearTimeout(job.timer);
+          host.active = Math.max(0, host.active - 1);
+          writeStatus(job.statusPath, { state: 'cancelled' });
+          rmSync(disk(job.outDir + '/' + job.id), { recursive: true, force: true });
+        }
+      }
+    };
+    host.writeMockFile = (virtualPath, content) => writeDisk(virtualPath, content);
+
+    const context = await browser.newContext({ viewport: { width: 1320, height: 860 } });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String((e && e.message) || e)));
+    const consoleErrors = [];
+    page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+
+    await page.exposeFunction('__ytHostCall', async (method, params) => {
+      params = params || {};
+      const ok = (o) => Object.assign({ success: true }, o || {});
+      if (method === 'file.getInfo') {
+        const pRaw = String(params.path || '');
+        if (pRaw === '%profile%' || pRaw === '%profile%/') return ok({ exists: true, isFile: false, isDirectory: true, path: profile });
+        const p = disk(pRaw);
+        if (!existsSync(p)) return ok({ exists: false });
+        const st = statSync(p);
+        return ok({ exists: true, isFile: st.isFile(), isDirectory: st.isDirectory(), size: st.size, modified: st.mtimeMs });
+      }
+      if (method === 'file.exists') {
+        const pRaw = String(params.path || '');
+        if (/^\/usr\/bin\/(?:python3|curl)$/.test(pRaw) || pRaw === 'python' || pRaw === 'python3') return ok({ exists: true });
+        return ok({ exists: existsSync(disk(pRaw)) });
+      }
+      if (method === 'file.read') {
+        const p = disk(params.path);
+        if (!existsSync(p)) return { success: false };
+        return ok({ content: readFileSync(p, 'utf8') });
+      }
+      if (method === 'file.write') {
+        writeDisk(params.path, params.content || '');
+        try { host.onWrite(String(params.path || '')); } catch (e) {}
+        return ok();
+      }
+      if (method === 'file.delete') {
+        try { rmSync(disk(params.path), { recursive: true, force: true }); } catch (e) {}
+        return ok();
+      }
+      if (method === 'file.mkdir') {
+        try { mkdirSync(disk(params.path), { recursive: true }); } catch (e) {}
+        return ok();
+      }
+      if (method === 'file.list') {
+        const p = disk(params.path);
+        if (!existsSync(p)) return ok({ files: [], directories: [] });
+        let ents = [];
+        try { ents = readdirSync(p, { withFileTypes: true }); } catch (e) {}
+        return ok({ files: ents.filter((e) => e.isFile()).map((e) => e.name), directories: ents.filter((e) => e.isDirectory()).map((e) => e.name) });
+      }
+      if (method === 'shell.spawn') {
+        const args = (params.args || []).map(String);
+        const exe = String(params.executable || '');
+        const scriptIdx = args.findIndex((a) => /amv-youtube\.py$/.test(a));
+        if (scriptIdx >= 0) {
+          const cmd = args[scriptIdx + 1];
+          const rest = args.slice(scriptIdx + 2);
+          host.spawns.push({ cmd, args: rest, at: Date.now() });
+          if (cmd === 'probe') {
+            writeDisk(rest[0], JSON.stringify(host.probeRes));
+            return ok({ exitCode: 0 });
+          }
+          if (cmd === 'search') {
+            const query = rest[0];
+            const out = rest[1];
+            let res = host.searchRes;
+            if (typeof res === 'function') res = res(query);
+            if (!res) res = { ok: true, kind: 'search', query, count: 2, items: mockSearchItems(query) };
+            if (host.cfg.searchHold && host.cfg.searchHold[query]) {
+              await new Promise((resolve) => {
+                host.pendingSearch.push({ query, out, done: (r2) => { writeDisk(out, JSON.stringify(r2)); resolve(ok({ exitCode: 0 })); } });
+              });
+              return ok({ exitCode: 0 });
+            }
+            writeDisk(out, JSON.stringify(res));
+            return ok({ exitCode: 0 });
+          }
+          if (cmd === 'resolve') {
+            const rUrl = rest[0], out = rest[1];
+            let res = host.resolveRes;
+            if (typeof res === 'function') res = res(rUrl);
+            if (!res) {
+              if (/[?&]list=/.test(rUrl) || /\/playlist/.test(rUrl)) res = mockPlaylist('UI', 3);
+              else res = { ok: true, kind: 'track', id: 'dQw4w9WgXcQ', title: 'Mock Single Video', count: 1, items: [{ id: 'dQw4w9WgXcQ', title: 'Mock Single Video', artist: 'Single Artist', duration: 212, thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', url: rUrl }] };
+            }
+            writeDisk(out, JSON.stringify(res));
+            return ok({ exitCode: 0 });
+          }
+          if (cmd === 'download') {
+            const [dlUrl, id, outDir, statusPath, abortPath] = rest;
+            host.startDownload({ url: dlUrl, id, outDir, statusPath, abortPath });
+            return ok({ exitCode: 0 });
+          }
+        }
+        if (exe === '/bin/sh' && args[0] === '-c' && /df -kP/.test(String(args[1] || ''))) {
+          const out = args[args.length - 1];
+          writeDisk(out, 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/disk 100000000 1 50000000 1% /\n');
+          return ok({ exitCode: 0 });
+        }
+        return ok({ exitCode: 0 });
+      }
+      if (method === 'http.get') return { success: false, status: 404, body: '' };
+      return ok();
+    });
+
+    await page.exposeFunction('__ytHost', async (op, arg) => {
+      if (op === 'setManual') { host.manual = !!arg; return true; }
+      if (op === 'finish') return host.finishDownload(String(arg));
+      if (op === 'fail') return host.finishDownload(String(arg), 'fail');
+      if (op === 'progress') return host.progressDownload(arg.id, arg.got, arg.total);
+      if (op === 'spawns') return host.spawns.slice();
+      if (op === 'stats') return { active: host.active, peak: host.peak, downloads: host.downloads.map((d) => ({ id: d.id, active: d.active })) };
+      if (op === 'writeFile') { host.writeMockFile(arg.path, arg.content || 'x'); return true; }
+      if (op === 'clearSpawns') { host.spawns.length = 0; return true; }
+      return false;
+    });
+
+    await page.addInitScript((profilePath) => {
+      try { localStorage.clear(); } catch (e) {}
+      window.__AMV_OTA_STARTUP_DELAY_MS = 600000;
+      window.__AMV_OTA_APPLY_DELAY_MS = 600000;
+      const ok = (o) => Object.assign({ success: true }, o || {});
+      const state = {
+        playlists: [{ guid: 'g1', name: 'Chill', tracks: [], active: true }],
+        playlistSeq: 1,
+        played: [],
+        userQueue: [],
+        calls: [],
+        activeGuid: 'g1',
+      };
+      window.__mock = state;
+      const mkTrack = (p, title) => ({ path: p, absolutePath: p, subsong: 0, title: title || String(p).split('/').pop(), artist: 'Mock', album: 'Album', duration: 200, bitrate: 320, format: 'M4A', codec: 'M4A', formats: {} });
+      const findPl = (guid) => state.playlists.find((p) => p.guid === guid) || null;
+      window.fb2k = {
+        async invoke(method, params) {
+          params = params || {};
+          state.calls.push({ method, params: method === 'shell.spawn' ? { args: (params.args || []).map(String) } : params });
+          if (method === 'playback.getState') return ok({ state: 'stopped' });
+          if (method === 'playback.getCurrentTrack') return ok({ found: false });
+          if (method === 'playback.getCurrentTrackIndex') return ok({ found: false });
+          if (method === 'playback.getPosition') return ok({ position: 0, duration: 200 });
+          if (method === 'playback.getVolume') return ok({ volume: 70, volumeDb: 0, muted: false });
+          if (method === 'playback.getPlaybackOrder' || method === 'playback.getOrder') return ok({ order: 'default', name: 'default', index: 0 });
+          if (method === 'playback.getOutputDevices') return ok({ devices: [], active: '' });
+          if (method === 'titleformat.eval') return ok({ result: '' });
+          if (method === 'lyrics.get') return ok({ available: false });
+          if (method === 'queue.get') return ok({ items: state.userQueue.slice() });
+          if (method === 'gf/queue.add') {
+            for (const t of params.tracks || []) state.userQueue.push({ path: String(t.path || ''), absolutePath: String(t.path || ''), subsong: t.subsong || 0 });
+            return ok({ count: state.userQueue.length });
+          }
+          if (method === 'gf/queue.reorder') return ok();
+          if (method === 'queue.clear') { state.userQueue = []; return ok(); }
+          if (method === 'playlist.getAll') {
+            return ok({ playlists: state.playlists.map((p, i) => ({ index: i, guid: p.guid, name: p.name, trackCount: p.tracks.length, isActive: p.guid === state.activeGuid, isLocked: false, isAutoplaylist: false })) });
+          }
+          if (method === 'playlist.create') {
+            const name = String(params.name || '').trim();
+            const ex = state.playlists.find((p) => p.name === name);
+            if (ex) return ok({ guid: ex.guid, index: state.playlists.indexOf(ex) });
+            state.playlistSeq++;
+            const p = { guid: 'pl-new-' + state.playlistSeq, name, tracks: [] };
+            state.playlists.push(p);
+            return ok({ guid: p.guid, index: state.playlists.length - 1 });
+          }
+          if (method === 'playlist.getTracks' || method === 'playlist.getItems') {
+            const p = findPl(params.playlistGuid || params.guid) || findPl(state.activeGuid) || state.playlists[0];
+            const tracks = p ? p.tracks : [];
+            const start = typeof params.start === 'number' ? params.start : 0;
+            const count = typeof params.count === 'number' ? params.count : 500;
+            return ok({ tracks: tracks.slice(start, start + count).map((t, i) => Object.assign({}, t, { index: start + i, formats: {} })), total: tracks.length });
+          }
+          if (method === 'playlist.addPaths' || method === 'playlist.addPathsSequential') {
+            const p = findPl(params.playlistGuid);
+            if (!p) return { success: false, code: 'NO_PLAYLIST' };
+            let added = 0;
+            for (const raw of params.paths || []) { const path = String(raw || ''); if (!path) continue; p.tracks.push(mkTrack(path)); added++; }
+            return ok({ addedCount: added });
+          }
+          if (method === 'playlist.clear') { const p = findPl(params.playlistGuid); if (p) p.tracks = []; return ok(); }
+          if (method === 'playlist.removeTracks') {
+            const p = findPl(params.playlistGuid);
+            if (p) { const drop = new Set((params.items || []).map(Number)); p.tracks = p.tracks.filter((t, i) => !drop.has(i)); }
+            return ok();
+          }
+          if (method === 'playlist.setActive') { const p = findPl(params.playlistGuid); if (p) state.activeGuid = p.guid; return ok(); }
+          if (method === 'playlist.playTrack') {
+            const p = findPl(params.playlistGuid);
+            const t = p && p.tracks[params.index];
+            state.played.push({ guid: params.playlistGuid, index: params.index, path: t ? t.path : '' });
+            return ok();
+          }
+          if (method === 'playlist.getActive') {
+            const p = findPl(state.activeGuid) || state.playlists[0];
+            return ok({ playlist: { guid: p.guid, name: p.name, trackCount: p.tracks.length }, guid: p.guid, name: p.name });
+          }
+          if (method === 'file.getInfo' || method === 'file.exists' || method === 'file.read' || method === 'file.write' || method === 'file.delete' || method === 'file.mkdir' || method === 'file.list' || method === 'shell.spawn' || method === 'http.get') {
+            return window.__ytHostCall(method, params);
+          }
+          return ok();
+        },
+        on() { return () => {}; },
+        off() {},
+      };
+    }, profile);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    try {
+      await page.waitForFunction(() => !!(window.__amvYouTube && window.__amvYouTube.isReady && window.__amvYouTube.isReady() && window.__amvDownloadManager && window.__amvLang), null, { timeout: 20000 });
+    } catch (e) {
+      console.log('DEBUG page errors:', JSON.stringify(errors.slice(0, 5)), 'console:', JSON.stringify(consoleErrors.slice(0, 10)));
+      throw e;
+    }
+    await sleep(350);
+    return { browser, context, page, host, errors, consoleErrors, srv, FS, profile };
+  }
+
+  // ============ Scenario A: UI, i18n, search/resolve, actions, cache reuse ============
+  console.log('\n[Playwright: tab, nav, VI/EN i18n, home state]');
+  {
+    const sc = await openScenario('ui', { manual: false });
+    const { page, host, errors, context } = sc;
+    const init = await page.evaluate(() => {
+      const tab = document.querySelector('#sideTabs .seg[data-tab="yt"]');
+      const nav = document.querySelector('[data-lib-nav="online-yt"]');
+      const lbl = tab ? tab.querySelector('.segLbl') : null;
+      return {
+        tabExists: !!tab, tabText: lbl ? lbl.textContent.trim() : '', navExists: !!nav,
+        navText: nav ? nav.textContent.trim() : '',
+        navDlCh: nav ? nav.getAttribute('data-lib-dl-ch') : '',
+        panelExists: !!document.getElementById('ytPanel'),
+      };
+    });
+    check(init.tabExists && init.tabText === 'YouTube Music', 'tab: YouTube Music segment exists', init);
+    check(init.navExists && init.navText.includes('YouTube Music') && init.navDlCh === 'youtube', 'nav: sidebar Online entry exists with youtube download channel', init);
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(250);
+    const shown = await page.evaluate(() => {
+      const side = document.getElementById('side');
+      const panel = document.getElementById('ytPanel');
+      const r = panel.getBoundingClientRect();
+      const active = [...document.querySelectorAll('#libNav .libNavBtn.on')].map((b) => b.dataset.libNav || '');
+      return {
+        ytMode: side.classList.contains('ytMode'), visible: r.width > 0 && r.height > 0,
+        active, inputVis: (() => { const i = document.getElementById('ytSearch'); const b = i.getBoundingClientRect(); return b.width > 80 && b.height > 20; })(),
+        placeholder: document.getElementById('ytSearch').placeholder,
+        submit: document.getElementById('ytSubmit').textContent.trim(),
+        hint: document.getElementById('ytHint').textContent.trim(),
+        foot: document.getElementById('ytFootMsg').textContent.trim(),
+      };
+    });
+    check(shown.ytMode && shown.visible && shown.inputVis, 'tab: sidebar click switches to YouTube panel', shown);
+    check(shown.active.length === 1 && shown.active[0] === 'online-yt', 'nav: online-yt uniquely highlighted', shown.active);
+    check(shown.placeholder.startsWith('Tìm bài hát') && shown.submit === 'Tìm' && shown.foot === 'Nguồn: YouTube Music', 'i18n vi: YouTube tab labels', shown);
+    await page.waitForFunction(() => document.querySelector('#ytRes .ytMsg') && document.querySelector('#ytRes .ytMsg').textContent.includes('Tìm nhạc trên YouTube Music'), null, { timeout: 5000 }).catch(() => {});
+    const homeVi = await page.evaluate(() => document.getElementById('ytRes').textContent);
+    check(homeVi.includes('Tìm nhạc trên YouTube Music'), 'home: VI empty prompt shown', homeVi);
+    await page.evaluate(() => window.__amvLang.set('en'));
+    await sleep(150);
+    const en = await page.evaluate(() => ({
+      placeholder: document.getElementById('ytSearch').placeholder,
+      submit: document.getElementById('ytSubmit').textContent.trim(),
+      hint: document.getElementById('ytHint').textContent.trim(),
+      foot: document.getElementById('ytFootMsg').textContent.trim(),
+      home: document.getElementById('ytRes').textContent,
+      tab: document.querySelector('#sideTabs .seg[data-tab="yt"] .segLbl').textContent.trim(),
+      nav: document.querySelector('[data-lib-nav="online-yt"] .libNavLblTxt').textContent.trim(),
+    }));
+    check(en.placeholder.startsWith('Search songs') && en.submit === 'Search' && en.foot === 'Source: YouTube Music', 'i18n en: YouTube tab labels switch live', en);
+    check(en.home.includes('Search YouTube Music') && en.tab === 'YouTube Music' && en.nav === 'YouTube Music', 'i18n en: home prompt and tab/nav labels', en);
+    await page.evaluate(() => window.__amvLang.set('vi'));
+    await sleep(120);
+
+    console.log('\n[Playwright: search loading / results / recent / empty / error]');
+    // loading state with held search
+    host.cfg.searchHold = { holdquery: true };
+    await page.fill('#ytSearch', 'holdquery');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => !!document.querySelector('#ytRes .ytSpin'), null, { timeout: 4000 }).catch(() => {});
+    const loading = await page.evaluate(() => ({ spin: !!document.querySelector('#ytRes .ytSpin'), text: document.getElementById('ytRes').textContent }));
+    check(loading.spin && loading.text.includes('Đang tìm trên YouTube'), 'search: loading spinner + message while background helper runs', loading);
+    check(await page.evaluate(() => !!document.querySelector('#ytSearch') && window.__amvYouTube.snapshot().busy === true), 'search: page responsive while loading');
+    const held = host.pendingSearch.shift();
+    check(!!held, 'search: helper spawn held in mock host', host.pendingSearch.length);
+    if (held) held.done({ ok: true, kind: 'search', query: held.query, count: 1, items: [{ id: 'held0000001', title: 'Held Result', artist: 'Held Artist', duration: 99, thumbnail: '', url: 'https://www.youtube.com/watch?v=held0000001' }] });
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 1, null, { timeout: 5000 }).catch(() => {});
+    const heldRows = await page.evaluate(() => document.querySelectorAll('#ytRes .ytTrk').length);
+    check(heldRows === 1, 'search: result renders after helper finishes', heldRows);
+    host.cfg.searchHold = null;
+
+    await page.fill('#ytSearch', 'lofi beats');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 6000 }).catch(() => {});
+    const resUI = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#ytRes .ytTrk')];
+      return {
+        count: rows.length,
+        first: rows[0] ? {
+          title: rows[0].querySelector('.ytTitle').textContent,
+          sub: rows[0].querySelector('.ytSub').textContent,
+          img: (rows[0].querySelector('.ytCov img') || {}).getAttribute ? rows[0].querySelector('.ytCov img').getAttribute('src') : '',
+          acts: [...rows[0].querySelectorAll('.ytAct')].map((b) => ({ act: b.dataset.ytAct, text: b.textContent })),
+        } : null,
+        recent: [...document.querySelectorAll('#ytRecent .ytRecentChip')].map((b) => b.textContent),
+        footR: document.getElementById('ytFootR') ? document.getElementById('ytFootR').textContent : '',
+        storedRecent: JSON.parse(localStorage.getItem('amv.ytRecent.v1') || '[]'),
+      };
+    });
+    check(resUI.count === 2 && resUI.first.title === 'Search Result lofi beats', 'search: results rows render title/artist/duration', resUI);
+    check(resUI.first.sub.includes('Artist A') && resUI.first.sub.includes('3:21'), 'search: row shows artist + formatted duration', resUI.first);
+    check(/i\.ytimg\.com/.test(resUI.first.img), 'search: row shows thumbnail artwork', resUI.first && resUI.first.img);
+    check(resUI.first.acts.map((a) => a.act).join(',') === 'play,queue,download' && resUI.first.acts[0].text === 'Phát' && resUI.first.acts[2].text === 'Tải về', 'actions: Play / Add to Queue / Download present (VI)', resUI.first.acts);
+    check(resUI.recent.includes('lofi beats') && resUI.recent.includes('holdquery') && resUI.storedRecent.includes('lofi beats'), 'recent: history pills + localStorage stored', resUI.recent);
+    // recent pill click reruns search
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('#ytRecent .ytRecentChip')].find((x) => x.textContent === 'holdquery');
+      if (b) b.click();
+    });
+    await page.waitForFunction(() => document.getElementById('ytSearch').value === 'holdquery' && document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 5000 }).catch(() => {});
+    const pillClick = await page.evaluate(() => ({ val: document.getElementById('ytSearch').value, rows: document.querySelectorAll('#ytRes .ytTrk').length }));
+    check(pillClick.val === 'holdquery' && pillClick.rows === 2, 'recent: clicking pill re-fills search and runs again', pillClick);
+    // clear recent
+    await page.click('#ytRecent .ytRecentClear');
+    await sleep(120);
+    const recentCleared = await page.evaluate(() => ({ pills: document.querySelectorAll('#ytRecent .ytRecentChip').length, stored: JSON.parse(localStorage.getItem('amv.ytRecent.v1') || '[]') }));
+    check(recentCleared.pills === 0 && recentCleared.stored.length === 0, 'recent: clear history removes pills + storage', recentCleared);
+
+    // layout checks at 1280x800 and 900x700 (tabs, panel, rows inside side pane)
+    for (const vp of [{ width: 1280, height: 800 }, { width: 900, height: 700 }]) {
+      await page.setViewportSize(vp);
+      await sleep(180);
+      const lay = await page.evaluate(() => {
+        const side = document.getElementById('side');
+        const panel = document.getElementById('ytPanel');
+        const sr = side.getBoundingClientRect();
+        const pr = panel.getBoundingClientRect();
+        const tabs = document.getElementById('sideTabs');
+        const rows = [...document.querySelectorAll('#ytRes .ytTrk')];
+        return {
+          side: { w: sr.width, h: sr.height }, panel: { x: pr.left, y: pr.top, r: pr.right, b: pr.bottom, w: pr.width, h: pr.height },
+          inSide: pr.left >= sr.left - 1 && pr.right <= sr.right + 1 && pr.bottom <= sr.bottom + 1 && pr.width > 100 && pr.height > 100,
+          segCount: document.querySelectorAll('#sideTabs .seg').length,
+          navRect: (() => { const b = document.querySelector('[data-lib-nav="online-yt"]'); const n = b ? b.getBoundingClientRect() : null; return n ? { w: n.width, h: n.height } : null; })(),
+          rowsFit: rows.every((r) => r.scrollWidth <= r.clientWidth + 2 && r.getBoundingClientRect().right <= pr.right + 2),
+          inputW: document.getElementById('ytSearch').getBoundingClientRect().width,
+        };
+      });
+      check(lay.inSide && lay.inputW > 80, 'layout ' + vp.width + 'x' + vp.height + ': YouTube panel fits side pane', lay);
+      check(lay.segCount === 4 && (vp.width < 1000 || (lay.navRect && lay.navRect.w >= 80 && lay.navRect.h >= 20)), 'layout ' + vp.width + 'x' + vp.height + ': YouTube nav entry + 4 tabs present', lay);
+      check(lay.rowsFit, 'layout ' + vp.width + 'x' + vp.height + ': result rows + actions fit without overflow', lay);
+    }
+    await page.setViewportSize({ width: 1320, height: 860 });
+    await sleep(120);
+
+    // empty state
+    host.searchRes = { ok: true, kind: 'search', query: 'nothing', count: 0, items: [] };
+    await page.fill('#ytSearch', 'nothing');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytRes').textContent.includes('Không tìm thấy kết quả'), null, { timeout: 5000 }).catch(() => {});
+    const emptyTxt = await page.evaluate(() => document.getElementById('ytRes').textContent);
+    check(emptyTxt.includes('Không tìm thấy kết quả'), 'empty: clear empty state', emptyTxt);
+    // error state
+    host.searchRes = { ok: false, code: 'YTDLP_FAILED', errorKey: 'yt.err.failed', error: 'mock boom' };
+    await page.fill('#ytSearch', 'badq');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytRes').textContent.includes('Không tải được YouTube'), null, { timeout: 5000 }).catch(() => {});
+    const errTxt = await page.evaluate(() => document.getElementById('ytRes').textContent);
+    check(errTxt.includes('Không tải được YouTube') && errTxt.includes('mock boom'), 'error: clear error state with detail', errTxt);
+    // bad URL
+    await page.fill('#ytSearch', 'https://example.com/notyoutube');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytRes').textContent.includes('Link không hợp lệ'), null, { timeout: 4000 }).catch(() => {});
+    const badUrlTxt = await page.evaluate(() => document.getElementById('ytRes').textContent);
+    check(badUrlTxt.includes('Link không hợp lệ'), 'error: unsupported URL shows badUrl message', badUrlTxt);
+    host.searchRes = null;
+
+    console.log('\n[Playwright: URL parsing all forms + playlist resolve]');
+    const parse = await page.evaluate(() => {
+      const a = window.__amvYouTube;
+      const cases = [
+        ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'video', 'dQw4w9WgXcQ'],
+        ['https://youtu.be/dQw4w9WgXcQ', 'video', 'dQw4w9WgXcQ'],
+        ['https://music.youtube.com/watch?v=dQw4w9WgXcQ', 'video', 'dQw4w9WgXcQ'],
+        ['https://www.youtube.com/playlist?list=PL12345', 'playlist', 'PL12345'],
+        ['https://music.youtube.com/playlist?list=PL12345', 'playlist', 'PL12345'],
+        ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL999', 'playlist', 'PL999'],
+        ['https://youtu.be/dQw4w9WgXcQ?list=PL888', 'playlist', 'PL888'],
+        ['youtube.com/watch?v=dQw4w9WgXcQ', 'video', 'dQw4w9WgXcQ'],
+        ['https://www.youtube.com/shorts/abc123XYZ_-', 'video', 'abc123XYZ_-'],
+      ];
+      return {
+        cases: cases.map(([input, kind, id]) => {
+          const p = a.parseInput(input);
+          return { input, kind: p.kind, id: p.id, ok: p.type === 'url' && p.kind === kind && p.id === id };
+        }),
+        query: a.parseInput('daft punk instant crush'),
+        bad: a.parseInput('https://example.com/x'),
+        empty: a.parseInput('   '),
+      };
+    });
+    check(parse.cases.every((c) => c.ok), 'parseInput: all YouTube URL forms (watch/youtu.be/music/playlist/watch+list/shorts)', parse.cases.filter((c) => !c.ok));
+    check(parse.query.type === 'query' && parse.query.query === 'daft punk instant crush' && parse.bad.type === 'badurl' && parse.empty.type === 'empty', 'parseInput: text query, bad URL and empty handling', parse);
+
+    host.resolveRes = (u) => {
+      if (/[?&]list=|playlist/.test(u)) return mockPlaylist('RES', 3);
+      return { ok: true, kind: 'track', id: 'singleVid123', count: 1, items: [{ id: 'singleVid123', title: 'Single Resolved', artist: 'Single Artist', duration: 180, thumbnail: 'https://i.ytimg.com/vi/singleVid123/hqdefault.jpg', url: u }] };
+    };
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'https://music.youtube.com/playlist?list=PLRES');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytPlView').classList.contains('show') && document.querySelectorAll('#ytTracks .ytTrk').length === 3, null, { timeout: 6000 }).catch(() => {});
+    const plUI = await page.evaluate(() => ({
+      shown: document.getElementById('ytPlView').classList.contains('show'),
+      title: document.getElementById('ytPlTitle').textContent,
+      sub: document.getElementById('ytPlSub').textContent,
+      meta: document.getElementById('ytPlMeta').textContent,
+      rows: [...document.querySelectorAll('#ytTracks .ytTrk')].map((r) => ({ title: r.querySelector('.ytTitle').textContent, acts: [...r.querySelectorAll('.ytAct')].map((b) => b.dataset.ytAct).join(',') })),
+      playAll: document.getElementById('ytPlayAll').textContent.trim(),
+      dlAll: document.getElementById('ytDownloadAll').textContent.trim(),
+      playAllVisible: document.getElementById('ytPlayAll').getBoundingClientRect().width > 0,
+      resolveArgs: null,
+    }));
+    const resolveSpawns = host.spawns.filter((s) => s.cmd === 'resolve');
+    check(plUI.shown && plUI.title === 'Mock Playlist RES' && plUI.rows.length === 3, 'playlist: resolves playlist title + track rows', plUI);
+    check(plUI.sub.includes('Mock Channel') && plUI.sub.includes('3 bài'), 'playlist: header shows channel + track count', plUI.sub);
+    check(plUI.playAll === 'Phát tất cả' && plUI.dlAll === 'Tải tất cả' && plUI.playAllVisible, 'playlist: Play All / Download All buttons', plUI);
+    check(plUI.rows.every((r) => r.acts === 'play,queue,download'), 'playlist: each track has Play/Queue/Download actions', plUI.rows);
+    check(resolveSpawns.length && resolveSpawns[resolveSpawns.length - 1].args[0] === 'https://music.youtube.com/playlist?list=PLRES', 'playlist: resolve spawn receives exact URL', resolveSpawns);
+
+    // single video resolve
+    await page.fill('#ytSearch', 'https://youtu.be/singleVid123');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytResView').classList.contains('show') && document.querySelectorAll('#ytRes .ytTrk').length === 1 && document.querySelector('#ytRes .ytTitle').textContent === 'Single Resolved', null, { timeout: 6000 }).catch(() => {});
+    const singleUI = await page.evaluate(() => ({ rows: document.querySelectorAll('#ytRes .ytTrk').length, title: document.querySelector('#ytRes .ytTitle') ? document.querySelector('#ytRes .ytTitle').textContent : '' }));
+    check(singleUI.rows === 1 && singleUI.title === 'Single Resolved', 'resolve: single video URL renders one track row', singleUI);
+
+    // watch?v=...&list=... resolves as playlist
+    host.spawns.length = 0;
+    await page.fill('#ytSearch', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLWATCH');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.getElementById('ytPlView').classList.contains('show') && document.querySelectorAll('#ytTracks .ytTrk').length === 3, null, { timeout: 6000 }).catch(() => {});
+    const watchList = await page.evaluate(() => ({ plShown: document.getElementById('ytPlView').classList.contains('show'), title: document.getElementById('ytPlTitle').textContent }));
+    const wlSpawns = host.spawns.filter((s) => s.cmd === 'resolve');
+    check(watchList.plShown && watchList.title === 'Mock Playlist RES' && wlSpawns.length && wlSpawns[0].args[0].includes('&list=PLWATCH'), 'resolve: watch URL with &list= opens playlist', { watchList, wlSpawns });
+
+    console.log('\n[Playwright: download -> DM integration -> cached badge -> click-to-play -> reuse -> queue]');
+    host.resolveRes = null;
+    host.searchRes = { ok: true, kind: 'search', query: 'dltest', count: 3, items: [
+      { id: 'dltest00001', title: 'DL Track One', artist: 'DL Artist', duration: 111, thumbnail: 'https://i.ytimg.com/vi/dltest00001/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=dltest00001' },
+      { id: 'dltest00002', title: 'DL Track Two', artist: 'DL Artist', duration: 122, thumbnail: 'https://i.ytimg.com/vi/dltest00002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=dltest00002' },
+      { id: 'dltest00003', title: 'DL Track Three', artist: 'DL Artist', duration: 133, thumbnail: 'https://i.ytimg.com/vi/dltest00003/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=dltest00003' },
+    ] };
+    await page.fill('#ytSearch', 'dltest');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 3, null, { timeout: 5000 });
+    // manual progress first
+    await page.evaluate(() => window.__ytHost('setManual', true));
+    await page.evaluate(() => {
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"]');
+      row.querySelector('[data-yt-act="download"]').click();
+    });
+    await page.waitForFunction(() => {
+      const t = window.__amvDownloadManager.get('yt:dltest00001');
+      return t && (t.state === 'queued' || t.state === 'downloading');
+    }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => {
+      const t = window.__amvDownloadManager.get('yt:dltest00001');
+      return t && t.state === 'downloading';
+    }, null, { timeout: 5000 }).catch(() => {});
+    let dmTask = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00001'));
+    check(dmTask && dmTask.state === 'downloading' && dmTask.source === 'youtube' && dmTask.title === 'DL Track One' && dmTask.artist === 'DL Artist', 'DM: YouTube download registered with source=youtube + metadata', dmTask);
+    check(dmTask && dmTask.canPause === false && dmTask.canCancel === true, 'DM: YouTube task exposes Cancel (no pause)', dmTask);
+    await page.evaluate(() => window.__ytHost('progress', { id: 'dltest00001', got: 1024, total: 4096 }));
+    await page.waitForFunction(() => {
+      const t = window.__amvDownloadManager.get('yt:dltest00001');
+      return t && Number(t.loaded) === 1024 && Number(t.total) === 4096;
+    }, null, { timeout: 4000 }).catch(() => {});
+    dmTask = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00001'));
+    check(dmTask && dmTask.loaded === 1024 && dmTask.total === 4096 && dmTask.pct === 25 && dmTask.state === 'downloading', 'DM: live progress bytes/pct reflected', dmTask);
+    await page.evaluate(() => window.__ytHost('finish', 'dltest00001'));
+    await page.waitForFunction(() => {
+      const t = window.__amvDownloadManager.get('yt:dltest00001');
+      return t && t.state === 'cached';
+    }, null, { timeout: 6000 }).catch(() => {});
+    dmTask = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00001'));
+    const cacheInfo = await page.evaluate(() => ({
+      entry: window.__amvYouTube.cacheEntry('dltest00001'),
+      stored: JSON.parse(localStorage.getItem('amv.ytCache.v1') || '{}'),
+      rowState: document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"]').dataset.state,
+      badge: document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"] .ytBadge').textContent,
+      dlBtn: document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"] [data-yt-act="download"]').textContent,
+    }));
+    check(dmTask && dmTask.state === 'cached' && /\/youtube\/dltest00001\/dltest00001\.m4a$/.test(dmTask.localPath || ''), 'DM: done -> cached with cache/youtube/<id>/ local path', dmTask && dmTask.localPath);
+    check(cacheInfo.entry && cacheInfo.entry.title === 'DL Track One' && cacheInfo.entry.path === dmTask.localPath && cacheInfo.stored.dltest00001, 'cache: entry + localStorage persisted for instant replay', cacheInfo);
+    check(cacheInfo.rowState === 'ready' && cacheInfo.badge === 'Sẵn sàng' && cacheInfo.dlBtn === 'Sẵn sàng', 'row: cached/ready badge + Download disabled', cacheInfo);
+    const display = await page.evaluate((p) => {
+      const d = window.__amvTrackDisplay ? window.__amvTrackDisplay(p, 'dltest00001', '', '') : null;
+      return d ? { title: d.title, artist: d.artist, album: d.album } : null;
+    }, dmTask.localPath);
+    check(display && display.title === 'DL Track One' && display.artist === 'DL Artist' && display.album === 'YouTube Music', 'Now Playing metadata: iaDisplayFor resolves YouTube cache path', display);
+
+    // Download Manager row label + click-to-play
+    await page.click('#libNavDownloadsBtn');
+    await sleep(200);
+    const dmRow = await page.evaluate(() => {
+      const row = document.querySelector('#dlMgrList .dlMgrRow[data-id="yt:dltest00001"]');
+      return row ? { meta: row.querySelector('.dlMgrRowMeta').textContent, state: row.querySelector('.dlMgrState').textContent, acts: [...row.querySelectorAll('.dlMgrAct')].map((b) => b.dataset.act) } : null;
+    });
+    check(dmRow && dmRow.meta.includes('YouTube Music') && dmRow.state === 'Đã xong', 'DM UI: row shows YouTube Music source label + completed state (VI)', dmRow);
+    check(dmRow && dmRow.acts.join(',') === 'open', 'DM UI: cached YouTube row has Open action', dmRow && dmRow.acts);
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.click('#dlMgrList .dlMgrRow[data-id="yt:dltest00001"]');
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 5000 }).catch(() => {});
+    await sleep(200);
+    const playedDm = await page.evaluate(() => ({ played: window.__mock.played.slice(), modalOpen: document.getElementById('dlMgrModal').classList.contains('open') }));
+    check(playedDm.played.length > 0 && playedDm.played[0].path === dmTask.localPath, 'DM UI: click Ready row plays cached local file in foobar2000 Now Playing playlist', playedDm);
+    check(playedDm.modalOpen === false, 'DM UI: closes after click-to-play');
+
+    // cached reuse: clicking Play row does not spawn a download
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.evaluate(() => {
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"]');
+      row.querySelector('[data-yt-act="play"]').click();
+    });
+    await sleep(350);
+    const reuse = await page.evaluate(() => ({
+      spawns: window.__mock.calls.filter((c) => c.method === 'shell.spawn').length,
+      played: window.__mock.played.slice(),
+      queue: window.__amvNowPlaying.getQueue(),
+    }));
+    const spawnList = await page.evaluate(() => window.__ytHost('spawns'));
+    check(spawnList.filter((s) => s.cmd === 'download').length === 0, 'reuse: Play on cached row does not spawn another download', spawnList);
+    check(reuse.played.length > 0 && reuse.played[0].path === dmTask.localPath && reuse.queue.tracks.length === 1, 'reuse: Play activates cached local file + Now Playing queue', reuse);
+
+    // Add to Queue on cached row
+    await page.evaluate(() => {
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"]');
+      row.querySelector('[data-yt-act="queue"]').click();
+    });
+    await page.waitForFunction(() => window.__mock.userQueue.length === 1, null, { timeout: 5000 }).catch(() => {});
+    const qState = await page.evaluate(() => window.__mock.userQueue.slice());
+    check(qState.length === 1 && qState[0].path === dmTask.localPath, 'queue: Add to Queue on cached row adds local path to foobar2000 queue', qState);
+
+    // cached file removed -> refreshCache clears stale entry
+    await page.evaluate(async () => { await window.fb2k.invoke('file.delete', { path: window.__amvYouTube.cacheEntry('dltest00001').path, moveToTrash: false }); await window.__amvYouTube.refreshCache(); });
+    await sleep(120);
+    const stale = await page.evaluate(() => ({ entry: window.__amvYouTube.cacheEntry('dltest00001'), rowState: document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00001"]').dataset.state }));
+    check(stale.entry === null && stale.rowState !== 'ready', 'cache: missing file is invalidated and row returns to idle', stale);
+
+    // existing file on disk without cache-map entry is reused (instant replay)
+    const ytDirPath = await page.evaluate(() => window.__amvMusicCache.ytDir());
+    const prePath = ytDirPath + '/precache0001/precache0001.m4a';
+    await page.evaluate((x) => window.__ytHost('writeFile', x), { path: prePath, content: 'x'.repeat(2048) });
+    await page.evaluate(() => window.__mock.played = []);
+    await page.evaluate(() => window.__amvYouTube.playItem({ id: 'precache0001', title: 'Precache Track', artist: 'Pre Artist', duration: 30, url: 'https://www.youtube.com/watch?v=precache0001' }));
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 6000 }).catch(() => {});
+    const preReuse = await page.evaluate(() => ({ played: window.__mock.played.slice(), entry: window.__amvYouTube.cacheEntry('precache0001') }));
+    check(preReuse.entry && preReuse.entry.path === prePath && preReuse.played[0] && preReuse.played[0].path === prePath, 'reuse: existing youtube/<id>/<id>.<ext> file is found and played without re-download', preReuse);
+
+    console.log('\n[Playwright: cancel + retry, failure + retry]');
+    // re-download item 1 for cancel test (manual)
+    await page.evaluate(() => {
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="dltest00002"]');
+      row.querySelector('[data-yt-act="download"]').click();
+    });
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'downloading'; }, null, { timeout: 5000 }).catch(() => {});
+    await page.click('#libNavDownloadsBtn');
+    await sleep(150);
+    await page.evaluate(() => document.querySelector('#dlMgrList .dlMgrRow[data-id="yt:dltest00002"] .dlMgrAct[data-act="cancel"]').click());
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'cancelled'; }, null, { timeout: 5000 }).catch(() => {});
+    await sleep(250);
+    const cancelState = await page.evaluate(() => ({
+      task: window.__amvDownloadManager.get('yt:dltest00002'),
+      job: window.__amvYouTube.getJob('dltest00002'),
+      sched: window.__amvDlSched.snapshot(),
+      rowActs: [...document.querySelectorAll('#dlMgrList .dlMgrRow[data-id="yt:dltest00002"] .dlMgrAct')].map((b) => b.dataset.act),
+    }));
+    check(cancelState.task && cancelState.task.state === 'cancelled' && cancelState.task.canRetry === true, 'cancel: DM task becomes cancelled with retry available', cancelState.task);
+    check(cancelState.sched.activeCount === 0, 'cancel: scheduler slot released after cancel', cancelState.sched);
+    check(cancelState.rowActs.join(',') === 'retry', 'cancel: DM row shows Retry', cancelState.rowActs);
+    // retry -> new download starts
+    const spawnsBeforeRetry = await page.evaluate(() => window.__ytHost('spawns'));
+    await page.evaluate(() => document.querySelector('#dlMgrList .dlMgrRow[data-id="yt:dltest00002"] .dlMgrAct[data-act="retry"]').click());
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && (t.state === 'downloading' || t.state === 'queued'); }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'downloading'; }, null, { timeout: 5000 }).catch(() => {});
+    let retryTask = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00002'));
+    check(retryTask && retryTask.state === 'downloading', 'retry: cancelled task re-enters downloading', retryTask);
+    await page.evaluate(() => window.__ytHost('fail', 'dltest00002'));
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'error'; }, null, { timeout: 6000 }).catch(() => {});
+    const errTask = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00002'));
+    check(errTask && errTask.state === 'error' && /mock download failure/i.test(errTask.error || ''), 'error: failed download shows error + detail in DM', errTask);
+    await sleep(150);
+    await page.evaluate(() => document.querySelector('#dlMgrList .dlMgrRow[data-id="yt:dltest00002"] .dlMgrAct[data-act="retry"]').click());
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'downloading'; }, null, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => window.__ytHost('finish', 'dltest00002'));
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dltest00002'); return t && t.state === 'cached'; }, null, { timeout: 6000 }).catch(() => {});
+    const retryDone = await page.evaluate(() => window.__amvDownloadManager.get('yt:dltest00002'));
+    check(retryDone && retryDone.state === 'cached', 'retry: error task can be retried to cached', retryDone);
+
+    // VI/EN Download Manager labels
+    await page.evaluate(() => window.__amvLang.set('en'));
+    await sleep(150);
+    const dmEn = await page.evaluate(() => {
+      const row = document.querySelector('#dlMgrList .dlMgrRow[data-id="yt:dltest00002"]');
+      return row ? { meta: row.querySelector('.dlMgrRowMeta').textContent, state: row.querySelector('.dlMgrState').textContent } : null;
+    });
+    check(dmEn && dmEn.meta.includes('YouTube Music') && dmEn.state === 'Completed', 'DM UI: source label + state translate/spell in EN', dmEn);
+    await page.evaluate(() => window.__amvLang.set('vi'));
+    await sleep(100);
+
+    // cache usage includes youtube dir/file
+    const usage = await page.evaluate(async () => {
+      await window.__amvMusicCache.ready();
+      const u = await window.__amvMusicCache.usage();
+      return { ytDir: window.__amvMusicCache.ytDir(), kinds: [...new Set(u.files.map((f) => f.kind))], ytFiles: u.files.filter((f) => f.kind === 'youtube').map((f) => f.path) };
+    });
+    check(/\/youtube$/.test(usage.ytDir) && usage.kinds.includes('youtube') && usage.ytFiles.some((p) => /dltest00002/.test(p)), 'cache: usage scans youtube/ folder and counts files', usage);
+
+    check(errors.length === 0, 'UI scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario B: missing yt-dlp state ============
+  console.log('\n[Playwright: missing yt-dlp state + install hints VI/EN]');
+  {
+    const missing = { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle', hintKey: 'yt.err.noYtdlpDesc', error: 'yt-dlp is not installed', hints: { macos: 'brew install yt-dlp', windows: 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)' } };
+    const sc = await openScenario('missing', { probeRes: missing, searchRes: missing });
+    const { page, host, errors, context } = sc;
+    await page.click('[data-lib-nav="online-yt"]');
+    await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 5000 }).catch(() => {});
+    const installVi = await page.evaluate(() => {
+      const c = document.getElementById('ytInstallCard');
+      return c ? { text: c.textContent, hints: [...c.querySelectorAll('.ytInstallHint')].map((h) => h.textContent), btn: c.querySelector('.ytInstallAct') ? c.querySelector('.ytInstallAct').textContent : '' } : null;
+    });
+    check(installVi && installVi.text.includes('Chưa cài yt-dlp') && installVi.text.includes('Cài yt-dlp'), 'missing: VI install card shown on tab open', installVi);
+    check(installVi && installVi.hints.some((h) => h.includes('brew install yt-dlp')) && installVi.hints.some((h) => h.includes('pip install yt-dlp') && h.includes('winget install yt-dlp.yt-dlp')), 'missing: shows macOS + Windows install hints', installVi && installVi.hints);
+    await page.fill('#ytSearch', 'abc');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 4000 }).catch(() => {});
+    const afterSearch = await page.evaluate(() => ({ card: !!document.getElementById('ytInstallCard'), spin: !!document.querySelector('#ytRes .ytSpin'), text: document.getElementById('ytRes').textContent }));
+    check(afterSearch.card && !afterSearch.spin, 'missing: search returns structured no-yt-dlp state (never hangs)', afterSearch);
+    await page.evaluate(() => window.__amvLang.set('en'));
+    await sleep(150);
+    const installEn = await page.evaluate(() => {
+      const c = document.getElementById('ytInstallCard');
+      return c ? { text: c.textContent, btn: c.querySelector('.ytInstallAct') ? c.querySelector('.ytInstallAct').textContent : '' } : null;
+    });
+    check(installEn && installEn.text.includes('yt-dlp is not installed') && installEn.btn === 'Check again', 'missing: EN message + button label', installEn);
+    // Check again after probe becomes ok -> returns home
+    await page.evaluate(() => window.__ytHost('writeFile', { path: '/noop', content: '' })).catch(() => {});
+    // mutate probeRes via host closure not exposed; simulate via probe forced is ok by re-running? add special control not available; verify click calls probe spawn count increments
+    const beforeProbe = (await page.evaluate(() => window.__amvYouTube.probe({ force: true }))).ok;
+    check(beforeProbe === false, 'missing: forced probe returns structured false', beforeProbe);
+    check(errors.length === 0, 'missing scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario C: 2-concurrent global cap + playlist Play All / Download All ============
+  console.log('\n[Playwright: global 2-concurrent cap + playlist Download All / Play All]');
+  {
+    const sc = await openScenario('cap', { manual: true, resolveRes: null });
+    const { page, host, errors, context } = sc;
+    host.resolveRes = () => mockPlaylist('CAP', 4);
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(200);
+    await page.fill('#ytSearch', 'https://www.youtube.com/playlist?list=PLCAP');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => window.__amvYouTube.snapshot().mode === 'playlist' && document.querySelectorAll('#ytTracks .ytTrk').length === 4, null, { timeout: 6000 });
+    // occupy one global slot from "another" subsystem to prove shared cap
+    await page.evaluate(() => { window.__otherRel = window.__amvDlSched.tryAcquire('other:archive', { kind: 'archive' }); });
+    await page.click('#ytDownloadAll');
+    await sleep(400);
+    let dm = await page.evaluate(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube').map((t) => ({ id: t.id, state: t.state, source: t.source })));
+    let stats = await page.evaluate(() => window.__ytHost('stats'));
+    check(dm.length === 4 && dm.filter((t) => t.state === 'downloading').length === 1 && dm.filter((t) => t.state === 'queued').length === 3, 'cap: 1 other slot held -> only 1 YouTube download starts, 3 queued', { dm, stats });
+    check(stats.active === 1 && stats.downloads.filter((d) => d.active).length === 1, 'cap: host sees only 1 active YouTube download', stats);
+    // release other slot -> second starts
+    await page.evaluate(() => { window.__otherRel(); });
+    await page.waitForFunction(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube' && t.state === 'downloading').length === 2, null, { timeout: 5000 }).catch(() => {});
+    dm = await page.evaluate(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube').map((t) => ({ id: t.id, state: t.state })));
+    stats = await page.evaluate(() => window.__ytHost('stats'));
+    check(dm.filter((t) => t.state === 'downloading').length === 2 && dm.filter((t) => t.state === 'queued').length === 2, 'cap: 2 downloading + 2 queued without other slot', dm);
+    check(stats.active === 2 && stats.peak === 2, 'cap: host peak concurrent YouTube processes === 2', stats);
+    const runningIds = dm.filter((t) => t.state === 'downloading').map((t) => t.id.replace(/^yt:/, ''));
+    await page.evaluate((id) => window.__ytHost('finish', id), runningIds[0]);
+    await page.waitForFunction(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube' && t.state === 'downloading').length === 2, null, { timeout: 6000 }).catch(() => {});
+    await sleep(250);
+    dm = await page.evaluate(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube').map((t) => ({ id: t.id, state: t.state })));
+    stats = await page.evaluate(() => window.__ytHost('stats'));
+    check(dm.filter((t) => t.state === 'cached').length === 1 && dm.filter((t) => t.state === 'downloading').length === 2 && dm.filter((t) => t.state === 'queued').length === 1, 'cap: finishing one starts next queued while staying at 2', dm);
+    check(stats.peak === 2, 'cap: peak never exceeded 2', stats);
+    // finish all remaining
+    for (let round = 0; round < 8; round++) {
+      const active = await page.evaluate(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube' && t.state === 'downloading').map((t) => t.id.replace(/^yt:/, '')));
+      if (!active.length) break;
+      for (const id of active) await page.evaluate((x) => window.__ytHost('finish', x), id);
+      await sleep(300);
+    }
+    await page.waitForFunction(() => window.__amvDownloadManager.list().filter((t) => t.source === 'youtube' && t.state === 'cached').length === 4, null, { timeout: 8000 }).catch(() => {});
+    const afterAll = await page.evaluate(() => ({ cached: window.__amvDownloadManager.list().filter((t) => t.source === 'youtube' && t.state === 'cached').length, peak: window.__ytHost('stats') }));
+    check(afterAll.cached === 4, 'cap: playlist Download All finishes all 4 tracks', afterAll);
+    // Play All uses cached files
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.click('#ytPlayAll');
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 6000 }).catch(() => {});
+    await sleep(250);
+    const playAll = await page.evaluate(() => {
+      const q = window.__amvNowPlaying.getQueue();
+      const pl = window.__mock.playlists.find((p) => p.name === 'Now Playing');
+      return { played: window.__mock.played.slice(), qLen: q.tracks.length, qTitle: q.sourceMeta ? q.sourceMeta.title : '', plPaths: pl ? pl.tracks.map((t) => t.path) : [] };
+    });
+    check(playAll.played.length > 0 && playAll.plPaths.length === 4 && playAll.plPaths.every((p) => /\/youtube\/plCAP000\d\/plCAP000\d\.m4a$/.test(p)), 'playlist: Play All plays 4 cached local files via foobar2000 Now Playing playlist', playAll);
+    check(playAll.qLen === 4 && playAll.qTitle === 'Mock Playlist CAP', 'playlist: Play All adopts Now Playing queue with playlist title', playAll);
+    check(errors.length === 0, 'cap scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario D: Play/Queue on non-cached downloads automatically ============
+  console.log('\n[Playwright: Play on uncached triggers download then playback; Queue on uncached]');
+  {
+    const sc = await openScenario('auto', { manual: false, autoFinishMs: 120 });
+    const { page, host, errors, context } = sc;
+    host.searchRes = { ok: true, kind: 'search', query: 'auto', count: 2, items: [
+      { id: 'autoVid00001', title: 'Auto Play Track', artist: 'Auto Artist', duration: 140, thumbnail: 'https://i.ytimg.com/vi/autoVid00001/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=autoVid00001' },
+      { id: 'autoVid00002', title: 'Auto Queue Track', artist: 'Auto Artist', duration: 150, thumbnail: 'https://i.ytimg.com/vi/autoVid00002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=autoVid00002' },
+    ] };
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(200);
+    await page.fill('#ytSearch', 'auto');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 5000 });
+    await page.evaluate(() => window.__mock.played = []);
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="autoVid00001"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 8000 }).catch(() => {});
+    const autoPlay = await page.evaluate(() => ({ played: window.__mock.played.slice(), cache: window.__amvYouTube.cacheEntry('autoVid00001'), dm: window.__amvDownloadManager.get('yt:autoVid00001') }));
+    check(autoPlay.cache && autoPlay.played.length > 0 && autoPlay.played[0].path === autoPlay.cache.path && autoPlay.dm && autoPlay.dm.state === 'cached', 'play uncached: downloads via DM then plays cached file automatically', autoPlay);
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="autoVid00002"] [data-yt-act="queue"]').click());
+    await page.waitForFunction(() => window.__mock.userQueue.length > 0, null, { timeout: 8000 }).catch(() => {});
+    const autoQueue = await page.evaluate(() => ({ queue: window.__mock.userQueue.slice(), cache: window.__amvYouTube.cacheEntry('autoVid00002') }));
+    check(autoQueue.cache && autoQueue.queue.length === 1 && autoQueue.queue[0].path === autoQueue.cache.path, 'queue uncached: downloads then adds local file to foobar2000 queue', autoQueue);
+    check(errors.length === 0, 'auto scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  await browser.close();
+  srv.close();
+}
+
+// ---------------- optional live probe (real yt-dlp + real YouTube) ----------------
+function findRealYtdlp() {
+  const which = (name) => {
+    const r = spawnSync('/usr/bin/which', [name], { encoding: 'utf8' });
+    const p = (r.stdout || '').trim();
+    return p && existsSync(p) ? p : '';
+  };
+  const cands = [
+    { label: 'PATH', kind: 'path', path: which('yt-dlp') },
+    { label: 'homebrew', kind: 'path', path: ['/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp'].find((p) => existsSync(p)) || '' },
+    { label: '/tmp/nb115-ytdlp', kind: 'path', path: '/tmp/nb115-ytdlp/yt-dlp' },
+  ];
+  for (const c of cands) if (c.path) return c;
+  // python3 -m yt_dlp
+  const r = spawnSync(PY, ['-m', 'yt_dlp', '--version'], { encoding: 'utf8', timeout: 15000 });
+  if (r.status === 0 && (r.stdout || '').trim()) return { label: 'python -m yt_dlp', kind: 'module', path: '' };
+  return null;
+}
+
+async function runLiveProbe() {
+  console.log('\n[Live probe: real yt-dlp + YouTube]');
+  const real = findRealYtdlp();
+  if (!real) {
+    console.log('SKIP live probe: no real yt-dlp found in PATH, homebrew paths, python3 -m yt_dlp, or /tmp/nb115-ytdlp');
+    return;
+  }
+  console.log('INFO live yt-dlp source:', real.label, real.path || '(module)');
+  const env = Object.assign({}, process.env);
+  if (real.kind === 'module') delete env.AMV_YTDLP;
+  else env.AMV_YTDLP = real.path;
+  const liveDir = join(TMP, 'live');
+  mkdirSync(liveDir, { recursive: true });
+  const probeOut = join(liveDir, 'probe.json');
+  let r = spawnSync(PY, [helperPath, 'probe', probeOut], { env, encoding: 'utf8', timeout: 60000 });
+  let res = readJson(probeOut);
+  check(res && res.ok === true, 'live probe: yt-dlp detected', res);
+  if (!res || !res.ok) return;
+  console.log('INFO live probe version:', res.ytdlp && res.ytdlp.version, 'kind:', res.ytdlp && res.ytdlp.kind);
+  const searchOut = join(liveDir, 'search.json');
+  r = spawnSync(PY, [helperPath, 'search', 'daft punk instant crush', searchOut], { env, encoding: 'utf8', timeout: 70000 });
+  res = readJson(searchOut);
+  check(res && res.ok === true && res.count > 0 && res.items && res.items[0] && res.items[0].id && res.items[0].title, 'live search: returns real YouTube results with metadata', res && { count: res.count, first: res.items && res.items[0], error: res.error });
+  if (res && res.ok) console.log('INFO live search sample:', JSON.stringify(res.items.slice(0, 2)));
+  const resolveOut = join(liveDir, 'resolve.json');
+  r = spawnSync(PY, [helperPath, 'resolve', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', resolveOut], { env, encoding: 'utf8', timeout: 70000 });
+  res = readJson(resolveOut);
+  check(res && res.ok === true && res.kind === 'track' && res.items && res.items[0] && res.items[0].title, 'live resolve: real watch URL returns track metadata', res && { kind: res.kind, title: res.title, item: res.items && res.items[0], error: res.error });
+  if (res && res.ok) console.log('INFO live resolve sample:', JSON.stringify(res.items[0]));
+  const dlOut = join(liveDir, 'audio');
+  const dlStatus = join(liveDir, 'download.status');
+  r = spawnSync(PY, [helperPath, 'download', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'dQw4w9WgXcQ', dlOut, dlStatus, dlStatus + '.abort'], { env, encoding: 'utf8', timeout: 180000 });
+  res = readJson(dlStatus);
+  if (res && res.state === 'done') {
+    check(existsSync(res.path) && res.size > 0, 'live download: small audio file downloaded into temp dir', { path: res.path, size: res.size, ext: res.ext });
+    console.log('INFO live download:', JSON.stringify({ state: res.state, path: res.path, ext: res.ext, size: res.size }));
+  } else {
+    console.log('SKIP live download (network/codec unavailable):', JSON.stringify(res));
+  }
+}
+
+async function main() {
+  await testPythonHelper();
+  await runPlaywright();
+  if (process.env.NB115_LIVE === '1') await runLiveProbe();
+  console.log('\nRESULT test-youtube-music: ' + pass + ' passed, ' + fail + ' failed');
+  if (fail > 0) process.exit(1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

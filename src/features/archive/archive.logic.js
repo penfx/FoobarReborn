@@ -821,12 +821,13 @@ if __name__ == '__main__':
       if (window.__amvLibraryBrowse && typeof window.__amvLibraryBrowse.close === 'function') window.__amvLibraryBrowse.close();
     } catch (e) {}
     const raw = String(tab || 'lib');
-    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : 'lib');
+    const t = raw === 'hist' || raw === 'history' ? 'lib' : (raw === 'ia' ? 'ia' : raw === 'dc' ? 'dc' : raw === 'yt' ? 'yt' : 'lib');
     ia.tab = t;
     // Switching side tabs clears any transient Local Files source filter; sidebar Local Files re-applies it after clickTab('lib').
     if (typeof pl !== 'undefined' && pl && pl.source !== 'all' && typeof setSourceFilter === 'function') setSourceFilter('all');
     sideEl.classList.toggle('iaMode', ia.tab === 'ia');
     sideEl.classList.toggle('dcMode', ia.tab === 'dc');
+    sideEl.classList.toggle('ytMode', ia.tab === 'yt');
     if (typeof favMode !== 'undefined') sideEl.classList.toggle('favMode', favMode && ia.tab === 'lib');
     for (const b of sideTabsEl.querySelectorAll('.seg')) b.classList.toggle('on', b.dataset.tab === ia.tab);
     if (persist !== false) {
@@ -846,6 +847,9 @@ if __name__ == '__main__':
     }
     else if (ia.tab === 'ia') {
       if (typeof iaSubOnPanelShow === 'function') iaSubOnPanelShow();
+    }
+    else if (ia.tab === 'yt') {
+      if (typeof ytOnShow === 'function') ytOnShow();
     }
     if (ia.tab === 'ia' && !ia.docs.length && !ia.item && !iaResults.childElementCount) renderIaHome();
     else if (ia.tab === 'ia' && ia.view === 'item' && ia.item && typeof bufBrowseAlbum === 'function') bufBrowseAlbum(ia.item);

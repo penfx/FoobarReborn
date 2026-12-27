@@ -26,6 +26,7 @@
     "src/features/now-playing/now-playing.css",
     "src/components/marquee/marquee.css",
     "src/features/music-cache/music-cache-settings.css",
+    "src/features/youtube/youtube.css",
     "src/components/song-row/song-row.css"
   ],
   "mainScript": [
@@ -57,6 +58,7 @@
     "src/features/archive/archive-queue.logic.js",
     "src/features/sync-status/sync-status.logic.js",
     "src/features/download-manager/download-manager.logic.js",
+    "src/features/youtube/youtube.logic.js",
     "src/features/sync-status/sync-status.view.js",
     "src/components/mini-cd/mini-cd.view.js",
     "src/features/session/session.logic.js",
@@ -68,6 +70,7 @@
     "src/features/library-shell/library-browse.view.js",
     "src/features/library-shell/library-shell.view.js",
     "src/features/download-manager/download-manager.view.js",
+    "src/features/youtube/youtube.view.js",
     "src/features/music-cache/music-cache-settings.view.js",
     "src/components/marquee/marquee.view.js"
   ],

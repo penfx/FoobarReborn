@@ -10,7 +10,7 @@
   const amvVersionEl = $('amvVersion');
   const amvVersionStr = (typeof AMV_VERSION === 'string') ? AMV_VERSION.trim() : '';
   if (amvVersionEl) {
-    if (amvVersionStr) amvVersionEl.textContent = 'v' + amvVersionStr;
+    if (amvVersionStr) amvVersionEl.textContent = /^v/i.test(amvVersionStr) ? amvVersionStr : ('v' + amvVersionStr);
     else amvVersionEl.style.display = 'none';
   }
   const discWrap = $('discWrap'), artEl = $('art'), fallbackEl = $('fallback'), infoEl = $('info');
@@ -541,7 +541,7 @@
     if (key !== lyricsKey) return;
     let lyTitle = decodeDisplayText(tTitle || (track && track.title) || '');
     let lyArtist = decodeDisplayText(tArtist || tAlbumArtist || (track && track.artist) || '');
-    const lyD = isRemotePath(p) ? iaDisplayFor(p, lyTitle, lyArtist, '') : null;
+    const lyD = iaDisplayFor(p, lyTitle, lyArtist, '');
     if (lyD) { lyTitle = lyD.title || lyTitle; lyArtist = lyArtist || lyD.artist; }
     const online = await fetchOnlineLyrics(
       p,
@@ -795,7 +795,7 @@
     date = decodeDisplayText(date);
     const curPath = track ? (track.path || track.handle || '') : '';
     const trackTitle = decodeDisplayText((track && track.title) || '');
-    const iaD = isRemotePath(curPath) ? iaDisplayFor(curPath, title || trackTitle, artist || albumArtist, album) : null;
+    const iaD = iaDisplayFor(curPath, title || trackTitle, artist || albumArtist, album);
     if (iaD) {
       title = iaD.title;
       if (!artist && !albumArtist) artist = iaD.artist;
@@ -809,7 +809,7 @@
     subEl.textContent = who + (who && alb ? '  —  ' : '') + alb;
     stateEl.textContent = '';
     badgesEl.innerHTML = '';
-    if (iaD) badge('ARCHIVE.ORG');
+    if (iaD) badge(iaD.source === 'youtube' ? 'YOUTUBE MUSIC' : 'ARCHIVE.ORG');
     badge(codecBadgeLabel(codec));
     if (bitrate) badge(bitrate + ' kbps', true);
     badge(khz(sr));
@@ -1039,6 +1039,8 @@
     };
     img.onerror = () => {
       if (key !== artKey) return;
+      const ym = typeof ytMetaForPath === 'function' ? ytMetaForPath(p) : null;
+      if (ym && ym.thumbnail) { iaFallbackArt(key, { coverUrl: ym.thumbnail, identifier: '' }); return; }
       const am = isRemotePath(p) ? archiveMetaFor(p) : null;
       if (am) iaFallbackArt(key, am); else showFallback();
     };
