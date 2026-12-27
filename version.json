@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.27.1",
-  "sha256": "21b1ad4e7ba22eb4db4e91c7e531fe7c2a966a7502ffeab7a23b3673a0e347fa",
+  "version": "v2026.12.27.2",
+  "sha256": "512be3c57d4755e54613a863e7d9d326d184e212c8e6fd6860dfd4dd9959292d",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Sửa link Google Drive bị báo lỗi HTML: nhận đúng file .rar/nhạc và thư mục, tự chuyển từ thư mục sang file, thêm nút Xem chi tiết lỗi Drive, và căn giữa nút với dòng báo lỗi",
+  "notes": "OTA auto-update",
   "mode": "auto"
 }
