@@ -513,12 +513,7 @@ if __name__ == '__main__':
   }
 
   async function iaGetJson(url) {
-    const r = await new Promise((resolve) => {
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
-      setTimeout(() => finish(null), 8000);
-      Promise.resolve(call('http.get', { url, async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } })).then(finish, () => finish(null));
-    });
+    const r = await amvHttpGet(url, { async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } });
     if (!r) return { error: T('ia.networkError') };
     if (r.status !== 200 || !r.body) return { error: T('ia.httpError', { status: r.status }) };
     try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: T('ia.badData') }; }

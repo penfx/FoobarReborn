@@ -6510,6 +6510,71 @@
   function on(event, fn) {
     try { if (FB && typeof FB.on === 'function') FB.on(event, (d) => { try { fn(d); } catch (e) { console.error(e); } }); } catch (e) {}
   }
+  // Non-blocking HTTP GET against the Web UI bridge. The host's http.get with
+  // async:true returns only a receipt { requestId, async:true }; the real
+  // response arrives later as the 'http:response' event. Correlate by requestId
+  // and fall back to a direct response shape for older hosts/mocks.
+  const __amvHttpPending = new Map();
+  const __amvHttpRecent = new Map();
+  const __amvHttpRecentOrder = [];
+  let __amvHttpListening = false;
+  function __amvHttpEnsureListener() {
+    if (__amvHttpListening) return;
+    if (!FB || typeof FB.on !== 'function') return;
+    __amvHttpListening = true;
+    try {
+      FB.on('http:response', (ev) => {
+        if (!ev || typeof ev !== 'object') return;
+        const rid = String(ev.requestId || '');
+        if (!rid) return;
+        const waiter = __amvHttpPending.get(rid);
+        if (waiter) { __amvHttpPending.delete(rid); waiter(ev); return; }
+        __amvHttpRecent.set(rid, ev);
+        __amvHttpRecentOrder.push(rid);
+        while (__amvHttpRecentOrder.length > 64) {
+          const old = __amvHttpRecentOrder.shift();
+          __amvHttpRecent.delete(old);
+        }
+      });
+    } catch (e) { __amvHttpListening = false; }
+  }
+  function amvHttpGet(url, opts) {
+    const o = opts || {};
+    const ms = Number(o.timeout) > 0 ? Number(o.timeout) : 4000;
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      let requestId = '';
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
+        if (requestId) __amvHttpPending.delete(requestId);
+        resolve(v || null);
+      };
+      try {
+        timer = setTimeout(() => {
+          if (requestId && !done) {
+            try { Promise.resolve(call('http.abort', { requestId })).catch(() => {}); } catch (e) {}
+          }
+          finish(null);
+        }, ms);
+      } catch (e) { timer = 0; }
+      const params = { url, async: true, timeout: ms, headers: o.headers || {} };
+      if (o.responseType) params.responseType = o.responseType;
+      __amvHttpEnsureListener();
+      Promise.resolve(call('http.get', params)).then((r) => {
+        if (done) return;
+        if (!r) { finish(null); return; }
+        const rid = (r.async === true && r.requestId) ? String(r.requestId) : '';
+        if (!rid) { finish(r); return; }
+        requestId = rid;
+        const early = __amvHttpRecent.get(rid);
+        if (early) { __amvHttpRecent.delete(rid); finish(early); return; }
+        __amvHttpPending.set(rid, (ev) => { finish(ev); });
+      }, () => finish(null));
+    });
+  }
   async function tf(pattern) {
     const r = await call('titleformat.eval', { pattern: pattern });
     return r && typeof r.result === 'string' ? r.result : '';
@@ -11944,12 +12009,7 @@ if __name__ == '__main__':
   }
 
   async function iaGetJson(url) {
-    const r = await new Promise((resolve) => {
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
-      setTimeout(() => finish(null), 8000);
-      Promise.resolve(call('http.get', { url, async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } })).then(finish, () => finish(null));
-    });
+    const r = await amvHttpGet(url, { async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } });
     if (!r) return { error: T('ia.networkError') };
     if (r.status !== 200 || !r.body) return { error: T('ia.httpError', { status: r.status }) };
     try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: T('ia.badData') }; }
@@ -23483,17 +23543,12 @@ if __name__ == '__main__':
         }
       } catch (e) {}
     }
-    const r = await new Promise((resolve) => {
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
-      setTimeout(() => finish(null), 12000);
-      Promise.resolve(call('http.get', { url, async: true, timeout: 12000, responseType: 'base64' })).then(finish, () => finish(null));
-    });
+    const r = await amvHttpGet(url, { async: true, timeout: 12000, responseType: 'base64' });
     let out = null;
     if (r && r.status === 200 && r.body) {
       const ct = (r.headers && (r.headers['content-type'] || '')) || 'image/jpeg';
       const mime = /^image\//i.test(ct) ? ct.split(';')[0].trim() : 'image/jpeg';
-      out = r.responseType === 'base64' ? ('data:' + mime + ';base64,' + r.body) : null;
+      out = 'data:' + mime + ';base64,' + r.body;
     }
     if (iaArtCache.size > 40) iaArtCache.clear();
     iaArtCache.set(url, out);
@@ -25114,23 +25169,7 @@ if __name__ == '__main__':
   // can never block the WebView main thread.
   function strHttpGet(url, headers, timeoutMs) {
     const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 4000;
-    return new Promise((resolve) => {
-      let done = false;
-      let timer = 0;
-      const finish = (v) => {
-        if (done) return;
-        done = true;
-        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
-        resolve(v || null);
-      };
-      try { timer = setTimeout(() => finish(null), ms); } catch (e) { timer = 0; }
-      Promise.resolve(call('http.get', {
-        url,
-        async: true,
-        timeout: ms,
-        headers: headers || {},
-      })).then(finish, () => finish(null));
-    });
+    return amvHttpGet(url, { headers: headers || {}, timeout: ms, async: true });
   }
   function strStreamKey(url) {
     const m = /\/stream\/([^/]+)\//i.exec(String(url || ''));

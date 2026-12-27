@@ -1170,7 +1170,7 @@ async function runPlaywright() {
       downloads: [],
       allDownloads: new Map(),
       active: 0, peak: 0, spawns: [], pendingSearch: [], pendingResolve: [], pendingProbe: [], pendingInstall: [],
-      pendingStreams: [], bgJobs: new Map(), abortWrites: [], onWrite: null,
+      pendingStreams: [], bgJobs: new Map(), abortWrites: [], onWrite: null, httpSeq: 0, httpReceipts: 0,
     };
     const writeDisk = (p, content) => {
       const full = disk(p);
@@ -1489,51 +1489,67 @@ async function runPlaywright() {
       if (method === 'http.get') {
         const u = String(params.url || '');
         const pm = /^http:\/\/127\.0\.0\.1:43821(\/[^?]*)(?:\?(.*))?$/.exec(u);
-        if (!pm) return { success: false, status: 404, body: '' };
-        const pth = pm[1];
-        const qs = new URLSearchParams(pm[2] || '');
         const json = (status, obj) => ({ success: true, status, body: JSON.stringify(obj), headers: { 'content-type': 'application/json' } });
-        if (pth === '/health') return json(200, { ok: true, jobs: host.proxyJobs.size, version: 2 });
-        if (pth === '/ping') return json(200, { ok: true, amv: 'stream-proxy', version: 2 });
-        if (pth === '/register') {
-          if (host.proxyMode === 'register-fail') return json(200, { ok: false, error: 'mock proxy register failed' });
-          const fp = qs.get('path') || '';
-          if (!fp || !existsSync(disk(fp))) return json(400, { ok: false, error: 'missing path' });
-          let desc = null;
-          try { desc = JSON.parse(readFileSync(disk(fp), 'utf8')); } catch (e) {}
-          if (!desc || typeof desc !== 'object') return json(400, { ok: false, error: 'bad json' });
-          const id = String(desc.id || '');
-          const existing = host.proxyJobs.get(id);
-          if (existing && existing.cachePath === String(desc.cachePath || '')) {
-            return json(200, { ok: true, id, streamUrl: existing.streamUrl, cached: false });
+        let resp = pm ? json(404, { ok: false, error: 'not found' }) : { success: false, status: 404, body: '' };
+        if (pm) {
+          const pth = pm[1];
+          const qs = new URLSearchParams(pm[2] || '');
+          if (pth === '/health') resp = json(200, { ok: true, jobs: host.proxyJobs.size, version: 2 });
+          else if (pth === '/ping') resp = json(200, { ok: true, amv: 'stream-proxy', version: 2 });
+          else if (pth === '/register') {
+            if (host.proxyMode === 'register-fail') resp = json(200, { ok: false, error: 'mock proxy register failed' });
+            else {
+              const fp = qs.get('path') || '';
+              let desc = null;
+              if (fp && existsSync(disk(fp))) { try { desc = JSON.parse(readFileSync(disk(fp), 'utf8')); } catch (e) {} }
+              if (!fp || !existsSync(disk(fp))) resp = json(400, { ok: false, error: 'missing path' });
+              else if (!desc || typeof desc !== 'object') resp = json(400, { ok: false, error: 'bad json' });
+              else {
+                const id = String(desc.id || '');
+                const existing = host.proxyJobs.get(id);
+                if (existing && existing.cachePath === String(desc.cachePath || '')) {
+                  resp = json(200, { ok: true, id, streamUrl: existing.streamUrl, cached: false });
+                } else {
+                  const total = Number(desc.contentLength || 0) || 1048576;
+                  const filename = String(desc.filename || (id + '.m4a'));
+                  const job = {
+                    id, desc, cachePath: String(desc.cachePath || ''), filename, total,
+                    buffered: Math.min(total, Math.floor(total / 4)), complete: false, error: '',
+                    streamUrl: 'http://127.0.0.1:43821/stream/' + encodeURIComponent(id) + '/' + encodeURIComponent(filename),
+                  };
+                  host.proxyJobs.set(id, job);
+                  resp = json(200, { ok: true, id, streamUrl: job.streamUrl, cached: false });
+                }
+              }
+            }
+          } else if (pth === '/status') {
+            const id = qs.get('id') || '';
+            const job = host.proxyJobs.get(id);
+            if (!job) resp = json(404, { ok: false, error: 'not found' });
+            else {
+              if (host.proxyMode === 'status-fail' && !job.error) job.error = 'mock upstream 403';
+              const pct = job.complete ? 100 : (job.total > 0 ? Math.floor((job.buffered * 100) / job.total) : 0);
+              resp = json(200, { ok: true, id: job.id, buffered: job.buffered, total: job.total, percent: pct, complete: job.complete, error: job.error || '' });
+            }
+          } else if (pth === '/cancel') {
+            const id = qs.get('id') || '';
+            const job = host.proxyJobs.get(id);
+            if (!job) resp = json(404, { ok: false, error: 'not found' });
+            else { job.error = 'cancelled'; job.complete = false; resp = json(200, { ok: true, id }); }
           }
-          const total = Number(desc.contentLength || 0) || 1048576;
-          const filename = String(desc.filename || (id + '.m4a'));
-          const job = {
-            id, desc, cachePath: String(desc.cachePath || ''), filename, total,
-            buffered: Math.min(total, Math.floor(total / 4)), complete: false, error: '',
-            streamUrl: 'http://127.0.0.1:43821/stream/' + encodeURIComponent(id) + '/' + encodeURIComponent(filename),
-          };
-          host.proxyJobs.set(id, job);
-          return json(200, { ok: true, id, streamUrl: job.streamUrl, cached: false });
         }
-        if (pth === '/status') {
-          const id = qs.get('id') || '';
-          const job = host.proxyJobs.get(id);
-          if (!job) return json(404, { ok: false, error: 'not found' });
-          if (host.proxyMode === 'status-fail' && !job.error) job.error = 'mock upstream 403';
-          const pct = job.complete ? 100 : (job.total > 0 ? Math.floor((job.buffered * 100) / job.total) : 0);
-          return json(200, { ok: true, id: job.id, buffered: job.buffered, total: job.total, percent: pct, complete: job.complete, error: job.error || '' });
+        if (params.async === true) {
+          // Real bridge contract: async http.get returns an immediate receipt and
+          // delivers the response later as the 'http:response' event.
+          host.httpReceipts++;
+          const requestId = 'http-' + (++host.httpSeq);
+          const payload = Object.assign({ requestId }, resp);
+          setTimeout(() => {
+            try { page.evaluate((d) => { if (window.__ytEmit) window.__ytEmit('http:response', d); }, payload).catch(() => {}); } catch (e) {}
+          }, 6);
+          return { success: true, requestId, async: true };
         }
-        if (pth === '/cancel') {
-          const id = qs.get('id') || '';
-          const job = host.proxyJobs.get(id);
-          if (!job) return json(404, { ok: false, error: 'not found' });
-          job.error = 'cancelled';
-          job.complete = false;
-          return json(200, { ok: true, id });
-        }
-        return json(404, { ok: false, error: 'not found' });
+        return resp;
       }
       return ok();
     });
@@ -1562,6 +1578,7 @@ async function runPlaywright() {
       if (op === 'abortWrites') return host.abortWrites.slice();
       if (op === 'clearAborts') { host.abortWrites.length = 0; return true; }
       if (op === 'setProxyMode') { host.proxyMode = String(arg || 'ok'); return true; }
+      if (op === 'httpReceipts') return host.httpReceipts;
       if (op === 'proxyJobs') {
         return [...host.proxyJobs.values()].map((j) => ({
           id: j.id, cachePath: j.cachePath, filename: j.filename,
@@ -1617,6 +1634,10 @@ async function runPlaywright() {
         expandM3u: !!expandM3u,
       };
       window.__mock = state;
+      window.__ytEvents = new Map();
+      window.__ytEmit = (ev, data) => {
+        for (const fn of [...(window.__ytEvents.get(ev) || [])]) { try { fn(data); } catch (e) {} }
+      };
       const mkTrack = (p, title) => ({ path: p, absolutePath: p, subsong: 0, title: title || String(p).split('/').pop(), artist: 'Mock', album: 'Album', duration: 200, bitrate: 320, format: 'M4A', codec: 'M4A', formats: {} });
       const findPl = (guid) => state.playlists.find((p) => p.guid === guid) || null;
       window.fb2k = {
@@ -1704,8 +1725,18 @@ async function runPlaywright() {
           }
           return ok();
         },
-        on() { return () => {}; },
-        off() {},
+        on(ev, fn) {
+          if (typeof fn !== 'function') return () => {};
+          let set = window.__ytEvents.get(ev);
+          if (!set) { set = new Set(); window.__ytEvents.set(ev, set); }
+          set.add(fn);
+          return () => set.delete(fn);
+        },
+        off(ev, fn) {
+          const set = window.__ytEvents.get(ev);
+          if (!set) return;
+          if (fn) set.delete(fn); else set.clear();
+        },
       };
     }, { profilePath: profile, expandM3u: !!cfg.expandM3u });
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -2664,6 +2695,8 @@ async function runPlaywright() {
     check(streamPlay.queue && streamPlay.queue.tracks && streamPlay.queue.tracks.length === 1 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(streamPlay.queue.tracks[0].path || ''), 'buffer-stream: Now Playing adopts proxy stream URL immediately', streamPlay.queue);
     check(streamSpawns.length === 1 && streamSpawns[0].args[0] === 'https://www.youtube.com/watch?v=bufVid00001', 'buffer-stream: Play resolves direct URL via amv_youtube.py stream-url', streamSpawns);
     check(!spawnsStream.some((s) => s.cmd === 'download' && /bufVid00001/.test((s.args || []).join(' '))), 'buffer-stream: does not spawn full yt-dlp download while streaming', spawnsStream);
+    const firstClickReceipts = await page.evaluate(() => window.__ytHost('httpReceipts'));
+    check(firstClickReceipts > 0 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test((streamPlay.played[0] && streamPlay.played[0].path) || '') && !spawnsStream.some((s) => s.cmd === 'download' && /bufVid00001/.test((s.args || []).join(' '))), 'first click: async http.get receipt -> http:response delivers proxy stream (no download fallback error)', { firstClickReceipts, played: streamPlay.played });
     const pjobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
     const pjob = pjobs[0] || null;
     check(pjobs.length === 1 && pjob && pjob.url === 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=bufVid00001', 'buffer-stream: proxy registered with direct signed URL (never googlevideo in cache map)', pjob);
