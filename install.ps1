@@ -70,13 +70,126 @@ function Invoke-FoobarRebornInstall {
         [System.IO.File]::WriteAllText($path, $payload)
     }
 
-    function Test-AmvPython([string]$Exe) {
-        if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { return $false }
+    function Get-AmvPythonFailureHint([object]$ExitCode) {
+        if ($null -eq $ExitCode) { return '' }
+        $code = 0
+        try { $code = [int]$ExitCode } catch { return '' }
+        if ($code -eq -1073741515 -or $code -eq 3221225781) {
+            return 'Có thể thiếu Microsoft Visual C++ 2015–2022 Redistributable (x64). Cài https://aka.ms/vs/17/release/vc_redist.x64.exe rồi chạy lại installer.'
+        }
+        return ''
+    }
+
+    function Format-AmvPythonProbeFailure([hashtable]$Probe, [string]$Context) {
+        $parts = New-Object System.Collections.Generic.List[string]
+        if ($Context) { [void]$parts.Add($Context) }
+        if ($null -ne $Probe.ExitCode) { [void]$parts.Add(('Mã thoát: ' + $Probe.ExitCode)) }
+        if ($Probe.Error) { [void]$parts.Add([string]$Probe.Error) }
+        $stderr = ''
+        if ($Probe.Stderr) { $stderr = ($Probe.Stderr | Out-String).Trim() }
+        if ($stderr) { [void]$parts.Add(('stderr: ' + $stderr)) }
+        $hint = Get-AmvPythonFailureHint -ExitCode $Probe.ExitCode
+        if ($hint) { [void]$parts.Add($hint) }
+        return ($parts -join ' ')
+    }
+
+    function Invoke-AmvPythonProbe([string]$Exe) {
+        $result = @{
+            Ok = $false
+            ExitCode = $null
+            Stdout = ''
+            Stderr = ''
+            Error = ''
+        }
+        if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
+            $result.Error = 'python.exe không tồn tại: ' + $Exe
+            return $result
+        }
+        $workDir = [System.IO.Path]::GetDirectoryName($Exe)
         try {
-            $p = Start-Process -FilePath $Exe -ArgumentList @('-c', 'import sys') -Wait -PassThru -WindowStyle Hidden
-            return ($p.ExitCode -eq 0)
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $Exe
+            $psi.Arguments = '-c "import sys"'
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            if ($workDir) { $psi.WorkingDirectory = $workDir }
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            if (-not $proc) {
+                $result.Error = 'Không khởi chạy được python.exe (Process.Start trả về null).'
+                return $result
+            }
+            $result.Stdout = $proc.StandardOutput.ReadToEnd()
+            $result.Stderr = $proc.StandardError.ReadToEnd()
+            $proc.WaitForExit()
+            $result.ExitCode = $proc.ExitCode
+            if ($proc.ExitCode -eq 0) {
+                $result.Ok = $true
+            } else {
+                $result.Error = 'python.exe thoát với mã ' + $proc.ExitCode
+            }
         } catch {
-            return $false
+            $result.Error = $_.Exception.Message
+        }
+        return $result
+    }
+
+    function Test-AmvPython([string]$Exe) {
+        $probe = Invoke-AmvPythonProbe -Exe $Exe
+        return [bool]$probe.Ok
+    }
+
+    function Unblock-AmvPath([string]$Path) {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            try { Unblock-File -LiteralPath $Path -ErrorAction SilentlyContinue } catch { }
+            return
+        }
+        $items = Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+        foreach ($item in $items) {
+            try { Unblock-File -LiteralPath $item.FullName -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+
+    function Clear-AmvPythonEmbedDir([string]$PyDir) {
+        if (-not (Test-Path -LiteralPath $PyDir -PathType Container)) { return }
+        $items = Get-ChildItem -LiteralPath $PyDir -Force -ErrorAction SilentlyContinue
+        foreach ($item in $items) {
+            if ($item.Name -ieq 'progress.json') { continue }
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    function Repair-AmvPythonPth([string]$PyDir) {
+        $pthFiles = @(Get-ChildItem -LiteralPath $PyDir -Filter 'python*._pth' -File -ErrorAction SilentlyContinue)
+        foreach ($pth in $pthFiles) {
+            $content = [System.IO.File]::ReadAllText($pth.FullName)
+            if ($pth.Name -match '^python(\d+)\._pth$') {
+                $zipLine = 'python' + $Matches[1] + '.zip'
+                if ($content -notmatch [regex]::Escape($zipLine)) {
+                    $content = $zipLine + "`r`n" + $content
+                }
+            }
+            if ($content -notmatch '(?m)^\.\s*$') {
+                $content = $content.TrimEnd() + "`r`n.`r`n"
+            }
+            $content = $content -replace '#import site', 'import site'
+            [System.IO.File]::WriteAllText($pth.FullName, $content)
+        }
+    }
+
+    function Ensure-AmvEmbedVcRuntime([string]$PyDir) {
+        $sysRoot = $env:WINDIR
+        if ([string]::IsNullOrWhiteSpace($sysRoot)) { return }
+        $sys32 = Join-Parts @($sysRoot, 'System32')
+        foreach ($dll in @('vcruntime140_1.dll')) {
+            $dest = Join-Parts @($PyDir, $dll)
+            if (Test-Path -LiteralPath $dest -PathType Leaf) { continue }
+            $src = Join-Parts @($sys32, $dll)
+            if (Test-Path -LiteralPath $src -PathType Leaf) {
+                try { Copy-Item -LiteralPath $src -Destination $dest -Force } catch { }
+            }
         }
     }
 
@@ -95,6 +208,36 @@ function Invoke-FoobarRebornInstall {
                 Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile
             }
         }
+        Unblock-AmvPath $OutFile
+    }
+
+    function Install-AmvPythonEmbedZip {
+        param(
+            [string]$PyDir,
+            [string]$TempRoot,
+            [string]$Url,
+            [string]$ExpectSha,
+            [string]$Label
+        )
+        $zip = Join-Parts @($TempRoot, ('python-embed-' + ($Label -replace '[^\w\.-]', '_') + '.zip'))
+        try {
+            Save-UrlFile $Url $zip
+        } catch {
+            throw ('Tải Python embed ' + $Label + ' thất bại: ' + $_.Exception.Message)
+        }
+        $got = Get-FileSha256 $zip
+        if ($got -ne $ExpectSha) {
+            throw ('SHA-256 Python embed ' + $Label + ' không khớp (mong đợi ' + $ExpectSha + ', nhận ' + $got + ')')
+        }
+        try {
+            Clear-AmvPythonEmbedDir $PyDir
+            Expand-Archive -LiteralPath $zip -DestinationPath $PyDir -Force
+        } catch {
+            throw ('Giải nén Python embed ' + $Label + ' thất bại: ' + $_.Exception.Message)
+        }
+        Unblock-AmvPath $PyDir
+        Repair-AmvPythonPth $PyDir
+        Ensure-AmvEmbedVcRuntime $PyDir
     }
 
     function Install-AmvPython([string]$Dir, [string]$TempRoot) {
@@ -102,36 +245,53 @@ function Invoke-FoobarRebornInstall {
         $pyDir = Join-Parts @($Dir, 'amv-python')
         $exe = Join-Parts @($pyDir, 'python.exe')
         New-Item -ItemType Directory -Path $pyDir -Force | Out-Null
+        Unblock-AmvPath $exe
         if (Test-AmvPython $exe) {
             Write-AmvProgress $Dir 'python-ready' '' $false
             Write-Ok ('Python embed: ' + $exe)
             return
         }
-        $url = 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip'
-        $expect = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
-        $zip = Join-Parts @($TempRoot, 'python-embed.zip')
+        $embedPlans = @(
+            @{
+                Label = '3.14.11'
+                Url = 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip'
+                Sha = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
+            },
+            @{
+                Label = '3.12.10'
+                Url = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+                Sha = '3a2c811dd1b6eb2b30a56e13be6aac4e4bcd99342b315d9255fcd83bcd2f814f'
+            }
+        )
         Write-AmvProgress $Dir 'download-python' '' $false
-        Write-Info ('Đang tải Python embed: ' + $url)
-        try {
-            Save-UrlFile $url $zip
-        } catch {
-            throw ('Tải Python embed thất bại: ' + $_.Exception.Message)
+        $failures = New-Object System.Collections.Generic.List[string]
+        foreach ($plan in $embedPlans) {
+            Write-Info ('Đang tải Python embed: ' + $plan.Url)
+            try {
+                Write-AmvProgress $Dir 'extract-python' '' $false
+                Install-AmvPythonEmbedZip -PyDir $pyDir -TempRoot $TempRoot -Url $plan.Url -ExpectSha $plan.Sha -Label $plan.Label
+            } catch {
+                [void]$failures.Add([string]$_.Exception.Message)
+                Write-Warn $_.Exception.Message
+                continue
+            }
+            $probe = Invoke-AmvPythonProbe -Exe $exe
+            if ($probe.Ok) {
+                Write-AmvProgress $Dir 'python-ready' '' $false
+                if ($plan.Label -ne '3.14.11') {
+                    Write-Warn ('Đã dùng Python embed dự phòng ' + $plan.Label + '.')
+                }
+                Write-Ok ('Python embed: ' + $exe)
+                return
+            }
+            $detail = Format-AmvPythonProbeFailure -Probe $probe -Context ('Python embed ' + $plan.Label + ' không chạy được sau khi giải nén.')
+            [void]$failures.Add($detail)
+            Write-Warn $detail
         }
-        $got = Get-FileSha256 $zip
-        if ($got -ne $expect) {
-            throw ('SHA-256 Python embed không khớp: ' + $got)
-        }
-        Write-AmvProgress $Dir 'extract-python' '' $false
-        try {
-            Expand-Archive -LiteralPath $zip -DestinationPath $pyDir -Force
-        } catch {
-            throw ('Giải nén Python embed thất bại: ' + $_.Exception.Message)
-        }
-        if (-not (Test-AmvPython $exe)) {
+        if ($failures.Count -eq 0) {
             throw 'Python embed không chạy được sau khi giải nén.'
         }
-        Write-AmvProgress $Dir 'python-ready' '' $false
-        Write-Ok ('Python embed: ' + $exe)
+        throw ($failures -join ' | ')
     }
 
     function Get-PeMachine {

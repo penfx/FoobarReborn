@@ -140,6 +140,9 @@ function testInstallPs1EmbedsPython() {
   const ps1 = readFileSync(new URL('../install.ps1', import.meta.url), 'utf8');
   assert.match(ps1, /python-3\.14\.11-embed-amd64\.zip/);
   assert.match(ps1, /52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964/);
+  assert.match(ps1, /python-3\.12\.10-embed-amd64\.zip/);
+  assert.match(ps1, /Invoke-AmvPythonProbe/);
+  assert.match(ps1, /Unblock-AmvPath/);
   assert.match(ps1, /amv-python/);
   assert.match(ps1, /progress\.json/);
 }
