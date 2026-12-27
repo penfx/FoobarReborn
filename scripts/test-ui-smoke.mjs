@@ -521,6 +521,16 @@ async function run() {
     });
 
     ok(libInit.isLibMode, 'lib: starts in amv-lib-mode');
+    const libBg = await page.evaluate(() => {
+      const b = window.__amvBg;
+      if (!b || typeof b.request !== 'function') return null;
+      b.state.inited = true;
+      b.request({ src: '', visible: false, c: ['200, 10, 10', '10, 200, 10', '10, 10, 200'] });
+      const all = document.querySelectorAll('.bgReveal');
+      const el = all[all.length - 1];
+      return el ? { clip: el.style.clipPath, transition: el.style.transition } : { none: true };
+    });
+    ok(libBg && !/circle/.test(libBg.clip || '') && /opacity/.test(libBg.transition || ''), 'bg: library view crossfades the ambient colour (no hard-edged circle wipe)', JSON.stringify(libBg));
     ok(libInit.topBarDisplay === 'none' || libInit.topBarH === 0, 'Bug5: #libTopBar hidden on Playlist view', JSON.stringify({ d: libInit.topBarDisplay, h: libInit.topBarH }));
     ok(!libInit.hasLibBarLyrics, 'Bug7: no mystery #libBarLyrics (🎵) button in #libPlayerBar');
     ok(libInit.volTrackRect && libInit.volTrackRect.width >= 60 && libInit.volTrackRect.height >= 14, 'Bug7: #libClone_volTrack visible (>=60px wide)', JSON.stringify(libInit.volTrackRect));
@@ -649,6 +659,15 @@ async function run() {
       };
     });
     ok(openSheet.stageMode && openSheet.top === 0, 'Bug4: opened #npShell slides to top === 0', JSON.stringify(openSheet));
+    const stageBg = await page.evaluate(() => {
+      const b = window.__amvBg;
+      if (!b || typeof b.request !== 'function') return null;
+      b.request({ src: '', visible: false, c: ['10, 120, 200', '200, 120, 10', '120, 10, 200'] });
+      const all = document.querySelectorAll('.bgReveal');
+      const el = all[all.length - 1];
+      return el ? { clip: el.style.clipPath, transition: el.style.transition } : { none: true };
+    });
+    ok(stageBg && /circle/.test(stageBg.clip || '') && /clip-path/.test(stageBg.transition || ''), 'bg: Now Playing stage keeps the radial reveal from the disc', JSON.stringify(stageBg));
     ok(midUp > openSheet.rawTop && midUp < closedSheet.rawTop, 'Bug4: slide-UP animates smoothly through mid-viewport', 'midUp=' + midUp + ' start=' + closedSheet.rawTop + ' end=' + openSheet.rawTop);
 
     // SECTION 4: Bug 1, 2, 3 — Now Playing Queue open/closed, Artwork, No idle '...', No overlap

@@ -924,10 +924,15 @@
     const mesh = document.createElement('div'); mesh.className = 'rvMesh';
     el.appendChild(img); el.appendChild(mesh);
     bgPaint(el, img, next);
-    const { cx, cy } = bgCentre();
-    const vw = window.innerWidth, vh = window.innerHeight;
-    const maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 40;
-    el.style.clipPath = 'circle(0px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)';
+    // The disc is only on screen in the Now Playing stage; elsewhere a hard-edged circle reads as a popup.
+    const radial = shellIsStage();
+    let cx = 0, cy = 0, maxR = 0;
+    if (radial) {
+      ({ cx, cy } = bgCentre());
+      const vw = window.innerWidth, vh = window.innerHeight;
+      maxR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 40;
+      el.style.clipPath = 'circle(0px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)';
+    } else el.style.opacity = '0';
     // stack: base, older overlays, newest on top
     let anchor = bgLayerEl;
     for (const L of bgState.layers) anchor = L.el;
@@ -935,8 +940,12 @@
     const L = { el, st: next, timer: 0 };
     bgState.layers.push(L);
     void el.offsetWidth;
-    el.style.transition = 'clip-path 500ms cubic-bezier(0.22, 1, 0.36, 1)';
-    requestAnimationFrame(() => { el.style.clipPath = 'circle(' + maxR.toFixed(1) + 'px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)'; });
+    const prop = radial ? 'clip-path' : 'opacity';
+    el.style.transition = radial ? 'clip-path 500ms cubic-bezier(0.22, 1, 0.36, 1)' : 'opacity 500ms ease-out';
+    requestAnimationFrame(() => {
+      if (radial) el.style.clipPath = 'circle(' + maxR.toFixed(1) + 'px at ' + cx.toFixed(1) + 'px ' + cy.toFixed(1) + 'px)';
+      else el.style.opacity = '1';
+    });
     const finish = () => {
       if (!bgState.layers.includes(L)) return;
       if (bgState.layers[bgState.layers.length - 1] !== L) return;   // superseded by a newer reveal on top
@@ -944,7 +953,7 @@
       bgPaint(bgLayerEl, bgArtEl, bgState.cur);
       bgClearLayers();
     };
-    el.addEventListener('transitionend', (e) => { if (e.propertyName === 'clip-path') finish(); });
+    el.addEventListener('transitionend', (e) => { if (e.propertyName === prop) finish(); });
     L.timer = setTimeout(finish, 650);
   }
   function bgRequest(next) {
@@ -959,7 +968,7 @@
     const p = bgState.pending; bgState.pending = null;
     if (p) bgRevealTo(p);
   }
-  window.__amvBg = { state: bgState, cur: () => bgState.cur };
+  window.__amvBg = { state: bgState, cur: () => bgState.cur, request: bgRequest };
 
   // ---------- disc artwork: held back while the outgoing disc slides away during a swap ----------
   const artHold = { on: false, pending: null };
