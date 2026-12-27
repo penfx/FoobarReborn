@@ -245,6 +245,44 @@ def http_get_raw(port: int, path: str, extra_headers: dict | None = None, timeou
     return {"status": status, "headers": headers, "body": body, "complete_headers": bool(sep), "raw_head": head}
 
 
+def _read_keepalive_response(s: socket.socket, buf: bytes):
+    while b"\r\n\r\n" not in buf:
+        chunk = s.recv(65536)
+        if not chunk:
+            raise AssertionError("connection closed before headers: %r" % buf[:200])
+        buf += chunk
+    head, _, rest = buf.partition(b"\r\n\r\n")
+    lines = head.split(b"\r\n")
+    headers = {}
+    for line in lines[1:]:
+        if b":" in line:
+            k, v = line.split(b":", 1)
+            headers[k.decode("latin1").strip().lower()] = v.decode("latin1").strip()
+    n = int(headers.get("content-length", "-1"))
+    assert n >= 0, ("keep-alive response needs Content-Length", headers)
+    while len(rest) < n:
+        chunk = s.recv(65536)
+        if not chunk:
+            raise AssertionError("connection closed mid-body")
+        rest += chunk
+    return lines[0].decode("latin1"), headers, rest[:n], rest[n:]
+
+
+def http_get_keepalive(port: int, path: str, ranges: list[str], timeout: float = 30.0):
+    """Send several GETs on one persistent connection, as foobar2000 does when seeking."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    out = []
+    buf = b""
+    try:
+        for rng in ranges:
+            s.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: {rng}\r\n\r\n".encode("ascii"))
+            status_line, headers, body, buf = _read_keepalive_response(s, buf)
+            out.append({"status_line": status_line, "headers": headers, "body": body})
+    finally:
+        s.close()
+    return out
+
+
 def proxy_status(port: int, tok: str, sid: str) -> dict:
     return json.loads(
         urlreq.urlopen(
@@ -339,6 +377,11 @@ def run_regression_cases(tmp: str) -> None:
         assert r["headers"].get("content-length") == "1024", r["headers"]
         assert r["body"][:1024] == WAV_BODY[:1024], len(r["body"])
         assert len(r["body"]) == 1024, len(r["body"])
+        # Unknown length without Range: body ends at connection close, so it must say so.
+        r = http_get_raw(port, res["streamUrl"].split(str(port), 1)[1])
+        assert r["complete_headers"], r["raw_head"]
+        if "content-length" not in r["headers"]:
+            assert r["headers"].get("connection", "").lower() == "close", r["headers"]
     finally:
         proxy_p.kill()
         proxy_p.wait(timeout=5)
@@ -369,6 +412,13 @@ def run_regression_cases(tmp: str) -> None:
         # start >= total > 0 -> 416
         r416 = http_get_raw(port, path, {"Range": f"bytes={total}-{total + 100}"})
         assert r416["status"] == 416, r416
+        # foobar2000 treats HTTP/1.0 streams as non-seekable: fragmented MP4 (YouTube m4a)
+        # then stops after the first fragment with "eof". Streams must be HTTP/1.1 keep-alive.
+        ka = http_get_keepalive(port, path, ["bytes=0-1023", "bytes=4000-4999", "bytes=-16"])
+        assert all(x["status_line"].startswith("HTTP/1.1 206") for x in ka), [x["status_line"] for x in ka]
+        assert ka[0]["body"] == WAV_BODY[:1024], len(ka[0]["body"])
+        assert ka[1]["body"] == WAV_BODY[4000:5000], len(ka[1]["body"])
+        assert ka[2]["body"] == WAV_BODY[-16:], ka[2]["body"]
     finally:
         proxy_p.kill()
         proxy_p.wait(timeout=5)

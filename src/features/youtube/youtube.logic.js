@@ -36,6 +36,7 @@
     cache: {},
     jobs: new Map(), // videoId -> job
     streams: new Map(), // videoId -> live buffer-stream progress
+    streamMeta: new Map(), // videoId -> title/artist/thumbnail for its proxy stream URL
     streamWatchers: new Map(), // videoId -> true while completion watcher runs
     playPending: new Map(), // videoId -> in-flight play/prepare attempt (dedup + cancellation)
     playGen: 0, // monotonic play-request token; stale results are ignored
@@ -138,7 +139,16 @@
         };
       }
     }
-    const m = /(?:^|\/)youtube\/([A-Za-z0-9_-]{6,})\//i.exec(n);
+    const sm = /^https?:\/\/127\.0\.0\.1:\d+\/stream\/yt[0-9a-f]+\/([A-Za-z0-9_-]{6,})\.[a-z0-9]{2,5}$/i.exec(String(p || ''));
+    const live = sm && ytState.streamMeta.get(sm[1]);
+    if (live) {
+      return {
+        id: sm[1], title: live.title || '', artist: live.artist || '', album: 'YouTube Music',
+        duration: Number(live.duration) || 0, thumbnail: live.thumbnail || '', ext: live.ext || '', url: ytWatchUrl(sm[1]),
+        source: 'youtube',
+      };
+    }
+    const m = /(?:^|\/)youtube\/([A-Za-z0-9_-]{6,})\//i.exec(n) || sm;
     if (m && cache[m[1]]) {
       const e = cache[m[1]];
       return {
@@ -1430,6 +1440,7 @@
       thumbnail: String((item && item.thumbnail) || res.thumbnail || ''),
       ext,
     };
+    ytState.streamMeta.set(id, meta);
     ytStreamSet(id, { state: 'buffering', buffered: 0, total, pct: 0, streamId, cachePath }, true);
     const deadline = Date.now() + 20000;
     let ready = false;

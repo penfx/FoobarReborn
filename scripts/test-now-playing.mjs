@@ -174,6 +174,53 @@ const close = (page) => page.context().close();
   await close(p);
 }
 
+// ---- end of a YouTube stream must not advance a leftover Archive.org queue ----
+{
+  const p = await open();
+  const eofCalls = async (live) => {
+    await p.evaluate(async (lv) => {
+      window.__amvNb65.setQueue(window.__m.tracks.map((t) => ({ local: t.path, title: t.title })), 0, 'Archive album');
+      window.__m.live = lv;
+      window.__m.st = 'playing';
+      window.__fire('playback:trackChanged', lv || window.__m.tracks[window.__m.cur]);
+    }, live);
+    await sleep(600);
+    await p.evaluate(() => { window.__m.calls.length = 0; window.__m.st = 'stopped'; window.__fire('playback:stopped', { reason: 'eof' }); });
+    await sleep(900);
+    return p.evaluate(() => window.__m.calls.filter((c) => /^playlist\.(addPaths|addPathsSequential|playTrack)$/.test(c.m)).length);
+  };
+  const yt = 'http://127.0.0.1:43821/stream/yt0123456789ab/E1Lsw2d36gQ.m4a';
+  const ytCalls = await eofCalls({ path: yt, absolutePath: yt, subsong: 0, title: 'E1Lsw2d36gQ', artist: '', album: '', duration: 405 });
+  ok(ytCalls === 0, 'eof: YouTube stream end does not play the next Archive.org queue track', String(ytCalls));
+  const ownCalls = await eofCalls(null);
+  ok(ownCalls > 0, 'eof: Archive.org queue track end still advances the queue', String(ownCalls));
+  await close(p);
+}
+{
+  const ia = (i) => 'https://archive.org/download/amvtest/t' + i + '.flac';
+  const str = 'http://127.0.0.1:43821/stream/s1/t1.flac';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript(mockInit);
+  await ctx.addInitScript(([s, u]) => { localStorage.setItem('appleMusicCD_strMap_v1', JSON.stringify({ byStream: { [s]: u }, byOrig: { [u]: s }, byCache: {} })); }, [str, ia(1)]);
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.goto(url, { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.__amvShell && window.__amvNb65);
+  await sleep(2400);
+  await p.evaluate(([s, items]) => {
+    window.__amvNb65.setQueue(items, 0, 'Archive album');
+    window.__m.live = { path: s, absolutePath: s, subsong: 0, title: 'Track 1', artist: 'A', album: 'Archive album', duration: 200 };
+    window.__m.st = 'playing';
+    window.__fire('playback:trackChanged', window.__m.live);
+  }, [str, [1, 2, 3].map((i) => ({ url: ia(i), title: 'Track ' + i }))]);
+  await sleep(600);
+  await p.evaluate(() => { window.__m.calls.length = 0; window.__m.st = 'stopped'; window.__fire('playback:stopped', { reason: 'eof' }); });
+  await sleep(1500);
+  const r = await p.evaluate(() => ({ idx: window.__amvNowPlaying.getQueue().index, calls: window.__m.calls.map((c) => c.m).filter((m) => /^playlist\./.test(m)) }));
+  ok(r.idx === 1 || r.calls.some((m) => /addPaths|playTrack/.test(m)), 'eof: proxied Archive.org stream end still advances the queue', JSON.stringify(r));
+  await ctx.close();
+}
+
 // ---- row menu adds to the queue ----
 {
   const p = await open();

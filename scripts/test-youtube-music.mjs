@@ -1494,8 +1494,8 @@ async function runPlaywright() {
         if (pm) {
           const pth = pm[1];
           const qs = new URLSearchParams(pm[2] || '');
-          if (pth === '/health') resp = json(200, { ok: true, jobs: host.proxyJobs.size, version: 3 });
-          else if (pth === '/ping') resp = json(200, { ok: true, amv: 'stream-proxy', version: 3 });
+          if (pth === '/health') resp = json(200, { ok: true, jobs: host.proxyJobs.size, version: 4 });
+          else if (pth === '/ping') resp = json(200, { ok: true, amv: 'stream-proxy', version: 4 });
           else if (pth === '/register') {
             if (host.proxyMode === 'register-fail') resp = json(200, { ok: false, error: 'mock proxy register failed' });
             else {
@@ -1647,14 +1647,19 @@ async function runPlaywright() {
             ? { args: (params.args || []).map(String), hasWaitForExitMs: Object.prototype.hasOwnProperty.call(params || {}, 'waitForExitMs') }
             : params;
           state.calls.push({ method, params: methodParams });
-          if (method === 'playback.getState') return ok({ state: 'stopped' });
-          if (method === 'playback.getCurrentTrack') return ok({ found: false });
+          if (method === 'playback.getState') return ok({ state: state.simPlay && state.live ? 'playing' : 'stopped' });
+          if (method === 'playback.getCurrentTrack') return state.simPlay && state.live ? ok({ found: true, track: state.live }) : ok({ found: false });
           if (method === 'playback.getCurrentTrackIndex') return ok({ found: false });
           if (method === 'playback.getPosition') return ok({ position: 0, duration: 200 });
           if (method === 'playback.getVolume') return ok({ volume: 70, volumeDb: 0, muted: false });
           if (method === 'playback.getPlaybackOrder' || method === 'playback.getOrder') return ok({ order: 'default', name: 'default', index: 0 });
           if (method === 'playback.getOutputDevices') return ok({ devices: [], active: '' });
-          if (method === 'titleformat.eval') return ok({ result: '' });
+          if (method === 'titleformat.eval') {
+            if (!(state.simPlay && state.live)) return ok({ result: '' });
+            if (params.pattern === '[%title%]') return ok({ result: state.live.title });
+            if (params.pattern === '[%codec%]') return ok({ result: 'AAC' });
+            return ok({ result: '' });
+          }
           if (method === 'lyrics.get') return ok({ available: false });
           if (method === 'queue.get') return ok({ items: state.userQueue.slice() });
           if (method === 'gf/queue.add') {
@@ -1714,6 +1719,15 @@ async function runPlaywright() {
             const p = findPl(params.playlistGuid);
             const t = p && p.tracks[params.index];
             state.played.push({ guid: params.playlistGuid, index: params.index, path: t ? t.path : '' });
+            if (state.simPlay && t) {
+              // foobar2000 shows the bare file name for an untagged HTTP stream
+              state.live = Object.assign({}, t, { title: String(t.path).split('/').pop().replace(/\.[^.]+$/, ''), artist: '' });
+              setTimeout(() => {
+                window.__ytEmit('playback:starting', { command: 'unknown', paused: false });
+                window.__ytEmit('playback:trackChanged', state.live);
+                window.__ytEmit('playback:stateChanged', { state: 'playing', position: 0, duration: 0, canSeek: true });
+              }, 0);
+            }
             return ok();
           }
           if (method === 'playlist.getActive') {
@@ -2679,7 +2693,7 @@ async function runPlaywright() {
     await page.fill('#ytSearch', 'buf');
     await page.press('#ytSearch', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 4, null, { timeout: 5000 });
-    await page.evaluate(() => window.__mock.played = []);
+    await page.evaluate(() => { window.__mock.played = []; window.__mock.simPlay = true; });
     await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] [data-yt-act="play"]').click());
     await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 8000 }).catch(() => {});
     const streamPlay = await page.evaluate(() => ({
@@ -2695,6 +2709,13 @@ async function runPlaywright() {
     check(streamPlay.queue && streamPlay.queue.tracks && streamPlay.queue.tracks.length === 1 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(streamPlay.queue.tracks[0].path || ''), 'buffer-stream: Now Playing adopts proxy stream URL immediately', streamPlay.queue);
     check(streamSpawns.length === 1 && streamSpawns[0].args[0] === 'https://www.youtube.com/watch?v=bufVid00001', 'buffer-stream: Play resolves direct URL via amv_youtube.py stream-url', streamSpawns);
     check(!spawnsStream.some((s) => s.cmd === 'download' && /bufVid00001/.test((s.args || []).join(' '))), 'buffer-stream: does not spawn full yt-dlp download while streaming', spawnsStream);
+    await page.waitForFunction(() => (document.getElementById('title') || {}).textContent === 'Buffer Stream Track', null, { timeout: 3000 }).catch(() => {});
+    const streamShown = await page.evaluate(() => ({
+      title: (document.getElementById('title') || {}).textContent || '',
+      badges: (document.getElementById('badges') || {}).textContent || '',
+    }));
+    check(streamShown.title === 'Buffer Stream Track' && /YOUTUBE MUSIC/.test(streamShown.badges), 'buffer-stream: player bar shows the song title (not the video id) while streaming', streamShown);
+    await page.evaluate(() => { window.__mock.simPlay = false; window.__mock.live = null; });
     const firstClickReceipts = await page.evaluate(() => window.__ytHost('httpReceipts'));
     check(firstClickReceipts > 0 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test((streamPlay.played[0] && streamPlay.played[0].path) || '') && !spawnsStream.some((s) => s.cmd === 'download' && /bufVid00001/.test((s.args || []).join(' '))), 'first click: async http.get receipt -> http:response delivers proxy stream (no download fallback error)', { firstClickReceipts, played: streamPlay.played });
     const pjobs = await page.evaluate(() => window.__ytHost('proxyJobs'));

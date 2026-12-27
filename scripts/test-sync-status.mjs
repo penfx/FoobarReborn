@@ -231,7 +231,7 @@ async function tryPlaywright() {
         return ok({ status: 200, body: '{"ok":true}' });
       }
       if (/^http:\/\/127\.0\.0\.1:\d+\/ping(?:[/?#]|$)/i.test(u)) {
-        return ok({ status: 200, body: JSON.stringify({ ok: true, amv: 'stream-proxy', version: 3 }) });
+        return ok({ status: 200, body: JSON.stringify({ ok: true, amv: 'stream-proxy', version: 4 }) });
       }
       if (/^http:\/\/127\.0\.0\.1:\d+\/(?:register|status|cancel)(?:[/?#]|$)/i.test(u)) {
         return ok({ status: 404, body: '' });

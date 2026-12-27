@@ -1,6 +1,6 @@
   // ======================= Progressive stream proxy (127.0.0.1) =======================
   const STR_PROXY_PORT = 43821;
-  const STR_PROXY_VERSION = 3;
+  const STR_PROXY_VERSION = 4;
   function strProxyInfo() { return bufDir() + '/stream-proxy.json'; }
   function strProxyScript() { return bufDir() + '/amv-stream-proxy.py'; }
   const STR_MAP_KEY = 'appleMusicCD_strMap_v1';

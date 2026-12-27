@@ -761,10 +761,12 @@
     return nowPlayingActivate('aq:fallback:' + iaKey(item.url), [item.url], 0);
   }
 
-  function aqQueueActiveForCurrent() {
-    if (!activeArchiveQueue || !track || state === 'stopped') return false;
+  // endedTrack: called from playback:stopped(eof), where `state` may already be 'stopped'
+  // and an Archive.org track streamed through the proxy is still `track`.
+  function aqQueueActiveForCurrent(endedTrack) {
+    if (!activeArchiveQueue || !track || (state === 'stopped' && !endedTrack)) return false;
     const cur = String(track.absolutePath || track.path || '');
-    if (isBufPath(cur)) {
+    if (isBufPath(cur) || (endedTrack && isStrPath(cur))) {
       const u = getOriginalUrl(cur);
       const it = activeArchiveQueue.items[activeArchiveQueue.index];
       if (!it) return false;

@@ -116,7 +116,7 @@ await page.exposeFunction('__hostCall', async (method, params) => {
   if (method === 'http.get') {
     const url = String(params.url || '');
     if (/\/health(\?|$)/.test(url)) return ok({ status: 200, body: '{"ok":true,"version":2}', headers: {} });
-    if (/\/ping(\?|$)/.test(url)) return ok({ status: 200, body: '{"ok":true,"amv":"stream-proxy","version":3}', headers: {} });
+    if (/\/ping(\?|$)/.test(url)) return ok({ status: 200, body: '{"ok":true,"amv":"stream-proxy","version":4}', headers: {} });
     if (/\/status(\?|$)/.test(url)) {
       const body = JSON.stringify({ ok: true, id: 'streamtest', buffered: host.streamComplete ? 1000 : 512, total: 1000, percent: 50, complete: !!host.streamComplete, error: host.streamError || '' });
       return ok({ status: 200, body, headers: {} });

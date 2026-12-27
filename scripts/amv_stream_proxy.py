@@ -20,7 +20,7 @@ from urllib import request as urlreq
 
 CHUNK = 262144
 IDLE_SEC_DEFAULT = 1800
-PROXY_VERSION = 3
+PROXY_VERSION = 4
 TRANSFER_MAX_ATTEMPTS = 4
 TRANSFER_RETRY_DELAYS = (1.0, 2.0, 4.0)
 AUDIO_CT = {
@@ -1325,6 +1325,9 @@ STATE = None
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "AMVStream/2"
+    # foobar2000 opens HTTP/1.0 responses as non-seekable streams; fragmented MP4
+    # (YouTube m4a) then ends with "eof" after the first fragment.
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -1554,9 +1557,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             if content_length is not None:
                 self.send_header("Content-Length", str(content_length))
+            else:
+                self.send_header("Connection", "close")
+                self.close_connection = True
             self.send_header("Content-Type", ct)
             self.end_headers()
         except Exception:
+            self.close_connection = True
             return
         if head_only:
             return
@@ -1577,7 +1584,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         except Exception:
+            self.close_connection = True
             return
+        if remaining:
+            self.close_connection = True
 
     def _register_job(self, desc):
         sid = str(desc.get("id") or ("s" + str(int(time.time() * 1000))))
