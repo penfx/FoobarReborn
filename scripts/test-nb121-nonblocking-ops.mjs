@@ -81,7 +81,8 @@ check(/ytCancelOtherPlayAttempts/.test(youtube), 'youtube: play intent cancels s
 check(/function ytPlayAttemptPath[\s\S]{0,300}\.abort/.test(youtube), 'youtube: per-attempt abort file path created');
 check(/path:\s*so\.path,\s*local:\s*'',\s*localPath:\s*'',\s*url:\s*so\.path/.test(youtube), 'youtube: stream override queue item marked remote (not local)');
 check(/row\.dataset\.state|kind:\s*'connecting'/.test(youtubeView) && /kind:\s*'connecting'/.test(youtubeView), 'view: row renders connecting state');
-check(/ytAct\.busy::before/.test(youtubeCss) && /ytBadge\.connecting::before/.test(youtubeCss), 'view CSS: spinner on connecting badge and play button');
+check(/ytBadge\.connecting::before/.test(youtubeCss) && /ytBadge\.buffering::before/.test(youtubeCss), 'view CSS: spinner on row status badge (connecting + buffering), no duplicate button spinner');
+check(!/playBtn\.classList\.add\('busy'\)/.test(youtubeView) && !/playBtn\.textContent\s*=\s*st\./.test(youtubeView), 'view JS: play button does not duplicate connecting/buffering text or spinner');
 check(/waitForExitMs:\s*0/.test(html) && /function ytDetachedRunJson/.test(html), 'built index.html contains detached YouTube runner');
 check(existsSync(join(ROOT, 'AppleMusicCD/webview-ui/AppleMusicVinyl/index.html')) && read('AppleMusicCD/webview-ui/AppleMusicVinyl/index.html') === html, 'built index.html byte-identical in both outputs');
 

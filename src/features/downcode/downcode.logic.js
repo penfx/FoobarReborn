@@ -8290,17 +8290,12 @@ if __name__ == '__main__':
         }
       } catch (e) {}
     }
-    const r = await new Promise((resolve) => {
-      let done = false;
-      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
-      setTimeout(() => finish(null), 12000);
-      Promise.resolve(call('http.get', { url, async: true, timeout: 12000, responseType: 'base64' })).then(finish, () => finish(null));
-    });
+    const r = await amvHttpGet(url, { async: true, timeout: 12000, responseType: 'base64' });
     let out = null;
     if (r && r.status === 200 && r.body) {
       const ct = (r.headers && (r.headers['content-type'] || '')) || 'image/jpeg';
       const mime = /^image\//i.test(ct) ? ct.split(';')[0].trim() : 'image/jpeg';
-      out = r.responseType === 'base64' ? ('data:' + mime + ';base64,' + r.body) : null;
+      out = 'data:' + mime + ';base64,' + r.body;
     }
     if (iaArtCache.size > 40) iaArtCache.clear();
     iaArtCache.set(url, out);

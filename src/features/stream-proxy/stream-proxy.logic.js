@@ -44,23 +44,7 @@
   // can never block the WebView main thread.
   function strHttpGet(url, headers, timeoutMs) {
     const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 4000;
-    return new Promise((resolve) => {
-      let done = false;
-      let timer = 0;
-      const finish = (v) => {
-        if (done) return;
-        done = true;
-        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
-        resolve(v || null);
-      };
-      try { timer = setTimeout(() => finish(null), ms); } catch (e) { timer = 0; }
-      Promise.resolve(call('http.get', {
-        url,
-        async: true,
-        timeout: ms,
-        headers: headers || {},
-      })).then(finish, () => finish(null));
-    });
+    return amvHttpGet(url, { headers: headers || {}, timeout: ms, async: true });
   }
   function strStreamKey(url) {
     const m = /\/stream\/([^/]+)\//i.exec(String(url || ''));

@@ -57,6 +57,13 @@ INSTALL_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_TIMEOUT', '150'))
 INSTALL_SOCKET_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_SOCKET_TIMEOUT', '25'))
 VERIFY_TIMEOUT = float(os.environ.get('AMV_YT_VERIFY_TIMEOUT', '25'))
 INSTALL_USER_AGENT = 'FoobarReborn-ytdlp-installer/1.0 (foobar2000)'
+INNERTUBE_SEARCH_URL_DEFAULT = 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false'
+INNERTUBE_CLIENT_NAME = 'WEB_REMIX'
+INNERTUBE_CLIENT_VERSION = '1.20240701.00.00'
+INNERTUBE_SONGS_PARAMS = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D'
+INNERTUBE_TIMEOUT_DEFAULT = 8.0
+ZIPAPP_MIN_PYTHON = (3, 11)
+PYTHON_VERSION_CACHE = {}
 OUTDATED_PATTERNS = re.compile(
     r'(unsupported url|unable to extract|nsig extraction failed|signature extraction failed|'
     r'has not been extracted|some formats may be missing|please report this issue|'
@@ -101,22 +108,132 @@ def ytdlp_download_base():
     return str(base).rstrip('/')
 
 
+def _python_version(exe, args=None):
+    """Return (major, minor) for a Python executable, or None. Cached."""
+    args = list(args or [])
+    key = (str(exe), tuple(args))
+    if key in PYTHON_VERSION_CACHE:
+        return PYTHON_VERSION_CACHE[key]
+    ver = None
+    try:
+        p = subprocess.run(
+            [str(exe)] + args + ['--version'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            creationflags=_win_creationflags(),
+            env=_env_without_fake(),
+        )
+        out = ((p.stdout or b'') + b'\n' + (p.stderr or b'')).decode('utf-8', 'replace')
+        m = re.search(r'Python\s+(\d+)\.(\d+)', out)
+        if m:
+            ver = (int(m.group(1)), int(m.group(2)))
+    except Exception:
+        ver = None
+    PYTHON_VERSION_CACHE[key] = ver
+    return ver
+
+
+def _python_candidates():
+    out = []
+    seen = set()
+
+    def add(exe, args=None):
+        exe = str(exe or '').strip()
+        args = list(args or [])
+        if not exe:
+            return
+        key = (exe, tuple(args))
+        if key in seen:
+            return
+        seen.add(key)
+        out.append({'exe': exe, 'args': args})
+
+    # Helpers/test overrides may run under an older Python; always inspect sys.executable first.
+    add(sys.executable)
+    fam = detect_os_family()
+    if fam == 'win32':
+        for name, args in (('py', ['-3']), ('python', []), ('python3', [])):
+            hit = shutil.which(name)
+            if hit:
+                add(hit, args)
+    else:
+        for p in ('/usr/local/bin/python3', '/opt/homebrew/bin/python3'):
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                add(p)
+        fw = '/Library/Frameworks/Python.framework/Versions'
+        if os.path.isdir(fw):
+            try:
+                vers = sorted(os.listdir(fw), reverse=True)
+            except Exception:
+                vers = []
+            for v in vers:
+                p = os.path.join(fw, v, 'bin', 'python3')
+                if os.path.isfile(p) and os.access(p, os.X_OK):
+                    add(p)
+        for name in ('python3', 'python', 'python3.14', 'python3.13', 'python3.12', 'python3.11'):
+            hit = shutil.which(name)
+            if hit:
+                add(hit)
+    return out
+
+
+def find_suitable_python():
+    """Locate a Python >= 3.11 able to run the official yt-dlp zipapp."""
+    if 'AMV_YT_PYTHON' in os.environ:
+        raw = str(os.environ.get('AMV_YT_PYTHON') or '').strip()
+        if not raw:
+            return None
+        ver = _python_version(raw, [])
+        if ver and ver >= ZIPAPP_MIN_PYTHON:
+            return {'exe': raw, 'args': []}
+        return None
+    for cand in _python_candidates():
+        ver = _python_version(cand['exe'], cand['args'])
+        if ver and ver >= ZIPAPP_MIN_PYTHON:
+            return {'exe': cand['exe'], 'args': list(cand['args'])}
+    return None
+
+
+def ytdlp_packaging(path):
+    """Classify a yt-dlp file by magic bytes: zipapp | python | native | ''."""
+    try:
+        with open(str(path or ''), 'rb') as f:
+            head = f.read(256)
+    except Exception:
+        return ''
+    if not head:
+        return ''
+    if b'PK\x03\x04' in head[:64]:
+        return 'zipapp'
+    if head.startswith(b'#!'):
+        line = head.split(b'\n', 1)[0][2:].decode('utf-8', 'replace').strip().lower()
+        if 'python' in line:
+            return 'python'
+    return 'native'
+
+
 def ytdlp_asset_for_os(name=None):
     fam = detect_os_family(name)
     base = ytdlp_download_base()
-    if fam == 'darwin':
-        return {
-            'os': 'darwin', 'asset': 'yt-dlp_macos', 'target': 'yt-dlp',
-            'url': base + '/yt-dlp_macos', 'executable': True,
-        }
     if fam == 'win32':
         return {
             'os': 'win32', 'asset': 'yt-dlp.exe', 'target': 'yt-dlp.exe',
-            'url': base + '/yt-dlp.exe', 'executable': False,
+            'url': base + '/yt-dlp.exe', 'executable': False, 'packaging': 'native',
+        }
+    if find_suitable_python():
+        return {
+            'os': fam, 'asset': 'yt-dlp', 'target': 'yt-dlp',
+            'url': base + '/yt-dlp', 'executable': True, 'packaging': 'zipapp',
+        }
+    if fam == 'darwin':
+        return {
+            'os': 'darwin', 'asset': 'yt-dlp_macos', 'target': 'yt-dlp',
+            'url': base + '/yt-dlp_macos', 'executable': True, 'packaging': 'native',
         }
     return {
         'os': 'linux', 'asset': 'yt-dlp_linux', 'target': 'yt-dlp',
-        'url': base + '/yt-dlp_linux', 'executable': True,
+        'url': base + '/yt-dlp_linux', 'executable': True, 'packaging': 'native',
     }
 
 
@@ -172,10 +289,14 @@ def _install_error(code, error, error_key='yt.err.installFailed', **extra):
     return out
 
 
-def _verify_binary(path):
+def _verify_binary(path, py=None):
+    if py and py.get('exe'):
+        cmd = [str(py['exe'])] + list(py.get('args') or []) + [str(path), '--version']
+    else:
+        cmd = [str(path), '--version']
     try:
         p = subprocess.run(
-            [path, '--version'],
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=VERIFY_TIMEOUT,
@@ -222,6 +343,23 @@ def no_ytdlp_result():
     }
 
 
+def missing_ytdlp_result(tools_dir=None):
+    for p in managed_ytdlp_paths(tools_dir):
+        try:
+            if os.path.isfile(p) and ytdlp_packaging(p) == 'zipapp':
+                if not find_suitable_python():
+                    return {
+                        'ok': False,
+                        'code': 'NO_PYTHON',
+                        'errorKey': 'dc.pythonMissing',
+                        'error': 'Managed yt-dlp zipapp requires Python 3.11 or newer, but no suitable Python was found',
+                        'hints': dict(NO_YTDLP_HINTS),
+                    }
+        except Exception:
+            pass
+    return no_ytdlp_result()
+
+
 def fail_result(code, error, error_key=None, **extra):
     out = {'ok': False, 'code': code, 'error': str(error or code)}
     if error_key:
@@ -235,37 +373,75 @@ def _env_without_fake():
     env.setdefault('PYTHONIOENCODING', 'utf-8')
     # Never let yt-dlp block waiting for terminal input.
     env['PYTHONUNBUFFERED'] = '1'
+    # Framework Pythons on macOS often ship without a CA bundle; point ssl at the system one.
+    if not env.get('SSL_CERT_FILE') and detect_os_family() == 'darwin':
+        for cf in ('/etc/ssl/cert.pem', '/usr/local/etc/openssl/cert.pem',
+                   '/opt/homebrew/etc/openssl/cert.pem'):
+            if os.path.isfile(cf):
+                env['SSL_CERT_FILE'] = cf
+                break
     return env
 
 
 def ytdlp_candidates(tools_dir=None):
     seen = set()
     out = []
+    py_cache = {'done': False, 'py': None}
 
-    def add(kind, exe, args):
+    def suitable_py():
+        if not py_cache['done']:
+            py_cache['py'] = find_suitable_python()
+            py_cache['done'] = True
+        return py_cache['py']
+
+    def add(kind, exe, args, path=None, packaging=''):
         if not exe:
             return
-        key = (kind, str(exe), tuple(args))
+        path = str(path if path is not None else exe)
+        key = (kind, str(exe), tuple(args), path)
         if key in seen:
             return
         seen.add(key)
-        out.append({'kind': kind, 'exe': str(exe), 'args': list(args)})
+        out.append({
+            'kind': kind, 'exe': str(exe), 'args': list(args),
+            'path': path, 'packaging': packaging,
+        })
+
+    def add_exe(kind, exe, args=None, path=None):
+        if not exe:
+            return
+        base_args = list(args or [])
+        target_path = str(path if path is not None else exe)
+        packaging = ''
+        if os.path.isfile(target_path):
+            packaging = ytdlp_packaging(target_path)
+        if packaging in ('zipapp', 'python'):
+            py = suitable_py()
+            if py:
+                # Never let a zipapp/python script fall through to /usr/bin/env python3 (3.9).
+                add(kind, py['exe'], list(py.get('args') or []) + base_args + [target_path],
+                    path=target_path, packaging=packaging)
+                return
+            if packaging == 'zipapp':
+                # A zipapp cannot work without Python >= 3.11; keep looking at other candidates.
+                return
+        add(kind, exe, base_args, path=target_path, packaging=packaging)
 
     override = os.environ.get('AMV_YTDLP', '').strip()
     if override:
         exe = override
         if os.path.isdir(exe):
             exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')
-        add('override', exe, [])
+        add_exe('override', exe)
 
     # Managed binary inside the foobar2000 profile tools dir (amv-tools).
     for managed in managed_ytdlp_paths(tools_dir):
-        add('managed', managed, [])
+        add_exe('managed', managed)
 
     for name in ('yt-dlp', 'yt-dlp.exe'):
         hit = shutil.which(name)
         if hit:
-            add('path', hit, [])
+            add_exe('path', hit)
 
     if os.name != 'nt':
         homes = [
@@ -276,7 +452,7 @@ def ytdlp_candidates(tools_dir=None):
         ]
         for p in homes:
             if os.path.isfile(p) and os.access(p, os.X_OK):
-                add('homebrew' if 'homebrew' in p or '/usr/local/bin' in p else 'path', p, [])
+                add_exe('homebrew' if 'homebrew' in p or '/usr/local/bin' in p else 'path', p)
 
     py_exes = []
     if sys.executable:
@@ -292,9 +468,9 @@ def ytdlp_candidates(tools_dir=None):
         seen_py.add(exe)
         base = os.path.basename(exe).lower()
         if os.name == 'nt' and base.startswith('py'):
-            add('module', exe, ['-3', '-m', 'yt_dlp'])
+            add('module', exe, ['-3', '-m', 'yt_dlp'], path='')
         else:
-            add('module', exe, ['-m', 'yt_dlp'])
+            add('module', exe, ['-m', 'yt_dlp'], path='')
     return out
 
 
@@ -326,7 +502,8 @@ def _probe_candidate(cand):
         'kind': cand['kind'],
         'exe': exe,
         'args': list(cand.get('args') or []),
-        'path': exe if cand['kind'] != 'module' else '',
+        'path': cand.get('path') if cand.get('path') is not None else (exe if cand['kind'] != 'module' else ''),
+        'packaging': cand.get('packaging') or '',
         'version': ver,
     }
 
@@ -356,7 +533,8 @@ def find_ytdlp_fast(tools_dir=None):
             'kind': cand['kind'],
             'exe': exe,
             'args': list(cand.get('args') or []),
-            'path': exe,
+            'path': cand.get('path') if cand.get('path') is not None else exe,
+            'packaging': cand.get('packaging') or '',
             'version': '',
         }
     return find_ytdlp(tools_dir)
@@ -720,11 +898,245 @@ def _is_playlist_url(url):
         return False
 
 
+def _innertube_enabled():
+    v = str(os.environ.get('AMV_YT_INNERTUBE', '1')).strip().lower()
+    return v not in ('0', 'false', 'no', 'off', 'disable', 'disabled')
+
+
+def _innertube_timeout():
+    try:
+        v = float(os.environ.get('AMV_YT_INNERTUBE_TIMEOUT', INNERTUBE_TIMEOUT_DEFAULT))
+        return v if v > 0 else INNERTUBE_TIMEOUT_DEFAULT
+    except Exception:
+        return INNERTUBE_TIMEOUT_DEFAULT
+
+
+def _innertube_flex_raw_runs(renderer, idx):
+    cols = renderer.get('flexColumns')
+    if not isinstance(cols, list) or idx < 0 or idx >= len(cols):
+        return []
+    col = cols[idx]
+    if not isinstance(col, dict):
+        return []
+    body = col.get('musicResponsiveListItemFlexColumnRenderer')
+    if not isinstance(body, dict):
+        return []
+    text = body.get('text')
+    if not isinstance(text, dict):
+        return []
+    runs = text.get('runs')
+    if isinstance(runs, list):
+        return [r for r in runs if isinstance(r, dict)]
+    st = text.get('simpleText')
+    if st is not None:
+        return [{'text': str(st)}]
+    return []
+
+
+def _parse_clock_seconds(text):
+    s = str(text or '').strip()
+    if not re.match(r'^\d{1,2}(?::\d{2}){1,2}$', s):
+        return None
+    total = 0
+    for part in s.split(':'):
+        total = total * 60 + int(part)
+    return total
+
+
+def _find_watch_video_id(node, depth=0):
+    if depth > 8:
+        return ''
+    if isinstance(node, dict):
+        we = node.get('watchEndpoint')
+        if isinstance(we, dict):
+            v = str(we.get('videoId') or '').strip()
+            if re.match(r'^[A-Za-z0-9_-]{6,}$', v):
+                return v
+        for v in node.values():
+            got = _find_watch_video_id(v, depth + 1)
+            if got:
+                return got
+    elif isinstance(node, list):
+        for v in node:
+            got = _find_watch_video_id(v, depth + 1)
+            if got:
+                return got
+    return ''
+
+
+def _innertube_thumbnail(renderer, vid):
+    best = ''
+    best_w = -1
+
+    def walk(node, depth=0):
+        nonlocal best, best_w
+        if depth > 12:
+            return
+        if isinstance(node, dict):
+            thumbs = node.get('thumbnails')
+            if isinstance(thumbs, list):
+                for t in thumbs:
+                    if not isinstance(t, dict):
+                        continue
+                    u = t.get('url')
+                    if not isinstance(u, str) or not re.match(r'^https?://', u):
+                        continue
+                    w = _num(t.get('width'))
+                    if w >= best_w:
+                        best_w = w
+                        best = u
+            for v in node.values():
+                walk(v, depth + 1)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, depth + 1)
+
+    walk(renderer.get('thumbnail'))
+    if best:
+        return best
+    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):
+        return 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid
+    return ''
+
+
+_INNERTUBE_TYPE_LABELS = {
+    'song', 'songs', 'video', 'videos', 'album', 'single', 'ep', 'playlist',
+    'artist', 'bài hát', 'video âm nhạc', 'danh sách phát', 'nghệ sĩ', 'album nhạc',
+}
+
+
+def _parse_innertube_search(data):
+    if not isinstance(data, dict):
+        return []
+    renderers = []
+
+    def collect(node):
+        if isinstance(node, dict):
+            r = node.get('musicResponsiveListItemRenderer')
+            if isinstance(r, dict):
+                renderers.append(r)
+            for v in node.values():
+                collect(v)
+        elif isinstance(node, list):
+            for v in node:
+                collect(v)
+
+    collect(data)
+    items = []
+    seen_ids = set()
+    for r in renderers:
+        title = ''.join(str(x.get('text') or '') for x in _innertube_flex_raw_runs(r, 0)).strip()
+        vid = ''
+        cols = r.get('flexColumns')
+        if isinstance(cols, list):
+            for idx in range(min(2, len(cols))):
+                vid = _find_watch_video_id(_innertube_flex_raw_runs(r, idx))
+                if vid:
+                    break
+        if not vid:
+            pl = r.get('playlistItemData')
+            if isinstance(pl, dict):
+                vid = str(pl.get('videoId') or '').strip()
+        if not vid:
+            vid = _find_watch_video_id(r.get('overlay'))
+        if not vid or not re.match(r'^[A-Za-z0-9_-]{6,}$', vid):
+            continue
+        if vid in seen_ids:
+            continue
+        seen_ids.add(vid)
+        segments = []
+        if isinstance(cols, list):
+            for idx in range(1, len(cols)):
+                text = ''.join(str(x.get('text') or '') for x in _innertube_flex_raw_runs(r, idx))
+                for part in re.split(r'\s*[•·]\s*', text):
+                    p = part.strip()
+                    if p:
+                        segments.append(p)
+        duration = None
+        artist = ''
+        for seg in segments:
+            sec = _parse_clock_seconds(seg)
+            if sec is not None:
+                if duration is None:
+                    duration = sec
+                continue
+            low = seg.lower()
+            if low in _INNERTUBE_TYPE_LABELS:
+                continue
+            if re.search(r'(lượt (phát|xem)|views?)\s*$', low):
+                continue
+            if not artist:
+                artist = seg
+        if duration is None:
+            # Some YT Music layouts carry the duration in a fixed column renderer.
+            fixed_cols = r.get('fixedColumns')
+            if isinstance(fixed_cols, list):
+                for col in fixed_cols:
+                    if not isinstance(col, dict):
+                        continue
+                    body = col.get('musicResponsiveListItemFixedColumnRenderer')
+                    if not isinstance(body, dict):
+                        continue
+                    text = body.get('text')
+                    runs = text.get('runs') if isinstance(text, dict) else None
+                    if isinstance(runs, list):
+                        for run in runs:
+                            if not isinstance(run, dict):
+                                continue
+                            sec = _parse_clock_seconds(run.get('text'))
+                            if sec is not None:
+                                duration = sec
+                                break
+                    if duration is not None:
+                        break
+        items.append({
+            'id': vid,
+            'title': title or vid,
+            'artist': artist,
+            'duration': duration if duration is not None else 0,
+            'thumbnail': _innertube_thumbnail(r, vid),
+            'url': 'https://www.youtube.com/watch?v=' + vid,
+        })
+    return items
+
+
+def _innertube_search(query):
+    url = (os.environ.get('AMV_YT_INNERTUBE_URL') or '').strip() or INNERTUBE_SEARCH_URL_DEFAULT
+    body = {
+        'context': {'client': {
+            'clientName': INNERTUBE_CLIENT_NAME,
+            'clientVersion': INNERTUBE_CLIENT_VERSION,
+            'hl': 'en',
+            'gl': 'US',
+        }},
+        'query': str(query or ''),
+        'params': INNERTUBE_SONGS_PARAMS,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
+        headers={
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+            'Origin': 'https://music.youtube.com',
+            'Referer': 'https://music.youtube.com/',
+            'Accept-Language': 'en-US,en;q=0.9',
+        },
+        method='POST',
+    )
+    ctx = _make_ssl_context() if url.lower().startswith('https://') else None
+    with urllib.request.urlopen(req, timeout=_innertube_timeout(), context=ctx) as resp:
+        raw = resp.read()
+    data = json.loads(raw.decode('utf-8', 'replace'))
+    return _parse_innertube_search(data)
+
+
 def cmd_probe(out_path, tools_dir=None):
     write_json(out_path, {'state': 'running', 'phase': 'probe'})
     yt = find_ytdlp(tools_dir)
     if not yt:
-        res = no_ytdlp_result()
+        res = missing_ytdlp_result(tools_dir)
     else:
         res = {'ok': True, 'code': 'OK', 'ytdlp': {
             'kind': yt.get('kind') or '',
@@ -732,6 +1144,7 @@ def cmd_probe(out_path, tools_dir=None):
             'exe': yt.get('exe') or '',
             'args': yt.get('args') or [],
             'version': yt.get('version') or '',
+            'packaging': yt.get('packaging') or '',
         }}
     final = _final_result(res, 'done' if res.get('ok') else 'error')
     write_json(out_path, final)
@@ -750,9 +1163,31 @@ def cmd_search(query, out_path, tools_dir=None, abort_path=''):
         final = _final_result(fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery'), 'error')
         write_json(out_path, final)
         return final
+    # Fast path: direct YouTube Music InnerTube search (no yt-dlp spawn). Pasted URLs keep the yt-dlp path.
+    if not _is_youtube_url(query) and _innertube_enabled():
+        if _abort_requested(abort_path):
+            _remove_quiet(abort_path)
+            final = cancelled_result('Search')
+            write_json(out_path, final)
+            return final
+        items = []
+        try:
+            items = _innertube_search(query)
+        except Exception:
+            items = []
+        if _abort_requested(abort_path):
+            _remove_quiet(abort_path)
+            final = cancelled_result('Search')
+            write_json(out_path, final)
+            return final
+        if items:
+            res = {'ok': True, 'kind': 'search', 'query': query, 'count': len(items), 'items': items}
+            final = _final_result(res, 'done')
+            write_json(out_path, final)
+            return final
     yt = find_ytdlp(tools_dir)
     if not yt:
-        final = _final_result(no_ytdlp_result(), 'error')
+        final = _final_result(missing_ytdlp_result(tools_dir), 'error')
         write_json(out_path, final)
         return final
     args = [
@@ -818,7 +1253,7 @@ def cmd_resolve(url, out_path, tools_dir=None, abort_path=''):
         return final
     yt = find_ytdlp(tools_dir)
     if not yt:
-        final = _final_result(no_ytdlp_result(), 'error')
+        final = _final_result(missing_ytdlp_result(tools_dir), 'error')
         write_json(out_path, final)
         return final
     playlist = _is_playlist_url(url)
@@ -966,7 +1401,7 @@ def cmd_stream_url(url, out_path, tools_dir=None, abort_path=None):
         return res
     yt = find_ytdlp_fast(tools_dir)
     if not yt:
-        res = no_ytdlp_result()
+        res = missing_ytdlp_result(tools_dir)
         write_json(out_path, res)
         return res
     args = [
@@ -1111,10 +1546,11 @@ def cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir=None):
         return final
     yt = find_ytdlp(tools_dir)
     if not yt:
-        res = no_ytdlp_result()
+        res = missing_ytdlp_result(tools_dir)
         final = {
-            'state': 'error', 'code': 'NO_YTDLP', 'errorKey': 'yt.err.noYtdlpTitle',
-            'hintKey': 'yt.err.noYtdlpDesc', 'error': res['error'], 'hints': res['hints'],
+            'state': 'error', 'code': res.get('code') or 'NO_YTDLP',
+            'errorKey': res.get('errorKey') or 'yt.err.noYtdlpTitle',
+            'hintKey': 'yt.err.noYtdlpDesc', 'error': res['error'], 'hints': res.get('hints') or {},
         }
         write_json(status_path, final)
         return final
@@ -1288,12 +1724,15 @@ def cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir=None):
 
 def cmd_install(tools_dir, status_path):
     asset = ytdlp_asset_for_os()
+    packaging = asset.get('packaging') or 'native'
+    py = find_suitable_python() if packaging == 'zipapp' else None
     root = _resolve_tools_dir(tools_dir)
     target = os.path.join(root, asset['target'])
     tmp = os.path.join(root, 'yt-dlp.tmp.exe' if asset['os'] == 'win32' else 'yt-dlp.tmp')
     running = {
         'state': 'running', 'phase': 'downloading', 'asset': asset['asset'], 'os': asset['os'],
         'url': asset['url'], 'path': target, 'got': 0, 'total': 0, 'pct': 0,
+        'packaging': packaging,
     }
     write_json(status_path, running)
 
@@ -1303,7 +1742,7 @@ def cmd_install(tools_dir, status_path):
                 os.remove(tmp)
         except Exception:
             pass
-        out = _install_error(code, message, error_key, asset=asset['asset'], os=asset['os'], url=asset['url'])
+        out = _install_error(code, message, error_key, asset=asset['asset'], os=asset['os'], url=asset['url'], packaging=packaging)
         write_json(status_path, out)
         return out
 
@@ -1363,7 +1802,7 @@ def cmd_install(tools_dir, status_path):
                 pass
         running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})
         write_json(status_path, running)
-        vr = _verify_binary(tmp)
+        vr = _verify_binary(tmp, py=py)
         if not vr.get('ok'):
             return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')
         try:
@@ -1388,6 +1827,7 @@ def cmd_install(tools_dir, status_path):
             'state': 'done', 'path': target, 'version': vr.get('version') or '',
             'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],
             'got': got, 'total': got, 'pct': 100, 'kind': 'managed',
+            'packaging': packaging,
         }
         write_json(status_path, done)
         return done

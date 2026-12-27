@@ -32,6 +32,71 @@
   function on(event, fn) {
     try { if (FB && typeof FB.on === 'function') FB.on(event, (d) => { try { fn(d); } catch (e) { console.error(e); } }); } catch (e) {}
   }
+  // Non-blocking HTTP GET against the Web UI bridge. The host's http.get with
+  // async:true returns only a receipt { requestId, async:true }; the real
+  // response arrives later as the 'http:response' event. Correlate by requestId
+  // and fall back to a direct response shape for older hosts/mocks.
+  const __amvHttpPending = new Map();
+  const __amvHttpRecent = new Map();
+  const __amvHttpRecentOrder = [];
+  let __amvHttpListening = false;
+  function __amvHttpEnsureListener() {
+    if (__amvHttpListening) return;
+    if (!FB || typeof FB.on !== 'function') return;
+    __amvHttpListening = true;
+    try {
+      FB.on('http:response', (ev) => {
+        if (!ev || typeof ev !== 'object') return;
+        const rid = String(ev.requestId || '');
+        if (!rid) return;
+        const waiter = __amvHttpPending.get(rid);
+        if (waiter) { __amvHttpPending.delete(rid); waiter(ev); return; }
+        __amvHttpRecent.set(rid, ev);
+        __amvHttpRecentOrder.push(rid);
+        while (__amvHttpRecentOrder.length > 64) {
+          const old = __amvHttpRecentOrder.shift();
+          __amvHttpRecent.delete(old);
+        }
+      });
+    } catch (e) { __amvHttpListening = false; }
+  }
+  function amvHttpGet(url, opts) {
+    const o = opts || {};
+    const ms = Number(o.timeout) > 0 ? Number(o.timeout) : 4000;
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      let requestId = '';
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
+        if (requestId) __amvHttpPending.delete(requestId);
+        resolve(v || null);
+      };
+      try {
+        timer = setTimeout(() => {
+          if (requestId && !done) {
+            try { Promise.resolve(call('http.abort', { requestId })).catch(() => {}); } catch (e) {}
+          }
+          finish(null);
+        }, ms);
+      } catch (e) { timer = 0; }
+      const params = { url, async: true, timeout: ms, headers: o.headers || {} };
+      if (o.responseType) params.responseType = o.responseType;
+      __amvHttpEnsureListener();
+      Promise.resolve(call('http.get', params)).then((r) => {
+        if (done) return;
+        if (!r) { finish(null); return; }
+        const rid = (r.async === true && r.requestId) ? String(r.requestId) : '';
+        if (!rid) { finish(r); return; }
+        requestId = rid;
+        const early = __amvHttpRecent.get(rid);
+        if (early) { __amvHttpRecent.delete(rid); finish(early); return; }
+        __amvHttpPending.set(rid, (ev) => { finish(ev); });
+      }, () => finish(null));
+    });
+  }
   async function tf(pattern) {
     const r = await call('titleformat.eval', { pattern: pattern });
     return r && typeof r.result === 'string' ? r.result : '';

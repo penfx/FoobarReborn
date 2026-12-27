@@ -95,7 +95,7 @@
   .ytBadge.show { display: inline-block; }
   .ytBadge.ready { color: var(--amv-ok-ready); background: var(--amv-rgba-41); border: 1px solid var(--amv-rgba-43); }
   .ytBadge.downloading, .ytBadge.queued, .ytBadge.buffering, .ytBadge.connecting { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
-  .ytBadge.connecting::before, .ytAct.busy::before {
+  .ytBadge.connecting::before, .ytBadge.buffering::before {
     content: ''; display: inline-block; width: 8px; height: 8px; margin-right: var(--amv-space-05); vertical-align: -1px;
     border-radius: var(--amv-radius-circle); border: 2px solid currentColor; border-top-color: transparent; animation: ytspin .8s linear infinite;
   }

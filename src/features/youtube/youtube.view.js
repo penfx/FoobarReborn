@@ -286,15 +286,10 @@
       }
       const playBtn = row.querySelector('[data-yt-act="play"]');
       if (playBtn) {
-        if (streamBusy) {
-          playBtn.disabled = true;
-          playBtn.classList.add('busy');
-          playBtn.textContent = st.kind === 'connecting' ? txt('yt.connecting') : st.text;
-        } else {
-          playBtn.disabled = false;
-          playBtn.classList.remove('busy');
-          playBtn.textContent = txt('yt.play');
-        }
+        // Connecting/buffering status + spinner lives in the row badge only; keep the button compact.
+        playBtn.disabled = streamBusy;
+        playBtn.classList.remove('busy');
+        playBtn.textContent = txt('yt.play');
       }
       const qBtn = row.querySelector('[data-yt-act="queue"]');
       if (qBtn) {
