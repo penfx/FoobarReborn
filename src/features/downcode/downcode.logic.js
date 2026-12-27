@@ -7,7 +7,7 @@
   const DC_AUDIO_EXT = ['wav', 'wave', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'aif', 'aiff', 'aifc', 'alac', 'wma', 'ape', 'wv', 'dsf', 'dff', 'dsd', 'iso'];
   const DC_IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
   const DC_MAX_PARALLEL = 2;
-  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array
+  const DC_SCRIPT = String.raw`import sys, os, json, base64, re, time, subprocess, urllib.request, urllib.error, struct, zlib, tarfile, html, shutil, tempfile, zipfile, hashlib, hmac, ctypes, array, http.cookiejar
 from urllib.parse import urlsplit, parse_qs, urlencode, unquote
 
 s_box = (
@@ -469,8 +469,172 @@ def _gd_norm_rk(v):
     s = str(v or '').strip()
     return '' if s == '-' else s
 
-def _gd_err(code, msg):
-    return {'ok': False, 'code': code, 'error': msg}
+GD_DIAG_BODY_MAX = 65536
+GD_DIAG_HEADER_MAX = 16
+GD_DIAG_HEADERS = ('content-type', 'content-length', 'content-range', 'content-disposition', 'location', 'date', 'server', 'cache-control', 'expires', 'accept-ranges', 'retry-after')
+GD_REASON_TEXT = {
+    'quota': ('Google Drive đã vượt quá hạn mức lượt tải cho tệp này.', 'Google Drive download quota exceeded for this file.'),
+    'login': ('Google Drive yêu cầu đăng nhập để tải tệp này.', 'Google Drive requires a signed-in Google account.'),
+    'permission': ('Link Google Drive ở chế độ riêng tư hoặc không có quyền truy cập.', 'This Google Drive link is private or permission is denied.'),
+    'not_found': ('Không tìm thấy tệp hoặc thư mục Google Drive.', 'Google Drive file or folder was not found.'),
+    'virus_scan': ('Google Drive trả về trang cảnh báo quét vi rút thay vì tệp.', 'Google Drive returned a virus-scan warning page instead of the file.'),
+    'virus_confirm_failed': ('Không vượt qua được bước xác nhận quét vi rút của Google Drive.', 'Could not pass the Google Drive virus-scan confirmation step.'),
+    'html': ('Google Drive trả về trang HTML thay vì nội dung tệp.', 'Google Drive returned an HTML page instead of file data.'),
+    'network': ('Không kết nối được tới Google Drive.', 'Could not connect to Google Drive.'),
+    'ssl_cert': ('Lỗi chứng chỉ SSL khi kết nối Google Drive.', 'SSL certificate verification failed while connecting to Google Drive.'),
+    'http_error': ('Google Drive trả về mã lỗi HTTP.', 'Google Drive returned an HTTP error status.'),
+    'range': ('Google Drive không hỗ trợ tải theo khoảng byte.', 'Google Drive did not honor the byte range request.'),
+    'zip': ('Không đọc được cấu trúc tệp ZIP từ Google Drive.', 'Could not read the ZIP structure from Google Drive.'),
+    'download_failed': ('Tải tệp từ Google Drive thất bại.', 'Downloading from Google Drive failed.'),
+    'extract': ('Giải nén tệp tải từ Google Drive thất bại.', 'Extracting the archive downloaded from Google Drive failed.'),
+    'empty': ('Google Drive trả về tệp rỗng.', 'Google Drive returned an empty file.'),
+    'size': ('Tệp tải từ Google Drive không đủ dung lượng.', 'The file downloaded from Google Drive has the wrong size.'),
+    'crc': ('CRC tệp tải từ Google Drive không khớp.', 'CRC check failed for the file downloaded from Google Drive.'),
+    'io': ('Không ghi được tệp tải từ Google Drive.', 'Could not write the downloaded Google Drive file.'),
+    'unsupported': ('Định dạng tệp Google Drive chưa được hỗ trợ.', 'This Google Drive file format is not supported.'),
+    'invalid': ('Link hoặc yêu cầu Google Drive không hợp lệ.', 'Invalid Google Drive link or request.'),
+}
+GD_CODE_REASON = {
+    'quota': 'quota', 'private': 'permission', 'not_found': 'not_found', 'html': 'html',
+    'network': 'network', 'range': 'range', 'zip': 'zip', 'extract': 'extract',
+    'empty': 'empty', 'size': 'size', 'crc': 'crc', 'io': 'io',
+    'unsupported': 'unsupported', 'invalid': 'invalid', 'missing_tool': 'extract',
+    'archive_tool_password_required': 'extract', 'zip_aes': 'extract', 'zip_aes_unsupported': 'extract',
+    'timeout': 'extract', 'paused': 'download_failed', 'cancelled': 'download_failed',
+}
+GD_CODE_CATEGORY = {
+    'quota': 'QUOTA_EXCEEDED', 'private': 'PERMISSION_DENIED', 'not_found': 'NOT_FOUND',
+    'html': 'HTML_RESPONSE', 'network': 'NETWORK_ERROR', 'range': 'RANGE_UNSUPPORTED',
+    'zip': 'ZIP_ERROR', 'extract': 'EXTRACT_FAILED', 'empty': 'EMPTY_RESPONSE',
+    'size': 'SIZE_MISMATCH', 'crc': 'CRC_MISMATCH', 'io': 'IO_ERROR',
+    'unsupported': 'UNSUPPORTED', 'invalid': 'INVALID_REQUEST', 'missing_tool': 'EXTRACT_TOOL_MISSING',
+    'archive_tool_password_required': 'EXTRACT_PASSWORD_TOOL_MISSING', 'zip_aes': 'UNSUPPORTED_ZIP_AES',
+    'zip_aes_unsupported': 'UNSUPPORTED_ZIP_AES', 'timeout': 'EXTRACT_TIMEOUT',
+    'paused': 'PAUSED', 'cancelled': 'CANCELLED',
+}
+
+def _gd_safe_headers(headers):
+    out = {}
+    if not headers:
+        return out
+    try:
+        items = list(headers.items())
+    except Exception:
+        return out
+    for k, v in items[:32]:
+        lk = str(k or '').strip().lower()
+        if not lk:
+            continue
+        if any(w in lk for w in ('cookie', 'authorization', 'auth', 'token', 'secret', 'password', 'key', 'session')):
+            continue
+        if lk in GD_DIAG_HEADERS or lk.startswith('x-goog-'):
+            if len(out) >= GD_DIAG_HEADER_MAX:
+                break
+            s = str(v if v is not None else '')
+            if len(s) > 512:
+                s = s[:512] + '...'
+            out[str(k)] = s
+    return out
+
+def _gd_headers_content_type(headers):
+    if not headers:
+        return ''
+    try:
+        return str(headers.get('Content-Type') or headers.get('content-type') or '')
+    except Exception:
+        return ''
+
+def _gd_text(body):
+    if body is None:
+        return ''
+    if isinstance(body, str):
+        return body
+    try:
+        return body.decode('utf-8', 'replace')
+    except Exception:
+        try:
+            return str(body)
+        except Exception:
+            return ''
+
+def _gd_clip_body(text):
+    s = _gd_text(text)
+    raw = len(s)
+    try:
+        encoded = s.encode('utf-8', 'replace')
+    except Exception:
+        encoded = s.encode('utf-8', 'ignore')
+    if len(encoded) <= GD_DIAG_BODY_MAX:
+        return s, raw, False
+    lo, hi = 0, len(s)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        try:
+            n = len(s[:mid].encode('utf-8', 'replace'))
+        except Exception:
+            n = mid
+        if n <= GD_DIAG_BODY_MAX:
+            lo = mid
+        else:
+            hi = mid - 1
+    return s[:lo], raw, True
+
+def _gd_make_diag(code, category, reason_key, status=0, url='', final_url='', content_type='',
+                  headers=None, body='', method='GET', operation='', stage='', link='', extra=None):
+    reason_key = reason_key or GD_CODE_REASON.get(code) or 'download_failed'
+    pair = GD_REASON_TEXT.get(reason_key) or GD_REASON_TEXT['download_failed']
+    b, blen, btrunc = _gd_clip_body(body)
+    d = {
+        'source': 'gdrive',
+        'operation': str(operation or ''),
+        'stage': str(stage or ''),
+        'code': str(code or 'error'),
+        'category': str(category or ''),
+        'reasonKey': str(reason_key or ''),
+        'reasonVi': pair[0],
+        'reasonEn': pair[1],
+        'httpStatus': int(status or 0),
+        'method': str(method or 'GET').upper(),
+        'url': str(url or ''),
+        'finalUrl': str(final_url or ''),
+        'contentType': str(content_type or ''),
+        'headers': _gd_safe_headers(headers),
+        'body': b,
+        'bodyBytes': int(blen),
+        'bodyTruncated': bool(btrunc),
+        'link': str(link or ''),
+    }
+    if extra:
+        for k, v in extra.items():
+            if k not in ('headers', 'body') and v is not None:
+                d[k] = v
+    return d
+
+def _gd_local_diag(code, msg='', operation='', stage='', link=''):
+    key = GD_CODE_REASON.get(code) or 'download_failed'
+    cat = GD_CODE_CATEGORY.get(code) or 'DOWNLOAD_FAILED'
+    return _gd_make_diag(code, cat, key, operation=operation, stage=stage, link=link, extra={'message': str(msg or '')[:300]})
+
+def _gd_link_for(fid, rk=''):
+    u = 'https://drive.google.com/file/d/' + str(fid or '') + '/view'
+    if rk:
+        u += '?' + urlencode({'resourcekey': rk})
+    return u
+
+def _gd_err(code, msg, diag=None):
+    out = {'ok': False, 'code': code, 'error': msg}
+    if diag:
+        out['diag'] = diag
+    return out
+
+def _gd_ensure_diag(err, fid='', rk='', operation='', stage='', link=''):
+    if not isinstance(err, dict) or err.get('ok') or err.get('diag'):
+        return err
+    lk = link or (_gd_link_for(fid, rk) if fid else '')
+    err['diag'] = _gd_local_diag(err.get('code') or 'error', err.get('error') or '', operation=operation, stage=stage, link=lk)
+    if fid and not err['diag'].get('url'):
+        err['diag']['url'] = _gd_download_url(fid, rk)
+    return err
 
 def _gd_ext(name):
     base = str(name or '').replace('\\', '/').split('/')[-1]
@@ -570,24 +734,43 @@ def _gd_cd_filename(cd):
         return m.group(1).strip().strip('"')
     return ''
 
-def _gd_confirm_url(body, fallback=''):
-    txt = _decode_text(body or b'', '')
+def _gd_confirm_request(body, fallback=''):
+    txt = _gd_text(body)
     if '<input' not in txt.lower():
-        return ''
+        return None
+    form_tag = ''
+    form_body = txt
+    for fm in re.finditer(r'<form\b[^>]*>([\s\S]*?)</form>', txt, re.I):
+        if re.search(r'<input\b[^>]*\bname\s*=\s*["\']?confirm\b', fm.group(0), re.I):
+            tag_m = re.match(r'<form\b[^>]*>', fm.group(0), re.I)
+            form_tag = tag_m.group(0) if tag_m else ''
+            form_body = fm.group(1)
+            break
     inputs = {}
-    for m in re.finditer(r'<input\b[^>]*>', txt, re.I):
+    for m in re.finditer(r'<input\b[^>]*>', form_body, re.I):
         tag = m.group(0)
         n = _gd_attr(tag, 'name')
         if n:
             inputs[n] = _gd_attr(tag, 'value')
     if 'confirm' not in inputs:
-        return ''
+        return None
     action = ''
-    fm = re.search(r'<form\b[^>]*>', txt, re.I)
-    if fm:
-        action = _gd_attr(fm.group(0), 'action')
+    method = 'get'
+    if not form_tag:
+        fm = re.search(r'<form\b[^>]*>', txt, re.I)
+        if fm:
+            form_tag = fm.group(0)
+    if form_tag:
+        action = _gd_attr(form_tag, 'action')
+        method = (_gd_attr(form_tag, 'method') or 'get').strip().lower()
     if not action:
         action = 'https://drive.usercontent.google.com/download'
+    elif action.startswith('//'):
+        try:
+            u = urlsplit(fallback)
+            action = (u.scheme or 'https') + ':' + action
+        except Exception:
+            action = 'https:' + action
     elif action.startswith('/'):
         try:
             u = urlsplit(fallback)
@@ -596,22 +779,105 @@ def _gd_confirm_url(body, fallback=''):
             action = 'https://drive.usercontent.google.com/download'
     elif not re.match(r'^https?://', action, re.I):
         action = 'https://drive.usercontent.google.com/download'
+    payload = urlencode(inputs)
+    if method == 'post':
+        return {'url': action, 'method': 'POST', 'data': payload.encode('utf-8'), 'inputs': inputs}
     sep = '&' if '?' in action else '?'
-    return action + sep + urlencode(inputs)
+    return {'url': action + sep + payload, 'method': 'GET', 'data': None, 'inputs': inputs}
 
-def _gd_error_from(status, body, final_url='', fallback=True):
-    text = _decode_text(body or b'', '')
-    lc = text.lower()
+def _gd_confirm_url(body, fallback=''):
+    req = _gd_confirm_request(body, fallback)
+    return req['url'] if req else ''
+
+def _gd_detect_kind(status, body, final_url=''):
+    txt = _gd_text(body)
+    low = txt.lower()
+    plain = html.unescape(re.sub(r'<[^>]+>', ' ', txt)).lower()
+    plain = re.sub(r'\s+', ' ', plain)
+    hay = low + '\n' + plain
     fu = str(final_url or '').lower()
-    if status == 404 or 'file not found' in lc or '404. that' in lc or 'does not exist' in lc or 'không tìm thấy' in lc:
-        return _gd_err('not_found', 'File Google Drive không tồn tại hoặc đã bị xoá')
-    if status == 429 or 'quota exceeded' in lc or 'too many users have viewed or downloaded' in lc:
-        return _gd_err('quota', 'Google Drive tạm giới hạn lượt tải, thử lại sau')
-    if status in (401, 403) or 'accounts.google.com' in fu or 'you need access' in lc or 'request access' in lc or 'need permission' in lc:
-        return _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
-    if fallback:
-        return _gd_err('html', 'Google Drive không trả về file hợp lệ')
+    if status == 404 or 'file not found' in hay or '404. that' in hay or "doesn't exist" in hay or 'không tìm thấy' in hay or 'khong tim thay' in hay or 'không tồn tại' in hay or 'khong ton tai' in hay or 'đã bị xoá' in hay or 'da bi xoa' in hay:
+        return 'not_found', 'NOT_FOUND', 'not_found'
+    if status == 429 or 'quota exceeded' in hay or 'download quota' in hay or 'too many users have viewed or downloaded' in hay or 'vượt quá hạn mức' in hay or 'vuot qua han muc' in hay or 'quá nhiều người dùng' in hay or 'qua nhieu nguoi dung' in hay or 'không thể xem hoặc tải tệp này' in hay or 'khong the xem hoac tai tep nay' in hay:
+        return 'quota', 'QUOTA_EXCEEDED', 'quota'
+    if status == 401 or 'accounts.google.com' in fu or 'accounts.google.com' in hay or 'bạn cần đăng nhập' in hay or 'ban can dang nhap' in hay or 'đăng nhập' in hay or 'dang nhap' in hay or 'sign in' in hay:
+        return 'private', 'LOGIN_REQUIRED', 'login'
+    if status == 403 or 'you need access' in hay or 'request access' in hay or 'need permission' in hay or 'permission denied' in hay or 'cần quyền truy cập' in hay or 'can quyen truy cap' in hay or 'không có quyền' in hay or 'khong co quyen' in hay or 'bạn không có quyền' in hay or 'chế độ riêng tư' in hay or 'che do rieng tu' in hay:
+        return 'private', 'PERMISSION_DENIED', 'permission'
+    if ('download-form' in low and 'confirm' in low) or 'virus scan warning' in hay or 'cảnh báo quét vi rút' in hay or 'canh bao quet vi rut' in hay or 'cảnh báo quét virus' in hay or 'vẫn tải xuống' in hay or 'van tai xuong' in hay or 'download anyway' in hay:
+        return 'html', 'VIRUS_SCAN_CONFIRM', 'virus_scan'
+    if status >= 400:
+        return 'html', 'HTTP_' + str(status), 'http_error'
+    if '<html' in low or '<!doctype' in low:
+        return 'html', 'HTML_RESPONSE', 'html'
     return None
+
+def _gd_err_message(code, category, reason_key, status):
+    if reason_key == 'quota':
+        return 'Google Drive tạm giới hạn lượt tải, thử lại sau'
+    if reason_key == 'login':
+        return 'Google Drive yêu cầu đăng nhập để tải tệp này'
+    if reason_key == 'permission':
+        return 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập'
+    if reason_key == 'not_found':
+        return 'File Google Drive không tồn tại hoặc đã bị xoá'
+    if reason_key == 'virus_confirm_failed':
+        return 'Google Drive không vượt qua được bước xác nhận quét vi rút'
+    if reason_key == 'virus_scan':
+        return 'Google Drive trả về trang cảnh báo quét vi rút'
+    if reason_key == 'http_error':
+        return 'Google Drive trả về mã lỗi HTTP ' + str(status)
+    return 'Google Drive không trả về file hợp lệ'
+
+def _gd_error_from(status, body, final_url='', fallback=True, req_url='', headers=None, operation='', stage='', method='GET', link=''):
+    kind = _gd_detect_kind(status, body, final_url)
+    if kind:
+        code, category, reason_key = kind
+        if reason_key == 'virus_scan' and not fallback:
+            return None
+        if category == 'VIRUS_SCAN_CONFIRM':
+            if not fallback:
+                return None
+            category = 'VIRUS_SCAN_CONFIRM_FAILED'
+            reason_key = 'virus_confirm_failed'
+        elif reason_key == 'http_error':
+            category = 'HTTP_' + str(status)
+        msg = _gd_err_message(code, category, reason_key, status)
+        diag = _gd_make_diag(code, category, reason_key, status=status, url=req_url, final_url=final_url,
+                             content_type=_gd_headers_content_type(headers), headers=headers, body=_gd_text(body),
+                             method=method, operation=operation, stage=stage, link=link)
+        return _gd_err(code, msg, diag)
+    if not fallback:
+        return None
+    diag = _gd_make_diag('html', 'HTML_RESPONSE', 'html', status=status, url=req_url, final_url=final_url,
+                         content_type=_gd_headers_content_type(headers), headers=headers, body=_gd_text(body),
+                         method=method, operation=operation, stage=stage, link=link)
+    return _gd_err('html', 'Google Drive không trả về file hợp lệ', diag)
+
+def _gd_network_error(exc, url='', operation='', stage='', method='GET', link=''):
+    detail = str(exc or '')
+    low = detail.lower()
+    is_ssl = ('certificate' in low and 'verify' in low) or 'sslcertverificationerror' in low or ('ssl' in low and 'certificate' in low)
+    if is_ssl:
+        key, category, code = 'ssl_cert', 'SSL_CERT_ERROR', 'network'
+        msg = 'Lỗi chứng chỉ SSL khi kết nối Google Drive'
+    else:
+        key, category, code = 'network', 'NETWORK_ERROR', 'network'
+        msg = 'Không kết nối được Google Drive'
+    diag = _gd_make_diag(code, category, key, status=0, url=url, method=method, operation=operation, stage=stage,
+                         link=link, extra={'networkError': detail[:300]})
+    return _gd_err(code, msg, diag)
+
+def _gd_status_err(status_path, code, msg, err=None, fid='', rk='', operation='', stage=''):
+    if isinstance(err, dict):
+        _gd_ensure_diag(err, fid, rk, operation, stage)
+    obj = {'state': 'error', 'code': code, 'error': msg}
+    diag = None
+    if isinstance(err, dict):
+        diag = err.get('diag')
+    if diag:
+        obj['diag'] = diag
+    _status_job(status_path, obj)
 
 class _PReader(object):
     def __init__(self, resp, prefix, final_url):
@@ -651,29 +917,43 @@ class _PReader(object):
     def __exit__(self, *a):
         self.close()
 
-def _gd_open(fid, rk='', range_header=None, timeout=30):
+def _gd_open(fid, rk='', range_header=None, timeout=30, operation='', stage='download', link=''):
     url = _gd_download_url(fid, rk)
-    for attempt in range(4):
+    link = link or _gd_link_for(fid, rk)
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    pending_method = None
+    pending_data = None
+    last = None
+    for attempt in range(5):
         h = _gd_headers(fid, rk)
         if range_header:
             h['Range'] = range_header
-        req = urllib.request.Request(url, headers=h)
+        method = pending_method or 'GET'
+        data = pending_data
+        pending_method = None
+        pending_data = None
+        if data is not None:
+            h['Content-Type'] = 'application/x-www-form-urlencoded'
+        req = urllib.request.Request(url, data=data, headers=h, method=method)
         try:
-            raw = urllib.request.urlopen(req, timeout=timeout)
+            raw = opener.open(req, timeout=timeout)
         except urllib.error.HTTPError as e:
             body = b''
             try:
                 body = e.read(200000) or b''
             except Exception:
                 pass
-            final = e.geturl() if hasattr(e, 'geturl') else ''
-            return None, _gd_error_from(e.code, body, final, True)
-        except Exception:
-            return None, _gd_err('network', 'Không kết nối được Google Drive')
+            final = e.geturl() if hasattr(e, 'geturl') else url
+            return None, _gd_error_from(e.code, body, final, True, req_url=url, headers=e.headers,
+                                        operation=operation, stage=stage, method=method, link=link)
+        except Exception as e:
+            return None, _gd_network_error(e, url, operation, stage, method, link)
         try:
             status = getattr(raw, 'status', None) or raw.getcode()
             final = raw.geturl() if hasattr(raw, 'geturl') else url
-            ctype = str(raw.headers.get('Content-Type') or '').lower()
+            headers = raw.headers
+            ctype = str(headers.get('Content-Type') or '').lower()
             first = raw.read(512) or b''
             if 'text/html' in ctype or first.lstrip()[:1] == b'<':
                 body = first
@@ -689,41 +969,71 @@ def _gd_open(fid, rk='', range_header=None, timeout=30):
                     raw.close()
                 except Exception:
                     pass
-                err = _gd_error_from(status, body, final, False)
+                last = (status, body, final, url, headers, method)
+                err = _gd_error_from(status, body, final, False, req_url=url, headers=headers,
+                                     operation=operation, stage=stage, method=method, link=link)
                 if err:
                     return None, err
-                new_url = _gd_confirm_url(body, url)
-                if new_url:
+                confirm = _gd_confirm_request(body, url)
+                if confirm:
+                    new_url = confirm['url']
                     if rk and 'resourcekey=' not in new_url:
-                        new_url += ('&' if '?' in new_url else '?') + urlencode({'resourcekey': rk})
+                        btxt = _gd_text(confirm.get('data') or b'')
+                        if 'resourcekey=' not in btxt:
+                            new_url += ('&' if '?' in new_url else '?') + urlencode({'resourcekey': rk})
                     url = new_url
+                    pending_method = confirm['method']
+                    pending_data = confirm['data']
                     continue
-                return None, _gd_error_from(status, body, final, True)
+                return None, _gd_error_from(status, body, final, True, req_url=url, headers=headers,
+                                            operation=operation, stage=stage, method=method, link=link)
             if 'accounts.google.com' in str(final or '').lower():
                 try:
                     raw.close()
                 except Exception:
                     pass
-                return None, _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
+                diag = _gd_make_diag('private', 'LOGIN_REQUIRED', 'login', status=status, url=url, final_url=final,
+                                     content_type=ctype, headers=headers, body=_gd_text(first), method=method,
+                                     operation=operation, stage=stage, link=link)
+                return None, _gd_err('private', 'Google Drive yêu cầu đăng nhập để tải tệp này', diag)
             return _PReader(raw, first, final), None
-        except Exception:
+        except Exception as e:
             try:
                 raw.close()
             except Exception:
                 pass
-            return None, _gd_err('network', 'Không kết nối được Google Drive')
-    return None, _gd_err('html', 'Google Drive yêu cầu xác nhận quá nhiều lần')
+            return None, _gd_network_error(e, url, operation, stage, method, link)
+    if last:
+        status, body, final, req_url, headers, method = last
+        kind = _gd_detect_kind(status, body, final)
+        if kind:
+            code, category, reason_key = kind
+        else:
+            code, category, reason_key = 'html', 'HTML_RESPONSE', 'html'
+        if category in ('VIRUS_SCAN_CONFIRM', 'VIRUS_SCAN_CONFIRM_FAILED'):
+            category = 'VIRUS_SCAN_CONFIRM_FAILED'
+            reason_key = 'virus_confirm_failed'
+        diag = _gd_make_diag('html', category, reason_key, status=status, url=req_url, final_url=final,
+                             content_type=_gd_headers_content_type(headers), headers=headers, body=body,
+                             method=method, operation=operation, stage=stage, link=link)
+        return None, _gd_err('html', 'Google Drive yêu cầu xác nhận quá nhiều lần', diag)
+    diag = _gd_make_diag('html', 'HTML_RESPONSE', 'html', url=url, operation=operation, stage=stage, link=link)
+    return None, _gd_err('html', 'Google Drive yêu cầu xác nhận quá nhiều lần', diag)
 
-def _gd_embedded_text(fid, rk=''):
+def _gd_embedded_text(fid, rk='', operation='gdlist', stage='folder'):
     q = [('id', fid)]
     if rk:
         q.append(('resourcekey', rk))
     url = 'https://drive.google.com/embeddedfolderview?' + urlencode(q)
+    link = _gd_link_for(fid, rk)
     req = urllib.request.Request(url, headers=_gd_headers(fid, rk))
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with opener.open(req, timeout=25) as r:
             status = getattr(r, 'status', None) or r.getcode()
             final = r.geturl() if hasattr(r, 'geturl') else url
+            headers = r.headers
             raw = r.read(3000000) or b''
     except urllib.error.HTTPError as e:
         body = b''
@@ -731,18 +1041,21 @@ def _gd_embedded_text(fid, rk=''):
             body = e.read(200000) or b''
         except Exception:
             pass
-        final = e.geturl() if hasattr(e, 'geturl') else ''
-        return None, _gd_error_from(e.code, body, final, True)
-    except Exception:
-        return None, _gd_err('network', 'Không kết nối được Google Drive')
+        final = e.geturl() if hasattr(e, 'geturl') else url
+        return None, _gd_error_from(e.code, body, final, True, req_url=url, headers=e.headers,
+                                    operation=operation, stage=stage, link=link)
+    except Exception as e:
+        return None, _gd_network_error(e, url, operation, stage, 'GET', link)
     if status >= 400 or 'accounts.google.com' in str(final or '').lower():
-        return None, _gd_error_from(status, raw, final, True)
+        err = _gd_error_from(status, raw, final, True, req_url=url, headers=headers,
+                             operation=operation, stage=stage, link=link)
+        if err:
+            return None, err
     text = _decode_text(raw, '')
-    low = text.lower()
-    if 'you need access' in low or 'request access' in low:
-        return None, _gd_err('private', 'Link Google Drive ở chế độ riêng tư, cần quyền truy cập')
-    if 'quota exceeded' in low or 'too many users have viewed or downloaded' in low:
-        return None, _gd_err('quota', 'Google Drive tạm giới hạn lượt tải, thử lại sau')
+    err = _gd_error_from(status, raw, final, False, req_url=url, headers=headers,
+                         operation=operation, stage=stage, link=link)
+    if err:
+        return None, err
     return text, None
 
 def _gd_title_from_html(text):
@@ -855,6 +1168,7 @@ def _gd_probe(fid, rk='', title=''):
     filename = ''
     head_ok = False
     url = _gd_download_url(fid, rk)
+    link = _gd_link_for(fid, rk)
     req = urllib.request.Request(url, headers=_gd_headers(fid, rk), method='HEAD')
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
@@ -866,18 +1180,19 @@ def _gd_probe(fid, rk='', title=''):
                     size = int(cl)
                 filename = _gd_cd_filename(r.headers.get('Content-Disposition') or '')
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403, 404, 429):
+        if e.code in (401, 403, 404, 429) or e.code >= 500:
             body = b''
             try:
                 body = e.read(200000) or b''
             except Exception:
                 pass
             final = e.geturl() if hasattr(e, 'geturl') else ''
-            return None, _gd_error_from(e.code, body, final, True)
+            return None, _gd_error_from(e.code, body, final, True, req_url=url, headers=e.headers,
+                                        operation='gdlist', stage='probe', method='HEAD', link=link)
     except Exception:
         pass
     if not head_ok or not size:
-        reader, err = _gd_open(fid, rk, range_header='bytes=0-0')
+        reader, err = _gd_open(fid, rk, range_header='bytes=0-0', operation='gdlist', stage='probe', link=link)
         if err:
             return None, err
         try:
@@ -894,14 +1209,14 @@ def _gd_probe(fid, rk='', title=''):
             reader.close()
     return {'size': size, 'filename': filename or title}, None
 
-def _gd_range_read(fid, rk, start, end, timeout=35):
+def _gd_range_read(fid, rk, start, end, timeout=35, operation='', stage='', link=''):
     if start < 0:
         header = 'bytes=-' + str(-start)
         want = -start
     else:
         header = 'bytes=' + str(start) + '-' + str(end)
         want = end - start + 1
-    reader, err = _gd_open(fid, rk, range_header=header, timeout=timeout)
+    reader, err = _gd_open(fid, rk, range_header=header, timeout=timeout, operation=operation, stage=stage, link=link)
     if err:
         return None, 0, err
     try:
@@ -910,11 +1225,20 @@ def _gd_range_read(fid, rk, start, end, timeout=35):
         cl_int = int(cl) if cl and str(cl).isdigit() else 0
         if status == 200 and start > 0 and cl_int > want:
             reader.close()
-            return None, status, _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng')
+            diag = _gd_make_diag('range', 'RANGE_UNSUPPORTED', 'range', status=status,
+                                 url=_gd_download_url(fid, rk), final_url=getattr(reader, 'url', ''),
+                                 content_type=_gd_headers_content_type(reader.headers), headers=reader.headers,
+                                 operation=operation, stage=stage, link=link or _gd_link_for(fid, rk))
+            return None, status, _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng', diag)
         try:
             data = reader.read()
-        except Exception:
-            return None, status, _gd_err('network', 'Lỗi đọc dữ liệu từ Google Drive')
+        except Exception as e:
+            diag = _gd_make_diag('network', 'NETWORK_ERROR', 'network', status=status,
+                                 url=_gd_download_url(fid, rk), final_url=getattr(reader, 'url', ''),
+                                 content_type=_gd_headers_content_type(reader.headers), headers=reader.headers,
+                                 operation=operation, stage=stage, link=link or _gd_link_for(fid, rk),
+                                 extra={'networkError': str(e)[:300]})
+            return None, status, _gd_err('network', 'Lỗi đọc dữ liệu từ Google Drive', diag)
         return data, status, None
     finally:
         reader.close()
@@ -961,7 +1285,7 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
     if archive_size <= 0:
         return _gd_err('zip', 'Không xác định được dung lượng file ZIP')
     tail_n = min(archive_size, 65536)
-    tail, st, err = _gd_range_read(fid, rk, -tail_n, None)
+    tail, st, err = _gd_range_read(fid, rk, -tail_n, None, operation='gdlist', stage='zip-tail', link=_gd_link_for(fid, rk))
     if err:
         return err
     if tail is None:
@@ -969,7 +1293,7 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
     eocd = tail.rfind(b'PK\x05\x06')
     if eocd < 0 or len(tail) - eocd < 22:
         tail_n = min(archive_size, 1048576)
-        tail, st, err = _gd_range_read(fid, rk, -tail_n, None)
+        tail, st, err = _gd_range_read(fid, rk, -tail_n, None, operation='gdlist', stage='zip-tail', link=_gd_link_for(fid, rk))
         if err:
             return err
         eocd = tail.rfind(b'PK\x05\x06')
@@ -983,7 +1307,7 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
         if loc < 0:
             return _gd_err('zip', 'Không đọc được ZIP64 locator')
         e64_off = struct.unpack('<Q', tail[loc + 8:loc + 16])[0]
-        e64, st, err = _gd_range_read(fid, rk, e64_off, e64_off + 55)
+        e64, st, err = _gd_range_read(fid, rk, e64_off, e64_off + 55, operation='gdlist', stage='zip64', link=_gd_link_for(fid, rk))
         if err:
             return err
         if not e64 or len(e64) < 56 or e64[:4] != b'PK\x06\x06':
@@ -993,7 +1317,7 @@ def _gd_build_zip_list(fid, rk, archive_size, base_title):
         cd_off = struct.unpack('<Q', e64[48:56])[0]
     if cd_size <= 0 or cd_size > 200 * 1024 * 1024:
         return _gd_err('zip', 'Central directory ZIP không hợp lệ')
-    cd, st, err = _gd_range_read(fid, rk, cd_off, cd_off + cd_size - 1, timeout=45)
+    cd, st, err = _gd_range_read(fid, rk, cd_off, cd_off + cd_size - 1, timeout=45, operation='gdlist', stage='zip-cd', link=_gd_link_for(fid, rk))
     if err:
         return err
     if cd is None or len(cd) < 46:
@@ -1285,7 +1609,7 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
             raise ValueError('invalid')
         if method not in (0, 8):
             err = _gd_err('zip', 'Phương pháp nén ZIP chưa được hỗ trợ (' + str(method) + ')')
-            _status(status_path, {'state': 'error', 'code': 'zip', 'error': err['error']})
+            _gd_status_err(status_path, 'zip', err['error'], err, fid, rk, 'gdget', 'zip')
             return err
         os.makedirs(os.path.dirname(outpath) or '.', exist_ok=True)
         if os.path.isfile(outpath) and os.path.getsize(outpath) > 0:
@@ -1301,13 +1625,13 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
                 os.remove(part)
         except Exception:
             pass
-        hdr, st, err = _gd_range_read(fid, rk, offset, offset + 29)
+        hdr, st, err = _gd_range_read(fid, rk, offset, offset + 29, operation='gdget', stage='zip-header', link=_gd_link_for(fid, rk))
         if err:
-            _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Không đọc được header ZIP')})
+            _gd_status_err(status_path, err.get('code', 'network'), err.get('error', 'Không đọc được header ZIP'), err)
             return err
         if not hdr or len(hdr) < 30 or hdr[:4] != b'PK\x03\x04':
             err = _gd_err('zip', 'Không đọc được header file trong ZIP')
-            _status(status_path, {'state': 'error', 'code': 'zip', 'error': err['error']})
+            _gd_status_err(status_path, 'zip', err['error'], err, fid, rk, 'gdget', 'zip')
             return err
         nl, el = struct.unpack('<HH', hdr[26:30])
         data_start = offset + 30 + nl + el
@@ -1315,17 +1639,24 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
             data = b''
             reader = None
         else:
-            reader, err = _gd_open(fid, rk, range_header='bytes=' + str(data_start) + '-' + str(data_start + comp_size - 1), timeout=45)
+            reader, err = _gd_open(fid, rk, range_header='bytes=' + str(data_start) + '-' + str(data_start + comp_size - 1), timeout=45, operation='gdget', stage='zip-data', link=_gd_link_for(fid, rk))
             if err:
-                _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+                _gd_status_err(status_path, err.get('code', 'network'), err.get('error', 'Tải file thất bại'), err)
                 return err
             cl = reader.headers.get('Content-Length')
             cl_i = int(cl) if cl and str(cl).isdigit() else 0
             if reader.status != 206 and archive_size > comp_size and cl_i > comp_size:
+                rstatus = reader.status
+                rheaders = reader.headers
+                rurl = getattr(reader, 'url', '')
                 reader.close()
                 reader = None
-                err = _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng')
-                _status(status_path, {'state': 'error', 'code': 'range', 'error': err['error']})
+                diag = _gd_make_diag('range', 'RANGE_UNSUPPORTED', 'range', status=rstatus,
+                                     url=_gd_download_url(fid, rk), final_url=rurl,
+                                     content_type=_gd_headers_content_type(rheaders), headers=rheaders,
+                                     operation='gdget', stage='zip-data', link=_gd_link_for(fid, rk))
+                err = _gd_err('range', 'Google Drive không hỗ trợ tải theo khoảng', diag)
+                _gd_status_err(status_path, 'range', err['error'], err)
                 return err
         out_f = open(part, 'wb')
         if method == 8:
@@ -1373,19 +1704,19 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
             reader = None
         if comp_size > 0 and got != comp_size:
             err = _gd_err('size', 'File tải về không đủ dung lượng')
-            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            _gd_status_err(status_path, 'size', err['error'], err, fid, rk, 'gdget', 'download')
             try: os.remove(part)
             except Exception: pass
             return err
         if uncomp_size > 0 and written != uncomp_size:
             err = _gd_err('size', 'File giải nén không đúng dung lượng')
-            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            _gd_status_err(status_path, 'size', err['error'], err, fid, rk, 'gdget', 'download')
             try: os.remove(part)
             except Exception: pass
             return err
         if (crc & 0xffffffff) != (crc_expected & 0xffffffff):
             err = _gd_err('crc', 'CRC file tải về không khớp')
-            _status(status_path, {'state': 'error', 'code': 'crc', 'error': err['error']})
+            _gd_status_err(status_path, 'crc', err['error'], err, fid, rk, 'gdget', 'zip')
             try: os.remove(part)
             except Exception: pass
             return err
@@ -1422,8 +1753,11 @@ def _gd_get_zip(fid, rk, archive_size, offset, comp_size, uncomp_size, method, c
             msg = 'Yêu cầu tải không hợp lệ'
         elif str(e) == 'deflate':
             msg = 'Giải nén file trong ZIP thất bại'
-        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
-        return {'ok': False, 'code': 'network', 'error': msg}
+        code2 = 'zip' if str(e) == 'deflate' else ('invalid' if str(e) == 'invalid' else 'network')
+        diag = _gd_local_diag(code2, msg, operation='gdget', stage='zip-data', link=_gd_link_for(fid, rk))
+        err = _gd_err(code2, msg, diag)
+        _gd_status_err(status_path, code2, msg, err)
+        return err
 
 def _gd_get_file(fid, rk, outpath, status_path, expected_size):
     rk = _gd_norm_rk(rk)
@@ -1453,9 +1787,10 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
                 os.remove(part)
         except Exception:
             pass
-        reader, err = _gd_open(fid, rk, timeout=45)
+        reader, err = _gd_open(fid, rk, timeout=45, operation='gdget', stage='download', link=_gd_link_for(fid, rk))
         if err:
-            _status(status_path, {'state': 'error', 'code': err.get('code', 'network'), 'error': err.get('error', 'Tải file thất bại')})
+            _gd_ensure_diag(err, fid, rk, 'gdget', 'download')
+            _gd_status_err(status_path, err.get('code', 'network'), err.get('error', 'Tải file thất bại'), err)
             return err
         cl = reader.headers.get('Content-Length')
         if cl and str(cl).isdigit() and int(cl) > 0:
@@ -1485,7 +1820,7 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
             raise RuntimeError('empty')
         if expected > 0 and got != expected:
             err = _gd_err('size', 'File tải về không đủ dung lượng')
-            _status(status_path, {'state': 'error', 'code': 'size', 'error': err['error']})
+            _gd_status_err(status_path, 'size', err['error'], err, fid, rk, 'gdget', 'download')
             try: os.remove(part)
             except Exception: pass
             return err
@@ -1522,8 +1857,11 @@ def _gd_get_file(fid, rk, outpath, status_path, expected_size):
             msg = 'File tải về rỗng'
         elif str(e) == 'invalid':
             msg = 'Yêu cầu tải không hợp lệ'
-        _status(status_path, {'state': 'error', 'code': 'network', 'error': msg})
-        return {'ok': False, 'code': 'network', 'error': msg}
+        code2 = 'empty' if str(e) == 'empty' else ('invalid' if str(e) == 'invalid' else 'network')
+        diag = _gd_local_diag(code2, msg, operation='gdget', stage='download', link=_gd_link_for(fid, rk))
+        err = _gd_err(code2, msg, diag)
+        _gd_status_err(status_path, code2, msg, err)
+        return err
 
 def _gd_zip_safe_parts(name):
     raw = str(name or '').replace('\\', '/')
@@ -2276,8 +2614,8 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
             _status_job(status_path, {'state': 'cancelled'})
             return {'ok': False, 'code': 'cancelled', 'error': 'Đã hủy tải'}
         if ext in ('rar', '7z') and not _gd_find_tool(ext):
-            err = _gd_err('missing_tool', _gd_missing_tool_msg(ext))
-            _status_job(status_path, {'state': 'error', 'code': 'missing_tool', 'error': err['error']})
+            err = _gd_err('missing_tool', _gd_missing_tool_msg(ext), _gd_local_diag('missing_tool', ext, operation='gdprepare', stage='extract', link=_gd_link_for(fid, rk)))
+            _gd_status_err(status_path, 'missing_tool', err['error'], err)
             return err
         os.makedirs(os.path.dirname(archive_path) or '.', exist_ok=True)
         need_dl = True
@@ -2288,7 +2626,8 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
         if need_dl:
             dl = _gd_download_to_part(fid, rk, part, expected, status_path, abort_path)
             if not dl.get('ok'):
-                _status_job(status_path, {'state': 'error', 'code': dl.get('code', 'network'), 'error': dl.get('error', 'Tải file thất bại')})
+                _gd_ensure_diag(dl, fid, rk, 'gdprepare', 'download')
+                _gd_status_err(status_path, dl.get('code', 'network'), dl.get('error', 'Tải file thất bại'), dl)
                 try:
                     if os.path.exists(part):
                         os.remove(part)
@@ -2300,8 +2639,8 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
             try:
                 os.replace(part, archive_path)
             except Exception:
-                err = _gd_err('io', 'Không lưu được file nén')
-                _status_job(status_path, {'state': 'error', 'code': 'io', 'error': err['error']})
+                err = _gd_err('io', 'Không lưu được file nén', _gd_local_diag('io', 'lưu file nén', operation='gdprepare', stage='download', link=_gd_link_for(fid, rk)))
+                _gd_status_err(status_path, 'io', err['error'], err)
                 return err
         if _gd_check_abort(abort_path):
             _status_job(status_path, {'state': 'cancelled'})
@@ -2331,7 +2670,8 @@ def cmd_gdprepare(fid, rk, archive_path, extract_dir, ext, archive_size, status_
                     st['badPassword'] = True
                 _status_job(status_path, st)
             else:
-                _status_job(status_path, {'state': 'error', 'code': r.get('code', 'extract'), 'error': r.get('error', 'Giải nén file thất bại')})
+                _gd_ensure_diag(r, fid, rk, 'gdprepare', 'extract')
+                _gd_status_err(status_path, r.get('code', 'extract'), r.get('error', 'Giải nén file thất bại'), r)
             return r
         with open(marker, 'w', encoding='utf-8') as w:
             w.write(str(ext or ''))
@@ -2882,7 +3222,7 @@ def _gd_download_to_part(fid, rk, part_path, expected, status_path, abort_path):
                 raise InterruptedError('paused')
             if reader is None:
                 rh = ('bytes=%d-' % got) if got > 0 else None
-                reader, err = _gd_open(fid, rk, range_header=rh, timeout=45)
+                reader, err = _gd_open(fid, rk, range_header=rh, timeout=45, operation='gdprepare', stage='download', link=_gd_link_for(fid, rk))
                 if err:
                     resume_attempts += 1
                     if got > 0 and resume_attempts <= _GD_RESUME_MAX:
@@ -3316,6 +3656,7 @@ def main():
         return
     if cmd == 'gdlist':
         out = cmd_gdlist(args[1] if len(args) > 1 else '', args[2] if len(args) > 2 else 'file', args[3] if len(args) > 3 else '')
+        _gd_ensure_diag(out, args[1] if len(args) > 1 else '', _gd_norm_rk(args[3] if len(args) > 3 else ''), 'gdlist', 'list')
         _json_write(out, args[4] if len(args) > 4 else '')
         return
     if cmd == 'gdget':
@@ -3354,7 +3695,11 @@ def main():
                     with open(st_path, 'r', encoding='utf-8') as rf:
                         cur = json.loads(rf.read() or '{}')
                 if cur.get('state') not in ('error', 'cancelled', 'done', 'needs_password'):
-                    _status_job(st_path, {'state': 'error', 'code': out.get('code', 'error'), 'error': out.get('error', 'Lỗi tải file nén')})
+                    _gd_ensure_diag(out, args[1] if len(args) > 1 else '', _gd_norm_rk(args[2] if len(args) > 2 else ''), 'gdprepare', 'prepare')
+                    st_obj = {'state': 'error', 'code': out.get('code', 'error'), 'error': out.get('error', 'Lỗi tải file nén')}
+                    if out.get('diag'):
+                        st_obj['diag'] = out.get('diag')
+                    _status_job(st_path, st_obj)
             except Exception:
                 pass
         print(json.dumps(out))
@@ -3525,6 +3870,331 @@ if __name__ == '__main__':
     }
     dcClear.classList.toggle('show', !!String(dcCode.value || '').trim());
   }
+  const DC_DIAG_BODY_MAX = 65536;
+  const DC_DIAG_REASONS = {
+    quota: 1, login: 1, permission: 1, not_found: 1, virus_scan: 1, virus_confirm_failed: 1,
+    html: 1, network: 1, ssl_cert: 1, http_error: 1, range: 1, zip: 1, download_failed: 1,
+    extract: 1, empty: 1, size: 1, crc: 1, io: 1, unsupported: 1, invalid: 1,
+  };
+  const DC_CODE_CATEGORY = {
+    quota: 'QUOTA_EXCEEDED', private: 'PERMISSION_DENIED', not_found: 'NOT_FOUND',
+    html: 'HTML_RESPONSE', network: 'NETWORK_ERROR', range: 'RANGE_UNSUPPORTED',
+    zip: 'ZIP_ERROR', extract: 'EXTRACT_FAILED', empty: 'EMPTY_RESPONSE',
+    size: 'SIZE_MISMATCH', crc: 'CRC_MISMATCH', io: 'IO_ERROR', unsupported: 'UNSUPPORTED',
+    invalid: 'INVALID_REQUEST', missing_tool: 'EXTRACT_TOOL_MISSING',
+    archive_tool_password_required: 'EXTRACT_PASSWORD_TOOL_MISSING',
+    zip_aes: 'UNSUPPORTED_ZIP_AES', zip_aes_unsupported: 'UNSUPPORTED_ZIP_AES',
+    timeout: 'EXTRACT_TIMEOUT', spawn: 'DOWNLOAD_FAILED', status: 'DOWNLOAD_FAILED',
+    paused: 'PAUSED', cancelled: 'CANCELLED',
+  };
+  const DC_CODE_REASON = {
+    quota: 'quota', private: 'permission', not_found: 'not_found', html: 'html',
+    network: 'network', range: 'range', zip: 'zip', extract: 'extract',
+    empty: 'empty', size: 'size', crc: 'crc', io: 'io', unsupported: 'unsupported',
+    invalid: 'invalid', missing_tool: 'extract', archive_tool_password_required: 'extract',
+    zip_aes: 'extract', zip_aes_unsupported: 'extract', timeout: 'extract',
+    spawn: 'download_failed', status: 'download_failed', paused: 'download_failed', cancelled: 'download_failed',
+  };
+  function dcClipDiagText(s, max) {
+    s = String(s == null ? '' : s);
+    return s.length > max ? s.slice(0, max) : s;
+  }
+  function dcDiagSafeHeaders(headers) {
+    const out = {};
+    if (!headers || typeof headers !== 'object') return out;
+    const allow = /^(content-|location$|date$|server$|cache-control$|expires$|accept-ranges$|retry-after$|x-goog-)/i;
+    for (const k of Object.keys(headers)) {
+      if (Object.keys(out).length >= 16) break;
+      const lk = String(k || '').toLowerCase();
+      if (!lk || /cookie|authorization|auth|token|secret|password|key|session/i.test(lk)) continue;
+      if (!allow.test(lk)) continue;
+      out[String(k)] = dcClipDiagText(headers[k], 512);
+    }
+    return out;
+  }
+  function dcCategoryForCode(code) {
+    return DC_CODE_CATEGORY[String(code || '').toLowerCase()] || 'DOWNLOAD_FAILED';
+  }
+  function dcReasonKeyFromCode(code, category) {
+    const c = String(code || '').toLowerCase();
+    const cat = String(category || '').toUpperCase();
+    if (cat === 'LIMIT_EXCEEDED' || cat === 'QUOTA_EXCEEDED') return 'quota';
+    if (cat === 'LOGIN_REQUIRED') return 'login';
+    if (cat === 'PERMISSION_DENIED') return 'permission';
+    if (cat === 'NOT_FOUND') return 'not_found';
+    if (cat === 'VIRUS_SCAN_CONFIRM_FAILED') return 'virus_confirm_failed';
+    if (cat === 'VIRUS_SCAN_CONFIRM') return 'virus_scan';
+    if (cat === 'HTML_RESPONSE') return 'html';
+    if (cat === 'NETWORK_ERROR') return 'network';
+    if (cat === 'SSL_CERT_ERROR') return 'ssl_cert';
+    if (cat === 'RANGE_UNSUPPORTED') return 'range';
+    if (cat === 'ZIP_ERROR') return 'zip';
+    if (cat === 'EXTRACT_FAILED' || cat === 'EXTRACT_TIMEOUT' || cat === 'EXTRACT_TOOL_MISSING' || cat === 'UNSUPPORTED_ZIP_AES') return 'extract';
+    if (cat === 'EMPTY_RESPONSE') return 'empty';
+    if (cat === 'SIZE_MISMATCH') return 'size';
+    if (cat === 'CRC_MISMATCH') return 'crc';
+    if (cat === 'IO_ERROR') return 'io';
+    if (cat === 'UNSUPPORTED') return 'unsupported';
+    if (cat === 'INVALID_REQUEST') return 'invalid';
+    if (/^HTTP_\d+$/.test(cat)) return 'http_error';
+    return DC_CODE_REASON[c] || 'download_failed';
+  }
+  function dcNormalizeDiag(raw, fallback) {
+    fallback = fallback || {};
+    let src = raw && typeof raw === 'object' ? raw : {};
+    if (typeof raw === 'string' && raw) src = { error: raw };
+    const code = String(src.code || fallback.code || 'error');
+    let category = String(src.category || fallback.category || '').toUpperCase();
+    if (!category) category = dcCategoryForCode(code);
+    let reasonKey = String(src.reasonKey || fallback.reasonKey || '').toLowerCase();
+    if (!reasonKey || !DC_DIAG_REASONS[reasonKey]) reasonKey = dcReasonKeyFromCode(code, category);
+    const rawBody = src.body == null ? '' : String(src.body);
+    const body = dcClipDiagText(rawBody, DC_DIAG_BODY_MAX);
+    const headers = dcDiagSafeHeaders(src.headers);
+    const httpStatus = Number(src.httpStatus != null ? src.httpStatus : fallback.httpStatus) || 0;
+    const d = {
+      source: String(src.source || fallback.source || 'gdrive'),
+      operation: String(src.operation || fallback.operation || ''),
+      stage: String(src.stage || fallback.stage || ''),
+      code,
+      category,
+      reasonKey,
+      reasonVi: String(src.reasonVi || fallback.reasonVi || ''),
+      reasonEn: String(src.reasonEn || fallback.reasonEn || ''),
+      httpStatus,
+      method: String(src.method || fallback.method || 'GET').toUpperCase(),
+      url: String(src.url || fallback.url || ''),
+      finalUrl: String(src.finalUrl || fallback.finalUrl || ''),
+      contentType: String(src.contentType || fallback.contentType || headers['Content-Type'] || headers['content-type'] || ''),
+      headers,
+      body,
+      bodyBytes: Number(src.bodyBytes != null ? src.bodyBytes : rawBody.length) || 0,
+      bodyTruncated: !!(src.bodyTruncated || rawBody.length > DC_DIAG_BODY_MAX),
+      link: String(src.link || fallback.link || ''),
+    };
+    const errText = src.error || src.message || fallback.error || '';
+    if (errText) d.error = String(errText).slice(0, 500);
+    if (src.networkError) d.networkError = String(src.networkError).slice(0, 300);
+    return d;
+  }
+  function dcDriveLinkFor(id, type, rk) {
+    const fid = String(id || '').trim();
+    if (!fid) return '';
+    let u = String(type || '').toLowerCase() === 'folder'
+      ? 'https://drive.google.com/drive/folders/' + fid
+      : 'https://drive.google.com/file/d/' + fid + '/view';
+    if (rk) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'resourcekey=' + encodeURIComponent(rk);
+    return u;
+  }
+  function dcFallbackDiag(code, errorText, opts) {
+    opts = opts || {};
+    const c = String(code || 'network');
+    const category = opts.category || dcCategoryForCode(c);
+    const reasonKey = dcReasonKeyFromCode(c, category);
+    const link = opts.link || dcDriveLinkFor(opts.id, opts.type, opts.resourceKey);
+    return dcNormalizeDiag({
+      source: opts.source || 'gdrive', operation: opts.operation || '', stage: opts.stage || '',
+      code: c, category, reasonKey, error: errorText || '', link,
+    }, { link });
+  }
+  function dcDetailReasonText(diag) {
+    const key = 'dc.reason.' + String((diag && diag.reasonKey) || 'download_failed');
+    const tr = T(key);
+    if (tr && tr !== key) return tr;
+    let lang = 'vi';
+    try { if (window.__amvLang && typeof window.__amvLang.get === 'function') lang = window.__amvLang.get(); } catch (e) {}
+    return (lang === 'en' ? (diag.reasonEn || diag.reasonVi) : (diag.reasonVi || diag.reasonEn))
+      || (diag && diag.error) || T('dc.unknownErr');
+  }
+  function dcDetailEscapeHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function dcDetailFrameHtml(diag) {
+    const raw = String((diag && diag.body) || '');
+    const style = 'html,body{margin:0;padding:0}body{padding:14px;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#222;background:#fff;word-break:break-word}pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}';
+    if (!raw.trim()) {
+      const msg = (diag && (diag.error || T('dc.detailNoBody'))) || T('dc.detailNoBody');
+      return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + style + '</style></head><body><pre>' + dcDetailEscapeHtml(msg) + '</pre></body></html>';
+    }
+    if (/^\s*</.test(raw) || /<(?:html|head|body|div|p|form|title|table)\b/i.test(raw) || /text\/html/i.test(String(diag.contentType || ''))) return raw;
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + style + '</style></head><body><pre>' + dcDetailEscapeHtml(raw) + '</pre></body></html>';
+  }
+  const dcDetailUI = { open: false, diag: null, tab: 'frame' };
+  function dcDetailEls() {
+    return {
+      modal: $('dcDetailModal'), backdrop: $('dcDetailBackdrop'), close: $('dcDetailClose'),
+      title: $('dcDetailTitle'), reason: $('dcDetailReason'), meta: $('dcDetailMeta'),
+      openBtn: $('dcDetailOpenBrowser'), frame: $('dcDetailFrame'), raw: $('dcDetailRaw'),
+      headers: $('dcDetailHeaders'),
+    };
+  }
+  function dcDetailSetTab(tab) {
+    const els = dcDetailEls();
+    const want = tab === 'raw' || tab === 'headers' ? tab : 'frame';
+    dcDetailUI.tab = want;
+    const modal = els.modal;
+    if (!modal) return;
+    modal.querySelectorAll('[data-dc-detail-tab]').forEach((b) => {
+      const on = b.getAttribute('data-dc-detail-tab') === want;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (els.frame) els.frame.hidden = want !== 'frame';
+    if (els.raw) els.raw.hidden = want !== 'raw';
+    if (els.headers) els.headers.hidden = want !== 'headers';
+  }
+  function dcRenderDetails() {
+    const els = dcDetailEls();
+    if (!els.modal) return;
+    const diag = dcDetailUI.diag || dcNormalizeDiag({});
+    if (els.title) {
+      els.title.setAttribute('data-i18n', 'dc.detailTitle');
+      els.title.textContent = T('dc.detailTitle');
+    }
+    if (els.reason) els.reason.textContent = dcDetailReasonText(diag);
+    let frame = els.frame;
+    if (!frame) {
+      const host = $('dcDetailBody');
+      const tpl = $('dcDetailFrameTpl');
+      if (host && tpl && tpl.content) {
+        const frag = tpl.content.cloneNode(true);
+        const node = frag.querySelector('iframe');
+        if (node) {
+          host.insertBefore(frag, host.firstChild);
+          frame = node;
+          els.frame = frame;
+        }
+      }
+    }
+    if (els.meta) {
+      els.meta.innerHTML = '';
+      const stageTxt = [diag.operation, diag.stage].filter(Boolean).join(' / ') || '—';
+      const codeTxt = diag.code || '—';
+      const catTxt = diag.category || '—';
+      const bodyInfo = diag.body
+        ? ((diag.bodyBytes || diag.body.length) + (diag.bodyTruncated ? ' (' + T('dc.detailTruncated') + ')' : ''))
+        : T('dc.detailEmpty');
+      const rows = [
+        [T('dc.detailErrorCode'), codeTxt],
+        [T('dc.detailCategory'), catTxt],
+        [T('dc.detailHttpStatus'), diag.httpStatus ? String(diag.httpStatus) : '—'],
+        [T('dc.detailContentType'), diag.contentType || '—'],
+        [T('dc.detailUrl'), diag.url || '—'],
+        [T('dc.detailFinalUrl'), diag.finalUrl || diag.url || '—'],
+        [T('dc.detailStage'), stageTxt],
+        [T('dc.detailBodySize'), bodyInfo],
+      ];
+      for (const row of rows) {
+        const r = document.createElement('div');
+        r.className = 'dcDetailMetaRow';
+        const k = document.createElement('span');
+        k.className = 'dcDetailMetaKey'; k.textContent = row[0];
+        const v = document.createElement('span');
+        v.className = 'dcDetailMetaVal'; v.textContent = row[1]; v.title = row[1];
+        r.appendChild(k); r.appendChild(v); els.meta.appendChild(r);
+      }
+    }
+    if (frame) {
+      frame.setAttribute('sandbox', '');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      try { frame.title = T('dc.detailFrameTitle'); } catch (e) {}
+      frame.srcdoc = dcDetailFrameHtml(diag);
+    }
+    if (els.raw) els.raw.textContent = diag.body || diag.error || T('dc.detailNoBody');
+    if (els.headers) {
+      const keys = Object.keys(diag.headers || {});
+      els.headers.textContent = keys.length ? JSON.stringify(diag.headers, null, 2) : T('dc.detailNoHeaders');
+    }
+    if (els.openBtn) {
+      els.openBtn.disabled = !diag.link;
+      els.openBtn.setAttribute('data-i18n', 'dc.detailOpenBrowser');
+      els.openBtn.textContent = T('dc.detailOpenBrowser');
+    }
+    if (els.close) {
+      els.close.setAttribute('title', T('dc.detailClose'));
+      els.close.setAttribute('aria-label', T('dc.detailClose'));
+    }
+    dcDetailSetTab(dcDetailUI.tab);
+  }
+  function dcCloseDetails() {
+    const els = dcDetailEls();
+    dcDetailUI.open = false;
+    if (els.modal) {
+      els.modal.classList.remove('open');
+      els.modal.setAttribute('aria-hidden', 'true');
+    }
+  }
+  function dcOpenDetails(raw, opts) {
+    opts = opts || {};
+    let diag = dcNormalizeDiag(raw, { link: opts.link || (raw && raw.link) || '' });
+    if (!diag.link && opts.link) diag.link = String(opts.link);
+    dcDetailUI.diag = diag;
+    dcDetailUI.tab = 'frame';
+    dcDetailUI.open = true;
+    const els = dcDetailEls();
+    if (!els.modal) return diag;
+    dcRenderDetails();
+    els.modal.classList.add('open');
+    els.modal.setAttribute('aria-hidden', 'false');
+    setTimeout(() => { try { if (els.close) els.close.focus(); } catch (e) {} }, 0);
+    return diag;
+  }
+  function dcMakeDetailsBtn(diag, opts) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dcDetailsBtn';
+    btn.dataset.dcDetails = '1';
+    btn.setAttribute('data-i18n', 'dc.detailsBtn');
+    btn.setAttribute('data-i18n-title', 'dc.detailsBtn');
+    btn.textContent = T('dc.detailsBtn');
+    btn.title = T('dc.detailsBtn');
+    const d = dcNormalizeDiag(diag, opts && opts.fallback);
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      dcOpenDetails(d, opts);
+    });
+    return btn;
+  }
+  (function dcDetailInit() {
+    const els = dcDetailEls();
+    if (!els.modal) return;
+    if (els.backdrop) els.backdrop.addEventListener('click', (ev) => { ev.preventDefault(); dcCloseDetails(); });
+    if (els.close) els.close.addEventListener('click', (ev) => { ev.preventDefault(); dcCloseDetails(); });
+    els.modal.addEventListener('click', (ev) => { if (ev.target === els.modal) dcCloseDetails(); });
+    els.modal.querySelectorAll('[data-dc-detail-tab]').forEach((b) => {
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        dcDetailSetTab(b.getAttribute('data-dc-detail-tab'));
+      });
+    });
+    if (els.openBtn) els.openBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const url = dcDetailUI.diag && dcDetailUI.diag.link;
+      if (url) { try { call('shell.openExternal', { url }); } catch (e) {} }
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (!dcDetailUI.open) return;
+      if (ev.key === 'Escape' || ev.key === 'Esc') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try { ev.stopImmediatePropagation(); } catch (e) {}
+        dcCloseDetails();
+      }
+    }, true);
+    document.addEventListener('amv-lang-change', () => {
+      if (dcDetailUI.open) dcRenderDetails();
+    });
+    window.__amvDriveDetails = {
+      open: dcOpenDetails,
+      close: dcCloseDetails,
+      isOpen: () => dcDetailUI.open,
+      current: () => dcDetailUI.diag,
+      normalize: dcNormalizeDiag,
+      reasonText: dcDetailReasonText,
+      setTab: dcDetailSetTab,
+    };
+  })();
   function dcMakeLinkCard(res) {
     const card = document.createElement('div');
     card.className = 'dcLinkCard';
@@ -3559,6 +4229,13 @@ if __name__ == '__main__':
       const s = document.createElement('span'); s.className = 'iaSpin'; box.appendChild(s);
     }
     const t = document.createElement('span'); t.textContent = text || ''; box.appendChild(t);
+    const rawDiag = opts.diag || (opts.card && opts.card.diag) || null;
+    if (rawDiag) {
+      const d = dcNormalizeDiag(rawDiag, { link: opts.link || (opts.card && opts.card.link) || '' });
+      if (!d.link && opts.link) d.link = String(opts.link);
+      box.appendChild(dcMakeDetailsBtn(d, { link: d.link }));
+      box.classList.add('hasDetails');
+    }
     dcMsg.appendChild(box);
     dcArchiveCardHide();
   }
@@ -3621,11 +4298,22 @@ if __name__ == '__main__':
         + '<div class="dcArchPctRow"><span class="dcArchPct"></span></div>'
         + '<div class="dcArchMeta"></div>'
         + '<div class="dcArchWarn"></div>'
-        + '<div class="dcArchActs"><button type="button" class="dcArchBtn dcArchCancel"></button><button type="button" class="dcArchBtn dcArchRetry"></button></div>'
+        + '<div class="dcArchActs"><button type="button" class="dcArchBtn dcArchDetails" data-i18n="dc.detailsBtn"></button><button type="button" class="dcArchBtn dcArchCancel"></button><button type="button" class="dcArchBtn dcArchRetry"></button></div>'
         + '</div>';
       dcMsg.appendChild(card);
       const cancelBtn = card.querySelector('.dcArchCancel');
       const retryBtn = card.querySelector('.dcArchRetry');
+      const detailsBtn = card.querySelector('.dcArchDetails');
+      if (detailsBtn) {
+        detailsBtn.textContent = T('dc.detailsBtn');
+        detailsBtn.title = T('dc.detailsBtn');
+        detailsBtn.style.display = 'none';
+        detailsBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (card._dcDiag) dcOpenDetails(card._dcDiag, { link: card._dcLink || '' });
+        });
+      }
       if (cancelBtn) {
         cancelBtn.textContent = T('dc.archCancel');
         cancelBtn.addEventListener('click', (ev) => {
@@ -3671,6 +4359,7 @@ if __name__ == '__main__':
     const warn = card.querySelector('.dcArchWarn');
     const cancelBtn = card.querySelector('.dcArchCancel');
     const retryBtn = card.querySelector('.dcArchRetry');
+    const detailsBtn = card.querySelector('.dcArchDetails');
     const loaded = Number((data && (data.loaded != null ? data.loaded : data.got)) || 0);
     const total = Number((data && data.total) || (lx && lx.archiveSize) || 0);
     let pct = Number((data && data.pct) || 0);
@@ -3707,6 +4396,24 @@ if __name__ == '__main__':
     const active = !(opts.done || opts.cancelled);
     if (cancelBtn) cancelBtn.style.display = active && !opts.error ? '' : 'none';
     if (retryBtn) retryBtn.style.display = (opts.stalled || opts.error) ? '' : 'none';
+    const rawDiag = opts.diag || (data && data.diag) || null;
+    if (rawDiag) {
+      const d = dcNormalizeDiag(rawDiag, { link: opts.link || '' });
+      if (!d.link && opts.link) d.link = String(opts.link);
+      card._dcDiag = d;
+      card._dcLink = d.link || opts.link || '';
+    } else {
+      card._dcDiag = null;
+      card._dcLink = '';
+    }
+    if (detailsBtn) {
+      const showDetails = !!opts.error && !!card._dcDiag;
+      detailsBtn.style.display = showDetails ? '' : 'none';
+      if (showDetails) {
+        detailsBtn.textContent = T('dc.detailsBtn');
+        detailsBtn.title = T('dc.detailsBtn');
+      }
+    }
     card.classList.toggle('stalled', !!opts.stalled);
     card.classList.toggle('error', !!opts.error);
     card.classList.toggle('done', !!opts.done);
@@ -4351,6 +5058,7 @@ if __name__ == '__main__':
     let lastLoadedAt = Date.now();
     let stalled = false;
     let lastData = null;
+    let lastDiag = null;
     while (true) {
       if (job.cancelled || seq !== dc.seq) {
         try {
@@ -4378,6 +5086,7 @@ if __name__ == '__main__':
         try { data = JSON.parse(txt); } catch (e) {}
         if (data) {
           lastData = data;
+          if (data.diag) lastDiag = data.diag;
           const stage = String(data.stage || data.phase || 'downloading');
           const loaded = Number(data.loaded != null ? data.loaded : data.got || 0);
           if (stage === 'downloading' || stage === 'download' || (!data.phase && data.state === 'running')) {
@@ -4421,9 +5130,19 @@ if __name__ == '__main__':
             else if (data.code === 'archive_tool_password_required') errMsg = T(dcArchiveNeedPasswordToolKey());
             else if (data.code === 'zip_aes' || data.code === 'zip_aes_unsupported') errMsg = T('dc.zipAesUnsupported');
             errMsg = errMsg + (spawnDiag ? '; ' + spawnDiag : '');
-            dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg });
+            const isGdRes = res && (res.kind === 'gdrive' || res.gdriveId);
+            const rawDiag = data.diag || lastDiag || (isGdRes
+              ? dcFallbackDiag(data.code || 'error', errMsg, {
+                operation: 'gdprepare', stage: data.stage || data.phase || 'download',
+                link: (res && res.link) || '', id: lx.gdriveId || res.gdriveId || '',
+                resourceKey: lx.resourceKey || res.resourceKey || '', type: 'file',
+              })
+              : null);
+            const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (res && res.link) || '' }) : null;
+            dcEnsureDetailsLink(errDiag, res && res.link);
+            dcArchiveCardUpdate(data, res, lx, { error: true, errorText: errMsg, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '' });
             dcSetFoot(errMsg, true);
-            return { ok: false, code: data.code || 'error', error: errMsg };
+            return { ok: false, code: data.code || 'error', error: errMsg, diag: errDiag };
           } else if (data.state === 'cancelled') {
             if (dc.prepare === job) dc.prepare = null;
             await dcCleanupStatus(statusPath, abortPath);
@@ -4501,10 +5220,22 @@ if __name__ == '__main__':
         return;
       }
       const msg = dcErrorText(lx, T('dc.readListFail'));
+      const isGdRes = !!(res && (res.kind === 'gdrive' || res.gdriveId));
+      let rawDiag = lx && lx.diag ? lx.diag : null;
+      if (!rawDiag && isGdRes) {
+        rawDiag = dcFallbackDiag((lx && lx.code) || 'network', msg, {
+          operation: 'gdlist', stage: 'list', link: res.link || '',
+          id: res.gdriveId || '', resourceKey: res.resourceKey || '', type: res.gdriveType || 'file',
+        });
+      }
+      const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (res && res.link) || '' }) : null;
+      dcEnsureDetailsLink(errDiag, res && res.link);
       if ($('dcArchiveCard')) {
-        dcArchiveCardUpdate({ stage: 'error', error: msg }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, { error: true, errorText: msg });
+        dcArchiveCardUpdate({ stage: 'error', error: msg, diag: errDiag }, res, dc.archivePrepCtx && dc.archivePrepCtx.lx, {
+          error: true, errorText: msg, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '',
+        });
       } else {
-        dcShowMsg(msg, { card: res });
+        dcShowMsg(msg, { card: res, diag: errDiag, link: (res && res.link) || (errDiag && errDiag.link) || '' });
       }
       dcSetFoot(msg, true);
       dcSetHint(msg);
@@ -4659,8 +5390,18 @@ if __name__ == '__main__':
     if (!r.ok) {
       dcZipClearPrompt();
       const msg = dcErrorText(r, T('dc.unzipFail'));
+      const isGdRes = !!(info.res && (info.res.kind === 'gdrive' || info.res.gdriveId));
+      let rawDiag = r.diag || null;
+      if (!rawDiag && isGdRes) {
+        rawDiag = dcFallbackDiag(r.code || 'error', msg, {
+          operation: 'gdprepare', stage: 'prepare', link: info.res.link || '',
+          id: info.res.gdriveId || '', resourceKey: info.res.resourceKey || '', type: 'file',
+        });
+      }
+      const errDiag = rawDiag ? dcNormalizeDiag(rawDiag, { link: (info.res && info.res.link) || '' }) : null;
+      dcEnsureDetailsLink(errDiag, info.res && info.res.link);
       showDcView('msg');
-      dcShowMsg(msg, { card: info.res });
+      dcShowMsg(msg, { card: info.res, diag: errDiag, link: (info.res && info.res.link) || (errDiag && errDiag.link) || '' });
       dcSetFoot(msg, true);
       dcSetHint(msg);
       return;
@@ -4794,6 +5535,53 @@ if __name__ == '__main__':
       syncStatusPaintPill(t.fmEl, subject);
     }
   }
+  function dcEnsureDetailsLink(diag, link) {
+    if (!diag) return diag;
+    if (link) diag.link = String(link);
+    return diag;
+  }
+  function dcSetItemDiag(album, item, rawDiag, code, stage) {
+    if (!item) return null;
+    const isGd = !!(item.gdrive || (album && (album.source === 'gdrive' || album.gdriveId)));
+    if (!isGd && !rawDiag) { item.diag = null; return null; }
+    let d = rawDiag ? dcNormalizeDiag(rawDiag, { link: (album && album.link) || '' }) : null;
+    if (!d) {
+      const id = (item.gdrive && item.gdrive.id) || item.id || (album && album.gdriveId) || '';
+      const rk = (item.gdrive && item.gdrive.resourceKey) || (album && album.resourceKey) || '';
+      const link = (album && album.link) || dcDriveLinkFor(id, 'file', rk);
+      d = dcFallbackDiag(code || 'network', item.err || '', {
+        operation: 'gdget', stage: stage || 'download', link, id, resourceKey: rk, type: 'file',
+      });
+    }
+    if (d && !d.link) {
+      const id = (item.gdrive && item.gdrive.id) || item.id || (album && album.gdriveId) || '';
+      const rk = (item.gdrive && item.gdrive.resourceKey) || (album && album.resourceKey) || '';
+      d.link = (album && album.link) || dcDriveLinkFor(id, 'file', rk);
+    }
+    item.diag = d;
+    return d;
+  }
+  function dcTrackDiagFor(album, t, fallback) {
+    if (!t) return null;
+    if (t.diag) {
+      const d = dcNormalizeDiag(t.diag, { link: (album && album.link) || '' });
+      if (!d.link && album && album.link) d.link = String(album.link);
+      if (!d.link) {
+        const id = (t.gdrive && t.gdrive.id) || t.id || '';
+        d.link = dcDriveLinkFor(id, 'file', (t.gdrive && t.gdrive.resourceKey) || '');
+      }
+      return d;
+    }
+    if (!fallback) return null;
+    const isGd = !!(t.gdrive || (album && (album.source === 'gdrive' || album.gdriveId)));
+    if (!isGd) return null;
+    const id = (t.gdrive && t.gdrive.id) || t.id || (album && album.gdriveId) || '';
+    const rk = (t.gdrive && t.gdrive.resourceKey) || (album && album.resourceKey) || '';
+    const link = (album && album.link) || dcDriveLinkFor(id, 'file', rk);
+    return dcFallbackDiag('network', t.err || T('dc.dlErrFail'), {
+      operation: 'gdget', stage: 'download', link, id, resourceKey: rk, type: 'file',
+    });
+  }
   function dcUpdateTrackRow(t) {
     if (!t) return;
     dcReportTrackStatus(t);
@@ -4804,6 +5592,18 @@ if __name__ == '__main__':
     if (fm) dcPaintTrackPill(t);
     if (ln) {
       ln.textContent = t._dmPaused ? '⏸' : t._dmCancelled ? '✕' : t.state === 'ready' ? '✓' : t.state === 'error' ? '!' : t.state === 'downloading' ? (Math.round((t.progress || 0) * 100) + '%') : t.state === 'queued' ? '…' : '';
+    }
+    const det = t._detailsBtn;
+    if (det) {
+      const album = dcFindAlbumForTrack(t) || dc.album;
+      let diag = null;
+      if (t.state === 'error' && !t._dmPaused && !t._dmCancelled) {
+        diag = dcTrackDiagFor(album, t, true);
+        if (diag) t.diag = diag;
+      }
+      det.hidden = !diag;
+      det.style.display = diag ? '' : 'none';
+      det.classList.toggle('show', !!diag);
     }
   }
   function dcUpdatePlayingMarks() {
@@ -4930,7 +5730,26 @@ if __name__ == '__main__':
       favb._entry = favEntry;
       paintFavBtn(favb, favEntry.key);
       el._favBtn = favb;
-      el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln); el.appendChild(addb); el.appendChild(favb);
+      const detb = document.createElement('button');
+      detb.type = 'button';
+      detb.className = 'dcRowDetailsBtn';
+      detb.dataset.dcDetails = '1';
+      detb.setAttribute('data-i18n', 'dc.detailsBtn');
+      detb.setAttribute('data-i18n-title', 'dc.detailsBtn');
+      detb.textContent = T('dc.detailsBtn');
+      detb.title = T('dc.detailsBtn');
+      detb.hidden = true;
+      detb.style.display = 'none';
+      detb.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const diag = dcTrackDiagFor(album, t, true);
+        if (!diag) return;
+        t.diag = diag;
+        dcOpenDetails(diag, { link: diag.link || (album && album.link) || '' });
+      });
+      t._detailsBtn = detb;
+      el.appendChild(idx); el.appendChild(tt); el.appendChild(fm); el.appendChild(sz); el.appendChild(ln); el.appendChild(detb); el.appendChild(addb); el.appendChild(favb);
       t.el = el; t.fmEl = fm; t.lnEl = ln;
       el.title = decodeDisplayText(t.path);
       el.addEventListener('click', (ev) => {
@@ -5104,7 +5923,7 @@ if __name__ == '__main__':
           cp = await dcDownloadFileOnce(album, item, Object.assign({}, task.opts, { priority: task.priority }));
         } catch (e) {
           cp = null;
-          if (item.state !== 'error') { item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) }); }
+          if (item.state !== 'error') { item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) }); dcSetItemDiag(album, item, null, 'network', 'download'); }
         }
         if (cp) return cp;
         if (item.state === 'ready') return item.localPath;
@@ -5127,6 +5946,7 @@ if __name__ == '__main__':
       item.state = 'ready';
       item.progress = 1;
       item.err = '';
+      item.diag = null;
       dcReportTrackStatus(item);
       dcAfterItemReady(album, item);
       return item.localPath;
@@ -5273,7 +6093,7 @@ if __name__ == '__main__':
     const statusPath = amvJoinPath(statusRoot, tok + '.status');
     const abortPath = statusPath + '.abort';
     const job = { album, item, key: jk, statusPath, abortPath, outPath: item.localPath, cancelled: false, promise: null };
-    item.state = 'downloading'; item.progress = 0; item.err = '';
+    item.state = 'downloading'; item.progress = 0; item.err = ''; item.diag = null;
     dcReportTrackStatus(item);
     if (album === dc.album) {
       dcUpdateTrackRow(item);
@@ -5287,7 +6107,7 @@ if __name__ == '__main__':
       try {
       try {
         if (await dcFileReady(item.localPath)) {
-          item.state = 'ready'; item.progress = 1; item.err = '';
+          item.state = 'ready'; item.progress = 1; item.err = ''; item.diag = null;
           item._dmPaused = false; item._dmCancelled = false;
           if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
           await dcCleanupStatus(statusPath, abortPath);
@@ -5398,7 +6218,7 @@ if __name__ == '__main__':
               } else if (data.state === 'done') {
                 const sz = Number(data.size || 0);
                 if (sz > 0 || await dcFileReady(item.localPath)) {
-                  item.state = 'ready'; item.progress = 1; item.err = '';
+                  item.state = 'ready'; item.progress = 1; item.err = ''; item.diag = null;
                   item._dmPaused = false; item._dmCancelled = false;
                   if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
                   await dcCleanupStatus(statusPath, abortPath);
@@ -5411,6 +6231,7 @@ if __name__ == '__main__':
                 break;
               } else if (data.state === 'error') {
                 item.state = 'error'; item.err = (data.error || T('dc.dlErrFail')) + (spawnDiag ? '; ' + spawnDiag : '');
+                dcSetItemDiag(album, item, data.diag || null, data.code || 'network', data.stage || data.phase || 'download');
                 break;
               } else if (data.state === 'paused') {
                 if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
@@ -5445,6 +6266,7 @@ if __name__ == '__main__':
         }
       } catch (e) {
         item.state = 'error'; item.err = T('dc.dlErrDetail', { err: dcErrDetail(e) });
+        dcSetItemDiag(album, item, null, 'network', 'download');
       }
       if (dc.jobs.get(jk) === job) dc.jobs.delete(jk);
       await dcCleanupStatus(statusPath, abortPath);
@@ -5544,7 +6366,7 @@ if __name__ == '__main__':
     if (!album || !item) return false;
     item._dmPaused = false;
     item._dmCancelled = false;
-    if (item.state !== 'ready') { item.state = 'queued'; item.err = ''; }
+    if (item.state !== 'ready') { item.state = 'queued'; item.err = ''; item.diag = null; }
     dcReportTrackStatus(item);
     if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
     try { dcDownloadFile(album, item, { dmForce: true }).catch(() => {}); } catch (e) {}
@@ -5590,6 +6412,7 @@ if __name__ == '__main__':
     item.state = 'queued';
     item.progress = 0;
     item.err = '';
+    item.diag = null;
     const jk = String(album.xh || '') + ':' + String(item.h || '');
     dcReportTrackStatus(item);
     if (album === dc.album) { dcUpdateTrackRow(item); dcUpdateFootProgress(); }
@@ -5735,7 +6558,7 @@ if __name__ == '__main__':
           const gi = cp ? await call('file.getInfo', { path: cp }) : null;
           const exp = Number(item.size || 0);
           if (gi && gi.exists && gi.size > 0 && (!exp || gi.size === exp)) {
-            item.state = 'ready'; item.progress = 1; item.err = '';
+            item.state = 'ready'; item.progress = 1; item.err = ''; item.diag = null;
             if (typeof dlMgrMarkDcDone === 'function') { try { dlMgrMarkDcDone(album, item); } catch (e) {} }
             dcTransferEndPending(album);
             dcAfterItemReady(album, item);

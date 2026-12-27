@@ -72,13 +72,33 @@
       return Math.max(0, Math.min(100, Math.round(p)));
     }
 
+    function isDriveFailure(task) {
+      if (!task) return false;
+      const s = String(task.source || '').toLowerCase();
+      if (task.diag) return true;
+      if (s === 'gdrive' || s === 'downcode' || s === 'transfer') return true;
+      return /drive\.google\.com|googleusercontent/i.test(String(task.url || ''));
+    }
+
     function actionButtonsFor(task) {
       const st = task.state;
       if (st === 'downloading' || st === 'queued') return ['pause', 'cancel'];
       if (st === 'paused') return ['resume', 'cancel'];
-      if (st === 'error') return ['retry', 'cancel'];
+      if (st === 'error') return isDriveFailure(task) ? ['details', 'retry', 'cancel'] : ['retry', 'cancel'];
       if (st === 'cancelled') return ['retry'];
       return [];
+    }
+
+    function detailsForTask(task) {
+      if (!task) return null;
+      if (task.diag && typeof task.diag === 'object') return task.diag;
+      const link = /^https?:\/\//i.test(String(task.url || '')) ? String(task.url) : '';
+      return {
+        source: /gdrive/i.test(String(task.source || '')) ? 'gdrive' : 'downcode',
+        operation: 'download', stage: 'download', code: 'download_error', category: 'DOWNLOAD_FAILED',
+        reasonKey: 'download_failed', httpStatus: 0, url: link, finalUrl: link, contentType: '',
+        headers: {}, body: '', link, error: task.error || '',
+      };
     }
 
     function createRow(task) {
@@ -294,6 +314,14 @@
       const mgr = manager();
       if (!id || !act || !mgr) return;
       ev.preventDefault();
+      if (act === 'details') {
+        const task = typeof mgr.get === 'function' ? mgr.get(id) : (mgr.list ? mgr.list().find((t) => String(t.id) === String(id)) : null);
+        const det = detailsForTask(task);
+        if (det && window.__amvDriveDetails && typeof window.__amvDriveDetails.open === 'function') {
+          window.__amvDriveDetails.open(det, { link: det.link || (task && task.url) || '' });
+        }
+        return;
+      }
       const fn = mgr[act];
       if (typeof fn === 'function') fn.call(mgr, id);
     });

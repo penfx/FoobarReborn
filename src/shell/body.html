@@ -485,6 +485,32 @@
     </div>
   </div>
 </div>
+<div id="dcDetailModal" class="dcDetailModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="dcDetailTitle">
+  <div class="dcDetailBackdrop" id="dcDetailBackdrop"></div>
+  <div class="dcDetailCard glass" role="document">
+    <header class="dcDetailHead">
+      <div class="dcDetailHeadTxt">
+        <h2 class="dcDetailTitle" id="dcDetailTitle" data-i18n="dc.detailTitle">Chi tiết lỗi Google Drive</h2>
+        <div class="dcDetailReason" id="dcDetailReason"></div>
+      </div>
+      <button type="button" class="dcDetailClose" id="dcDetailClose" aria-label="Đóng (Esc)" data-i18n-aria-label="common.closeEsc" title="Đóng (Esc)" data-i18n-title="common.closeEsc">&#215;</button>
+    </header>
+    <div class="dcDetailMeta" id="dcDetailMeta"></div>
+    <div class="dcDetailBar">
+      <button type="button" class="iaBtn glass primary dcDetailOpen" id="dcDetailOpenBrowser" data-i18n="dc.detailOpenBrowser">Mở trên trình duyệt</button>
+      <div class="dcDetailTabs" role="tablist" aria-label="Chi tiết phản hồi Google Drive" data-i18n-aria-label="dc.detailTabsAria">
+        <button type="button" class="dcDetailTab on" data-dc-detail-tab="frame" role="tab" aria-selected="true" data-i18n="dc.detailTabFrame">Trang Google trả về</button>
+        <button type="button" class="dcDetailTab" data-dc-detail-tab="raw" role="tab" aria-selected="false" data-i18n="dc.detailTabRaw">HTML / văn bản gốc</button>
+        <button type="button" class="dcDetailTab" data-dc-detail-tab="headers" role="tab" aria-selected="false" data-i18n="dc.detailTabHeaders">Header</button>
+      </div>
+    </div>
+    <div class="dcDetailBody" id="dcDetailBody">
+      <template id="dcDetailFrameTpl"><iframe id="dcDetailFrame" class="dcDetailFrame" sandbox="" referrerpolicy="no-referrer" title="Nội dung Google Drive trả về" data-i18n-title="dc.detailFrameTitle"></iframe></template>
+      <pre id="dcDetailRaw" class="dcDetailRaw" hidden></pre>
+      <pre id="dcDetailHeaders" class="dcDetailHeaders" hidden></pre>
+    </div>
+  </div>
+</div>
 <div id="dlMgrModal" class="dlMgrModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="dlMgrTitle" aria-label="Đang tải" data-i18n-aria-label="dlmgr.aria">
   <div class="dlMgrBackdrop" id="dlMgrBackdrop"></div>
   <div class="dlMgrCard glass" id="dlMgrCard">

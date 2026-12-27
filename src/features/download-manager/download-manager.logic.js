@@ -225,6 +225,7 @@
       loaded: Number(task.loaded) || 0, total: Number(task.total) || 0,
       pct, error: task.error || '',
       url: task.url || '', localPath: task.localPath || '',
+      diag: task.diag || null,
     };
     out.canPause = out.state === 'downloading' || out.state === 'queued';
     out.canResume = out.state === 'paused';
@@ -535,7 +536,7 @@
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
     if (t._syncId) dlMgrDismissedSync.delete(t._syncId);
     t._prevState = '';
-    dlMgrUpdateRaw(t, { state: 'queued', loaded: 0, pct: 0, error: '' });
+    dlMgrUpdateRaw(t, { state: 'queued', loaded: 0, pct: 0, error: '', diag: null });
     dlMgrReportTask(t, { state: 'queued', loaded: 0, total: Number(t.total) || 0, message: '' });
     dlMgrNotify();
     const p = dlMgrInvokeHook(t, 'retry');
@@ -909,6 +910,14 @@
     else if (item.state === 'queued') state = 'queued';
     const loaded = state === 'cached' ? total : (state === 'downloading' ? Math.floor((Number(item.progress) || 0) * total) : 0);
     const hooks = dlMgrDcHooks(album, item);
+    let itemUrl = item.url || '';
+    if (!itemUrl && source === 'gdrive') {
+      try {
+        const gid = (item.gdrive && item.gdrive.id) || album.gdriveId || '';
+        const grk = (item.gdrive && item.gdrive.resourceKey) || album.resourceKey || '';
+        if (typeof dcDriveLinkFor === 'function') itemUrl = dcDriveLinkFor(gid, 'file', grk) || '';
+      } catch (e) {}
+    }
     const t = existing;
     if (t) {
       t._dcAlbum = album; t._dcItem = item; t._dcKey = jk; t._kind = 'dc';
@@ -917,7 +926,8 @@
     const res = dlMgrRegister(Object.assign({
       id: t ? t.id : id, key: jk, title, artist, album: albumTitle, source,
       format: dlMgrDcFormat(album, item), state, loaded, total,
-      url: item.url || '', localPath: item.localPath || '',
+      url: itemUrl, localPath: item.localPath || '',
+      diag: item.diag || null,
       _dcAlbum: album, _dcItem: item, _dcKey: jk, _kind: 'dc',
       _channel: source === 'gdrive' ? 'gdrive' : source === 'transfer' ? 'transfer.it' : 'downcode',
     }, hooks));
@@ -955,7 +965,7 @@
     const total = Number(item.size || t.total || 0) || 0;
     dlMgrRemoveTaskKeys(dlMgrPausedKeys, t);
     dlMgrRemoveTaskKeys(dlMgrCancelledKeys, t);
-    if (dlMgrUpdateRaw(t, { state: 'cached', loaded: total, total, localPath: item.localPath || t.localPath, error: '' })) {
+    if (dlMgrUpdateRaw(t, { state: 'cached', loaded: total, total, localPath: item.localPath || t.localPath, error: '', diag: null })) {
       dlMgrReportTask(t, { state: 'cached', loaded: total, total, localPath: item.localPath || '', pct: 100 });
       dlMgrNotify();
       try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
@@ -966,7 +976,11 @@
     const jk = dlMgrStr(album.xh || '') + ':' + dlMgrStr(item.h || '');
     const t = dlMgrFindTask('dc:' + jk);
     if (!t || t.state === 'paused' || t.state === 'cancelled') return;
-    if (dlMgrUpdateRaw(t, { state: 'error', error: dlMgrStr(message || item.err || '') })) {
+    let diag = item.diag || null;
+    if (!diag && typeof dcSetItemDiag === 'function') {
+      try { diag = dcSetItemDiag(album, item, null, 'network', 'download'); } catch (e) { diag = null; }
+    }
+    if (dlMgrUpdateRaw(t, { state: 'error', error: dlMgrStr(message || item.err || ''), diag: diag || null })) {
       dlMgrReportTask(t, { state: 'error', message: message || item.err || '' });
       dlMgrNotify();
       try { setTimeout(() => { try { dlMgrPromoteGeneric(); } catch (e) {} }, 0); } catch (e) {}
