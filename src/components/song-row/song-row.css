@@ -19,7 +19,7 @@
     font-variant-numeric: tabular-nums;
     transition: color .2s ease, border-color .2s ease, background .2s ease, box-shadow .2s ease;
   }
-  .iaAltFmt.alt-playing {
+  html.amv-playing .iaAltFmt.alt-playing {
     color: var(--amv-warn);
     border-color: var(--amv-warn);
     background: var(--amv-white-a10);

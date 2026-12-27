@@ -9,6 +9,7 @@
     const volMount = document.getElementById('libBarVolMount');
     const npShell = document.getElementById('npShell');
     if (!app) return;
+    let barTimer = 0;
 
     function T(k, v) {
       try {
@@ -36,7 +37,9 @@
       app.classList.add('amv-stage-mode');
       syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'false');
+      if (barTimer) { clearInterval(barTimer); barTimer = 0; }
       emitMode('stage');
+      try { window.dispatchEvent(new Event('amv-shell-mode')); } catch (e) {}
     }
 
     function closeNowPlaying() {
@@ -46,6 +49,9 @@
       syncShellAttr();
       if (npShell) npShell.setAttribute('aria-hidden', 'true');
       emitMode('library');
+      try { window.dispatchEvent(new Event('amv-shell-mode')); } catch (e) {}
+      try { syncBarMeta(); } catch (e) {}
+      syncBarTimer();
     }
 
     function toggleNowPlaying() {
@@ -837,8 +843,9 @@
       const pct = sf ? (parseFloat(sf.style.width) || 0) : 0;
       if (!dragging) {
         const f = document.getElementById('libBarSeekFill'), th = document.getElementById('libBarSeekThumb');
-        if (f) f.style.width = pct.toFixed(2) + '%';
-        if (th) th.style.left = pct.toFixed(2) + '%';
+        const pctStr = pct.toFixed(2) + '%';
+        if (f && f.style.width !== pctStr) f.style.width = pctStr;
+        if (th && th.style.left !== pctStr) th.style.left = pctStr;
       }
       const bc = document.getElementById('libBarCur'), bd = document.getElementById('libBarDur');
       if (bc && tc && bc.textContent !== tc.textContent) bc.textContent = tc.textContent;
@@ -856,14 +863,46 @@
 
     let syncQueued = false;
     function scheduleSync() {
-      if (syncQueued) return;
+      if (syncQueued || document.hidden || isStage()) return;
       syncQueued = true;
       requestAnimationFrame(() => { syncQueued = false; try { syncBarMeta(); } catch (e) { console.error(e); } });
     }
 
+    function barWanted() {
+      if (document.hidden || isStage()) return false;
+      const live = window.__amvLive;
+      return !!(live && live.state === 'playing');
+    }
+    function syncBarTimer() {
+      if (barWanted()) {
+        if (!barTimer) {
+          barTimer = setInterval(() => {
+            if (!barWanted()) {
+              if (barTimer) { clearInterval(barTimer); barTimer = 0; }
+              scheduleSync();
+              return;
+            }
+            scheduleSync();
+          }, 500);
+        }
+      } else if (barTimer) {
+        clearInterval(barTimer);
+        barTimer = 0;
+      }
+    }
+
     function observeStage() {
       if (typeof MutationObserver !== 'function') return;
-      const mo = new MutationObserver(scheduleSync);
+      const mo = new MutationObserver((records) => {
+        for (const r of records) {
+          const t = r.target;
+          // seekFill/seekThumb style writes happen at up to 10 Hz during playback; the
+          // library bar is mirrored on a timer, so ignore those per-frame noise records.
+          if (t && (t.id === 'seekFill' || t.id === 'seekThumb')) continue;
+          scheduleSync();
+          return;
+        }
+      });
       const opts = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'src', 'title', 'aria-pressed'] };
       for (const id of ['info', 'seekRow', 'art', 'coverArt', 'outDevBtn']) {
         const el = document.getElementById(id);
@@ -898,6 +937,7 @@
       refreshPlaylists: refreshLibPlaylists,
       syncTopChrome: syncLibTopChrome,
       paintNavDownloads: paintLibNavDownloads,
+      barTimerActive: () => !!barTimer,
     };
 
     if (window.__amvNowPlaying) {
@@ -917,6 +957,16 @@
       }
     } catch (e) {}
 
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) scheduleSync();
+      syncBarTimer();
+    });
+    try {
+      if (window.__amvBus && typeof window.__amvBus.on === 'function') {
+        window.__amvBus.on('np:synced', () => { scheduleSync(); syncBarTimer(); });
+      }
+    } catch (e) {}
+
     window.addEventListener('load', () => {
       syncShellAttr();
       decorateNavButtons();
@@ -926,7 +976,7 @@
       wireBarSeek();
       syncBarMeta();
       observeStage();
-      setInterval(syncBarMeta, 500);
+      syncBarTimer();
       refreshLibPlaylists();
       syncLibTopChrome();
       const side = document.getElementById('side');

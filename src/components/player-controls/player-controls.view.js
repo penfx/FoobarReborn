@@ -7,6 +7,7 @@
 
   function renderTransport() {
     const playing = state === 'playing';
+    document.documentElement.classList.toggle('amv-playing', playing);
     syncCoverLight();
     icoPlay.style.display = playing ? 'none' : 'block';
     icoPause.style.display = playing ? 'block' : 'none';

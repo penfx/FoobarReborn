@@ -2,10 +2,11 @@
   .npQRow .npQIdx { position: relative; font-size: var(--amv-font-xs); color: var(--amv-white-a45); text-align: center; font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
   .npQRow .npQIdx .eq { position: static; inset: auto; padding-bottom: 0; display: none; align-items: flex-end; gap: var(--amv-space-05); height: 14px; }
   .npQRow.playing .npQIdx .eq { display: inline-flex; }
-  .npQRow .npQIdx .eq i { display: block; width: 3px; height: 6px; border-radius: var(--amv-radius-px-2); background: var(--amv-white); box-shadow: 0 0 6px var(--amv-white-a6); animation: npQEq .9s ease-in-out infinite alternate; }
+  .npQRow .npQIdx .eq i { display: block; width: 3px; height: 14px; border-radius: var(--amv-radius-px-2); background: var(--amv-white); box-shadow: 0 0 6px var(--amv-white-a6); transform-origin: 50% 100%; transform: scaleY(.286); }
+  html.amv-playing .npQRow.playing .npQIdx .eq i { animation: npQEq .9s ease-in-out infinite alternate; }
   .npQRow .npQIdx .eq i:nth-child(2) { animation-delay: -.3s; }
   .npQRow .npQIdx .eq i:nth-child(3) { animation-delay: -.6s; }
-  @keyframes npQEq { from { height: 4px; } to { height: 14px; } }
+  @keyframes npQEq { from { transform: scaleY(.286); } to { transform: scaleY(1); } }
   .npQRow .npQDur { font-size: var(--amv-font-xs); color: var(--amv-white-a55); font-variant-numeric: tabular-nums; }
 
   /* Queue cover art + music-note fallback */

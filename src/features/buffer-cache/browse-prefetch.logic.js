@@ -763,8 +763,9 @@
   }
   let bufProgTimer = 0;
   function bufEnsureProgressPoll() {
-    if (bufProgTimer) return;
+    if (bufProgTimer || document.hidden) return;
     bufProgTimer = setInterval(async () => {
+      if (document.hidden) return;
       if (!bufRunning.size) { clearInterval(bufProgTimer); bufProgTimer = 0; bufProgress.clear(); return; }
       for (const [k, job] of [...bufRunning.entries()]) {
         const pi = await call('file.getInfo', { path: job.cachePath + '.part' });
@@ -773,6 +774,13 @@
       bufPaintIndicators();
     }, 280);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (bufProgTimer) { clearInterval(bufProgTimer); bufProgTimer = 0; }
+    } else if (bufRunning.size) {
+      bufEnsureProgressPoll();
+    }
+  });
   function updateBufBadge() {
     let b = document.getElementById('bufBadge');
     if (!amvCacheOn()) { if (b) b.remove(); return; }

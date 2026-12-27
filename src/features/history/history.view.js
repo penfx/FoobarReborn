@@ -854,5 +854,5 @@
   syncAll().catch(() => {});
   initPlaylist().catch(() => {}).then(() => lsRestore());
   if (typeof ResizeObserver === 'function') { try { const ro = new ResizeObserver(() => layout()); ro.observe(infoEl); ro.observe(stageEl); } catch (e) {} }
-  requestAnimationFrame(frame);
+  applyDocVisibility();
 })();
