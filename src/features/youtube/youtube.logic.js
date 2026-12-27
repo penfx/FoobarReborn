@@ -22,6 +22,9 @@
     ioSeq: 0,
     probe: null,
     probeAt: 0,
+    install: { state: 'idle', phase: '', got: 0, total: 0, pct: 0, error: null, version: '', path: '' },
+    installPromise: null,
+    updateSuggested: false,
     recent: [],
     cache: {},
     jobs: new Map(), // videoId -> job
@@ -243,6 +246,28 @@
 
   // ---- yt-dlp helper spawning (mirrors Downcode Python flow on macOS + Windows) ----
   function ytScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-youtube.py'); }
+  async function ytResolveProfileDir() {
+    try {
+      const fi = await call('file.getInfo', { path: '%profile%' });
+      if (fi) {
+        const p = String(fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '').trim();
+        if (p && !/%[A-Za-z_]+%/.test(p)) return p.replace(/[/\\]+$/, '');
+      }
+    } catch (e) {}
+    return '';
+  }
+  async function ytToolsDir() {
+    const prof = await ytResolveProfileDir();
+    if (!prof) return '';
+    return amvJoinPath(prof, 'amv-tools');
+  }
+  async function ytStatusRootResolved() {
+    let statusRoot = amvDcStatusRoot();
+    if (typeof amvWinResolveTempStatusRoot === 'function') {
+      try { await amvWinResolveTempStatusRoot(); statusRoot = amvDcStatusRoot(); } catch (e) {}
+    }
+    return statusRoot;
+  }
   async function ytEnsureScript() {
     try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     if (typeof amvWinResolveTempStatusRoot === 'function') { try { await amvWinResolveTempStatusRoot(); } catch (e) {} }
@@ -274,7 +299,7 @@
     return sr;
   }
 
-  async function ytRunJson(cmd, args, waitMs) {
+  async function ytRunJson(cmd, args, waitMs, tailArgs) {
     let statusRoot = amvDcStatusRoot();
     if (typeof amvWinResolveTempStatusRoot === 'function') {
       try { await amvWinResolveTempStatusRoot(); statusRoot = amvDcStatusRoot(); } catch (e) {}
@@ -282,7 +307,9 @@
     try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
     const out = amvJoinPath(statusRoot, 'ytr' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.json');
     try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
-    const sr = await ytSpawnArgs(cmd, (args || []).concat([out]), waitMs);
+    const toolsDir = await ytToolsDir();
+    const extra = (tailArgs || []).concat([toolsDir]);
+    const sr = await ytSpawnArgs(cmd, (args || []).concat([out], extra), waitMs);
     if (!sr || !sr.ok) {
       if (sr && sr.code === 'NO_PYTHON') return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: sr.error || ytT('dc.pythonMissing') };
       return {
@@ -327,6 +354,155 @@
     ytState.probe = res;
     ytState.probeAt = Date.now();
     ytNotify();
+    return res;
+  }
+
+  function ytInstallBusy() {
+    const s = ytState.install && ytState.install.state;
+    return s === 'starting' || s === 'downloading' || s === 'verifying';
+  }
+  function ytInstallSet(patch) {
+    ytState.install = Object.assign({}, ytState.install || {}, patch || {});
+    ytNotify();
+  }
+  async function ytInstallCleanup(statusPath) {
+    if (!statusPath) return;
+    try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
+  }
+  async function ytInstallRun(opts) {
+    if (ytState.installPromise) return ytState.installPromise;
+    const options = opts || {};
+    ytState.installPromise = (async () => {
+      const started = Date.now();
+      const waitMs = Number(options.waitMs) || 180000;
+      ytState.updateSuggested = false;
+      ytInstallSet({ state: 'starting', phase: 'starting', got: 0, total: 0, pct: 0, error: null, version: '', path: '' });
+      const py = await amvResolvePython3().catch(() => null);
+      if (!py || !py.exe) {
+        const err = { state: 'error', code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: ytT('dc.pythonMissing') };
+        ytInstallSet({ state: 'error', phase: 'error', error: err.error, code: err.code });
+        return Object.assign({ ok: false }, err);
+      }
+      const script = await ytEnsureScript();
+      const statusRoot = await ytStatusRootResolved();
+      try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
+      const statusPath = amvJoinPath(statusRoot, 'yt-install-' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.status');
+      try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
+      const toolsDir = await ytToolsDir();
+      const argv = (py.args || []).concat(['-S', script, 'install', toolsDir, statusPath]);
+      let spawnDiag = '';
+      let spawnSettled = false;
+      callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
+        spawnSettled = true;
+        if (!sr || !sr.ok) {
+          const d = (sr && sr.data) || {};
+          spawnDiag = String(d.stderr || d.error || (sr && sr.error) || 'Could not start yt-dlp installer').trim();
+        }
+      }).catch((e) => {
+        spawnSettled = true;
+        spawnDiag = String((e && e.message) || e);
+      });
+      ytInstallSet({ state: 'downloading', phase: 'downloading' });
+      try {
+        while (true) {
+          if (Date.now() - started > waitMs) {
+            await ytInstallCleanup(statusPath);
+            const err = { state: 'error', code: 'TIMEOUT', errorKey: 'yt.err.timeout', error: ytT('yt.err.timeout') };
+            ytInstallSet({ state: 'error', phase: 'error', error: err.error, code: err.code });
+            return Object.assign({ ok: false }, err);
+          }
+          let txt = '';
+          try {
+            const rr = await call('file.read', { path: statusPath });
+            if (rr && typeof rr.content === 'string') txt = rr.content.trim();
+          } catch (e) {}
+          if (txt) {
+            let data = null;
+            try { data = JSON.parse(txt); } catch (e) {}
+            if (data) {
+              if (data.state === 'running') {
+                const phase = data.phase === 'verifying' ? 'verifying' : 'downloading';
+                ytInstallSet({
+                  state: phase, phase,
+                  got: Number(data.got) || 0, total: Number(data.total) || 0,
+                  pct: Math.max(0, Math.min(100, Math.round(Number(data.pct) || 0))),
+                  error: null,
+                });
+              } else if (data.state === 'done') {
+                await ytInstallCleanup(statusPath);
+                ytInstallSet({
+                  state: 'done', phase: 'done', pct: 100, got: Number(data.got) || 0,
+                  total: Number(data.total) || Number(data.got) || 0,
+                  version: String(data.version || ''), path: String(data.path || ''), error: null,
+                });
+                let pr = null;
+                try { pr = await ytProbe({ force: true }); } catch (e) { pr = null; }
+                return {
+                  ok: true, state: 'done', version: (pr && pr.ok && pr.ytdlp && pr.ytdlp.version) || String(data.version || ''),
+                  path: (pr && pr.ok && pr.ytdlp && pr.ytdlp.path) || String(data.path || ''),
+                  probe: pr,
+                };
+              } else if (data.state === 'error') {
+                await ytInstallCleanup(statusPath);
+                const err = {
+                  state: 'error', code: data.code || 'INSTALL_FAILED',
+                  errorKey: data.errorKey || 'yt.err.installFailed',
+                  error: String(data.error || ytT('yt.err.installFailed')),
+                };
+                ytInstallSet({ state: 'error', phase: 'error', error: err.error, code: err.code });
+                return Object.assign({ ok: false }, err);
+              }
+            }
+          } else if (spawnDiag && spawnSettled) {
+            await ytInstallCleanup(statusPath);
+            const err = { state: 'error', code: 'SPAWN_FAIL', errorKey: 'yt.err.installFailed', error: spawnDiag };
+            ytInstallSet({ state: 'error', phase: 'error', error: err.error, code: err.code });
+            return Object.assign({ ok: false }, err);
+          }
+          await YT_SLEEP(120);
+        }
+      } catch (e) {
+        await ytInstallCleanup(statusPath);
+        const err = { state: 'error', code: 'EXCEPTION', errorKey: 'yt.err.installFailed', error: String((e && e.message) || e) };
+        ytInstallSet({ state: 'error', phase: 'error', error: err.error, code: err.code });
+        return Object.assign({ ok: false }, err);
+      }
+    })().finally(() => { ytState.installPromise = null; });
+    return ytState.installPromise;
+  }
+  async function ytEnsureYtdlp(opts) {
+    const options = opts || {};
+    const pr = await ytProbe({ force: !!options.forceProbe });
+    if (pr && pr.ok) return { ok: true, probe: pr, installed: false };
+    if (!options.allowInstall || (pr && pr.code && pr.code !== 'NO_YTDLP')) {
+      return pr || { ok: false, code: 'NO_YTDLP' };
+    }
+    if (typeof options.onInstallStart === 'function') {
+      try { options.onInstallStart(); } catch (e) {}
+    }
+    const inst = await ytInstallRun({ waitMs: options.waitMs });
+    if (!inst || !inst.ok) {
+      return {
+        ok: false, code: 'INSTALL_FAILED', installCode: inst && inst.code,
+        errorKey: 'yt.err.installFailed',
+        error: (inst && inst.error) || ytT('yt.err.installFailed'),
+      };
+    }
+    const pr2 = inst.probe || await ytProbe({ force: true });
+    if (pr2 && pr2.ok) return { ok: true, probe: pr2, installed: true };
+    return {
+      ok: false, code: 'INSTALL_FAILED', errorKey: 'yt.err.installFailed',
+      error: ytT('yt.err.installFailed'),
+    };
+  }
+  async function ytUserInstall() {
+    if (ytInstallBusy() && ytState.installPromise) return ytState.installPromise;
+    const res = await ytInstallRun({});
+    if (res && res.ok) {
+      ytToast(ytT('yt.toast.installed', { version: res.version || '' }), { ms: 2600 });
+    } else {
+      ytToast(ytT('yt.toast.installFail'), { err: true, ms: 3200 });
+    }
     return res;
   }
 
@@ -380,8 +556,9 @@
     if (res.code === 'NO_PYTHON') return ytT('dc.pythonMissing');
     const key = res.errorKey || (res.code === 'TIMEOUT' ? 'yt.err.timeout' : 'yt.err.failed');
     let txt = ytT(key);
-    if (res.code === 'YTDLP_FAILED' && res.error) txt += ' — ' + String(res.error);
+    if ((res.code === 'YTDLP_FAILED' || res.code === 'INSTALL_FAILED') && res.error) txt += ' — ' + String(res.error);
     else if (res.code === 'BAD_URL' && res.errorKey) txt = ytT(res.errorKey);
+    if (res.updateSuggested) txt += ' · ' + ytT('yt.updateSuggest');
     return txt;
   }
   function ytInstallHintText(res) {
@@ -420,6 +597,7 @@
     ytState.error = null;
     ytState.playlist = null;
     ytState.items = [];
+    ytState.updateSuggested = false;
     if (parsed.type === 'badurl') {
       ytState.mode = 'error';
       ytState.busy = false;
@@ -434,8 +612,23 @@
     ytNotify();
     let res;
     try {
-      if (parsed.type === 'query') res = await ytSearch(parsed.query);
-      else res = await ytResolve(parsed.url);
+      const ensured = await ytEnsureYtdlp({
+        allowInstall: true,
+        onInstallStart: () => {
+          if (seq !== ytState.seq) return;
+          ytState.loadingKind = 'install';
+          ytNotify();
+        },
+      });
+      if (seq !== ytState.seq) return ensured;
+      if (!ensured || !ensured.ok) {
+        res = ensured || { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle' };
+        if (res.code === 'NO_YTDLP') { ytState.probe = res; ytState.probeAt = Date.now(); }
+      } else if (parsed.type === 'query') {
+        res = await ytSearch(parsed.query);
+      } else {
+        res = await ytResolve(parsed.url);
+      }
     } catch (e) {
       res = { ok: false, code: 'EXCEPTION', errorKey: 'yt.err.failed', error: String((e && e.message) || e) };
     }
@@ -445,9 +638,11 @@
       ytState.mode = 'error';
       ytState.error = res || { ok: false, code: 'FAILED', errorKey: 'yt.err.failed' };
       if (res && res.code === 'NO_YTDLP') { ytState.probe = res; ytState.probeAt = Date.now(); }
+      if (res && res.updateSuggested) ytState.updateSuggested = true;
       ytNotify();
       return res;
     }
+    ytState.updateSuggested = false;
     if (res.kind === 'playlist') {
       ytState.mode = 'playlist';
       ytState.playlist = res;
@@ -482,13 +677,19 @@
   function ytDlErrorText(data) {
     if (!data) return ytT('yt.err.failed');
     if (data.code === 'NO_YTDLP') return ytT('yt.err.noYtdlpTitle') + ' — ' + ytInstallHintText(data);
+    if (data.code === 'INSTALL_FAILED') {
+      let s = ytT('yt.err.installFailed');
+      if (data.error) s += ': ' + String(data.error);
+      return s;
+    }
     if (data.errorKey === 'yt.err.timeout' || data.code === 'TIMEOUT') return ytT('yt.err.timeout');
     if (data.errorKey === 'yt.err.noFile') return ytT('yt.err.noFile');
     const baseRaw = ytT(data.errorKey || 'yt.err.failed');
     const base = baseRaw.replace(/[.。]+$/g, '');
     const detail = String(data.error || '').trim();
-    if (!detail || detail === baseRaw || detail === base) return base;
-    return base + ': ' + detail;
+    let out = (!detail || detail === baseRaw || detail === base) ? base : (base + ': ' + detail);
+    if (data.updateSuggested) out += ' · ' + ytT('yt.updateSuggest');
+    return out;
   }
   function ytFinishWaiters(job, entry, err) {
     const list = (job && job.waiters) ? job.waiters : [];
@@ -559,6 +760,12 @@
     job.promise = (async () => {
       let release = null;
       try {
+        const ensured = await ytEnsureYtdlp({ allowInstall: true });
+        if (job.cancelled) return null;
+        if (!ensured || !ensured.ok) {
+          ytFailJob(job, ensured || { code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle' });
+          return null;
+        }
         if (typeof dlSchedAcquire !== 'function') {
           job.error = { code: 'NO_SCHEDULER', error: ytT('yt.err.failed') };
           ytFailJob(job, job.error);
@@ -592,6 +799,10 @@
     if (!job) return;
     job.state = 'error';
     job.error = data || { error: ytT('yt.err.failed') };
+    if (job.error && job.error.updateSuggested) {
+      ytState.updateSuggested = true;
+      ytNotify();
+    }
     const msg = ytDlErrorText(job.error);
     ytJobSetState(job, 'error', { error: msg, loaded: 0, total: 0 });
     ytFinishWaiters(job, null, job.error);
@@ -640,7 +851,8 @@
     job.state = 'downloading';
     ytNotify();
     const outDir = ytCacheDir();
-    const argv = (py.args || []).concat(['-S', script, 'download', item.url || ytWatchUrl(id), id, outDir, statusPath, abortPath]);
+    const ytTools = await ytToolsDir();
+    const argv = (py.args || []).concat(['-S', script, 'download', item.url || ytWatchUrl(id), id, outDir, statusPath, abortPath, ytTools]);
     let spawnDiag = '';
     let spawnSettled = false;
     const spawnPromise = callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
@@ -977,6 +1189,8 @@
       loadingKind: ytState.loadingKind,
       busy: ytState.busy,
       probe: ytState.probe,
+      install: Object.assign({ state: 'idle', pct: 0, phase: '', error: null }, ytState.install || {}),
+      updateSuggested: !!ytState.updateSuggested,
       recent: ytState.recent.slice(),
       cache: Object.assign({}, ytState.cache),
       jobs: [...ytState.jobs.values()].map(ytJobSnapshot),
@@ -1001,6 +1215,9 @@
     onLangChange: ytOnLangChange,
     onChange: ytOnChange,
     probe: ytProbe,
+    ensureYtdlp: ytEnsureYtdlp,
+    installYtdlp: ytUserInstall,
+    toolsDir: ytToolsDir,
     parseInput: ytParseInput,
     search: ytSearch,
     resolve: ytResolve,

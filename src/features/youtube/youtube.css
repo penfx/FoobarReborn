@@ -23,6 +23,24 @@
   #ytHint { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #ytRecent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--amv-space-15); padding: 0 var(--amv-space-3) var(--amv-space-2); }
   #ytRecent:empty { display: none; }
+  .ytToolBar { display: flex; align-items: center; gap: var(--amv-space-2); padding: 0 var(--amv-space-3) var(--amv-space-15); min-width: 0; }
+  .ytToolStatus { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ytToolBtn {
+    flex: none; height: 24px; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-pill); cursor: pointer;
+    color: var(--amv-white-a85); font: inherit; font-size: var(--amv-font-10); font-weight: 650; white-space: nowrap;
+    background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16);
+  }
+  .ytToolBtn:hover { background: var(--amv-white-a18); color: var(--amv-white); }
+  .ytToolBtn.primary { color: var(--amv-white); background: var(--amv-accent-a24); border-color: var(--amv-accent-a55); }
+  .ytToolBtn.primary:hover { background: var(--amv-accent-a34); }
+  .ytToolBtn:disabled { cursor: default; opacity: .55; }
+  .ytUpdateBanner {
+    display: flex; align-items: center; gap: var(--amv-space-2); margin: 0 var(--amv-space-3) var(--amv-space-2);
+    padding: var(--amv-space-15) var(--amv-space-2); border-radius: var(--amv-radius-s);
+    background: var(--amv-accent-a14); border: 1px solid var(--amv-accent-a40);
+  }
+  .ytUpdateBanner[hidden] { display: none; }
+  .ytUpdateMsg { flex: 1; min-width: 0; font-size: var(--amv-font-105); line-height: 1.35; color: var(--amv-white-a78); }
   .ytRecentLbl { font-size: var(--amv-font-95); color: var(--amv-white-a45); text-transform: uppercase; letter-spacing: .04em; }
   .ytRecentChip { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ytRecentClear { height: 24px; padding: 0 var(--amv-space-25); border: 0; background: transparent; color: var(--amv-white-a45); font: inherit; font-size: var(--amv-font-105); cursor: pointer; }

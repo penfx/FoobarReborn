@@ -79,6 +79,17 @@ for (const s of [
   'function amvMusicYtDir',
   'ytDir: amvMusicYtDir',
   'openYoutubeTask',
+  'id="ytToolBar"',
+  'id="ytToolBtn"',
+  'id="ytToolStatus"',
+  'id="ytUpdateBanner"',
+  'id="ytUpdateNow"',
+  "act.id = 'ytInstallGet'",
+  'function ytInstallRun',
+  'function ytEnsureYtdlp',
+  'function ytToolsDir',
+  'amv-tools',
+  'yt.installingPct',
 ]) {
   check(html.includes(s), 'static: built html contains ' + s);
 }
@@ -88,6 +99,8 @@ for (const key of [
   'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
   'yt.loadingSearch', 'yt.loadingResolve', 'yt.emptyTitle', 'yt.errTitle', 'yt.err.badUrl',
   'yt.err.timeout', 'yt.err.failed', 'yt.toast.needDownload', 'yt.toast.queued', 'yt.toast.queuedAll',
+  'yt.tool.ready', 'yt.tool.missing', 'yt.installBtn', 'yt.updateBtn', 'yt.installing', 'yt.verifying',
+  'yt.installingPct', 'yt.loadingInstall', 'yt.err.installFailed', 'yt.updateSuggest', 'yt.toast.installed',
 ]) {
   const re = new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g');
   const n = (i18nSrc.match(re) || []).length;
@@ -119,6 +132,9 @@ if '--version' in args:
 mode = os.environ.get('MOCK_YT_MODE', 'ok')
 if mode == 'fail':
     sys.stderr.write('ERROR: mock yt-dlp failure\\n')
+    sys.exit(1)
+if mode == 'failoutdated':
+    sys.stderr.write('ERROR: Unable to extract player response; please report this issue\\n')
     sys.exit(1)
 if mode == 'badjson':
     print('not json at all')
@@ -216,9 +232,33 @@ print(json.dumps({'id': 'modVid12345', 'title': 'Module Video', 'uploader': 'Mod
 `);
 
 function runHelper(args, extraEnv = {}, timeout = 20000) {
-  const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp }, extraEnv);
+  const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools') }, extraEnv);
   if (extraEnv.AMV_YTDLP === null) delete env.AMV_YTDLP;
+  if (extraEnv.AMV_YT_TOOLS_DIR === null) delete env.AMV_YT_TOOLS_DIR;
   return spawnSync(PY, [helperPath, ...args], { env, encoding: 'utf8', timeout });
+}
+function runHelperAsync(args, extraEnv = {}, timeout = 40000) {
+  return new Promise((resolve) => {
+    const env = Object.assign({}, process.env, { AMV_YTDLP: mockYtdlp, AMV_YT_TOOLS_DIR: join(TMP, 'no-tools') }, extraEnv);
+    if (extraEnv.AMV_YTDLP === null) delete env.AMV_YTDLP;
+    if (extraEnv.AMV_YT_TOOLS_DIR === null) delete env.AMV_YT_TOOLS_DIR;
+    const child = spawn(PY, [helperPath, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '', settled = false;
+    child.stdout.on('data', (d) => { stdout += d.toString('utf8'); });
+    child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill('SIGKILL'); } catch (e) {}
+      resolve({ status: -1, signal: 'TIMEOUT', stdout, stderr });
+    }, timeout);
+    child.on('exit', (status, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, signal, stdout, stderr });
+    });
+  });
 }
 function readJson(p) {
   try { return JSON.parse(readFileSync(p, 'utf8')); } catch (e) { return null; }
@@ -248,6 +288,39 @@ async function testPythonHelper() {
   res = readJson(pathOut);
   check(res && res.ok === true && res.ytdlp && (res.ytdlp.kind === 'path' || res.ytdlp.kind === 'override') && res.ytdlp.version === '2026.12.12-mock', 'probe: detects yt-dlp in PATH', res && res.ytdlp);
 
+  // OS asset URL selection (macOS / Windows / Linux)
+  {
+    const code = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps({k: y.ytdlp_asset_for_os(k) for k in ("darwin", "win32", "linux")}))';
+    const ar = spawnSync(PY, ['-c', code], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: 'https://example.invalid/release/' }) });
+    let assets = null;
+    try { assets = JSON.parse((ar.stdout || '').trim()); } catch (e) {}
+    check(ar.status === 0 && assets && assets.darwin && assets.darwin.url === 'https://example.invalid/release/yt-dlp_macos' && assets.darwin.target === 'yt-dlp', 'asset: macOS selects yt-dlp_macos -> <tools>/yt-dlp', assets && assets.darwin);
+    check(assets && assets.win32 && assets.win32.url === 'https://example.invalid/release/yt-dlp.exe' && assets.win32.target === 'yt-dlp.exe', 'asset: Windows selects yt-dlp.exe -> <tools>/yt-dlp.exe', assets && assets.win32);
+    check(assets && assets.linux && assets.linux.url === 'https://example.invalid/release/yt-dlp_linux' && assets.linux.target === 'yt-dlp', 'asset: Linux fallback selects yt-dlp_linux', assets && assets.linux);
+    const code2 = 'import sys, json; sys.path.insert(0, ' + JSON.stringify(__dirname) + '); import amv_youtube as y; print(json.dumps([y.ytdlp_asset_for_os("darwin")["url"], y.ytdlp_asset_for_os("win32")["url"]]))';
+    const ar2 = spawnSync(PY, ['-c', code2], { encoding: 'utf8', env: Object.assign({}, process.env, { AMV_YTDLP_BASE_URL: '' }) });
+    let urls = null;
+    try { urls = JSON.parse((ar2.stdout || '').trim()); } catch (e) {}
+    check(Array.isArray(urls) && urls[0] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos' && urls[1] === 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', 'asset: default GitHub Releases latest/download URLs', urls);
+  }
+
+  // Lookup priority: managed binary in tools dir beats PATH / Homebrew / module
+  {
+    const managedDir = join(TMP, 'managed-tools');
+    mkdirSync(managedDir, { recursive: true });
+    const managedBin = join(managedDir, 'yt-dlp');
+    writeFileSync(managedBin, `#!${PY}\nprint('2026.12.13-managed')\n`);
+    chmodSync(managedBin, 0o755);
+    const mOut = join(TMP, 'managed.json');
+    r = runHelper(['probe', mOut, managedDir], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: null, PATH: join(TMP, 'bin') + ':/usr/bin:/bin', PYTHONPATH: join(TMP, 'pymod') });
+    res = readJson(mOut);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === managedBin && res.ytdlp.version === '2026.12.13-managed', 'priority: managed <tools>/yt-dlp beats PATH/Homebrew/module', res && res.ytdlp);
+    const envOut = join(TMP, 'managed-env.json');
+    r = runHelper(['probe', envOut], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: managedDir, PATH: join(TMP, 'bin') + ':/usr/bin:/bin', PYTHONPATH: '' });
+    res = readJson(envOut);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === managedBin, 'priority: AMV_YT_TOOLS_DIR managed binary detected', res && res.ytdlp);
+  }
+
   console.log('\n[Python helper: search / resolve / errors / timeouts / safe args]');
   const searchOut = join(TMP, 'search.json');
   r = runHelper(['search', 'lofi beats & "chill" $HOME', searchOut]);
@@ -262,6 +335,10 @@ async function testPythonHelper() {
   r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'fail' });
   res = readJson(searchOut);
   check(res && res.ok === false && res.code === 'YTDLP_FAILED' && /mock yt-dlp failure/.test(res.error || ''), 'search: yt-dlp failure -> structured YTDLP_FAILED', res);
+
+  r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'failoutdated' });
+  res = readJson(searchOut);
+  check(res && res.ok === false && res.code === 'YTDLP_FAILED' && res.updateSuggested === true, 'search: outdated yt-dlp failure sets updateSuggested', res);
 
   r = runHelper(['search', 'q', searchOut], { MOCK_YT_MODE: 'slow', AMV_YT_SEARCH_TIMEOUT: '0.6' });
   res = readJson(searchOut);
@@ -351,6 +428,97 @@ async function testPythonHelper() {
   check(res && res.state === 'error' && res.code === 'NO_YTDLP' && res.hints && res.hints.macos, 'download: missing yt-dlp -> structured error with hints', res);
 }
 
+async function testManagedInstallPython() {
+  console.log('\n[Python helper: managed atomic download / update / verify]');
+  const reqs = [];
+  const pad = '# padding\n'.repeat(12000);
+  const script = (ver, ok = true) => `#!/bin/sh\n${ok ? `echo ${ver}\nexit 0\n` : 'echo broken >&2\nexit 9\n'}${pad}`;
+  const srv = createServer((req, res) => {
+    reqs.push({ url: req.url, ua: req.headers['user-agent'] || '' });
+    const u = req.url || '';
+    let body = null;
+    if (u === '/good/yt-dlp_macos') body = script('2026.12.13-dl-macos');
+    else if (u === '/good/yt-dlp.exe') body = script('2026.12.13-dl-windows');
+    else if (u === '/good/yt-dlp_linux') body = script('2026.12.13-dl-linux');
+    else if (u === '/bad-verify/yt-dlp_macos') body = script('broken', false);
+    else { res.writeHead(404); res.end('not found'); return; }
+    const buf = Buffer.from(body, 'utf8');
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.length) });
+    const split = Math.min(64 * 1024, Math.max(1, Math.floor(buf.length / 2)));
+    res.write(buf.subarray(0, split));
+    setTimeout(() => { try { res.end(buf.subarray(split)); } catch (e) {} }, 180);
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // macOS asset download + progress + atomic move + executable bit
+    const toolsMac = join(TMP, 'install-tools-mac');
+    rmSync(toolsMac, { recursive: true, force: true });
+    const statusMac = join(TMP, 'install-mac.status');
+    rmSync(statusMac, { force: true });
+    const pMac = runHelperAsync(['install', toolsMac, statusMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
+    let settled = false;
+    pMac.then(() => { settled = true; });
+    let sawRunning = false, sawProgress = false;
+    for (let i = 0; i < 150 && !settled; i++) {
+      const st = readJson(statusMac);
+      if (st && st.state === 'running') {
+        sawRunning = true;
+        if (Number(st.got) > 0 && Number(st.total) > 0) sawProgress = true;
+      }
+      await sleep(20);
+    }
+    let r = await pMac;
+    let res = readJson(statusMac);
+    const targetMac = join(toolsMac, 'yt-dlp');
+    check(r.status === 0 && res && res.state === 'done' && res.path === targetMac && res.version === '2026.12.13-dl-macos', 'install macOS: downloads yt-dlp_macos -> yt-dlp and verifies --version', res);
+    check(sawRunning && sawProgress, 'install: streams running/progress JSON while downloading', { sawRunning, sawProgress });
+    check(existsSync(targetMac) && (statSync(targetMac).mode & 0o111) !== 0, 'install macOS: target exists and is chmod +x', existsSync(targetMac) ? statSync(targetMac).mode.toString(8) : 'missing');
+    check(!existsSync(join(toolsMac, 'yt-dlp.tmp')) && !existsSync(join(toolsMac, 'yt-dlp.tmp.exe')), 'install: .tmp file removed after atomic move', readdirSync(toolsMac));
+    const macReq = reqs.find((x) => x.url === '/good/yt-dlp_macos');
+    check(!!macReq && /FoobarReborn-ytdlp-installer/.test(macReq.ua), 'install: requests yt-dlp_macos with installer User-Agent', macReq);
+
+    const probeOut = join(TMP, 'install-probe.json');
+    r = runHelper(['probe', probeOut, toolsMac], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsMac, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    res = readJson(probeOut);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetMac && res.ytdlp.version === '2026.12.13-dl-macos', 'install: probe finds newly installed managed binary', res && res.ytdlp);
+
+    // Windows asset selection through full mocked install
+    const toolsWin = join(TMP, 'install-tools-win');
+    rmSync(toolsWin, { recursive: true, force: true });
+    const statusWin = join(TMP, 'install-win.status');
+    r = await runHelperAsync(['install', toolsWin, statusWin], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsWin, AMV_YT_OS: 'win32', AMV_YTDLP_BASE_URL: base + '/good' }, 20000);
+    res = readJson(statusWin);
+    const targetWin = join(toolsWin, 'yt-dlp.exe');
+    check(r.status === 0 && res && res.state === 'done' && res.path === targetWin && res.version === '2026.12.13-dl-windows' && existsSync(targetWin) && reqs.some((x) => x.url === '/good/yt-dlp.exe'), 'install Windows: downloads yt-dlp.exe -> <tools>/yt-dlp.exe', { status: r.status, res });
+    const probeWinOut = join(TMP, 'install-win-probe.json');
+    r = runHelper(['probe', probeWinOut, toolsWin], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsWin, AMV_YT_OS: 'win32', PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+    res = readJson(probeWinOut);
+    check(res && res.ok === true && res.ytdlp && res.ytdlp.kind === 'managed' && res.ytdlp.path === targetWin, 'install Windows: probe uses managed yt-dlp.exe', res && res.ytdlp);
+
+    // Failed --version verification keeps the old binary and cleans the tmp file
+    const toolsBad = join(TMP, 'install-tools-bad');
+    rmSync(toolsBad, { recursive: true, force: true });
+    mkdirSync(toolsBad, { recursive: true });
+    const oldBin = join(toolsBad, 'yt-dlp');
+    writeFileSync(oldBin, 'OLD-BINARY-SENTINEL');
+    chmodSync(oldBin, 0o755);
+    const statusBad = join(TMP, 'install-bad.status');
+    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/bad-verify' }, 20000);
+    res = readJson(statusBad);
+    check(r.status !== 0 && res && res.state === 'error' && res.code === 'VERIFY_FAILED' && /failed --version/i.test(res.error || ''), 'install update: failed --version -> structured VERIFY_FAILED error', res);
+    check(readFileSync(oldBin, 'utf8') === 'OLD-BINARY-SENTINEL' && !existsSync(join(toolsBad, 'yt-dlp.tmp')), 'install update: old binary kept + tmp cleaned when verification fails', { content: readFileSync(oldBin, 'utf8'), files: readdirSync(toolsBad) });
+
+    // Download failure (HTTP 404) also keeps old binary
+    rmSync(statusBad, { force: true });
+    r = await runHelperAsync(['install', toolsBad, statusBad], { AMV_YTDLP: null, AMV_YT_TOOLS_DIR: toolsBad, AMV_YT_OS: 'darwin', AMV_YTDLP_BASE_URL: base + '/legacy' }, 20000);
+    res = readJson(statusBad);
+    check(r.status !== 0 && res && res.state === 'error' && res.code === 'DOWNLOAD_FAILED' && readFileSync(oldBin, 'utf8') === 'OLD-BINARY-SENTINEL', 'install update: HTTP error -> structured DOWNLOAD_FAILED, old binary kept', res);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+}
+
 // ---------------- Playwright harness ----------------
 async function launchBrowser() {
   let chromium;
@@ -393,6 +561,7 @@ function mockSearchItems(q) {
     { id: 'srch0000002', title: 'Search Result Two', artist: 'Artist B', duration: 150, thumbnail: 'https://i.ytimg.com/vi/srch0000002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=srch0000002' },
   ];
 }
+const amvJoinTest = (base, name) => String(base).replace(/[/\\]+$/, '') + '/' + String(name).replace(/^[/\\]+/, '');
 function mockPlaylist(key, count = 4) {
   const items = [];
   for (let i = 1; i <= count; i++) {
@@ -424,7 +593,7 @@ async function runPlaywright() {
       downloadSize: cfg.downloadSize || 4096,
       downloads: [],
       allDownloads: new Map(),
-      active: 0, peak: 0, spawns: [], pendingSearch: [],
+      active: 0, peak: 0, spawns: [], pendingSearch: [], pendingInstall: [],
       onWrite: null,
     };
     const writeDisk = (p, content) => {
@@ -445,6 +614,10 @@ async function runPlaywright() {
         writeStatus(job.statusPath, { state: 'error', code: 'YTDLP_FAILED', errorKey: 'yt.err.failed', error: 'Mock download failure' });
         return true;
       }
+      if (mode === 'outdated') {
+        writeStatus(job.statusPath, { state: 'error', code: 'YTDLP_FAILED', errorKey: 'yt.err.failed', error: 'Unable to extract player response', updateSuggested: true });
+        return true;
+      }
       const destDir = job.outDir + '/' + job.id;
       const relPath = destDir + '/' + job.id + '.m4a';
       const full = disk(relPath);
@@ -458,6 +631,37 @@ async function runPlaywright() {
       if (!job || !job.active) return false;
       writeStatus(job.statusPath, { state: 'running', got, total, pct: Math.floor((got / total) * 100) });
       return true;
+    };
+    host.startInstall = ({ toolsDir, statusPath }) => {
+      const isWin = cfg.installOs === 'win32';
+      const target = amvJoinTest(toolsDir || (profile + '/amv-tools'), isWin ? 'yt-dlp.exe' : 'yt-dlp');
+      const rec = { toolsDir, statusPath, target, active: true };
+      host.pendingInstall.push(rec);
+      writeStatus(statusPath, { state: 'running', phase: 'downloading', got: 0, total: 1000, pct: 0, os: isWin ? 'win32' : 'darwin', path: target });
+      rec.progress = (got, total, phase = 'downloading') => {
+        if (!rec.active) return false;
+        writeStatus(statusPath, { state: 'running', phase, got, total, pct: total > 0 ? Math.floor((got / total) * 100) : 0 });
+        return true;
+      };
+      rec.finish = () => {
+        if (!rec.active) return false;
+        rec.active = false;
+        const ver = String(cfg.installVersion || '2026.12.13-mock');
+        writeDisk(target, '#!/bin/sh\necho ' + ver + '\n');
+        writeStatus(statusPath, { state: 'done', path: target, version: ver, kind: 'managed', os: isWin ? 'win32' : 'darwin', got: 1000, total: 1000, pct: 100 });
+        host.probeRes = { ok: true, code: 'OK', ytdlp: { kind: 'managed', path: target, exe: target, args: [], version: ver } };
+        return true;
+      };
+      rec.fail = (code, error) => {
+        if (!rec.active) return false;
+        rec.active = false;
+        writeStatus(statusPath, { state: 'error', code: code || 'DOWNLOAD_FAILED', errorKey: 'yt.err.installFailed', error: error || 'mock offline' });
+        return true;
+      };
+      if (cfg.installHold) return rec;
+      const shouldFail = cfg.installMode === 'fail';
+      setTimeout(() => { if (rec.active) (shouldFail ? rec.fail() : rec.finish()); }, shouldFail ? 30 : 70);
+      return rec;
     };
     host.startDownload = ({ url: dlUrl, id, outDir, statusPath, abortPath }) => {
       const job = { id, url: dlUrl, outDir, statusPath, abortPath, active: true, timer: null };
@@ -575,6 +779,11 @@ async function runPlaywright() {
             host.startDownload({ url: dlUrl, id, outDir, statusPath, abortPath });
             return ok({ exitCode: 0 });
           }
+          if (cmd === 'install') {
+            const [toolsDir, statusPath] = rest;
+            host.startInstall({ toolsDir, statusPath });
+            return ok({ exitCode: 0 });
+          }
         }
         if (exe === '/bin/sh' && args[0] === '-c' && /df -kP/.test(String(args[1] || ''))) {
           const out = args[args.length - 1];
@@ -591,6 +800,7 @@ async function runPlaywright() {
       if (op === 'setManual') { host.manual = !!arg; return true; }
       if (op === 'finish') return host.finishDownload(String(arg));
       if (op === 'fail') return host.finishDownload(String(arg), 'fail');
+      if (op === 'failOutdated') return host.finishDownload(String(arg), 'outdated');
       if (op === 'progress') return host.progressDownload(arg.id, arg.got, arg.total);
       if (op === 'spawns') return host.spawns.slice();
       if (op === 'stats') return { active: host.active, peak: host.peak, downloads: host.downloads.map((d) => ({ id: d.id, active: d.active })) };
@@ -1103,38 +1313,192 @@ async function runPlaywright() {
     await context.close();
   }
 
-  // ============ Scenario B: missing yt-dlp state ============
-  console.log('\n[Playwright: missing yt-dlp state + install hints VI/EN]');
+  // ============ Scenario B: missing yt-dlp state + auto-install failure + install card ============
+  console.log('\n[Playwright: missing yt-dlp + auto-install failure + 1-click install VI/EN]');
   {
     const missing = { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle', hintKey: 'yt.err.noYtdlpDesc', error: 'yt-dlp is not installed', hints: { macos: 'brew install yt-dlp', windows: 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)' } };
-    const sc = await openScenario('missing', { probeRes: missing, searchRes: missing });
-    const { page, host, errors, context } = sc;
+    const sc = await openScenario('missing', { probeRes: missing, searchRes: missing, installMode: 'fail' });
+    const { page, host, profile, errors, context } = sc;
     await page.click('[data-lib-nav="online-yt"]');
     await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 5000 }).catch(() => {});
     const installVi = await page.evaluate(() => {
       const c = document.getElementById('ytInstallCard');
-      return c ? { text: c.textContent, hints: [...c.querySelectorAll('.ytInstallHint')].map((h) => h.textContent), btn: c.querySelector('.ytInstallAct') ? c.querySelector('.ytInstallAct').textContent : '' } : null;
+      return c ? {
+        text: c.textContent,
+        hints: [...c.querySelectorAll('.ytInstallHint')].map((h) => h.textContent),
+        installBtn: c.querySelector('#ytInstallGet') ? c.querySelector('#ytInstallGet').textContent : '',
+        checkBtn: c.querySelector('#ytInstallCheck') ? c.querySelector('#ytInstallCheck').textContent : '',
+        toolStatus: document.getElementById('ytToolStatus').textContent,
+        toolBtn: document.getElementById('ytToolBtn').textContent,
+        toolState: document.getElementById('ytToolBtn').dataset.state,
+      } : null;
     });
-    check(installVi && installVi.text.includes('Chưa cài yt-dlp') && installVi.text.includes('Cài yt-dlp'), 'missing: VI install card shown on tab open', installVi);
-    check(installVi && installVi.hints.some((h) => h.includes('brew install yt-dlp')) && installVi.hints.some((h) => h.includes('pip install yt-dlp') && h.includes('winget install yt-dlp.yt-dlp')), 'missing: shows macOS + Windows install hints', installVi && installVi.hints);
+    check(installVi && installVi.text.includes('Chưa cài yt-dlp') && installVi.installBtn === 'Cài yt-dlp' && installVi.checkBtn === 'Kiểm tra lại', 'missing: VI install card + 1-click Cài yt-dlp + check button', installVi);
+    check(installVi && installVi.hints.some((h) => h.includes('brew install yt-dlp')) && installVi.hints.some((h) => h.includes('pip install yt-dlp') && h.includes('winget install yt-dlp.yt-dlp')), 'missing: shows macOS + Windows manual hints', installVi && installVi.hints);
+    check(installVi && installVi.toolStatus.includes('Chưa có yt-dlp') && installVi.toolBtn === 'Cài yt-dlp' && installVi.toolState === 'install', 'toolbar missing: status + Cài yt-dlp button', installVi);
     await page.fill('#ytSearch', 'abc');
     await page.press('#ytSearch', 'Enter');
-    await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 4000 }).catch(() => {});
-    const afterSearch = await page.evaluate(() => ({ card: !!document.getElementById('ytInstallCard'), spin: !!document.querySelector('#ytRes .ytSpin'), text: document.getElementById('ytRes').textContent }));
-    check(afterSearch.card && !afterSearch.spin, 'missing: search returns structured no-yt-dlp state (never hangs)', afterSearch);
+    await page.waitForFunction(() => {
+      const c = document.getElementById('ytInstallCard');
+      return c && /Không tải được yt-dlp/.test(c.textContent);
+    }, null, { timeout: 7000 }).catch(() => {});
+    const afterSearch = await page.evaluate(() => {
+      const c = document.getElementById('ytInstallCard');
+      return {
+        card: !!c, spin: !!document.querySelector('#ytRes .ytSpin'),
+        text: c ? c.textContent : document.getElementById('ytRes').textContent,
+        installBtn: c && c.querySelector('#ytInstallGet') ? c.querySelector('#ytInstallGet').textContent : '',
+        toolStatus: document.getElementById('ytToolStatus').textContent,
+        toolBtn: document.getElementById('ytToolBtn').textContent,
+        snap: window.__amvYouTube.snapshot(),
+      };
+    });
+    const spawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const installSpawn = spawns.find((s) => s.cmd === 'install');
+    check(installSpawn && installSpawn.args[0] === amvJoinTest(profile, 'amv-tools'), 'auto-install: spawned install into <profile>/amv-tools', installSpawn);
+    check(afterSearch.card && !afterSearch.spin && afterSearch.text.includes('Chưa cài được yt-dlp') && afterSearch.text.includes('Không tải được yt-dlp') && afterSearch.text.includes('mock offline'), 'auto-install failure: structured VI error + detail (never hangs)', afterSearch.text);
+    check(afterSearch.installBtn === 'Cài yt-dlp' && afterSearch.snap.mode === 'error' && afterSearch.snap.error.code === 'INSTALL_FAILED', 'auto-install failure: error code INSTALL_FAILED + 1-click button', afterSearch);
     await page.evaluate(() => window.__amvLang.set('en'));
-    await sleep(150);
+    await sleep(180);
     const installEn = await page.evaluate(() => {
       const c = document.getElementById('ytInstallCard');
-      return c ? { text: c.textContent, btn: c.querySelector('.ytInstallAct') ? c.querySelector('.ytInstallAct').textContent : '' } : null;
+      return c ? {
+        text: c.textContent,
+        installBtn: c.querySelector('#ytInstallGet') ? c.querySelector('#ytInstallGet').textContent : '',
+        checkBtn: c.querySelector('#ytInstallCheck') ? c.querySelector('#ytInstallCheck').textContent : '',
+        toolStatus: document.getElementById('ytToolStatus').textContent,
+        toolBtn: document.getElementById('ytToolBtn').textContent,
+      } : null;
     });
-    check(installEn && installEn.text.includes('yt-dlp is not installed') && installEn.btn === 'Check again', 'missing: EN message + button label', installEn);
-    // Check again after probe becomes ok -> returns home
-    await page.evaluate(() => window.__ytHost('writeFile', { path: '/noop', content: '' })).catch(() => {});
-    // mutate probeRes via host closure not exposed; simulate via probe forced is ok by re-running? add special control not available; verify click calls probe spawn count increments
+    check(installEn && installEn.text.includes('yt-dlp could not be installed') && installEn.text.includes('Could not download yt-dlp') && installEn.installBtn === 'Install yt-dlp' && installEn.checkBtn === 'Check again', 'missing EN: structured error + Install yt-dlp / Check again', installEn);
+    check(installEn && /Could not download yt-dlp/.test(installEn.toolStatus) && installEn.toolBtn === 'Install yt-dlp', 'toolbar EN: missing status + Install yt-dlp button', installEn);
+    // 1-click install recovers from failure and re-submits current query
+    host.cfg.installMode = 'success';
+    host.cfg.installVersion = '2026.12.13-retry';
+    host.searchRes = null;
+    await page.click('#ytInstallGet');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 8000 }).catch(() => {});
+    const retried = await page.evaluate(() => ({
+      rows: document.querySelectorAll('#ytRes .ytTrk').length,
+      toolStatus: document.getElementById('ytToolStatus').textContent,
+      toolBtn: document.getElementById('ytToolBtn').textContent,
+      probe: window.__amvYouTube.snapshot().probe,
+    }));
+    check(retried.rows === 2 && /2026\.12\.13-retry/.test(retried.toolStatus) && retried.toolBtn === 'Update yt-dlp', '1-click install: recovers, updates status/version, retries query', retried);
     const beforeProbe = (await page.evaluate(() => window.__amvYouTube.probe({ force: true }))).ok;
-    check(beforeProbe === false, 'missing: forced probe returns structured false', beforeProbe);
+    check(beforeProbe === true, 'missing recovery: forced probe returns managed ok', beforeProbe);
     check(errors.length === 0, 'missing scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario E: auto-install on first search + progress + manual update + outdated failure ============
+  console.log('\n[Playwright: auto-install on first search, progress, manual update, outdated yt-dlp banner]');
+  {
+    const missing = { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle', hintKey: 'yt.err.noYtdlpDesc', error: 'yt-dlp is not installed', hints: { macos: 'brew install yt-dlp', windows: 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)' } };
+    const sc = await openScenario('autoinstall', { probeRes: missing, installHold: true });
+    const { page, host, profile, errors, context } = sc;
+    await page.click('[data-lib-nav="online-yt"]');
+    await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 5000 }).catch(() => {});
+    await page.fill('#ytSearch', 'autosearch');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => window.__amvYouTube.snapshot().install.state === 'downloading', null, { timeout: 5000 }).catch(() => {});
+    const during = await page.evaluate(() => ({
+      loadingText: document.getElementById('ytRes').textContent,
+      spin: !!document.querySelector('#ytRes .ytSpin'),
+      toolStatus: document.getElementById('ytToolStatus').textContent,
+      toolBtn: document.getElementById('ytToolBtn').textContent,
+      toolDisabled: document.getElementById('ytToolBtn').disabled,
+      loadingKind: window.__amvYouTube.snapshot().loadingKind,
+    }));
+    check(during.spin && during.loadingText.includes('Đang tải công cụ yt-dlp') && during.loadingKind === 'install', 'auto-install: search shows Đang tải công cụ yt-dlp… status', during);
+    check(during.toolStatus.includes('Đang tải công cụ yt-dlp') && during.toolDisabled === true, 'auto-install: toolbar shows downloading + button disabled', during);
+    const installSpawn = host.spawns.filter((s) => s.cmd === 'install').pop();
+    const expectedTools = amvJoinTest(profile, 'amv-tools');
+    check(installSpawn && installSpawn.args[0] === expectedTools, 'auto-install: passes resolved profile amv-tools to install', installSpawn);
+    host.pendingInstall[host.pendingInstall.length - 1].progress(600, 1000);
+    await page.waitForFunction(() => document.getElementById('ytToolStatus').textContent.includes('60%'), null, { timeout: 4000 }).catch(() => {});
+    const progressTxt = await page.evaluate(() => document.getElementById('ytToolStatus').textContent);
+    check(progressTxt.includes('60%'), 'auto-install: UI shows live download percentage', progressTxt);
+    host.cfg.installVersion = '2026.12.13-mock';
+    host.pendingInstall[host.pendingInstall.length - 1].finish();
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 8000 }).catch(() => {});
+    const installed = await page.evaluate(() => ({
+      rows: document.querySelectorAll('#ytRes .ytTrk').length,
+      toolStatus: document.getElementById('ytToolStatus').textContent,
+      toolBtn: document.getElementById('ytToolBtn').textContent,
+      toolState: document.getElementById('ytToolBtn').dataset.state,
+      probe: window.__amvYouTube.snapshot().probe,
+    }));
+    const searchSpawn = host.spawns.filter((s) => s.cmd === 'search').pop();
+    check(installed.rows === 2 && searchSpawn && searchSpawn.args[2] === expectedTools, 'auto-install: after install, search runs with managed tools dir and renders results', { installed, searchSpawn });
+    check(/2026\.12\.13-mock/.test(installed.toolStatus) && installed.toolBtn === 'Cập nhật yt-dlp' && installed.toolState === 'update' && installed.probe.ytdlp.kind === 'managed', 'toolbar: shows managed version + Cập nhật yt-dlp button', installed);
+
+    // Manual 1-click update from toolbar (VI -> EN labels)
+    await page.evaluate(() => window.__amvLang.set('en'));
+    await sleep(160);
+    const enBar = await page.evaluate(() => ({
+      toolStatus: document.getElementById('ytToolStatus').textContent,
+      toolBtn: document.getElementById('ytToolBtn').textContent,
+    }));
+    check(enBar.toolStatus.startsWith('yt-dlp 2026.12.13-mock') && enBar.toolBtn === 'Update yt-dlp', 'toolbar EN: version status + Update yt-dlp', enBar);
+    host.cfg.installVersion = '2026.12.14-mock';
+    await page.click('#ytToolBtn');
+    await page.waitForFunction(() => window.__amvYouTube.snapshot().install.state === 'downloading', null, { timeout: 5000 }).catch(() => {});
+    host.pendingInstall[host.pendingInstall.length - 1].finish();
+    await page.waitForFunction(() => document.getElementById('ytToolStatus').textContent.includes('2026.12.14-mock'), null, { timeout: 7000 }).catch(() => {});
+    const updated = await page.evaluate(() => ({
+      toolStatus: document.getElementById('ytToolStatus').textContent,
+      toolBtn: document.getElementById('ytToolBtn').textContent,
+      version: window.__amvYouTube.snapshot().probe.ytdlp.version,
+    }));
+    check(/2026\.12\.14-mock/.test(updated.toolStatus) && updated.toolBtn === 'Update yt-dlp' && updated.version === '2026.12.14-mock', 'update: toolbar button installs newer managed binary and refreshes version', updated);
+
+    // Outdated search failure surfaces update banner/button
+    host.searchRes = { ok: false, code: 'YTDLP_FAILED', errorKey: 'yt.err.failed', error: 'Unable to extract player response', updateSuggested: true };
+    await page.fill('#ytSearch', 'outdatedquery');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => {
+      const b = document.getElementById('ytUpdateBanner');
+      return b && !b.hidden && window.__amvYouTube.snapshot().updateSuggested === true;
+    }, null, { timeout: 6000 }).catch(() => {});
+    const outdatedEn = await page.evaluate(() => ({
+      hidden: document.getElementById('ytUpdateBanner').hidden,
+      msg: document.getElementById('ytUpdateMsg').textContent,
+      btn: document.getElementById('ytUpdateNow').textContent,
+      res: document.getElementById('ytRes').textContent,
+    }));
+    check(!outdatedEn.hidden && outdatedEn.btn === 'Update yt-dlp' && /outdated/.test(outdatedEn.msg), 'outdated search failure EN: update banner + Update yt-dlp button', outdatedEn);
+    await page.evaluate(() => window.__amvLang.set('vi'));
+    await sleep(160);
+    const outdatedVi = await page.evaluate(() => ({
+      hidden: document.getElementById('ytUpdateBanner').hidden,
+      msg: document.getElementById('ytUpdateMsg').textContent,
+      btn: document.getElementById('ytUpdateNow').textContent,
+      res: document.getElementById('ytRes').textContent,
+    }));
+    check(!outdatedVi.hidden && outdatedVi.btn === 'Cập nhật yt-dlp' && outdatedVi.msg.includes('yt-dlp có thể đã cũ') && outdatedVi.res.includes('yt-dlp có thể đã cũ'), 'outdated search failure VI: banner + Cập nhật yt-dlp + error hint', outdatedVi);
+
+    // Outdated download failure also surfaces update banner + DM hint
+    host.searchRes = { ok: true, kind: 'search', query: 'dloutdated', count: 1, items: [{ id: 'dloutdated01', title: 'Outdated DL', artist: 'Artist', duration: 100, thumbnail: '', url: 'https://www.youtube.com/watch?v=dloutdated01' }] };
+    await page.fill('#ytSearch', 'dloutdated');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 1, null, { timeout: 6000 }).catch(() => {});
+    host.manual = true;
+    await page.evaluate(() => window.__amvLang.set('vi'));
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="dloutdated01"] [data-yt-act="download"]').click());
+    await page.waitForFunction(() => { const t = window.__amvDownloadManager.get('yt:dloutdated01'); return t && t.state === 'downloading'; }, null, { timeout: 6000 }).catch(() => {});
+    await page.evaluate(() => window.__ytHost('failOutdated', 'dloutdated01'));
+    await page.waitForFunction(() => {
+      const t = window.__amvDownloadManager.get('yt:dloutdated01');
+      return t && t.state === 'error' && window.__amvYouTube.snapshot().updateSuggested === true;
+    }, null, { timeout: 6000 }).catch(() => {});
+    const dlOutdated = await page.evaluate(() => ({
+      task: window.__amvDownloadManager.get('yt:dloutdated01'),
+      bannerHidden: document.getElementById('ytUpdateBanner').hidden,
+      btn: document.getElementById('ytUpdateNow').textContent,
+    }));
+    check(dlOutdated.task && dlOutdated.task.state === 'error' && /yt-dlp có thể đã cũ/.test(dlOutdated.task.error || '') && !dlOutdated.bannerHidden && dlOutdated.btn === 'Cập nhật yt-dlp', 'outdated download failure: DM error hint + update button surfaced', dlOutdated);
+    check(errors.length === 0, 'autoinstall scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
     await context.close();
   }
 
@@ -1291,6 +1655,7 @@ async function runLiveProbe() {
 
 async function main() {
   await testPythonHelper();
+  await testManagedInstallPython();
   await runPlaywright();
   if (process.env.NB115_LIVE === '1') await runLiveProbe();
   console.log('\nRESULT test-youtube-music: ' + pass + ' passed, ' + fail + ' failed');

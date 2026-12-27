@@ -22,6 +22,11 @@
     const downloadAllBtn = document.getElementById('ytDownloadAll');
     const footMsg = document.getElementById('ytFootMsg');
     const footR = document.getElementById('ytFootR');
+    const toolStatus = document.getElementById('ytToolStatus');
+    const toolBtn = document.getElementById('ytToolBtn');
+    const updateBanner = document.getElementById('ytUpdateBanner');
+    const updateMsg = document.getElementById('ytUpdateMsg');
+    const updateNow = document.getElementById('ytUpdateNow');
 
     function api() { return window.__amvYouTube || null; }
     function txt(k, v) {
@@ -90,17 +95,24 @@
       }
       return box;
     }
+    function ytInstallBusyState(inst) {
+      const s = inst && inst.state;
+      return s === 'starting' || s === 'downloading' || s === 'verifying';
+    }
     function buildInstallCard(res) {
       const card = document.createElement('div');
       card.className = 'ytInstallCard';
       card.id = 'ytInstallCard';
+      const installFailed = res && res.code === 'INSTALL_FAILED';
       const title = document.createElement('div');
       title.className = 'ytInstallTitle';
-      title.textContent = '⚠ ' + txt('yt.err.noYtdlpTitle');
+      title.textContent = '⚠ ' + txt(installFailed ? 'yt.installFailedTitle' : 'yt.err.noYtdlpTitle');
       card.appendChild(title);
       const desc = document.createElement('div');
       desc.className = 'ytInstallDesc';
-      desc.textContent = txt('yt.err.noYtdlpDesc');
+      let descText = txt(installFailed ? 'yt.err.installFailed' : 'yt.err.noYtdlpDesc');
+      if (installFailed && res && res.error && String(res.error) !== descText) descText += ' — ' + String(res.error);
+      desc.textContent = descText;
       card.appendChild(desc);
       const hints = (res && res.hints) || {};
       const lines = [];
@@ -113,9 +125,35 @@
         h.textContent = line;
         card.appendChild(h);
       }
+      const act = document.createElement('button');
+      act.type = 'button';
+      act.className = 'ytInstallAct';
+      act.id = 'ytInstallGet';
+      const snap = api() ? api().snapshot() : null;
+      const inst = snap && snap.install;
+      const probeOk = !!(snap && snap.probe && snap.probe.ok);
+      act.disabled = ytInstallBusyState(inst);
+      act.textContent = act.disabled
+        ? (inst && inst.state === 'verifying' ? txt('yt.verifying') : txt('yt.installing'))
+        : txt(probeOk ? 'yt.updateBtn' : 'yt.installBtn');
+      act.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (!a) return;
+        act.disabled = true;
+        const r = await a.installYtdlp();
+        if (r && r.ok) {
+          const q = String(input.value || '').trim();
+          if (q) a.submit(q);
+          else render();
+        } else {
+          render();
+        }
+      });
+      card.appendChild(act);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ytInstallAct';
+      btn.className = 'ytInstallAct ytInstallCheck';
       btn.id = 'ytInstallCheck';
       btn.textContent = txt('yt.installCheck');
       btn.addEventListener('click', async (ev) => {
@@ -127,13 +165,53 @@
         if (pr && pr.ok) {
           const q = String(input.value || '').trim();
           if (q) a.submit(q);
-          else a.submit('');
+          else render();
         } else {
           render();
         }
       });
       card.appendChild(btn);
       return card;
+    }
+    function renderToolBar(snap) {
+      if (!toolStatus || !toolBtn) return;
+      const inst = snap && snap.install;
+      const probe = snap && snap.probe;
+      const busy = ytInstallBusyState(inst);
+      const probeOk = !!(probe && probe.ok);
+      const ver = (probeOk && probe.ytdlp && probe.ytdlp.version) ? String(probe.ytdlp.version) : '';
+      if (busy) {
+        const pct = Number(inst.pct) || 0;
+        toolStatus.textContent = inst.state === 'verifying'
+          ? txt('yt.verifying')
+          : (inst.state === 'downloading' && pct > 0 ? txt('yt.installingPct', { pct }) : txt('yt.installing'));
+        toolBtn.disabled = true;
+        toolBtn.textContent = inst.state === 'verifying' ? txt('yt.verifying') : txt('yt.installing');
+        toolBtn.dataset.state = inst.state;
+      } else if (inst && inst.state === 'error') {
+        toolStatus.textContent = probeOk && ver ? txt('yt.tool.ready', { version: ver }) : txt('yt.err.installFailed');
+        toolBtn.disabled = false;
+        toolBtn.textContent = txt(probeOk ? 'yt.updateBtn' : 'yt.installBtn');
+        toolBtn.dataset.state = probeOk ? 'update' : 'install';
+      } else if (probeOk) {
+        toolStatus.textContent = txt('yt.tool.ready', { version: ver || '?' });
+        toolBtn.disabled = false;
+        toolBtn.textContent = txt('yt.updateBtn');
+        toolBtn.dataset.state = 'update';
+      } else {
+        toolStatus.textContent = txt('yt.tool.missing');
+        toolBtn.disabled = false;
+        toolBtn.textContent = txt('yt.installBtn');
+        toolBtn.dataset.state = 'install';
+      }
+      if (updateBanner) updateBanner.hidden = !(snap && snap.updateSuggested && !busy);
+      if (updateMsg) updateMsg.textContent = txt('yt.updateSuggest');
+      if (updateNow) {
+        updateNow.disabled = busy;
+        updateNow.textContent = busy
+          ? (inst && inst.state === 'verifying' ? txt('yt.verifying') : txt('yt.installing'))
+          : txt('yt.updateBtn');
+      }
     }
     function renderHome(snap) {
       if (snap && snap.probe && snap.probe.ok === false && (snap.probe.code === 'NO_YTDLP' || snap.probe.code === 'NO_PYTHON')) {
@@ -153,13 +231,14 @@
       resEl.textContent = '';
       const snap = api() ? api().snapshot() : null;
       const kind = snap && snap.loadingKind;
-      resEl.appendChild(makeMsg(txt(kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch'), '', true));
+      const key = kind === 'install' ? 'yt.loadingInstall' : (kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch');
+      resEl.appendChild(makeMsg(txt(key), '', true));
       showView('res');
-      setFoot(txt(kind === 'resolve' ? 'yt.loadingResolve' : 'yt.loadingSearch'), false, '');
+      setFoot(txt(key), false, '');
     }
     function renderError(snap) {
       const res = snap && snap.error;
-      if (res && (res.code === 'NO_YTDLP' || res.code === 'NO_PYTHON')) {
+      if (res && (res.code === 'NO_YTDLP' || res.code === 'NO_PYTHON' || res.code === 'INSTALL_FAILED')) {
         resEl.textContent = '';
         resEl.appendChild(buildInstallCard(res));
         showView('res');
@@ -352,6 +431,7 @@
       if (!a) return;
       const snap = a.snapshot();
       renderRecent(snap);
+      renderToolBar(snap);
       if (snap.mode === 'loading') renderLoading();
       else if (snap.mode === 'error') renderError(snap);
       else if (snap.mode === 'results') renderResults(snap);
@@ -425,6 +505,20 @@
       });
     }
 
+    if (toolBtn) {
+      toolBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (a && typeof a.installYtdlp === 'function') a.installYtdlp().catch(() => {});
+      });
+    }
+    if (updateNow) {
+      updateNow.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        const a = api();
+        if (a && typeof a.installYtdlp === 'function') a.installYtdlp().catch(() => {});
+      });
+    }
     document.addEventListener('dlmgr:update', () => { try { updateAllRows(); } catch (e) {} });
     document.addEventListener('amv-lang-change', () => {
       try { const a = api(); if (a && typeof a.onLangChange === 'function') a.onLangChange(); } catch (e) {}

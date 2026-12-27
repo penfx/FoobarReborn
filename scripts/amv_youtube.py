@@ -17,10 +17,13 @@ import os
 import queue
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
 AUDIO_EXTS = (
     'm4a', 'mp3', 'opus', 'webm', 'ogg', 'oga', 'aac', 'flac', 'wav', 'mp4',
@@ -40,6 +43,19 @@ NO_YTDLP_HINTS = {
     'windows': 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)',
 }
 
+YTDLP_RELEASE_BASE_DEFAULT = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
+INSTALL_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_TIMEOUT', '150'))
+INSTALL_SOCKET_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_SOCKET_TIMEOUT', '25'))
+VERIFY_TIMEOUT = float(os.environ.get('AMV_YT_VERIFY_TIMEOUT', '25'))
+INSTALL_USER_AGENT = 'FoobarReborn-ytdlp-installer/1.0 (foobar2000)'
+OUTDATED_PATTERNS = re.compile(
+    r'(unsupported url|unable to extract|nsig extraction failed|signature extraction failed|'
+    r'has not been extracted|some formats may be missing|please report this issue|'
+    r'failed to extract|unable to download webpage|player response|'
+    r'sign in to confirm you.?re not a bot|confirm you.?re not a bot)',
+    re.I,
+)
+
 
 def _reconfigure_stdio():
     for stream in (sys.stdout, sys.stderr):
@@ -53,6 +69,118 @@ def _win_creationflags():
     if os.name == 'nt':
         return getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     return 0
+
+
+def detect_os_family(name=None):
+    raw = str(name if name is not None else (os.environ.get('AMV_YT_OS') or '')).strip().lower()
+    if not raw:
+        if sys.platform == 'darwin':
+            raw = 'darwin'
+        elif os.name == 'nt' or sys.platform.startswith('win'):
+            raw = 'win32'
+        else:
+            raw = 'linux'
+    if raw in ('darwin', 'macos', 'mac', 'osx'):
+        return 'darwin'
+    if raw in ('win32', 'windows', 'win', 'nt'):
+        return 'win32'
+    return 'linux'
+
+
+def ytdlp_download_base():
+    base = os.environ.get('AMV_YTDLP_BASE_URL') or YTDLP_RELEASE_BASE_DEFAULT
+    return str(base).rstrip('/')
+
+
+def ytdlp_asset_for_os(name=None):
+    fam = detect_os_family(name)
+    base = ytdlp_download_base()
+    if fam == 'darwin':
+        return {
+            'os': 'darwin', 'asset': 'yt-dlp_macos', 'target': 'yt-dlp',
+            'url': base + '/yt-dlp_macos', 'executable': True,
+        }
+    if fam == 'win32':
+        return {
+            'os': 'win32', 'asset': 'yt-dlp.exe', 'target': 'yt-dlp.exe',
+            'url': base + '/yt-dlp.exe', 'executable': False,
+        }
+    return {
+        'os': 'linux', 'asset': 'yt-dlp_linux', 'target': 'yt-dlp',
+        'url': base + '/yt-dlp_linux', 'executable': True,
+    }
+
+
+def default_tools_dir():
+    env = (os.environ.get('AMV_YT_TOOLS_DIR') or '').strip()
+    if env:
+        return env
+    fam = detect_os_family()
+    if fam == 'win32':
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+        return os.path.join(base, 'foobar2000-v2', 'amv-tools')
+    if fam == 'darwin':
+        return os.path.join(os.path.expanduser('~/Library/foobar2000-v2'), 'amv-tools')
+    return os.path.join(os.path.expanduser('~/.config/foobar2000-v2'), 'amv-tools')
+
+
+def _resolve_tools_dir(tools_dir=None):
+    t = str(tools_dir or '').strip()
+    if t and not t.startswith('%profile%') and not re.search(r'%[A-Za-z_]+%', t):
+        return t
+    return default_tools_dir()
+
+
+def managed_ytdlp_paths(tools_dir=None):
+    root = _resolve_tools_dir(tools_dir)
+    names = ('yt-dlp.exe', 'yt-dlp') if detect_os_family() == 'win32' else ('yt-dlp', 'yt-dlp.exe')
+    return [os.path.join(root, n) for n in names]
+
+
+def _looks_outdated(text):
+    return bool(OUTDATED_PATTERNS.search(str(text or '')))
+
+
+def _make_ssl_context():
+    ctx = ssl.create_default_context()
+    if sys.platform == 'darwin':
+        for cafile in ('/etc/ssl/cert.pem', '/usr/local/etc/openssl/cert.pem',
+                       '/opt/homebrew/etc/openssl/cert.pem'):
+            if os.path.isfile(cafile):
+                try:
+                    ctx.load_verify_locations(cafile=cafile)
+                except Exception:
+                    pass
+    return ctx
+
+
+def _install_error(code, error, error_key='yt.err.installFailed', **extra):
+    out = {
+        'state': 'error', 'code': code,
+        'errorKey': error_key, 'error': str(error or code),
+    }
+    out.update(extra)
+    return out
+
+
+def _verify_binary(path):
+    try:
+        p = subprocess.run(
+            [path, '--version'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=VERIFY_TIMEOUT,
+            creationflags=_win_creationflags(),
+            env=_env_without_fake(),
+        )
+    except Exception as e:
+        return {'ok': False, 'error': str(e), 'version': ''}
+    text = (p.stdout or b'').decode('utf-8', 'replace').strip()
+    ver = text.splitlines()[0].strip() if text else ''
+    if p.returncode != 0 or not ver:
+        err = _tail_error((p.stderr or b'').decode('utf-8', 'replace')) or (p.stdout or b'').decode('utf-8', 'replace').strip()
+        return {'ok': False, 'error': err or ('--version exited with code %s' % p.returncode), 'version': ''}
+    return {'ok': True, 'error': '', 'version': ver}
 
 
 def write_json(path, data):
@@ -101,7 +229,7 @@ def _env_without_fake():
     return env
 
 
-def ytdlp_candidates():
+def ytdlp_candidates(tools_dir=None):
     seen = set()
     out = []
 
@@ -120,6 +248,10 @@ def ytdlp_candidates():
         if os.path.isdir(exe):
             exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')
         add('override', exe, [])
+
+    # Managed binary inside the foobar2000 profile tools dir (amv-tools).
+    for managed in managed_ytdlp_paths(tools_dir):
+        add('managed', managed, [])
 
     for name in ('yt-dlp', 'yt-dlp.exe'):
         hit = shutil.which(name)
@@ -144,12 +276,12 @@ def ytdlp_candidates():
         hit = shutil.which(name)
         if hit:
             py_exes.append(hit)
+    seen_py = set()
     for exe in py_exes:
+        if not exe or exe in seen_py:
+            continue
+        seen_py.add(exe)
         base = os.path.basename(exe).lower()
-        if base in ('python3', 'python'):
-            base_noext = base
-        else:
-            base_noext = base
         if os.name == 'nt' and base.startswith('py'):
             add('module', exe, ['-3', '-m', 'yt_dlp'])
         else:
@@ -190,8 +322,8 @@ def _probe_candidate(cand):
     }
 
 
-def find_ytdlp():
-    for cand in ytdlp_candidates():
+def find_ytdlp(tools_dir=None):
+    for cand in ytdlp_candidates(tools_dir):
         found = _probe_candidate(cand)
         if found:
             return found
@@ -368,8 +500,8 @@ def _is_playlist_url(url):
         return False
 
 
-def cmd_probe(out_path):
-    yt = find_ytdlp()
+def cmd_probe(out_path, tools_dir=None):
+    yt = find_ytdlp(tools_dir)
     if not yt:
         res = no_ytdlp_result()
     else:
@@ -384,13 +516,13 @@ def cmd_probe(out_path):
     return res
 
 
-def cmd_search(query, out_path):
+def cmd_search(query, out_path, tools_dir=None):
     query = str(query or '').strip()
     if not query:
         res = fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery')
         write_json(out_path, res)
         return res
-    yt = find_ytdlp()
+    yt = find_ytdlp(tools_dir)
     if not yt:
         res = no_ytdlp_result()
         write_json(out_path, res)
@@ -406,8 +538,11 @@ def cmd_search(query, out_path):
         write_json(out_path, res)
         return res
     if r['code'] != 0:
+        raw_err = r['err'] + '\n' + r['out']
         msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])
         res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')
+        if _looks_outdated(raw_err):
+            res['updateSuggested'] = True
         write_json(out_path, res)
         return res
     data = _parse_json_output(r['out'])
@@ -426,13 +561,13 @@ def cmd_search(query, out_path):
     return res
 
 
-def cmd_resolve(url, out_path):
+def cmd_resolve(url, out_path, tools_dir=None):
     url = str(url or '').strip()
     if not url or not _is_youtube_url(url):
         res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')
         write_json(out_path, res)
         return res
-    yt = find_ytdlp()
+    yt = find_ytdlp(tools_dir)
     if not yt:
         res = no_ytdlp_result()
         write_json(out_path, res)
@@ -456,8 +591,11 @@ def cmd_resolve(url, out_path):
         write_json(out_path, res)
         return res
     if r['code'] != 0:
+        raw_err = r['err'] + '\n' + r['out']
         msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])
         res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')
+        if _looks_outdated(raw_err):
+            res['updateSuggested'] = True
         write_json(out_path, res)
         return res
     data = _parse_json_output(r['out'])
@@ -557,7 +695,7 @@ def _read_num(line_token):
         return 0
 
 
-def cmd_download(url, vid, out_dir, status_path, abort_path):
+def cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir=None):
     vid_safe = _safe_id(vid)
     dest_dir = os.path.join(str(out_dir or ''), vid_safe)
     write_json(status_path, {'state': 'running', 'got': 0, 'total': 0, 'pct': 0, 'phase': 'probing'})
@@ -569,7 +707,7 @@ def cmd_download(url, vid, out_dir, status_path, abort_path):
         final = {'state': 'cancelled'}
         write_json(status_path, final)
         return final
-    yt = find_ytdlp()
+    yt = find_ytdlp(tools_dir)
     if not yt:
         res = no_ytdlp_result()
         final = {
@@ -723,8 +861,11 @@ def cmd_download(url, vid, out_dir, status_path, abort_path):
         return final
     if exit_code != 0:
         _cleanup_dest(dest_dir)
-        msg = _tail_error('\n'.join(tail)) or ('yt-dlp exited with code %s' % exit_code)
+        raw_tail = '\n'.join(tail)
+        msg = _tail_error(raw_tail) or ('yt-dlp exited with code %s' % exit_code)
         final = {'state': 'error', 'code': 'YTDLP_FAILED', 'errorKey': 'yt.err.failed', 'error': msg, 'exitCode': exit_code}
+        if _looks_outdated(raw_tail):
+            final['updateSuggested'] = True
         write_json(status_path, final)
         return final
     outpath = _find_downloaded_file(dest_dir, vid_safe)
@@ -743,6 +884,121 @@ def cmd_download(url, vid, out_dir, status_path, abort_path):
     return final
 
 
+def cmd_install(tools_dir, status_path):
+    asset = ytdlp_asset_for_os()
+    root = _resolve_tools_dir(tools_dir)
+    target = os.path.join(root, asset['target'])
+    tmp = os.path.join(root, 'yt-dlp.tmp.exe' if asset['os'] == 'win32' else 'yt-dlp.tmp')
+    running = {
+        'state': 'running', 'phase': 'downloading', 'asset': asset['asset'], 'os': asset['os'],
+        'url': asset['url'], 'path': target, 'got': 0, 'total': 0, 'pct': 0,
+    }
+    write_json(status_path, running)
+
+    def fail(code, message, error_key='yt.err.installFailed'):
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        out = _install_error(code, message, error_key, asset=asset['asset'], os=asset['os'], url=asset['url'])
+        write_json(status_path, out)
+        return out
+
+    try:
+        os.makedirs(root, exist_ok=True)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    except Exception as e:
+        return fail('FS_ERROR', 'Cannot prepare yt-dlp tools folder: %s' % e)
+    started = time.time()
+    got = 0
+    total = 0
+    last_write = 0.0
+    try:
+        req = urllib.request.Request(asset['url'], headers={
+            'User-Agent': INSTALL_USER_AGENT,
+            'Accept': 'application/octet-stream, */*',
+        })
+        ctx = _make_ssl_context() if asset['url'].lower().startswith('https://') else None
+        timeout = min(INSTALL_SOCKET_TIMEOUT, max(1.0, INSTALL_TIMEOUT))
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            hdr = resp.headers.get('Content-Length') if resp.headers else None
+            try:
+                total = int(hdr) if hdr else 0
+            except Exception:
+                total = 0
+            with open(tmp, 'wb') as f:
+                while True:
+                    if time.time() - started > INSTALL_TIMEOUT:
+                        raise TimeoutError('yt-dlp download timed out')
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    now = time.time()
+                    if now - last_write >= 0.1:
+                        last_write = now
+                        pct = int(max(0, min(99, got * 100 // total))) if total > 0 else 0
+                        running.update({'got': got, 'total': total, 'pct': pct, 'phase': 'downloading'})
+                        write_json(status_path, running)
+        if got <= 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
+            return fail('EMPTY_DOWNLOAD', 'Downloaded yt-dlp file is empty')
+        if os.name != 'nt':
+            try:
+                os.chmod(tmp, 0o755)
+            except Exception:
+                pass
+        if asset['os'] == 'darwin':
+            try:
+                subprocess.run(
+                    ['xattr', '-d', 'com.apple.quarantine', tmp],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=5, creationflags=_win_creationflags(),
+                )
+            except Exception:
+                pass
+        running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})
+        write_json(status_path, running)
+        vr = _verify_binary(tmp)
+        if not vr.get('ok'):
+            return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')
+        try:
+            os.replace(tmp, target)
+        except Exception as e:
+            return fail('MOVE_FAILED', 'Cannot move yt-dlp into place: %s' % e)
+        if os.name != 'nt':
+            try:
+                os.chmod(target, 0o755)
+            except Exception:
+                pass
+        if asset['os'] == 'darwin':
+            try:
+                subprocess.run(
+                    ['xattr', '-d', 'com.apple.quarantine', target],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=5, creationflags=_win_creationflags(),
+                )
+            except Exception:
+                pass
+        done = {
+            'state': 'done', 'path': target, 'version': vr.get('version') or '',
+            'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],
+            'got': got, 'total': got, 'pct': 100, 'kind': 'managed',
+        }
+        write_json(status_path, done)
+        return done
+    except urllib.error.HTTPError as e:
+        return fail('DOWNLOAD_FAILED', 'HTTP %s while downloading yt-dlp' % getattr(e, 'code', '?'))
+    except urllib.error.URLError as e:
+        return fail('DOWNLOAD_FAILED', 'Network error downloading yt-dlp: %s' % getattr(e, 'reason', e))
+    except TimeoutError as e:
+        return fail('TIMEOUT', str(e), 'yt.err.timeout')
+    except Exception as e:
+        return fail('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e)
+
+
 def main(argv):
     _reconfigure_stdio()
     if len(argv) < 2:
@@ -751,32 +1007,42 @@ def main(argv):
     cmd = argv[1]
     argue = argv[2:]
     if cmd == 'probe':
-        res = cmd_probe(argue[0] if len(argue) > 0 else '')
+        res = cmd_probe(argue[0] if len(argue) > 0 else '', argue[1] if len(argue) > 1 else None)
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get('ok') else 0
     if cmd == 'search':
         if len(argue) < 2:
-            print(json.dumps(fail_result('USAGE', 'search <query> <out.json>'), ensure_ascii=False))
+            print(json.dumps(fail_result('USAGE', 'search <query> <out.json> [tools_dir]'), ensure_ascii=False))
             return 2
-        res = cmd_search(argue[0], argue[1])
+        res = cmd_search(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'resolve':
         if len(argue) < 2:
-            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json>'), ensure_ascii=False))
+            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [tools_dir]'), ensure_ascii=False))
             return 2
-        res = cmd_resolve(argue[0], argue[1])
+        res = cmd_resolve(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'download':
         if len(argue) < 4:
-            print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag]'}, ensure_ascii=False))
+            print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag] [tools_dir]'}, ensure_ascii=False))
             return 2
         url, vid, out_dir, status_path = argue[0], argue[1], argue[2], argue[3]
         abort_path = argue[4] if len(argue) > 4 else ''
-        res = cmd_download(url, vid, out_dir, status_path, abort_path)
+        tools_dir = argue[5] if len(argue) > 5 else None
+        res = cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir)
         print(json.dumps(res, ensure_ascii=False))
         return 0
+    if cmd == 'install':
+        if len(argue) < 1:
+            print(json.dumps(_install_error('USAGE', 'install <tools_dir> <status.json>'), ensure_ascii=False))
+            return 2
+        tools_dir = argue[0]
+        status_path = argue[1] if len(argue) > 1 else ''
+        res = cmd_install(tools_dir, status_path)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if res.get('state') == 'done' else 1
     print(json.dumps(fail_result('UNKNOWN_CMD', 'Unknown command: %s' % cmd), ensure_ascii=False))
     return 2
 
