@@ -164,7 +164,7 @@
         };
       }
     }
-    const sm = /^https?:\/\/127\.0\.0\.1:\d+\/stream\/yt[0-9a-f]+\/([A-Za-z0-9_-]{6,})\.[a-z0-9]{2,5}$/i.exec(String(p || ''));
+    const sm = /^https?:\/\/127\.0\.0\.1:\d+\/stream\/yt[0-9a-f-]+\/([A-Za-z0-9_-]{6,})\.[a-z0-9]{2,5}$/i.exec(String(p || ''));
     const live = sm && ytState.streamMeta.get(sm[1]);
     if (live) {
       return {

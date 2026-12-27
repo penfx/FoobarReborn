@@ -158,6 +158,12 @@ try {
   ok(yt.entry && yt.entry.title === 'Sidecar Title' && yt.entry.artist === 'Side Artist' && yt.entry.path === YT + '/sideVid0001/sideVid0001.m4a', 'youtube sidecar: cache entry restored from <id>.json when localStorage lost it', yt.entry);
   ok(yt.display && yt.display.title === 'Sidecar Title', 'youtube sidecar: player bar title resolves from restored entry', yt.display);
   ok(!yt.orphan, 'youtube sidecar: sidecar without its audio file is ignored', yt);
+  // bufHash can yield a negative hex chunk, so stream ids may contain '-' (e.g. yt759d7cdd-7b9c0)
+  const streamDisp = await page.evaluate(() => {
+    const d = window.__amvTrackDisplay('http://127.0.0.1:43821/stream/yt759d7cdd-7b9c0/knownVid001.m4a', 'knownVid001', 'yt759d7cdd-7b9c0', '');
+    return d && { title: d.title, artist: d.artist };
+  });
+  ok(streamDisp && streamDisp.title === 'Known Title' && streamDisp.artist === 'Known Artist', 'youtube stream: proxy URL whose stream id contains "-" resolves title/artist', streamDisp);
 
   await page.evaluate(() => window.__amvYouTube.findCached({ id: 'findVid0001', title: 'Found Title', artist: 'Found Artist', duration: 99 }));
   await sleep(200);
