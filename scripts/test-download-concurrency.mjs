@@ -462,8 +462,9 @@ async function scenarioDrain(browser) {
   const pills0 = await page.evaluate(() => [...document.querySelectorAll('#plList .plRow')]
     .filter((el) => el.style.display !== 'none' && el._row)
     .map((el) => ((el.querySelector('.iaFmt') || {}).textContent || '').trim()));
-  const queuedPills = pills0.filter((x) => x === 'Chờ' || x === 'Queued').length;
-  check(queuedPills === 10, 'pills: the 10 waiting rows show queued (Chờ)', pills0);
+  const pillPattern = pills0.every((x) => /^\(\d+%\) - FLAC$/.test(x));
+  const zeroPills = pills0.filter((x) => x === '(0%) - FLAC').length;
+  check(pillPattern && zeroPills >= 10, 'pills: downloading/queued rows show "(x%) - FLAC" (0% while queued)', pills0);
   check(host.archiveSpawns.filter((s) => /\.flac$/i.test(decodeURIComponent(s.url))).length === 2, 'spawns: only 2 FLAC children started initially', host.archiveSpawns.map((s) => s.url));
   const t0 = Date.now();
   while (Date.now() - t0 < 20000) {

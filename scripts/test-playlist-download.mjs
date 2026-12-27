@@ -607,7 +607,7 @@ async function scenarioArchiveAlbum(browser) {
   const initialRows = await readPlaylistRows(page);
   check(initialRows.length === 12, 'IA album: playlist shows all 12 album rows', initialRows.length);
   check(initialRows.every((r) => r.staged), 'IA album: rows are staged pending rows (not yet in foobar playlist)', initialRows.map((r) => r.staged));
-  check(initialRows.some((r) => r.pillShown && /^(Chờ|Queued|…|\d+%)$/.test(r.pill)), 'IA album: pending rows show live status pills immediately', initialRows.map((r) => r.pill));
+  check(initialRows.some((r) => r.pillShown && /^\(\d+%\) - [A-Z0-9]+$/.test(r.pill)), 'IA album: pending rows show live status pills immediately', initialRows.map((r) => r.pill));
   const sum0 = await page.evaluate(() => {
     const el = document.getElementById('plDlSummary');
     return el ? { text: (el.textContent || '').trim(), shown: getComputedStyle(el).display !== 'none', cls: el.className } : null;
@@ -635,16 +635,16 @@ async function scenarioArchiveAlbum(browser) {
   await page.waitForFunction(() => {
     const rows = [...document.querySelectorAll('#plList .plRow')].filter((el) => el.style.display !== 'none' && el._row);
     const labels = rows.map((el) => ((el.querySelector('.iaFmt') || {}).textContent || '').trim());
-    const hasPct = labels.some((t) => /^\d+%$/.test(t));
+    const hasPct = labels.some((t) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(t));
     const hasReady = labels.some((t) => /^(FLAC|WAV|MP3|ALAC|Đã tải|Downloaded)$/.test(t));
-    const hasWait = labels.some((t) => /^(Chờ|Queued|…)$/.test(t));
+    const hasWait = labels.some((t) => /^\(0%\) - [A-Z0-9]+$/.test(t));
     return hasPct && hasReady && hasWait;
   }, null, { timeout: 4500 }).catch(() => {});
   const beforeDone = await readPlaylistRows(page);
   await page.screenshot({ path: '/tmp/nb81-playlist-status.png' });
   const midPeak = host.archivePeak;
-  check(beforeDone.some((r) => /^\d+%$/.test(r.pill)), 'IA album: downloading rows show live percentage badges', beforeDone.map((r) => r.pill));
-  check(beforeDone.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'IA album: queued rows show queued badges when 12 tracks > 2 active slots', beforeDone.map((r) => r.pill));
+  check(beforeDone.some((r) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(r.pill)), 'IA album: downloading rows show live (x%) - FMT badges', beforeDone.map((r) => r.pill));
+  check(beforeDone.some((r) => /^\(0%\) - [A-Z0-9]+$/.test(r.pill)), 'IA album: queued rows show (0%) - FMT badges when 12 tracks > 2 active slots', beforeDone.map((r) => r.pill));
   check(beforeDone.some((r) => /^(FLAC|WAV|MP3|ALAC|Đã tải|Downloaded)$/.test(r.pill)), 'IA album: finished rows show downloaded/format badges', beforeDone.map((r) => r.pill));
 
   const doneOk = await waitStagedDone(page, 18000);
@@ -664,7 +664,7 @@ async function scenarioArchiveAlbum(browser) {
     summaries: [...new Set(window.__nb81SummaryTexts || [])].slice(0, 6),
   }));
   check(pillIdentity.connected && pillIdentity.same, 'IA album: status pill DOM node updated in place (identity preserved)', pillIdentity);
-  check(pillIdentity.texts.some((t) => /^\d+%$/.test(t)) && pillIdentity.texts.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)), 'IA album: badge text transitions live in place', pillIdentity.texts);
+  check(pillIdentity.texts.some((t) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(t)) && pillIdentity.texts.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)), 'IA album: badge text transitions live in place', pillIdentity.texts);
   check(pillIdentity.summaries.some((t) => /(Đang tải|Downloading)\s+\d+\/12/.test(t)), 'IA album: progress summary updates live x/12', pillIdentity.summaries);
 
   const finalMock = await page.evaluate(() => {
@@ -832,7 +832,7 @@ async function scenarioDowncodeAlbum(browser) {
   check(stagedShown, 'Downcode album: 12 pending rows appear immediately before download finishes');
   const initialRows = await readPlaylistRows(page);
   check(initialRows.length === 12 && initialRows.every((r) => r.staged), 'Downcode album: playlist immediately shows 12 staged rows', initialRows.length);
-  check(initialRows.some((r) => r.pillShown && /^(Chờ|Queued|…|\d+%)$/.test(r.pill)), 'Downcode album: pending rows show live status pills', initialRows.map((r) => r.pill));
+  check(initialRows.some((r) => r.pillShown && /^\(\d+%\) - [A-Z0-9]+$/.test(r.pill)), 'Downcode album: pending rows show live status pills', initialRows.map((r) => r.pill));
   const sum0 = await page.evaluate(() => {
     const el = document.getElementById('plDlSummary');
     return el ? { text: (el.textContent || '').trim(), shown: getComputedStyle(el).display !== 'none' } : null;
@@ -854,11 +854,11 @@ async function scenarioDowncodeAlbum(browser) {
   await page.waitForFunction(() => {
     const rows = [...document.querySelectorAll('#plList .plRow')].filter((el) => el.style.display !== 'none' && el._row);
     const labels = rows.map((el) => ((el.querySelector('.iaFmt') || {}).textContent || '').trim());
-    return labels.some((t) => /^\d+%$/.test(t)) && labels.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)) && labels.some((t) => /^(Chờ|Queued|…)$/.test(t));
+    return labels.some((t) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(t)) && labels.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)) && labels.some((t) => /^\(0%\) - [A-Z0-9]+$/.test(t));
   }, null, { timeout: 4500 }).catch(() => {});
   const midRows = await readPlaylistRows(page);
-  check(midRows.some((r) => /^\d+%$/.test(r.pill)), 'Downcode album: percentage badges update live', midRows.map((r) => r.pill));
-  check(midRows.some((r) => /^(Chờ|Queued|…)$/.test(r.pill)), 'Downcode album: queued badges shown beyond 2 active slots', midRows.map((r) => r.pill));
+  check(midRows.some((r) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(r.pill)), 'Downcode album: (x%) - FMT badges update live', midRows.map((r) => r.pill));
+  check(midRows.some((r) => /^\(0%\) - [A-Z0-9]+$/.test(r.pill)), 'Downcode album: queued (0%) - FMT badges shown beyond 2 active slots', midRows.map((r) => r.pill));
   check(midRows.some((r) => /^(FLAC|Đã tải|Downloaded)$/.test(r.pill)), 'Downcode album: finished rows show format/downloaded badge', midRows.map((r) => r.pill));
   const doneOk = await waitStagedDone(page, 30000);
   check(doneOk, 'Downcode album: all downloads finish and staged rows become normal rows');
@@ -873,7 +873,7 @@ async function scenarioDowncodeAlbum(browser) {
     texts: [...new Set((window.__nb81PillTexts || []).flat().filter(Boolean))].slice(0, 14),
   }));
   check(identity.connected && identity.same, 'Downcode album: status pill DOM node updated in place', identity);
-  check(identity.texts.some((t) => /^\d+%$/.test(t)) && identity.texts.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)), 'Downcode album: badge text transitions live', identity.texts);
+  check(identity.texts.some((t) => /^\((?!0%)\d+%\) - [A-Z0-9]+$/.test(t)) && identity.texts.some((t) => /^(FLAC|Đã tải|Downloaded)$/.test(t)), 'Downcode album: badge text transitions live', identity.texts);
   const finalMock = await page.evaluate(() => {
     const p = window.__mock.playlists.find((x) => x.guid === 'g-chill');
     return { count: p ? p.tracks.length : -1, paths: p ? p.tracks.map((t) => t.path) : [] };

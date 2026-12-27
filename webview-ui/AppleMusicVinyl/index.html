@@ -943,6 +943,7 @@
   .plRow.playing .ar { color: var(--amv-white-a82); }
   .plRow .br { width: 66px; flex: none; text-align: right; font-size: var(--amv-font-xs); color: var(--amv-white-a55); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .plRow .iaFmt { width: 54px; flex: none; font-size: var(--amv-font-10); padding: var(--amv-space-05) var(--amv-space-px-5); text-align: center; white-space: nowrap; overflow: hidden; line-height: 1.2; }
+  .plRow .iaFmt.buf-loading { width: auto; max-width: none; min-width: 54px; }
   .plRow .iaFmt.buf-loading .iaFmtLbl { font-size: var(--amv-font-10); font-weight: 700; letter-spacing: -0.02em; }
   .plRow .br.hasBufFmt { display: none; }
   .plRow .ln { width: 42px; flex: none; text-align: right; font-size: var(--amv-font-115); color: var(--amv-white-a66); font-variant-numeric: tabular-nums; }
@@ -2125,11 +2126,10 @@
 
   /* ==== pre-buffer indicators ==== */
   /* buffer state shown on the format pill itself */
-  .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; }
+  .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; white-space: nowrap; }
   .iaFmt.buf-ready { color: var(--amv-ok-ready); border-color: var(--amv-rgba-43); background: var(--amv-rgba-41); box-shadow: 0 0 7px var(--amv-rgba-42); }
-  .iaFmt.buf-loading { color: var(--amv-info-load); border-color: var(--amv-rgba-4); background: var(--amv-rgba-1); animation: bufPillPulse 1.4s ease-in-out infinite; }
+  .iaFmt.buf-loading { color: var(--amv-info-load); border-color: var(--amv-rgba-4); background: var(--amv-rgba-1); box-shadow: 0 0 6px var(--amv-rgba-2); }
   .iaFmt.buf-error { color: var(--amv-hex-ffd0d8); border-color: var(--amv-rgba-34); background: var(--amv-rgba-32); }
-  @keyframes bufPillPulse { 0%, 100% { box-shadow: 0 0 2px var(--amv-rgba-2); opacity: .8; } 50% { box-shadow: 0 0 9px var(--amv-rgba-3); opacity: 1; } }
   /* (format/source notes are styled as quiet inline spec text under #badges) */
 
   /* ==== Archive.org audio quality selector ==== */
@@ -2152,11 +2152,9 @@
 
   /* ==== buffer progress inside the format pill ==== */
   .iaFmt { position: relative; overflow: hidden; }
-  .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
+  .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .iaFmt .bufFill { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: var(--buf-pct, 0%); background: linear-gradient(90deg, var(--amv-rgba-48), var(--amv-rgba-46)); transition: width .28s linear; z-index: 0; pointer-events: none; }
   .iaFmt.buf-loading .bufFill { display: block; }
-  .iaFmt.buf-loading.buf-indet .bufFill { width: 35%; animation: bufIndet 1.2s ease-in-out infinite; }
-  @keyframes bufIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 
 
   /* ==== mini buffering CD (left corner of the main disc) → docks into the main CD ==== */
@@ -3979,6 +3977,7 @@
     overflow: hidden;
     line-height: 1.2;
   }
+  .libBrowseTrackRow .iaFmt.buf-loading { width: auto; max-width: none; min-width: 54px; }
   .libBrowseTrackRow .iaFmt.buf-loading .iaFmtLbl { font-size: var(--amv-font-10); font-weight: 700; letter-spacing: -0.02em; }
   .libBrowseTrackRow .ln {
     width: 42px;
@@ -4057,6 +4056,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .npQRow .npQSyncPill.buf-loading { max-width: none; width: auto; }
+  .npQRow .npQSyncPill.buf-loading .iaFmtLbl { max-width: none; overflow: visible; }
   .npQRow .npQSyncPill.npQSyncIdle { display: none !important; }
   .npQRow .npQSyncPill.npQSyncFmt { color: var(--amv-white-a82); }
   .npQSec { display: flex; align-items: baseline; gap: var(--amv-space-2); padding: var(--amv-space-3) var(--amv-space-2) var(--amv-space-1); font-size: var(--amv-font-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--amv-white-a55); }
@@ -31075,7 +31076,7 @@ except Exception:
       if (!fmt) {
         const lbl = pill.querySelector('.iaFmtLbl');
         const cur = lbl ? String(lbl.textContent || '').trim() : '';
-        if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur)) fmt = cur;
+        if (cur && cur !== '…' && cur !== '...' && !/^\d+%$/.test(cur) && !/^\(\d+%\)(?: - .+)?$/.test(cur)) fmt = cur;
       }
     }
     return fmt;
@@ -31363,18 +31364,17 @@ except Exception:
         if (pct === null && typeof bufProgressPct === 'function') pct = bufProgressPct(remote || pill._bufUrl || '', pill._size || 0);
       }
       const waiting = state === 'queued' && !(Number(st.loaded) > 0);
-      // NB-110: queued track pills that have not transferred bytes keep their format label (Bug8);
-      // staged playlist download pills (plDlPill) keep the explicit "Chờ" queued badge.
-      const npQ = pill.classList.contains('npQSyncPill');
-      const waitLabel = plDl ? T('pl.dl.queued') : (waiting && fmt && !npQ ? fmt : '…');
-      // Downloading but no bytes yet (0%): keep the format label (FLAC/WAV/...) instead of "0%"; staged playlist plDlPill keeps its live 0% status.
-      const notStarted = state === 'downloading' && !!fmt && !plDl && !(Number(pct) > 0) && !(Number(st.loaded) > 0);
-      label = waiting || pct === null ? waitLabel : notStarted ? fmt : pct + '%';
-      pctStr = (pct === null ? 0 : pct) + '%';
-      indet = waiting || pct === null || notStarted;
+      // NB-116: every downloading/queued track pill shows live "(x%) - FMT" (0% until progress ticks arrive).
+      let pctNum = Number(pct);
+      if (!Number.isFinite(pctNum)) pctNum = 0;
+      pctNum = Math.max(0, Math.min(100, Math.floor(pctNum)));
+      const pctLabel = '(' + pctNum + '%)';
+      label = fmt ? pctLabel + ' - ' + fmt : pctLabel;
+      pctStr = pctNum + '%';
+      indet = waiting || pct === null || pctNum <= 0;
       title = waiting || pct === null
         ? T('buf.loadingEllipsis')
-        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pct }) : 'Downloading ' + label);
+        : (typeof T === 'function' ? T('buf.downloadingPct', { pct: pctNum }) : 'Downloading ' + label);
       if (state === 'downloading' && typeof bufEnsureProgressPoll === 'function') bufEnsureProgressPoll();
     } else {
       label = fmt;

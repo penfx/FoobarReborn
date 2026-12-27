@@ -477,11 +477,10 @@
 
   /* ==== pre-buffer indicators ==== */
   /* buffer state shown on the format pill itself */
-  .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; }
+  .iaFmt { transition: border-color .25s ease, background .25s ease, box-shadow .25s ease; white-space: nowrap; }
   .iaFmt.buf-ready { color: var(--amv-ok-ready); border-color: var(--amv-rgba-43); background: var(--amv-rgba-41); box-shadow: 0 0 7px var(--amv-rgba-42); }
-  .iaFmt.buf-loading { color: var(--amv-info-load); border-color: var(--amv-rgba-4); background: var(--amv-rgba-1); animation: bufPillPulse 1.4s ease-in-out infinite; }
+  .iaFmt.buf-loading { color: var(--amv-info-load); border-color: var(--amv-rgba-4); background: var(--amv-rgba-1); box-shadow: 0 0 6px var(--amv-rgba-2); }
   .iaFmt.buf-error { color: var(--amv-hex-ffd0d8); border-color: var(--amv-rgba-34); background: var(--amv-rgba-32); }
-  @keyframes bufPillPulse { 0%, 100% { box-shadow: 0 0 2px var(--amv-rgba-2); opacity: .8; } 50% { box-shadow: 0 0 9px var(--amv-rgba-3); opacity: 1; } }
   /* (format/source notes are styled as quiet inline spec text under #badges) */
 
   /* ==== Archive.org audio quality selector ==== */
@@ -504,10 +503,8 @@
 
   /* ==== buffer progress inside the format pill ==== */
   .iaFmt { position: relative; overflow: hidden; }
-  .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; }
+  .iaFmt .iaFmtLbl { position: relative; z-index: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .iaFmt .bufFill { display: none; position: absolute; left: 0; top: 0; bottom: 0; width: var(--buf-pct, 0%); background: linear-gradient(90deg, var(--amv-rgba-48), var(--amv-rgba-46)); transition: width .28s linear; z-index: 0; pointer-events: none; }
   .iaFmt.buf-loading .bufFill { display: block; }
-  .iaFmt.buf-loading.buf-indet .bufFill { width: 35%; animation: bufIndet 1.2s ease-in-out infinite; }
-  @keyframes bufIndet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 
 
