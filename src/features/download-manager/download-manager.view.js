@@ -24,7 +24,7 @@
     const clearDoneBtn = document.getElementById('dlMgrClearDone');
     if (!btn || !modal || !listEl) return;
 
-    const ACTIVE_STATES = { downloading: true, queued: true, paused: true };
+    const ACTIVE_STATES = { downloading: true, queued: true, paused: true, resolving: true };
     const rows = new Map(); // task id -> { el, parts, lastState }
     const sourceKeys = {
       archive: 'dlmgr.source.archive',
@@ -52,7 +52,17 @@
       const key = sourceKeys[source] || '';
       return key ? T(key) : String(source || '');
     }
-    function stateLabel(state) {
+    function stateLabel(task) {
+      const state = task && typeof task === 'object' ? task.state : task;
+      if (task && typeof task === 'object' && task.jobKind === 'linkjob') {
+        const phase = String(task.phase || (state === 'cached' ? 'ready' : state) || 'resolving');
+        if (phase === 'resolving' || state === 'resolving') return T('dlmgr.phase.resolving');
+        if (phase === 'downloading') return T('dlmgr.phase.downloading');
+        if (phase === 'extracting') return T('dlmgr.phase.extracting');
+        if (phase === 'ready' || state === 'cached') return T('dlmgr.phase.ready');
+        if (phase === 'error' || state === 'error') return T('dlmgr.phase.error');
+        if (phase === 'cancelled' || state === 'cancelled') return T('dlmgr.phase.cancelled');
+      }
       return T('dlmgr.state.' + (state || 'downloading'));
     }
     function stateMeta(task) {
@@ -82,6 +92,12 @@
 
     function actionButtonsFor(task) {
       const st = task.state;
+      if (task && task.jobKind === 'linkjob') {
+        if (st === 'error') return isDriveFailure(task) ? ['details', 'retry', 'cancel'] : ['retry', 'cancel'];
+        if (st === 'cancelled') return ['retry'];
+        if (st === 'cached') return ['open'];
+        return ['cancel'];
+      }
       if (st === 'downloading' || st === 'queued') return ['pause', 'cancel'];
       if (st === 'paused') return ['resume', 'cancel'];
       if (st === 'error') return isDriveFailure(task) ? ['details', 'retry', 'cancel'] : ['retry', 'cancel'];
@@ -153,15 +169,41 @@
 
     function updateRow(row, task, force) {
       const { el, parts } = row;
+      const isLink = !!task && task.jobKind === 'linkjob';
+      const phase = isLink ? String(task.phase || '') : '';
       if (el.dataset.state !== task.state) el.dataset.state = task.state || 'downloading';
+      if (el.dataset.phase !== phase) el.dataset.phase = phase;
+      if (el.dataset.job !== (isLink ? 'linkjob' : '')) el.dataset.job = isLink ? 'linkjob' : '';
       setText(parts.title, task.title || '—');
       setText(parts.meta, stateMeta(task));
       setText(parts.fmt, task.format || '');
-      setText(parts.state, stateLabel(task.state));
+      setText(parts.state, stateLabel(task));
       const pct = taskPct(task);
-      setStyleWidth(parts.fill, pct);
-      setText(parts.bytes, T('dlmgr.bytes', { loaded: fmtMb(task.loaded), total: fmtMb(task.total) }));
-      setText(parts.pct, pct + '%');
+      if (isLink && (task.phase === 'resolving' || task.state === 'resolving')) {
+        setStyleWidth(parts.fill, 38);
+        setText(parts.bytes, T('dlmgr.phase.resolving'));
+        setText(parts.pct, '…');
+      } else if (isLink && task.state === 'cached') {
+        setStyleWidth(parts.fill, 100);
+        setText(parts.bytes, T('dlmgr.phase.ready'));
+        setText(parts.pct, '100%');
+      } else if (isLink && task.state === 'error') {
+        setStyleWidth(parts.fill, 100);
+        setText(parts.bytes, task.error || T('dlmgr.phase.error'));
+        setText(parts.pct, '!');
+      } else if (isLink && task.state === 'cancelled') {
+        setStyleWidth(parts.fill, pct);
+        setText(parts.bytes, T('dlmgr.phase.cancelled'));
+        setText(parts.pct, '—');
+      } else if (isLink && task.state === 'queued' && task.phase === 'extracting') {
+        setStyleWidth(parts.fill, pct);
+        setText(parts.bytes, T('dlmgr.phase.extracting'));
+        setText(parts.pct, pct + '%');
+      } else {
+        setStyleWidth(parts.fill, pct);
+        setText(parts.bytes, T('dlmgr.bytes', { loaded: fmtMb(task.loaded), total: fmtMb(task.total) }));
+        setText(parts.pct, pct + '%');
+      }
       const acts = actionButtonsFor(task);
       const sig = acts.join(',');
       const labelSig = sig + '|' + acts.map((a) => T('dlmgr.' + a)).join(',');
@@ -221,20 +263,21 @@
       }
       if (emptyEl) emptyEl.hidden = (tasks && tasks.length > 0);
       if (summaryEl) {
-        let downloading = 0, queued = 0, paused = 0;
+        let downloading = 0, queued = 0, paused = 0, resolving = 0;
         for (const t of tasks || []) {
           if (t.state === 'downloading') downloading++;
           else if (t.state === 'queued') queued++;
           else if (t.state === 'paused') paused++;
+          else if (t.state === 'resolving') resolving++;
         }
-        const activeNow = downloading + queued;
+        const activeNow = downloading + queued + resolving;
         let txt = (activeNow || paused)
-          ? T('dlmgr.summaryActive', { active: downloading, queued: queued, paused: paused })
+          ? T('dlmgr.summaryActive', { active: downloading + resolving, queued: queued, paused: paused })
           : T('dlmgr.summaryIdle');
         if (paused > 0 && activeNow >= 0) txt += T('dlmgr.summaryPaused', { paused: paused });
         setText(summaryEl, txt);
       }
-      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => t.state === 'downloading' || t.state === 'queued');
+      if (pauseAllBtn) pauseAllBtn.disabled = !(tasks || []).some((t) => (t.state === 'downloading' || t.state === 'queued') && t.jobKind !== 'linkjob');
       if (resumeAllBtn) resumeAllBtn.disabled = !(tasks || []).some((t) => t.state === 'paused');
       if (clearDoneBtn) clearDoneBtn.disabled = !(tasks || []).some((t) => !ACTIVE_STATES[t.state]);
     }
@@ -305,21 +348,47 @@
       const mgr = manager();
       if (mgr && typeof mgr.clearCompleted === 'function') { mgr.clearCompleted(); paint(); }
     });
+    function openLinkJob(id) {
+      const api = window.__amvDowncodeJobs;
+      if (!api) return false;
+      const fn = typeof api.open === 'function' ? api.open : api.openTask;
+      if (typeof fn !== 'function') return false;
+      let ok = true;
+      try { ok = fn.call(api, id) !== false; } catch (e) { ok = false; }
+      try {
+        const ui = window.__amvDownloadManagerUI;
+        if (ui && typeof ui.close === 'function') ui.close();
+      } catch (e) {}
+      return ok;
+    }
+
     listEl.addEventListener('click', (ev) => {
-      const b = ev.target && ev.target.closest ? ev.target.closest('.dlMgrAct') : null;
-      if (!b) return;
-      const rowEl = b.closest('.dlMgrRow');
-      const id = rowEl && rowEl.dataset ? rowEl.dataset.id : '';
-      const act = b.dataset ? b.dataset.act : '';
       const mgr = manager();
-      if (!id || !act || !mgr) return;
+      if (!mgr) return;
+      const b = ev.target && ev.target.closest ? ev.target.closest('.dlMgrAct') : null;
+      const rowEl = ev.target && ev.target.closest ? ev.target.closest('.dlMgrRow') : null;
+      const id = rowEl && rowEl.dataset ? rowEl.dataset.id : '';
+      if (!id) return;
+      const task = typeof mgr.get === 'function' ? mgr.get(id) : (mgr.list ? mgr.list().find((t) => String(t.id) === String(id)) : null);
+      if (!b) {
+        if (task && task.jobKind === 'linkjob' && task.state === 'cached') {
+          ev.preventDefault();
+          openLinkJob(id);
+        }
+        return;
+      }
+      const act = b.dataset ? b.dataset.act : '';
+      if (!act) return;
       ev.preventDefault();
       if (act === 'details') {
-        const task = typeof mgr.get === 'function' ? mgr.get(id) : (mgr.list ? mgr.list().find((t) => String(t.id) === String(id)) : null);
         const det = detailsForTask(task);
         if (det && window.__amvDriveDetails && typeof window.__amvDriveDetails.open === 'function') {
           window.__amvDriveDetails.open(det, { link: det.link || (task && task.url) || '' });
         }
+        return;
+      }
+      if (act === 'open') {
+        openLinkJob(id);
         return;
       }
       const fn = mgr[act];

@@ -1,7 +1,7 @@
   // ======================= NB-108: Unified Download Manager engine =======================
   // Registry of live + recent online downloads (Archive.org buffer/queue + Downcode/G-Drive/transfer.it)
   // with real pause/resume/cancel/retry hooks and a safe sync-status fallback.
-  const DL_MGR_ACTIVE = new Set(['downloading', 'queued', 'paused']);
+  const DL_MGR_ACTIVE = new Set(['downloading', 'queued', 'paused', 'resolving']);
   const dlMgrTasks = new Map();     // id -> task (internal)
   const dlMgrOrder = [];            // insertion order ids
   const dlMgrPausedKeys = new Set();
@@ -22,7 +22,7 @@
 
   function dlMgrNormState(s) {
     const v = dlMgrStr(s).toLowerCase();
-    if (v === 'downloading' || v === 'queued' || v === 'paused' || v === 'cached' || v === 'error' || v === 'cancelled') return v;
+    if (v === 'downloading' || v === 'queued' || v === 'paused' || v === 'resolving' || v === 'cached' || v === 'error' || v === 'cancelled') return v;
     if (v === 'complete' || v === 'done' || v === 'ready') return 'cached';
     if (v === 'pending' || v === 'waiting') return 'queued';
     if (v === 'failed' || v === 'fail') return 'error';
@@ -130,9 +130,9 @@
   function dlMgrSourceForChannel(channel, url) {
     const ch = dlMgrStr(channel).toLowerCase();
     const u = dlMgrStr(url);
+    if (ch === 'downcode') return 'downcode';
     if (ch === 'gdrive' || /drive\.google\.com|googleusercontent/i.test(u)) return 'gdrive';
     if (ch === 'transfer.it' || ch === 'transfer' || /transfer\.it/i.test(u)) return 'transfer';
-    if (ch === 'downcode') return 'downcode';
     if (ch === 'archive' || ch === 'quality-upgrade' || ch === 'buffer-cache' || /archive\.org/i.test(u)) return 'archive';
     return ch || 'archive';
   }
@@ -148,6 +148,7 @@
 
   function dlMgrSyncMetaForTask(task) {
     if (!task) return null;
+    if (task._kind === 'linkjob' || task.jobKind === 'linkjob') return null;
     if (task._syncMeta) return task._syncMeta;
     if (task._dcAlbum && task._dcItem) {
       return {
@@ -197,7 +198,7 @@
   }
   function dlMgrAggregate() {
     let loaded = 0, total = 0, pctSum = 0, pctN = 0, active = 0, paused = 0;
-    const states = { downloading: 0, queued: 0, paused: 0, cached: 0, error: 0, cancelled: 0 };
+    const states = { downloading: 0, queued: 0, paused: 0, resolving: 0, cached: 0, error: 0, cancelled: 0 };
     for (const t of dlMgrTasks.values()) {
       if (states[t.state] !== undefined) states[t.state]++;
       if (!DL_MGR_ACTIVE.has(t.state)) continue;
@@ -226,9 +227,12 @@
       pct, error: task.error || '',
       url: task.url || '', localPath: task.localPath || '',
       diag: task.diag || null,
+      phase: task.phase || '',
+      jobKind: task.jobKind || task._kind || '',
     };
-    out.canPause = out.state === 'downloading' || out.state === 'queued';
-    out.canResume = out.state === 'paused';
+    const isLinkJob = task._kind === 'linkjob' || task.jobKind === 'linkjob';
+    out.canPause = !isLinkJob && (out.state === 'downloading' || out.state === 'queued');
+    out.canResume = !isLinkJob && out.state === 'paused';
     out.canCancel = out.state === 'downloading' || out.state === 'queued' || out.state === 'paused' || out.state === 'error';
     out.canRetry = out.state === 'error' || out.state === 'cancelled' || out.state === 'paused';
     out.pause = () => dlMgrPause(task.id);
@@ -264,7 +268,7 @@
           } else if (ns === 'cancelled') {
             dlMgrAddTaskKeys(dlMgrCancelledKeys, task);
             dlMgrRemoveTaskKeys(dlMgrPausedKeys, task);
-          } else if (ns === 'downloading' || ns === 'queued' || ns === 'cached') {
+          } else if (ns === 'downloading' || ns === 'queued' || ns === 'resolving' || ns === 'cached') {
             dlMgrRemoveTaskKeys(dlMgrPausedKeys, task);
             dlMgrRemoveTaskKeys(dlMgrCancelledKeys, task);
           }
@@ -340,9 +344,11 @@
         const dk = dlMgrStr(input._dcAlbum.xh || '') + ':' + dlMgrStr(input._dcItem.h || '');
         addProbe(dk); addProbe('dc:' + dk);
       }
-      if (probes.size) {
+      const isLinkProbe = input._kind === 'linkjob' || input.jobKind === 'linkjob';
+      if (probes.size && !isLinkProbe) {
         for (const x of dlMgrTasks.values()) {
           if (!x) continue;
+          if (x._kind === 'linkjob' || x.jobKind === 'linkjob') continue;
           const al = dlMgrTaskAliases(x);
           let hit = false;
           for (const p of probes) { if (al.has(p)) { hit = true; break; } }
@@ -489,6 +495,7 @@
   function dlMgrPause(idOrKey) {
     const t = dlMgrFindTask(idOrKey);
     if (!t) return Promise.resolve(false);
+    if (t._kind === 'linkjob' || t.jobKind === 'linkjob') return Promise.resolve(false);
     if (t.state === 'cached' || t.state === 'cancelled') return Promise.resolve(false);
     if (t.state === 'paused') return Promise.resolve(true);
     t._prevState = t.state;
@@ -545,7 +552,7 @@
   }
 
   function dlMgrPauseAll() {
-    const list = [...dlMgrTasks.values()].filter((t) => t.state === 'downloading' || t.state === 'queued');
+    const list = [...dlMgrTasks.values()].filter((t) => (t.state === 'downloading' || t.state === 'queued') && t._kind !== 'linkjob' && t.jobKind !== 'linkjob');
     return Promise.all(list.map((t) => dlMgrPause(t.id))).then(() => true);
   }
   function dlMgrResumeAll() {
@@ -688,12 +695,14 @@
       }
       if (!existing) {
         for (const t of dlMgrTasks.values()) {
+          if (!t || t._kind === 'linkjob' || t.jobKind === 'linkjob') continue;
           const al = dlMgrTaskAliases(t);
           for (const a of recAliases) { if (al.has(a)) { existing = t; break; } }
           if (existing) break;
         }
       }
       if (existing) {
+        if (existing._kind === 'linkjob' || existing.jobKind === 'linkjob') continue;
         if (existing.state === 'paused' || existing.state === 'cancelled') continue;
         const ns = dlMgrNormState(state);
         if (ns === 'cached' || ns === 'error' || ns === 'downloading' || ns === 'queued') {
