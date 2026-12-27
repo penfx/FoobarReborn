@@ -4223,7 +4223,11 @@
   }
   .ytBadge.show { display: inline-block; }
   .ytBadge.ready { color: var(--amv-ok-ready); background: var(--amv-rgba-41); border: 1px solid var(--amv-rgba-43); }
-  .ytBadge.downloading, .ytBadge.queued { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
+  .ytBadge.downloading, .ytBadge.queued, .ytBadge.buffering, .ytBadge.connecting { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
+  .ytBadge.connecting::before, .ytAct.busy::before {
+    content: ''; display: inline-block; width: 8px; height: 8px; margin-right: var(--amv-space-05); vertical-align: -1px;
+    border-radius: var(--amv-radius-circle); border: 2px solid currentColor; border-top-color: transparent; animation: ytspin .8s linear infinite;
+  }
   .ytActs { flex: none; display: flex; align-items: center; gap: var(--amv-space-1); }
   .ytAct {
     height: 24px; padding: 0 var(--amv-space-15); border-radius: var(--amv-radius-pill); cursor: pointer; white-space: nowrap;
@@ -5644,6 +5648,7 @@
       'yt.queue': 'Thêm vào hàng đợi',
       'yt.download': 'Tải về',
       'yt.cached': 'Sẵn sàng',
+      'yt.connecting': 'Đang kết nối...',
       'yt.bufferingPct': 'Đang đệm {pct}%',
       'yt.downloading': 'Đang tải…',
       'yt.queued': 'Đang chờ…',
@@ -6334,6 +6339,7 @@
       'yt.queue': 'Add to Queue',
       'yt.download': 'Download',
       'yt.cached': 'Ready',
+      'yt.connecting': 'Connecting...',
       'yt.bufferingPct': 'Buffering {pct}%',
       'yt.downloading': 'Downloading…',
       'yt.queued': 'Queued…',
@@ -11852,10 +11858,22 @@ if __name__ == '__main__':
   async function iaReadAudioTags(path) {
     const out = '/tmp/amv-tag-' + Date.now().toString(36) + '-' + (++iaTagSeq) + '.json';
     try {
-      const sp = await call('shell.spawn', { executable: '/usr/bin/python3', args: ['-S', '-c', IA_TAG_SCRIPT, bufNormPath(path), out], waitForExitMs: 5000 });
-      if (!sp) return null;
-      const r = await call('file.read', { path: out });
-      const txt = r && typeof r.content === 'string' ? r.content.trim() : '';
+      const py = (typeof amvResolvePython3 === 'function') ? await amvResolvePython3() : null;
+      const exe = (py && py.exe) || '/usr/bin/python3';
+      const pyArgs = (py && Array.isArray(py.args)) ? py.args : [];
+      let spawnFailed = false;
+      Promise.resolve(call('shell.spawn', { executable: exe, args: pyArgs.concat(['-S', '-c', IA_TAG_SCRIPT, bufNormPath(path), out]), waitForExitMs: 0 }))
+        .then((sp) => { if (!sp) spawnFailed = true; }, () => { spawnFailed = true; });
+      let txt = '';
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        try {
+          const r = await call('file.read', { path: out });
+          if (r && typeof r.content === 'string' && r.content.trim()) { txt = r.content.trim(); break; }
+        } catch (e) {}
+        if (spawnFailed) break;
+        await new Promise((res) => setTimeout(res, 60));
+      }
       if (!txt) return null;
       const tag = JSON.parse(txt);
       return tag && typeof tag === 'object' ? tag : null;
@@ -11914,7 +11932,12 @@ if __name__ == '__main__':
   }
 
   async function iaGetJson(url) {
-    const r = await call('http.get', { url, async: false, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } });
+    const r = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
+      setTimeout(() => finish(null), 8000);
+      Promise.resolve(call('http.get', { url, async: true, timeout: 8000, headers: { 'User-Agent': 'AppleMusicVinyl/1.0 (foobar2000)' } })).then(finish, () => finish(null));
+    });
     if (!r) return { error: T('ia.networkError') };
     if (r.status !== 200 || !r.body) return { error: T('ia.httpError', { status: r.status }) };
     try { return { data: JSON.parse(r.body) }; } catch (e) { return { error: T('ia.badData') }; }
@@ -12818,9 +12841,9 @@ if __name__ == '__main__':
     const out = [];
     let start = 0;
     for (let guard = 0; guard < 100; guard++) {
-      const r = await call('playlist.getTracks', { playlistGuid: guid, start, count: 500, fields: ['path'] });
+      const r = await call('playlist.getTracks', { playlistGuid: guid, start, count: 500, fields: ['path', 'absolutePath', 'url'] });
       if (!r || !Array.isArray(r.tracks)) break;
-      for (const t of r.tracks) out.push(t.path || '');
+      for (const t of r.tracks) out.push(String((t && (t.absolutePath || t.path || t.url)) || ''));
       start += r.tracks.length;
       if (!r.tracks.length || start >= (r.total || 0)) break;
     }
@@ -12863,7 +12886,9 @@ if __name__ == '__main__':
         if (!isRemotePath(p)) { try { p = decodeURIComponent(p); } catch (e) {} }
         lines.push(p);
       }
-      const file = '~/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/.amv-import-' + (++m3uSeq) + '.m3u8';
+      const importDir = (typeof amvDcStatusRoot === 'function' ? amvDcStatusRoot() : '/tmp/amv-downcode-status');
+      const file = (typeof amvJoinPath === 'function' ? amvJoinPath(importDir, '.amv-import-' + (++m3uSeq) + '.m3u8') : importDir + '/.amv-import-' + (++m3uSeq) + '.m3u8');
+      try { await call('file.mkdir', { path: importDir }); } catch (e) {}
       const w = await call('file.write', { path: file, content: lines.join('\n') + '\n' });
       if (w) {
         const before = (await readPlaylistPaths(guid)).length;
@@ -13025,6 +13050,7 @@ if __name__ == '__main__':
     }
     if (!list.length) return false;
     if (idxWanted < 0) idxWanted = Math.max(0, Math.min(playIndex, list.length - 1));
+    const listHasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
     const guid = await ensureNowPlayingPlaylist();
     if (!guid) return false;
     const pk = nowPlayingPathsKey(list);
@@ -13039,7 +13065,7 @@ if __name__ == '__main__':
     const same = nowPlayingLoaded.sig === albumSig && nowPlayingLoaded.pathsKey === pk && liveOk;
     if (!same) {
       await call('playlist.clear', { playlistGuid: guid });
-      const hasRemote = list.some((p) => isRemotePath(p) || (typeof isStrPath === 'function' && isStrPath(p)));
+      const hasRemote = listHasRemote;
       let grew = false;
       if (hasRemote) {
         const r = await addTracksSmart(guid, list.map((p) => ({ path: p, duration: 0, title: '' })), true);
@@ -13060,12 +13086,24 @@ if __name__ == '__main__':
       nowPlayingLoaded.sig = albumSig;
       nowPlayingLoaded.pathsKey = nowPlayingPathsKey(finalRows.length ? finalRows : list);
     }
-    const rows = await readPlaylistPaths(guid);
+    let rows = await readPlaylistPaths(guid);
     const want = typeof bufNormPath === 'function' ? bufNormPath(list[idxWanted]) : String(list[idxWanted] || '');
-    let idx = -1;
-    for (let i = 0; i < rows.length; i++) {
-      const got = typeof bufNormPath === 'function' ? bufNormPath(rows[i]) : String(rows[i] || '');
-      if (got === want) { idx = i; break; }
+    const findIdx = (rr) => {
+      for (let i = 0; i < rr.length; i++) {
+        const got = typeof bufNormPath === 'function' ? bufNormPath(rr[i]) : String(rr[i] || '');
+        if (got === want) return i;
+      }
+      return -1;
+    };
+    let idx = findIdx(rows);
+    // If m3u8 expansion produced a different/empty entry for a remote stream URL, retry with direct paths.
+    if (idx < 0 && listHasRemote) {
+      try {
+        await call('playlist.clear', { playlistGuid: guid });
+        await call('playlist.addPathsSequential', { playlistGuid: guid, paths: list });
+        rows = await readPlaylistPaths(guid);
+        idx = findIdx(rows);
+      } catch (e) {}
     }
     if (idx < 0) idx = Math.max(0, Math.min(idxWanted, Math.max(0, rows.length - 1)));
     if (!rows.length || !(await nowPlayingPathOk(rows[idx]))) return false;
@@ -14175,7 +14213,7 @@ if __name__ == '__main__':
     try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     const py = await amvResolvePython3();
     if (!py) return { ok: false, code: 'NO_PYTHON', error: amvPythonMissingText() };
-    return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: waitForExitMs });
+    return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: Number(waitForExitMs) > 0 ? Number(waitForExitMs) : 0 });
   }
   async function dcTouchAbort(abortPath) {
     try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
@@ -14202,7 +14240,28 @@ if __name__ == '__main__':
     const py = await amvResolvePython3();
     if (!py) throw Object.assign(new Error('NO_PYTHON'), { code: 'NO_PYTHON' });
     const args = (py.args || []).concat(['-S', savePy, albumDir]).concat(pairs);
-    return call('shell.spawn', { executable: py.exe, args, waitForExitMs: 120000 });
+    const p = call('shell.spawn', { executable: py.exe, args, waitForExitMs: 0 });
+    // Detached copy helper: poll for the saved files instead of blocking the WebView bridge.
+    const names = [];
+    for (let i = 1; i < pairs.length; i += 2) names.push(String(pairs[i] || ''));
+    const destBase = '~/Music/Downcode/' + String(albumDir || '');
+    const deadline = Date.now() + 120000;
+    let done = false;
+    while (Date.now() < deadline) {
+      if (names.length) {
+        let allOk = true;
+        for (const name of names) {
+          try {
+            const inf = await call('file.getInfo', { path: destBase + '/' + name });
+            if (!inf || inf.exists === false || !(Number(inf.size) > 0)) { allOk = false; break; }
+          } catch (e) { allOk = false; break; }
+        }
+        if (allOk) { done = true; break; }
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    try { await p; } catch (e) {}
+    return done ? { ok: true } : { ok: false, code: 'COPY_TIMEOUT' };
   }  // ======================= Music cache root, folders, and size limit =======================
   const AMV_MUSIC_CACHE_KEY = 'amv.musicCache.v1';
   const AMV_MUSIC_CACHE_DEFAULT_GB = 10;
@@ -19989,31 +20048,52 @@ if __name__ == '__main__':
     if (d.timedOut === true || d.timeout === true) return 'hết thời gian chờ';
     return '';
   }
-  async function dcRunJson(cmd, rest) {
+  async function dcRunJson(cmd, rest, opts) {
     await amvWinResolveTempStatusRoot();
     const statusRoot = amvDcStatusRoot();
     const out = amvJoinPath(statusRoot, 'r' + Date.now().toString(36) + '-' + (++dc.runSeq) + '.json');
+    const waitMs = Math.max(1000, Number(opts && opts.waitMs) || 30000);
     try {
       try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
-      let sr;
+      let built;
       try {
-        const built = await dcBuildPyArgs(cmd, rest, out);
-        sr = await dcSpawnPython(built.args.slice((built.py.args || []).length), 30000);
+        built = await dcBuildPyArgs(cmd, rest, out);
       } catch (e) {
         if (e && e.code === 'NO_PYTHON') return { ok: false, code: 'python', error: amvPythonMissingText() };
         throw e;
       }
       let spawnNote = '';
-      if (!sr.ok) spawnNote = 'spawn lỗi' + (sr.code ? ' ' + sr.code : '') + (sr.error ? ': ' + sr.error : '');
-      else spawnNote = dcSpawnDiag(sr.data);
-      const rr = await callResult('file.read', { path: out });
+      let spawnSettled = false;
+      // Fire detached (waitForExitMs: 0) and poll the atomic result file; never block the UI thread.
+      callResult('shell.spawn', { executable: built.py.exe, args: built.args, waitForExitMs: 0 }).then((sr) => {
+        spawnSettled = true;
+        if (!sr || !sr.ok) spawnNote = 'spawn lỗi' + ((sr && sr.code) ? ' ' + sr.code : '') + ((sr && sr.error) ? ': ' + sr.error : '');
+        else spawnNote = dcSpawnDiag(sr.data);
+      }).catch((e) => {
+        spawnSettled = true;
+        spawnNote = 'spawn lỗi: ' + dcErrDetail(e);
+      });
+      const started = Date.now();
       let txt = '';
       let readDetail = '';
-      if (rr.ok) {
-        const data = rr.data;
-        txt = data && typeof data.content === 'string' ? data.content.trim() : '';
-      } else {
-        readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+      while (true) {
+        const rr = await callResult('file.read', { path: out });
+        if (rr.ok) {
+          const data = rr.data;
+          txt = data && typeof data.content === 'string' ? data.content.trim() : '';
+          if (txt) break;
+        } else {
+          readDetail = (rr.code || 'READ_ERROR') + (rr.error ? ': ' + rr.error : '');
+        }
+        if (spawnSettled && spawnNote) {
+          // Give the process a last chance to flush its result file before reporting a spawn error.
+          await new Promise((r) => setTimeout(r, 80));
+          const rr2 = await callResult('file.read', { path: out });
+          if (rr2.ok && rr2.data && typeof rr2.data.content === 'string') txt = rr2.data.content.trim();
+          if (!txt) break;
+        }
+        if (Date.now() - started > waitMs) break;
+        await new Promise((r) => setTimeout(r, 80));
       }
       if (!txt) {
         let detail = readDetail || 'file kết quả trống';
@@ -23049,6 +23129,7 @@ if __name__ == '__main__':
         dcSetFoot(T('dc.saveNoFiles'), true);
         return;
       }
+      dcSetFoot(T('dc.saveBusy'));
       if (amvIsWindowsPlatform()) {
         await dcSaveCopyPy(albumDir, pairs);
       } else {
@@ -23061,7 +23142,25 @@ if __name__ == '__main__':
           '  cp -f "$src" "$dir/$name.part" && mv -f "$dir/$name.part" "$dir/$name" || exit 2',
           'done',
         ].join('\n');
-        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 60000 });
+        const spawnP = call('shell.spawn', { executable: '/bin/sh', args: ['-c', script, 'amvdcsave', albumDir].concat(pairs), waitForExitMs: 0 });
+        let spawnFailed = false;
+        spawnP.then((sr) => { if (!sr) spawnFailed = true; }, () => { spawnFailed = true; });
+        const names = [];
+        for (let i = 1; i < pairs.length; i += 2) names.push(String(pairs[i] || ''));
+        const deadline = Date.now() + 120000;
+        while (Date.now() < deadline) {
+          if (spawnFailed) break;
+          let allOk = true;
+          for (const name of names) {
+            try {
+              const inf = await call('file.getInfo', { path: '~/Music/Downcode/' + albumDir + '/' + name });
+              if (!inf || inf.exists === false || !(Number(inf.size) > 0)) { allOk = false; break; }
+            } catch (e) { allOk = false; break; }
+          }
+          if (allOk) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        try { await spawnP; } catch (e) {}
       }
       const first = pairs[1];
       const full = '~/Music/Downcode/' + albumDir + '/' + first;
@@ -23372,7 +23471,12 @@ if __name__ == '__main__':
         }
       } catch (e) {}
     }
-    const r = await call('http.get', { url, async: false, responseType: 'base64' });
+    const r = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; resolve(v || null); };
+      setTimeout(() => finish(null), 12000);
+      Promise.resolve(call('http.get', { url, async: true, timeout: 12000, responseType: 'base64' })).then(finish, () => finish(null));
+    });
     let out = null;
     if (r && r.status === 200 && r.body) {
       const ct = (r.headers && (r.headers['content-type'] || '')) || 'image/jpeg';
@@ -24994,6 +25098,28 @@ if __name__ == '__main__':
     const s = String(p || '');
     return /^https?:\/\/127\.0\.0\.1:\d+\/stream\//i.test(s);
   }
+  // Always use async native HTTP with a hard JS-side timeout so a slow/dead local proxy
+  // can never block the WebView main thread.
+  function strHttpGet(url, headers, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 4000;
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) { try { clearTimeout(timer); } catch (e) {} timer = 0; }
+        resolve(v || null);
+      };
+      try { timer = setTimeout(() => finish(null), ms); } catch (e) { timer = 0; }
+      Promise.resolve(call('http.get', {
+        url,
+        async: true,
+        timeout: ms,
+        headers: headers || {},
+      })).then(finish, () => finish(null));
+    });
+  }
   function strStreamKey(url) {
     const m = /\/stream\/([^/]+)\//i.exec(String(url || ''));
     return m ? m[1] : '';
@@ -25019,7 +25145,7 @@ if __name__ == '__main__':
   }
   async function strProbePing(port, token) {
     try {
-      const pr = await call('http.get', { url: 'http://127.0.0.1:' + port + '/ping', async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
+      const pr = await strHttpGet('http://127.0.0.1:' + port + '/ping', { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 2500);
       if (!(pr && pr.status === 200 && pr.body && pr.body.indexOf('stream-proxy') >= 0)) return null;
       try {
         const j = JSON.parse(pr.body);
@@ -25031,7 +25157,7 @@ if __name__ == '__main__':
   async function strHealth(port, token) {
     const url = 'http://127.0.0.1:' + port + '/health';
     let r = null;
-    try { r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } }); } catch (e) { return false; }
+    try { r = await strHttpGet(url, { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 2500); } catch (e) { return false; }
     if (!(r && r.status === 200 && r.body && r.body.indexOf('"ok"') >= 0)) return false;
     // /health needs no token, so a foreign/stale proxy on this port would also answer 200.
     // Probe an authenticated endpoint: 403 means the proxy does not know our token -> not ours.
@@ -25058,9 +25184,9 @@ if __name__ == '__main__':
     if (!(pid > 0)) return;
     try {
       if (amvIsWindows()) {
-        await call('shell.spawn', { executable: 'taskkill', args: ['/PID', String(pid), '/F'], waitForExitMs: 1500 });
+        await call('shell.spawn', { executable: 'taskkill', args: ['/PID', String(pid), '/F'], waitForExitMs: 0 });
       } else {
-        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'kill -TERM "$1" 2>/dev/null || true', 'amvkill', String(pid)], waitForExitMs: 1500 });
+        await call('shell.spawn', { executable: '/bin/sh', args: ['-c', 'kill -TERM "$1" 2>/dev/null || true', 'amvkill', String(pid)], waitForExitMs: 0 });
       }
     } catch (e) {}
   }
@@ -25093,7 +25219,8 @@ if __name__ == '__main__':
   }
   async function strEnsureProxyRun() {
     if (strProxy.ready === true) {
-      if (await strHealth(strProxy.port, strProxy.token)) return true;
+      if (strProxy.healthAt && Date.now() - strProxy.healthAt < 1500) return true;
+      if (await strHealth(strProxy.port, strProxy.token)) { strProxy.healthAt = Date.now(); return true; }
       strProxy.ready = null;   // proxy died, outdated or was replaced: start again
     }
     // a previous failure is retried after a short cooldown instead of disabling streaming forever
@@ -25104,12 +25231,12 @@ if __name__ == '__main__':
     if (!(await strHealth(strProxy.port, token))) {
       await strKillStaleProxy(strProxy.port, token);
     }
-    if (await strHealth(strProxy.port, token)) { strProxy.ready = true; return true; }
+    if (await strHealth(strProxy.port, token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
     if (strProxy.spawnBusy) {
       for (let i = 0; i < 50; i++) {
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
-        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; return true; }
+        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
       }
       return false;
     }
@@ -25118,22 +25245,23 @@ if __name__ == '__main__':
       if (!(await strWriteProxyScript())) { strProxy.ready = false; strProxy.failedAt = Date.now(); return false; }
       // Another webview/page may have started a healthy proxy meanwhile: adopt it.
       await strLoadInfo();
-      if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; return true; }
+      if (await strHealth(strProxy.port, strProxy.token || token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
       const py = await pyExecutableAsync();
       const port = Number(STR_PROXY_PORT);
       const spawnArgs = ['-S', strProxyScript(), '--port', String(port), '--token', token, '--idle', '1800', '--info', strProxyInfo()];
+      // Detached launch: never wait for the proxy process to exit on the WebView bridge.
       await call('shell.spawn', {
         executable: py,
         args: spawnArgs,
-        waitForExitMs: 1500,
+        waitForExitMs: 0,
       });
       for (let i = 0; i < 60; i++) {
         await new Promise((res) => setTimeout(res, 120));
         await strLoadInfo();
-        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; return true; }
+        if (await strHealth(strProxy.port, strProxy.token)) { strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
         if (i % 5 === 4) {
           for (let p = STR_PROXY_PORT; p < STR_PROXY_PORT + 8; p++) {
-            if (p !== strProxy.port && await strHealth(p, strProxy.token)) { strProxy.port = p; strProxy.ready = true; return true; }
+            if (p !== strProxy.port && await strHealth(p, strProxy.token)) { strProxy.port = p; strProxy.ready = true; strProxy.healthAt = Date.now(); return true; }
           }
         }
       }
@@ -25156,7 +25284,7 @@ if __name__ == '__main__':
     try { await call('file.mkdir', { path: bufDir() }); } catch (e) {}
     await call('file.write', { path: regPath, content: JSON.stringify(desc) });
     const url = 'http://127.0.0.1:' + port + '/register?path=' + encodeURIComponent(regPath);
-    const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' } });
+    const r = await strHttpGet(url, { 'X-AMV-Token': token, 'User-Agent': 'AppleMusicVinyl/1.0' }, 4000);
     if (!r || r.status !== 200 || !r.body) return null;
     try {
       const data = JSON.parse(r.body);
@@ -25192,7 +25320,7 @@ if __name__ == '__main__':
   async function strStatus(streamId, allowTransfer) {
     if (!(await strEnsureProxy(allowTransfer))) return null;
     const url = 'http://127.0.0.1:' + strProxy.port + '/status?id=' + encodeURIComponent(streamId);
-    const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': strProxy.token } });
+    const r = await strHttpGet(url, { 'X-AMV-Token': strProxy.token }, 3000);
     if (!r || r.status !== 200 || !r.body) return null;
     try { return JSON.parse(r.body); } catch (e) { return null; }
   }
@@ -25200,7 +25328,7 @@ if __name__ == '__main__':
     if (!(await strEnsureProxy(allowTransfer))) return false;
     const url = 'http://127.0.0.1:' + strProxy.port + '/cancel?id=' + encodeURIComponent(streamId);
     try {
-      const r = await call('http.get', { url, async: false, headers: { 'X-AMV-Token': strProxy.token } });
+      const r = await strHttpGet(url, { 'X-AMV-Token': strProxy.token }, 3000);
       return !!(r && r.status === 200);
     } catch (e) { return false; }
   }
@@ -25728,12 +25856,29 @@ if __name__ == '__main__':
     if (size < BUF_MIN_AUDIO_BYTES) ok = false;
     else {
       const res = p + '.chk';
+      let spawnDiag = false;
       try {
         const py = await pyExecutableAsync();
-        await call('shell.spawn', { executable: py, args: ['-S', '-c', BUF_VALIDATE_PY, p, exp ? String(exp) : '', res], waitForExitMs: 8000 });
-      } catch (e) {}
+        await call('shell.spawn', { executable: py, args: ['-S', '-c', BUF_VALIDATE_PY, p, exp ? String(exp) : '', res], waitForExitMs: 0 })
+          .then((sp) => { if (!sp) spawnDiag = true; }, () => { spawnDiag = true; });
+      } catch (e) { spawnDiag = true; }
       let txt = '';
-      try { const rr = await call('file.read', { path: res }); txt = rr && typeof rr.content === 'string' ? rr.content.trim() : ''; } catch (e) { txt = ''; }
+      const deadline = Date.now() + 8000;
+      // Poll the verdict file asynchronously; the validator runs detached (waitForExitMs: 0).
+      while (Date.now() < deadline) {
+        try {
+          const rr = await call('file.read', { path: res });
+          if (rr && typeof rr.content === 'string' && rr.content.trim()) { txt = rr.content.trim(); break; }
+        } catch (e) {}
+        if (spawnDiag) break;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      if (spawnDiag && !txt) {
+        try {
+          const rr = await call('file.read', { path: res });
+          if (rr && typeof rr.content === 'string') txt = rr.content.trim();
+        } catch (e) {}
+      }
       try { await call('file.delete', { path: res, moveToTrash: false }); } catch (e) {}
       if (txt === 'ok') ok = true;
       else if (txt.indexOf('bad') === 0 || txt === 'missing') ok = false;
@@ -25873,14 +26018,24 @@ exit 0
     const cp = entry.cachePath || bufCachePathFor(entry.url);
     const name = bufBase(cp);
     const keepPart = !!(opts && opts.keepPart);
+    const pidPath = bufDir() + '/' + name + '.pid';
     try {
-      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || '', keepPart ? '1' : ''], waitForExitMs: 3000 });
+      await call('shell.spawn', { executable: '/bin/sh', args: ['-c', BUF_KILL_SCRIPT, 'amvkill', bufDir(), name, entry.token || '', keepPart ? '1' : ''], waitForExitMs: 0 });
     } catch (e) {}
+    // Wait asynchronously (max ~1.5s) for the kill helper to finish its pid cleanup.
+    const killDeadline = Date.now() + 1500;
+    while (Date.now() < killDeadline) {
+      try {
+        const fi = await call('file.getInfo', { path: pidPath });
+        if (!fi || fi.exists === false) break;
+      } catch (e) { break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
     // safety net: never leave a partial file behind, never touch a completed file
     if (!keepPart) {
       try { await call('file.delete', { path: bufDir() + '/' + name + '.part', moveToTrash: false }); } catch (e) {}
     }
-    try { await call('file.delete', { path: bufDir() + '/' + name + '.pid', moveToTrash: false }); } catch (e) {}
+    try { await call('file.delete', { path: pidPath, moveToTrash: false }); } catch (e) {}
   }
 
   function bufJobStillValid(job, keepKeys) {
@@ -31318,7 +31473,7 @@ except Exception:
   function dmUpdateTask(id, patch) { return dlMgrUpdate(id, patch); }
   function dmRefresh() { dlMgrNotify(); }
   // ======================= NB-115: YouTube / YouTube Music (Python + yt-dlp) =======================
-  const AMV_YOUTUBE_PY = "#!/usr/bin/env python3\n\"\"\"FoobarReborn YouTube / YouTube Music helper (yt-dlp backend).\n\nCommands (all arguments are passed as argv, never through a shell):\n  probe <out.json>\n  search <query> <out.json>\n  resolve <url> <out.json>\n  stream-url <url> <out.json> [tools_dir]\n  download <url> <video_id> <out_dir> <status.json> [abort.flag]\n\nThe helper auto-detects yt-dlp (PATH, common Homebrew paths, or python -m yt_dlp),\nreturns structured JSON errors when yt-dlp is missing, uses timeouts on every\nnetwork call, and supports clean cancellation for downloads via an abort flag file.\n\"\"\"\n\nimport json\nimport os\nimport queue\nimport re\nimport shutil\nimport ssl\nimport subprocess\nimport sys\nimport threading\nimport time\nimport urllib.error\nimport urllib.request\n\nAUDIO_EXTS = (\n    'm4a', 'mp3', 'opus', 'webm', 'ogg', 'oga', 'aac', 'flac', 'wav', 'mp4',\n    'mkv', 'm4v', '3gp',\n)\nDOWNLOAD_FORMAT = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio'\nSTREAM_FORMAT = (\n    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash][ext=m4a]/'\n    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash]/'\n    + DOWNLOAD_FORMAT\n)\n\nPROBE_TIMEOUT = float(os.environ.get('AMV_YT_PROBE_TIMEOUT', '15'))\nSEARCH_TIMEOUT = float(os.environ.get('AMV_YT_SEARCH_TIMEOUT', '45'))\nRESOLVE_TIMEOUT = float(os.environ.get('AMV_YT_RESOLVE_TIMEOUT', '60'))\nSTREAM_TIMEOUT = float(os.environ.get('AMV_YT_STREAM_TIMEOUT', '30'))\nDOWNLOAD_TIMEOUT = float(os.environ.get('AMV_YT_DOWNLOAD_TIMEOUT', '1800'))\n\nYT_HOSTS = ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')\n\nNO_YTDLP_HINTS = {\n    'macos': 'brew install yt-dlp',\n    'windows': 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)',\n}\n\nYTDLP_RELEASE_BASE_DEFAULT = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'\nINSTALL_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_TIMEOUT', '150'))\nINSTALL_SOCKET_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_SOCKET_TIMEOUT', '25'))\nVERIFY_TIMEOUT = float(os.environ.get('AMV_YT_VERIFY_TIMEOUT', '25'))\nINSTALL_USER_AGENT = 'FoobarReborn-ytdlp-installer/1.0 (foobar2000)'\nOUTDATED_PATTERNS = re.compile(\n    r'(unsupported url|unable to extract|nsig extraction failed|signature extraction failed|'\n    r'has not been extracted|some formats may be missing|please report this issue|'\n    r'failed to extract|unable to download webpage|player response|'\n    r'sign in to confirm you.?re not a bot|confirm you.?re not a bot)',\n    re.I,\n)\n\n\ndef _reconfigure_stdio():\n    for stream in (sys.stdout, sys.stderr):\n        try:\n            stream.reconfigure(encoding='utf-8', errors='replace')\n        except Exception:\n            pass\n\n\ndef _win_creationflags():\n    if os.name == 'nt':\n        return getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n    return 0\n\n\ndef detect_os_family(name=None):\n    raw = str(name if name is not None else (os.environ.get('AMV_YT_OS') or '')).strip().lower()\n    if not raw:\n        if sys.platform == 'darwin':\n            raw = 'darwin'\n        elif os.name == 'nt' or sys.platform.startswith('win'):\n            raw = 'win32'\n        else:\n            raw = 'linux'\n    if raw in ('darwin', 'macos', 'mac', 'osx'):\n        return 'darwin'\n    if raw in ('win32', 'windows', 'win', 'nt'):\n        return 'win32'\n    return 'linux'\n\n\ndef ytdlp_download_base():\n    base = os.environ.get('AMV_YTDLP_BASE_URL') or YTDLP_RELEASE_BASE_DEFAULT\n    return str(base).rstrip('/')\n\n\ndef ytdlp_asset_for_os(name=None):\n    fam = detect_os_family(name)\n    base = ytdlp_download_base()\n    if fam == 'darwin':\n        return {\n            'os': 'darwin', 'asset': 'yt-dlp_macos', 'target': 'yt-dlp',\n            'url': base + '/yt-dlp_macos', 'executable': True,\n        }\n    if fam == 'win32':\n        return {\n            'os': 'win32', 'asset': 'yt-dlp.exe', 'target': 'yt-dlp.exe',\n            'url': base + '/yt-dlp.exe', 'executable': False,\n        }\n    return {\n        'os': 'linux', 'asset': 'yt-dlp_linux', 'target': 'yt-dlp',\n        'url': base + '/yt-dlp_linux', 'executable': True,\n    }\n\n\ndef default_tools_dir():\n    env = (os.environ.get('AMV_YT_TOOLS_DIR') or '').strip()\n    if env:\n        return env\n    fam = detect_os_family()\n    if fam == 'win32':\n        base = os.environ.get('APPDATA') or os.path.expanduser('~')\n        return os.path.join(base, 'foobar2000-v2', 'amv-tools')\n    if fam == 'darwin':\n        return os.path.join(os.path.expanduser('~/Library/foobar2000-v2'), 'amv-tools')\n    return os.path.join(os.path.expanduser('~/.config/foobar2000-v2'), 'amv-tools')\n\n\ndef _resolve_tools_dir(tools_dir=None):\n    t = str(tools_dir or '').strip()\n    if t and not t.startswith('%profile%') and not re.search(r'%[A-Za-z_]+%', t):\n        return t\n    return default_tools_dir()\n\n\ndef managed_ytdlp_paths(tools_dir=None):\n    root = _resolve_tools_dir(tools_dir)\n    names = ('yt-dlp.exe', 'yt-dlp') if detect_os_family() == 'win32' else ('yt-dlp', 'yt-dlp.exe')\n    return [os.path.join(root, n) for n in names]\n\n\ndef _looks_outdated(text):\n    return bool(OUTDATED_PATTERNS.search(str(text or '')))\n\n\ndef _make_ssl_context():\n    ctx = ssl.create_default_context()\n    if sys.platform == 'darwin':\n        for cafile in ('/etc/ssl/cert.pem', '/usr/local/etc/openssl/cert.pem',\n                       '/opt/homebrew/etc/openssl/cert.pem'):\n            if os.path.isfile(cafile):\n                try:\n                    ctx.load_verify_locations(cafile=cafile)\n                except Exception:\n                    pass\n    return ctx\n\n\ndef _install_error(code, error, error_key='yt.err.installFailed', **extra):\n    out = {\n        'state': 'error', 'code': code,\n        'errorKey': error_key, 'error': str(error or code),\n    }\n    out.update(extra)\n    return out\n\n\ndef _verify_binary(path):\n    try:\n        p = subprocess.run(\n            [path, '--version'],\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=VERIFY_TIMEOUT,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        return {'ok': False, 'error': str(e), 'version': ''}\n    text = (p.stdout or b'').decode('utf-8', 'replace').strip()\n    ver = text.splitlines()[0].strip() if text else ''\n    if p.returncode != 0 or not ver:\n        err = _tail_error((p.stderr or b'').decode('utf-8', 'replace')) or (p.stdout or b'').decode('utf-8', 'replace').strip()\n        return {'ok': False, 'error': err or ('--version exited with code %s' % p.returncode), 'version': ''}\n    return {'ok': True, 'error': '', 'version': ver}\n\n\ndef write_json(path, data):\n    if not path:\n        return\n    try:\n        parent = os.path.dirname(os.path.abspath(path))\n        if parent:\n            os.makedirs(parent, exist_ok=True)\n        tmp = path + '.tmp'\n        with open(tmp, 'w', encoding='utf-8') as f:\n            json.dump(data, f, ensure_ascii=False)\n        os.replace(tmp, path)\n    except Exception:\n        try:\n            with open(path, 'w', encoding='utf-8') as f:\n                json.dump(data, f, ensure_ascii=False)\n        except Exception:\n            pass\n\n\ndef no_ytdlp_result():\n    return {\n        'ok': False,\n        'code': 'NO_YTDLP',\n        'errorKey': 'yt.err.noYtdlpTitle',\n        'hintKey': 'yt.err.noYtdlpDesc',\n        'error': 'yt-dlp is not installed or could not be found',\n        'hints': dict(NO_YTDLP_HINTS),\n    }\n\n\ndef fail_result(code, error, error_key=None, **extra):\n    out = {'ok': False, 'code': code, 'error': str(error or code)}\n    if error_key:\n        out['errorKey'] = error_key\n    out.update(extra)\n    return out\n\n\ndef _env_without_fake():\n    env = os.environ.copy()\n    env.setdefault('PYTHONIOENCODING', 'utf-8')\n    # Never let yt-dlp block waiting for terminal input.\n    env['PYTHONUNBUFFERED'] = '1'\n    return env\n\n\ndef ytdlp_candidates(tools_dir=None):\n    seen = set()\n    out = []\n\n    def add(kind, exe, args):\n        if not exe:\n            return\n        key = (kind, str(exe), tuple(args))\n        if key in seen:\n            return\n        seen.add(key)\n        out.append({'kind': kind, 'exe': str(exe), 'args': list(args)})\n\n    override = os.environ.get('AMV_YTDLP', '').strip()\n    if override:\n        exe = override\n        if os.path.isdir(exe):\n            exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')\n        add('override', exe, [])\n\n    # Managed binary inside the foobar2000 profile tools dir (amv-tools).\n    for managed in managed_ytdlp_paths(tools_dir):\n        add('managed', managed, [])\n\n    for name in ('yt-dlp', 'yt-dlp.exe'):\n        hit = shutil.which(name)\n        if hit:\n            add('path', hit, [])\n\n    if os.name != 'nt':\n        homes = [\n            '/opt/homebrew/bin/yt-dlp',\n            '/usr/local/bin/yt-dlp',\n            '/usr/bin/yt-dlp',\n            os.path.expanduser('~/.local/bin/yt-dlp'),\n        ]\n        for p in homes:\n            if os.path.isfile(p) and os.access(p, os.X_OK):\n                add('homebrew' if 'homebrew' in p or '/usr/local/bin' in p else 'path', p, [])\n\n    py_exes = []\n    if sys.executable:\n        py_exes.append(sys.executable)\n    for name in (('py', 'python', 'python3') if os.name == 'nt' else ('python3', 'python')):\n        hit = shutil.which(name)\n        if hit:\n            py_exes.append(hit)\n    seen_py = set()\n    for exe in py_exes:\n        if not exe or exe in seen_py:\n            continue\n        seen_py.add(exe)\n        base = os.path.basename(exe).lower()\n        if os.name == 'nt' and base.startswith('py'):\n            add('module', exe, ['-3', '-m', 'yt_dlp'])\n        else:\n            add('module', exe, ['-m', 'yt_dlp'])\n    return out\n\n\ndef _probe_candidate(cand):\n    exe = cand['exe']\n    if not exe:\n        return None\n    # For a direct executable path, skip probing clearly missing files.\n    if cand['kind'] != 'module' and not os.path.isabs(exe) and os.sep not in exe and not shutil.which(exe):\n        return None\n    try:\n        if os.path.isabs(exe) and not os.path.exists(exe):\n            return None\n        p = subprocess.run(\n            [exe] + list(cand.get('args') or []) + ['--version'],\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=PROBE_TIMEOUT,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception:\n        return None\n    if p.returncode != 0:\n        return None\n    text = (p.stdout or b'').decode('utf-8', 'replace').strip()\n    ver = text.splitlines()[0].strip() if text else ''\n    return {\n        'kind': cand['kind'],\n        'exe': exe,\n        'args': list(cand.get('args') or []),\n        'path': exe if cand['kind'] != 'module' else '',\n        'version': ver,\n    }\n\n\ndef find_ytdlp(tools_dir=None):\n    for cand in ytdlp_candidates(tools_dir):\n        found = _probe_candidate(cand)\n        if found:\n            return found\n    return None\n\n\ndef _yt_cmd(yt, extra):\n    return [yt['exe']] + list(yt.get('args') or []) + list(extra)\n\n\ndef _run_capture(yt, args, timeout):\n    try:\n        p = subprocess.run(\n            _yt_cmd(yt, args),\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=timeout,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n        return {\n            'code': p.returncode,\n            'out': (p.stdout or b'').decode('utf-8', 'replace'),\n            'err': (p.stderr or b'').decode('utf-8', 'replace'),\n            'timeout': False,\n        }\n    except subprocess.TimeoutExpired as e:\n        out = e.stdout if isinstance(e.stdout, str) else (e.stdout or b'').decode('utf-8', 'replace')\n        err = e.stderr if isinstance(e.stderr, str) else (e.stderr or b'').decode('utf-8', 'replace')\n        return {'code': -1, 'out': out or '', 'err': err or '', 'timeout': True}\n    except Exception as e:\n        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False}\n\n\ndef _tail_error(text, limit=400):\n    lines = [l.strip() for l in str(text or '').splitlines() if l.strip()]\n    if not lines:\n        return ''\n    msg = lines[-1]\n    if len(msg) > limit:\n        msg = msg[:limit - 1] + '\\u2026'\n    return msg\n\n\ndef _parse_json_output(text):\n    s = str(text or '').strip()\n    if not s:\n        return None\n    try:\n        return json.loads(s)\n    except Exception:\n        pass\n    # Tolerate leading noise before a JSON object.\n    start = s.find('{')\n    if start > 0:\n        try:\n            return json.loads(s[start:])\n        except Exception:\n            pass\n    return None\n\n\ndef _num(v):\n    try:\n        n = float(v)\n    except Exception:\n        return 0\n    if n != n or n in (float('inf'), float('-inf')):\n        return 0\n    return int(round(n)) if n >= 0 else 0\n\n\ndef _best_thumbnail(entry, vid):\n    thumb = entry.get('thumbnail')\n    if isinstance(thumb, str) and re.match(r'^https?://', thumb):\n        return thumb\n    thumbs = entry.get('thumbnails')\n    if isinstance(thumbs, list) and thumbs:\n        best = None\n        best_w = -1\n        for t in thumbs:\n            if not isinstance(t, dict):\n                continue\n            u = t.get('url')\n            if not isinstance(u, str) or not re.match(r'^https?://', u):\n                continue\n            w = _num(t.get('width'))\n            if w >= best_w:\n                best_w = w\n                best = u\n        if best:\n            return best\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid\n    return ''\n\n\ndef _video_id_from_entry(entry):\n    vid = str(entry.get('id') or '').strip()\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return vid\n    for key in ('webpage_url', 'url', 'original_url'):\n        u = str(entry.get(key) or '')\n        m = re.search(r'(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{6,})', u)\n        if m:\n            return m.group(1)\n    return vid\n\n\ndef norm_item(entry):\n    if not isinstance(entry, dict):\n        return None\n    vid = _video_id_from_entry(entry)\n    title = str(entry.get('title') or entry.get('fulltitle') or '').strip() or vid or 'YouTube track'\n    artist = entry.get('artist')\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    if not artist:\n        artist = entry.get('creator') or entry.get('uploader') or entry.get('channel') or ''\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    artist = str(artist or '').strip()\n    dur = entry.get('duration')\n    if dur is None:\n        dur = entry.get('length')\n    duration = _num(dur)\n    thumb = _best_thumbnail(entry, vid)\n    url = ''\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        url = 'https://www.youtube.com/watch?v=' + vid\n    else:\n        for key in ('webpage_url', 'original_url'):\n            u = entry.get(key)\n            if isinstance(u, str) and re.match(r'^https?://', u):\n                url = u\n                break\n    return {\n        'id': vid,\n        'title': title,\n        'artist': artist,\n        'duration': duration,\n        'thumbnail': thumb,\n        'url': url,\n    }\n\n\ndef _is_youtube_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        if host not in YT_HOSTS and not host.endswith('.youtube.com'):\n            return False\n        return True\n    except Exception:\n        return False\n\n\ndef _is_playlist_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        qs = parse_qs(sp.query or '')\n        if host == 'youtu.be':\n            return bool(qs.get('list'))\n        path = (sp.path or '').lower()\n        if path.startswith('/playlist'):\n            return True\n        if qs.get('list'):\n            return True\n        return False\n    except Exception:\n        return False\n\n\ndef cmd_probe(out_path, tools_dir=None):\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n    else:\n        res = {'ok': True, 'code': 'OK', 'ytdlp': {\n            'kind': yt.get('kind') or '',\n            'path': yt.get('path') or yt.get('exe') or '',\n            'exe': yt.get('exe') or '',\n            'args': yt.get('args') or [],\n            'version': yt.get('version') or '',\n        }}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_search(query, out_path, tools_dir=None):\n    query = str(query or '').strip()\n    if not query:\n        res = fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    args = [\n        '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n        '--socket-timeout', '15', '--retries', '1',\n        'ytsearch20:' + query,\n    ]\n    r = _run_capture(yt, args, SEARCH_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp search timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n    items = []\n    for e in entries:\n        it = norm_item(e)\n        if it and it.get('id'):\n            items.append(it)\n    res = {'ok': True, 'kind': 'search', 'query': query, 'count': len(items), 'items': items}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_resolve(url, out_path, tools_dir=None):\n    url = str(url or '').strip()\n    if not url or not _is_youtube_url(url):\n        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    playlist = _is_playlist_url(url)\n    if playlist:\n        args = [\n            '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    else:\n        args = [\n            '--dump-single-json', '--no-warnings', '--no-colors', '--no-playlist',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    r = _run_capture(yt, args, RESOLVE_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp resolve timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    if playlist:\n        entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n        items = []\n        for e in entries:\n            it = norm_item(e)\n            if it and it.get('id'):\n                items.append(it)\n        title = str(data.get('title') or data.get('playlist_title') or '').strip()\n        if not title:\n            title = 'YouTube Playlist'\n        artist = data.get('uploader') or data.get('channel') or data.get('artist') or ''\n        if isinstance(artist, list):\n            artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n        res = {\n            'ok': True,\n            'kind': 'playlist',\n            'id': str(data.get('id') or ''),\n            'title': title,\n            'artist': str(artist or '').strip(),\n            'thumbnail': _best_thumbnail(data, '') or (items[0]['thumbnail'] if items else ''),\n            'url': url,\n            'count': len(items),\n            'items': items,\n        }\n    else:\n        item = norm_item(data)\n        if not item:\n            res = fail_result('EMPTY', 'Could not resolve this YouTube URL', 'yt.err.failed')\n            write_json(out_path, res)\n            return res\n        res = {\n            'ok': True,\n            'kind': 'track',\n            'id': item.get('id') or '',\n            'title': item.get('title') or '',\n            'item': item,\n            'count': 1,\n            'items': [item],\n            'url': url,\n        }\n    write_json(out_path, res)\n    return res\n\n\ndef _stream_format_entry(data):\n    if not isinstance(data, dict):\n        return {}\n    rd = data.get('requested_downloads')\n    if isinstance(rd, list):\n        for entry in rd:\n            if isinstance(entry, dict) and entry.get('url'):\n                return entry\n    if data.get('url'):\n        return data\n    fid = str(data.get('format_id') or '')\n    formats = data.get('formats') if isinstance(data.get('formats'), list) else []\n    if fid:\n        for entry in formats:\n            if isinstance(entry, dict) and str(entry.get('format_id') or '') == fid:\n                return entry\n    rf = data.get('requested_formats')\n    if isinstance(rf, list):\n        for entry in rf:\n            if isinstance(entry, dict) and entry.get('url'):\n                return entry\n    return data\n\n\ndef _stream_headers(entry, data):\n    raw = entry.get('http_headers') if isinstance(entry, dict) else None\n    if not isinstance(raw, dict):\n        raw = data.get('http_headers') if isinstance(data, dict) else None\n    out = {}\n    if isinstance(raw, dict):\n        for k, v in raw.items():\n            if k is None or v is None:\n                continue\n            ks = str(k).strip()\n            if ks:\n                out[ks] = str(v)\n    return out\n\n\ndef cmd_stream_url(url, out_path, tools_dir=None):\n    url = str(url or '').strip()\n    if not url or not _is_youtube_url(url):\n        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    args = [\n        '--no-playlist', '--no-warnings', '--no-colors',\n        '--socket-timeout', '15', '--retries', '1',\n        '-J', '-f', STREAM_FORMAT,\n        url,\n    ]\n    r = _run_capture(yt, args, STREAM_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp stream-url timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    entry = _stream_format_entry(data)\n    if not isinstance(entry, dict):\n        entry = {}\n    item = norm_item(data) or {}\n    vid = str(item.get('id') or data.get('id') or '').strip()\n    title = str(item.get('title') or data.get('title') or '').strip()\n    artist = str(item.get('artist') or '').strip()\n    duration = _num(item.get('duration'))\n    thumbs = item.get('thumbnail') or _best_thumbnail(data, vid)\n    fmt_url = str(entry.get('url') or data.get('url') or '').strip()\n    protocol = str(entry.get('protocol') or data.get('protocol') or '').strip()\n    ext = str(entry.get('ext') or data.get('ext') or '').strip().lower().lstrip('.')\n    acodec = str(entry.get('acodec') or data.get('acodec') or '').strip().lower()\n    filesize = _num(entry.get('filesize') if entry.get('filesize') is not None else data.get('filesize'))\n    filesize_approx = _num(entry.get('filesize_approx') if entry.get('filesize_approx') is not None else data.get('filesize_approx'))\n    fragments = entry.get('fragments') if isinstance(entry.get('fragments'), list) else data.get('fragments')\n    proto_low = protocol.lower()\n    effective_proto = proto_low\n    if not effective_proto and re.match(r'^https?://', fmt_url, re.I):\n        effective_proto = 'https' if fmt_url.lower().startswith('https://') else 'http'\n    bad_proto = any(x in proto_low for x in ('m3u8', 'dash', 'hls', 'ism', 'f4m'))\n    url_path = re.split(r'[?#]', fmt_url, 1)[0].lower()\n    manifest_url = url_path.endswith(('.m3u8', '.mpd'))\n    streamable = bool(\n        fmt_url\n        and re.match(r'^https?://', fmt_url, re.I)\n        and effective_proto in ('http', 'https')\n        and not bad_proto\n        and not manifest_url\n        and not fragments\n        and ext in AUDIO_EXTS\n        and acodec != 'none'\n    )\n    res = {\n        'ok': True,\n        'id': vid,\n        'url': fmt_url,\n        'http_headers': _stream_headers(entry, data),\n        'ext': ext,\n        'filesize': filesize,\n        'filesize_approx': filesize_approx,\n        'duration': duration,\n        'title': title,\n        'artist': artist,\n        'thumbnail': str(thumbs or ''),\n        'protocol': protocol,\n        'streamable': streamable,\n    }\n    write_json(out_path, res)\n    return res\n\n\ndef _safe_id(raw):\n    s = re.sub(r'[^A-Za-z0-9_-]+', '_', str(raw or '').strip())\n    return s[:120] or 'track'\n\n\ndef _find_downloaded_file(dest_dir, vid):\n    if not os.path.isdir(dest_dir):\n        return ''\n    best = ''\n    best_size = -1\n    for root, _dirs, files in os.walk(dest_dir):\n        for name in files:\n            low = name.lower()\n            if low.endswith(('.part', '.ytdl', '.temp', '.tmp')):\n                continue\n            ext = low.rsplit('.', 1)[-1] if '.' in low else ''\n            if ext not in AUDIO_EXTS:\n                continue\n            p = os.path.join(root, name)\n            try:\n                size = os.path.getsize(p)\n            except Exception:\n                continue\n            if size <= 0:\n                continue\n            if vid and name.startswith(vid + '.'):\n                if size > best_size:\n                    best, best_size = p, size\n            elif size > best_size:\n                best, best_size = p, size\n    return best\n\n\ndef _cleanup_dest(dest_dir):\n    try:\n        if dest_dir and os.path.isdir(dest_dir):\n            shutil.rmtree(dest_dir, ignore_errors=True)\n    except Exception:\n        pass\n\n\ndef _read_num(line_token):\n    try:\n        return int(float(line_token))\n    except Exception:\n        return 0\n\n\ndef cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir=None):\n    vid_safe = _safe_id(vid)\n    dest_dir = os.path.join(str(out_dir or ''), vid_safe)\n    write_json(status_path, {'state': 'running', 'got': 0, 'total': 0, 'pct': 0, 'phase': 'probing'})\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        final = {\n            'state': 'error', 'code': 'NO_YTDLP', 'errorKey': 'yt.err.noYtdlpTitle',\n            'hintKey': 'yt.err.noYtdlpDesc', 'error': res['error'], 'hints': res['hints'],\n        }\n        write_json(status_path, final)\n        return final\n    try:\n        os.makedirs(dest_dir, exist_ok=True)\n    except Exception as e:\n        final = {'state': 'error', 'code': 'FS_ERROR', 'errorKey': 'yt.err.failed', 'error': 'Cannot create download folder: %s' % e}\n        write_json(status_path, final)\n        return final\n    template = os.path.join(dest_dir, '%(id)s.%(ext)s')\n    args = [\n        '--no-playlist', '--no-warnings', '--no-colors', '--newline',\n        '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1',\n        '-f', DOWNLOAD_FORMAT,\n        '-o', template,\n        '--progress-template',\n        'download:AMVP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.status)s',\n        str(url),\n    ]\n    cmd = _yt_cmd(yt, args)\n    try:\n        proc = subprocess.Popen(\n            cmd,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.DEVNULL,\n            text=True,\n            encoding='utf-8',\n            errors='replace',\n            bufsize=1,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'SPAWN_FAIL', 'errorKey': 'yt.err.failed', 'error': str(e)}\n        write_json(status_path, final)\n        return final\n\n    lines_q = queue.Queue()\n\n    def _reader():\n        try:\n            for line in proc.stdout:\n                lines_q.put(line.rstrip('\\r\\n'))\n        except Exception:\n            pass\n        finally:\n            lines_q.put(None)\n\n    th = threading.Thread(target=_reader, daemon=True)\n    th.start()\n\n    started = time.time()\n    last_progress_write = 0.0\n    got = 0\n    total = 0\n    tail = []\n    cancelled = False\n    timed_out = False\n    eof = False\n    while True:\n        now = time.time()\n        if abort_path and os.path.exists(abort_path):\n            cancelled = True\n            break\n        if now - started > DOWNLOAD_TIMEOUT:\n            timed_out = True\n            break\n        try:\n            line = lines_q.get(timeout=0.12)\n        except queue.Empty:\n            line = ''\n        if line is None:\n            eof = True\n            if proc.poll() is not None:\n                break\n            continue\n        if line:\n            if line.startswith('AMVP '):\n                parts = line.split()\n                if len(parts) >= 4:\n                    g = _read_num(parts[1])\n                    tb = _read_num(parts[2])\n                    te = _read_num(parts[3])\n                    if g >= 0:\n                        got = g\n                    if tb > 0:\n                        total = tb\n                    elif te > 0 and total <= 0:\n                        total = te\n                    pct = int(max(0, min(99, (got * 100 // total))) if total > 0 else 0)\n                    if now - last_progress_write >= 0.1:\n                        last_progress_write = now\n                        write_json(status_path, {\n                            'state': 'running', 'got': got, 'total': total, 'pct': pct,\n                        })\n            else:\n                tail.append(line)\n                if len(tail) > 40:\n                    tail = tail[-40:]\n        if eof and proc.poll() is not None:\n            break\n    if cancelled or timed_out:\n        try:\n            proc.terminate()\n        except Exception:\n            pass\n        try:\n            proc.wait(timeout=2)\n        except Exception:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n        _cleanup_dest(dest_dir)\n        if abort_path and os.path.exists(abort_path):\n            try:\n                os.remove(abort_path)\n            except Exception:\n                pass\n        if cancelled:\n            final = {'state': 'cancelled'}\n        else:\n            final = {'state': 'error', 'code': 'TIMEOUT', 'errorKey': 'yt.err.timeout', 'error': 'Download timed out'}\n        write_json(status_path, final)\n        return final\n    try:\n        exit_code = proc.wait(timeout=5)\n    except Exception:\n        exit_code = proc.poll()\n        if exit_code is None:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n            exit_code = -1\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        _cleanup_dest(dest_dir)\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    if exit_code != 0:\n        _cleanup_dest(dest_dir)\n        raw_tail = '\\n'.join(tail)\n        msg = _tail_error(raw_tail) or ('yt-dlp exited with code %s' % exit_code)\n        final = {'state': 'error', 'code': 'YTDLP_FAILED', 'errorKey': 'yt.err.failed', 'error': msg, 'exitCode': exit_code}\n        if _looks_outdated(raw_tail):\n            final['updateSuggested'] = True\n        write_json(status_path, final)\n        return final\n    outpath = _find_downloaded_file(dest_dir, vid_safe)\n    if not outpath:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'NO_FILE', 'errorKey': 'yt.err.noFile', 'error': 'yt-dlp finished without an audio file'}\n        write_json(status_path, final)\n        return final\n    try:\n        size = os.path.getsize(outpath)\n    except Exception:\n        size = got\n    ext = outpath.rsplit('.', 1)[-1].lower() if '.' in outpath else ''\n    final = {'state': 'done', 'path': outpath, 'ext': ext, 'size': size, 'got': size, 'total': size, 'pct': 100}\n    write_json(status_path, final)\n    return final\n\n\ndef cmd_install(tools_dir, status_path):\n    asset = ytdlp_asset_for_os()\n    root = _resolve_tools_dir(tools_dir)\n    target = os.path.join(root, asset['target'])\n    tmp = os.path.join(root, 'yt-dlp.tmp.exe' if asset['os'] == 'win32' else 'yt-dlp.tmp')\n    running = {\n        'state': 'running', 'phase': 'downloading', 'asset': asset['asset'], 'os': asset['os'],\n        'url': asset['url'], 'path': target, 'got': 0, 'total': 0, 'pct': 0,\n    }\n    write_json(status_path, running)\n\n    def fail(code, message, error_key='yt.err.installFailed'):\n        try:\n            if os.path.exists(tmp):\n                os.remove(tmp)\n        except Exception:\n            pass\n        out = _install_error(code, message, error_key, asset=asset['asset'], os=asset['os'], url=asset['url'])\n        write_json(status_path, out)\n        return out\n\n    try:\n        os.makedirs(root, exist_ok=True)\n        if os.path.exists(tmp):\n            os.remove(tmp)\n    except Exception as e:\n        return fail('FS_ERROR', 'Cannot prepare yt-dlp tools folder: %s' % e)\n    started = time.time()\n    got = 0\n    total = 0\n    last_write = 0.0\n    try:\n        req = urllib.request.Request(asset['url'], headers={\n            'User-Agent': INSTALL_USER_AGENT,\n            'Accept': 'application/octet-stream, */*',\n        })\n        ctx = _make_ssl_context() if asset['url'].lower().startswith('https://') else None\n        timeout = min(INSTALL_SOCKET_TIMEOUT, max(1.0, INSTALL_TIMEOUT))\n        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:\n            hdr = resp.headers.get('Content-Length') if resp.headers else None\n            try:\n                total = int(hdr) if hdr else 0\n            except Exception:\n                total = 0\n            with open(tmp, 'wb') as f:\n                while True:\n                    if time.time() - started > INSTALL_TIMEOUT:\n                        raise TimeoutError('yt-dlp download timed out')\n                    chunk = resp.read(64 * 1024)\n                    if not chunk:\n                        break\n                    f.write(chunk)\n                    got += len(chunk)\n                    now = time.time()\n                    if now - last_write >= 0.1:\n                        last_write = now\n                        pct = int(max(0, min(99, got * 100 // total))) if total > 0 else 0\n                        running.update({'got': got, 'total': total, 'pct': pct, 'phase': 'downloading'})\n                        write_json(status_path, running)\n        if got <= 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:\n            return fail('EMPTY_DOWNLOAD', 'Downloaded yt-dlp file is empty')\n        if os.name != 'nt':\n            try:\n                os.chmod(tmp, 0o755)\n            except Exception:\n                pass\n        if asset['os'] == 'darwin':\n            try:\n                subprocess.run(\n                    ['xattr', '-d', 'com.apple.quarantine', tmp],\n                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                    timeout=5, creationflags=_win_creationflags(),\n                )\n            except Exception:\n                pass\n        running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})\n        write_json(status_path, running)\n        vr = _verify_binary(tmp)\n        if not vr.get('ok'):\n            return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')\n        try:\n            os.replace(tmp, target)\n        except Exception as e:\n            return fail('MOVE_FAILED', 'Cannot move yt-dlp into place: %s' % e)\n        if os.name != 'nt':\n            try:\n                os.chmod(target, 0o755)\n            except Exception:\n                pass\n        if asset['os'] == 'darwin':\n            try:\n                subprocess.run(\n                    ['xattr', '-d', 'com.apple.quarantine', target],\n                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                    timeout=5, creationflags=_win_creationflags(),\n                )\n            except Exception:\n                pass\n        done = {\n            'state': 'done', 'path': target, 'version': vr.get('version') or '',\n            'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],\n            'got': got, 'total': got, 'pct': 100, 'kind': 'managed',\n        }\n        write_json(status_path, done)\n        return done\n    except urllib.error.HTTPError as e:\n        return fail('DOWNLOAD_FAILED', 'HTTP %s while downloading yt-dlp' % getattr(e, 'code', '?'))\n    except urllib.error.URLError as e:\n        return fail('DOWNLOAD_FAILED', 'Network error downloading yt-dlp: %s' % getattr(e, 'reason', e))\n    except TimeoutError as e:\n        return fail('TIMEOUT', str(e), 'yt.err.timeout')\n    except Exception as e:\n        return fail('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e)\n\n\ndef main(argv):\n    _reconfigure_stdio()\n    if len(argv) < 2:\n        print(json.dumps(fail_result('USAGE', 'Missing command'), ensure_ascii=False))\n        return 2\n    cmd = argv[1]\n    argue = argv[2:]\n    if cmd == 'probe':\n        res = cmd_probe(argue[0] if len(argue) > 0 else '', argue[1] if len(argue) > 1 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0 if res.get('ok') else 0\n    if cmd == 'search':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'search <query> <out.json> [tools_dir]'), ensure_ascii=False))\n            return 2\n        res = cmd_search(argue[0], argue[1], argue[2] if len(argue) > 2 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'resolve':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [tools_dir]'), ensure_ascii=False))\n            return 2\n        res = cmd_resolve(argue[0], argue[1], argue[2] if len(argue) > 2 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd in ('stream-url', 'resolve-stream'):\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'stream-url <url> <out.json> [tools_dir]'), ensure_ascii=False))\n            return 2\n        res = cmd_stream_url(argue[0], argue[1], argue[2] if len(argue) > 2 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'download':\n        if len(argue) < 4:\n            print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag] [tools_dir]'}, ensure_ascii=False))\n            return 2\n        url, vid, out_dir, status_path = argue[0], argue[1], argue[2], argue[3]\n        abort_path = argue[4] if len(argue) > 4 else ''\n        tools_dir = argue[5] if len(argue) > 5 else None\n        res = cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'install':\n        if len(argue) < 1:\n            print(json.dumps(_install_error('USAGE', 'install <tools_dir> <status.json>'), ensure_ascii=False))\n            return 2\n        tools_dir = argue[0]\n        status_path = argue[1] if len(argue) > 1 else ''\n        res = cmd_install(tools_dir, status_path)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0 if res.get('state') == 'done' else 1\n    print(json.dumps(fail_result('UNKNOWN_CMD', 'Unknown command: %s' % cmd), ensure_ascii=False))\n    return 2\n\n\nif __name__ == '__main__':\n    try:\n        sys.exit(main(sys.argv))\n    except Exception as exc:\n        try:\n            print(json.dumps({'ok': False, 'code': 'INTERNAL', 'error': str(exc)}, ensure_ascii=False))\n        except Exception:\n            pass\n        sys.exit(1)\n";
+  const AMV_YOUTUBE_PY = "#!/usr/bin/env python3\n\"\"\"FoobarReborn YouTube / YouTube Music helper (yt-dlp backend).\n\nCommands (all arguments are passed as argv, never through a shell):\n  probe <out.json>\n  search <query> <out.json>\n  resolve <url> <out.json>\n  stream-url <url> <out.json> [tools_dir]\n  download <url> <video_id> <out_dir> <status.json> [abort.flag]\n\nThe helper auto-detects yt-dlp (PATH, common Homebrew paths, or python -m yt_dlp),\nreturns structured JSON errors when yt-dlp is missing, uses timeouts on every\nnetwork call, and supports clean cancellation for downloads via an abort flag file.\n\"\"\"\n\nimport json\nimport os\nimport queue\nimport re\nimport shutil\nimport ssl\nimport subprocess\nimport sys\nimport threading\nimport time\nimport urllib.error\nimport urllib.request\n\nAUDIO_EXTS = (\n    'm4a', 'mp3', 'opus', 'webm', 'ogg', 'oga', 'aac', 'flac', 'wav', 'mp4',\n    'mkv', 'm4v', '3gp',\n)\nDOWNLOAD_FORMAT = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio'\nSTREAM_FORMAT = (\n    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash][ext=m4a]/'\n    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash]/'\n    + DOWNLOAD_FORMAT\n)\n\nPROBE_TIMEOUT = float(os.environ.get('AMV_YT_PROBE_TIMEOUT', '15'))\nSEARCH_TIMEOUT = float(os.environ.get('AMV_YT_SEARCH_TIMEOUT', '45'))\nRESOLVE_TIMEOUT = float(os.environ.get('AMV_YT_RESOLVE_TIMEOUT', '60'))\nSTREAM_TIMEOUT = float(os.environ.get('AMV_YT_STREAM_TIMEOUT', '30'))\nDOWNLOAD_TIMEOUT = float(os.environ.get('AMV_YT_DOWNLOAD_TIMEOUT', '1800'))\n\nYT_HOSTS = ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')\n\nNO_YTDLP_HINTS = {\n    'macos': 'brew install yt-dlp',\n    'windows': 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)',\n}\n\nYTDLP_RELEASE_BASE_DEFAULT = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'\nINSTALL_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_TIMEOUT', '150'))\nINSTALL_SOCKET_TIMEOUT = float(os.environ.get('AMV_YT_INSTALL_SOCKET_TIMEOUT', '25'))\nVERIFY_TIMEOUT = float(os.environ.get('AMV_YT_VERIFY_TIMEOUT', '25'))\nINSTALL_USER_AGENT = 'FoobarReborn-ytdlp-installer/1.0 (foobar2000)'\nOUTDATED_PATTERNS = re.compile(\n    r'(unsupported url|unable to extract|nsig extraction failed|signature extraction failed|'\n    r'has not been extracted|some formats may be missing|please report this issue|'\n    r'failed to extract|unable to download webpage|player response|'\n    r'sign in to confirm you.?re not a bot|confirm you.?re not a bot)',\n    re.I,\n)\n\n\ndef _reconfigure_stdio():\n    for stream in (sys.stdout, sys.stderr):\n        try:\n            stream.reconfigure(encoding='utf-8', errors='replace')\n        except Exception:\n            pass\n\n\ndef _win_creationflags():\n    if os.name == 'nt':\n        return getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n    return 0\n\n\ndef detect_os_family(name=None):\n    raw = str(name if name is not None else (os.environ.get('AMV_YT_OS') or '')).strip().lower()\n    if not raw:\n        if sys.platform == 'darwin':\n            raw = 'darwin'\n        elif os.name == 'nt' or sys.platform.startswith('win'):\n            raw = 'win32'\n        else:\n            raw = 'linux'\n    if raw in ('darwin', 'macos', 'mac', 'osx'):\n        return 'darwin'\n    if raw in ('win32', 'windows', 'win', 'nt'):\n        return 'win32'\n    return 'linux'\n\n\ndef ytdlp_download_base():\n    base = os.environ.get('AMV_YTDLP_BASE_URL') or YTDLP_RELEASE_BASE_DEFAULT\n    return str(base).rstrip('/')\n\n\ndef ytdlp_asset_for_os(name=None):\n    fam = detect_os_family(name)\n    base = ytdlp_download_base()\n    if fam == 'darwin':\n        return {\n            'os': 'darwin', 'asset': 'yt-dlp_macos', 'target': 'yt-dlp',\n            'url': base + '/yt-dlp_macos', 'executable': True,\n        }\n    if fam == 'win32':\n        return {\n            'os': 'win32', 'asset': 'yt-dlp.exe', 'target': 'yt-dlp.exe',\n            'url': base + '/yt-dlp.exe', 'executable': False,\n        }\n    return {\n        'os': 'linux', 'asset': 'yt-dlp_linux', 'target': 'yt-dlp',\n        'url': base + '/yt-dlp_linux', 'executable': True,\n    }\n\n\ndef default_tools_dir():\n    env = (os.environ.get('AMV_YT_TOOLS_DIR') or '').strip()\n    if env:\n        return env\n    fam = detect_os_family()\n    if fam == 'win32':\n        base = os.environ.get('APPDATA') or os.path.expanduser('~')\n        return os.path.join(base, 'foobar2000-v2', 'amv-tools')\n    if fam == 'darwin':\n        return os.path.join(os.path.expanduser('~/Library/foobar2000-v2'), 'amv-tools')\n    return os.path.join(os.path.expanduser('~/.config/foobar2000-v2'), 'amv-tools')\n\n\ndef _resolve_tools_dir(tools_dir=None):\n    t = str(tools_dir or '').strip()\n    if t and not t.startswith('%profile%') and not re.search(r'%[A-Za-z_]+%', t):\n        return t\n    return default_tools_dir()\n\n\ndef managed_ytdlp_paths(tools_dir=None):\n    root = _resolve_tools_dir(tools_dir)\n    names = ('yt-dlp.exe', 'yt-dlp') if detect_os_family() == 'win32' else ('yt-dlp', 'yt-dlp.exe')\n    return [os.path.join(root, n) for n in names]\n\n\ndef _looks_outdated(text):\n    return bool(OUTDATED_PATTERNS.search(str(text or '')))\n\n\ndef _make_ssl_context():\n    ctx = ssl.create_default_context()\n    if sys.platform == 'darwin':\n        for cafile in ('/etc/ssl/cert.pem', '/usr/local/etc/openssl/cert.pem',\n                       '/opt/homebrew/etc/openssl/cert.pem'):\n            if os.path.isfile(cafile):\n                try:\n                    ctx.load_verify_locations(cafile=cafile)\n                except Exception:\n                    pass\n    return ctx\n\n\ndef _install_error(code, error, error_key='yt.err.installFailed', **extra):\n    out = {\n        'state': 'error', 'code': code,\n        'errorKey': error_key, 'error': str(error or code),\n    }\n    out.update(extra)\n    return out\n\n\ndef _verify_binary(path):\n    try:\n        p = subprocess.run(\n            [path, '--version'],\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=VERIFY_TIMEOUT,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        return {'ok': False, 'error': str(e), 'version': ''}\n    text = (p.stdout or b'').decode('utf-8', 'replace').strip()\n    ver = text.splitlines()[0].strip() if text else ''\n    if p.returncode != 0 or not ver:\n        err = _tail_error((p.stderr or b'').decode('utf-8', 'replace')) or (p.stdout or b'').decode('utf-8', 'replace').strip()\n        return {'ok': False, 'error': err or ('--version exited with code %s' % p.returncode), 'version': ''}\n    return {'ok': True, 'error': '', 'version': ver}\n\n\ndef write_json(path, data):\n    if not path:\n        return\n    try:\n        parent = os.path.dirname(os.path.abspath(path))\n        if parent:\n            os.makedirs(parent, exist_ok=True)\n        tmp = path + '.tmp'\n        with open(tmp, 'w', encoding='utf-8') as f:\n            json.dump(data, f, ensure_ascii=False)\n        os.replace(tmp, path)\n    except Exception:\n        try:\n            with open(path, 'w', encoding='utf-8') as f:\n                json.dump(data, f, ensure_ascii=False)\n        except Exception:\n            pass\n\n\ndef no_ytdlp_result():\n    return {\n        'ok': False,\n        'code': 'NO_YTDLP',\n        'errorKey': 'yt.err.noYtdlpTitle',\n        'hintKey': 'yt.err.noYtdlpDesc',\n        'error': 'yt-dlp is not installed or could not be found',\n        'hints': dict(NO_YTDLP_HINTS),\n    }\n\n\ndef fail_result(code, error, error_key=None, **extra):\n    out = {'ok': False, 'code': code, 'error': str(error or code)}\n    if error_key:\n        out['errorKey'] = error_key\n    out.update(extra)\n    return out\n\n\ndef _env_without_fake():\n    env = os.environ.copy()\n    env.setdefault('PYTHONIOENCODING', 'utf-8')\n    # Never let yt-dlp block waiting for terminal input.\n    env['PYTHONUNBUFFERED'] = '1'\n    return env\n\n\ndef ytdlp_candidates(tools_dir=None):\n    seen = set()\n    out = []\n\n    def add(kind, exe, args):\n        if not exe:\n            return\n        key = (kind, str(exe), tuple(args))\n        if key in seen:\n            return\n        seen.add(key)\n        out.append({'kind': kind, 'exe': str(exe), 'args': list(args)})\n\n    override = os.environ.get('AMV_YTDLP', '').strip()\n    if override:\n        exe = override\n        if os.path.isdir(exe):\n            exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')\n        add('override', exe, [])\n\n    # Managed binary inside the foobar2000 profile tools dir (amv-tools).\n    for managed in managed_ytdlp_paths(tools_dir):\n        add('managed', managed, [])\n\n    for name in ('yt-dlp', 'yt-dlp.exe'):\n        hit = shutil.which(name)\n        if hit:\n            add('path', hit, [])\n\n    if os.name != 'nt':\n        homes = [\n            '/opt/homebrew/bin/yt-dlp',\n            '/usr/local/bin/yt-dlp',\n            '/usr/bin/yt-dlp',\n            os.path.expanduser('~/.local/bin/yt-dlp'),\n        ]\n        for p in homes:\n            if os.path.isfile(p) and os.access(p, os.X_OK):\n                add('homebrew' if 'homebrew' in p or '/usr/local/bin' in p else 'path', p, [])\n\n    py_exes = []\n    if sys.executable:\n        py_exes.append(sys.executable)\n    for name in (('py', 'python', 'python3') if os.name == 'nt' else ('python3', 'python')):\n        hit = shutil.which(name)\n        if hit:\n            py_exes.append(hit)\n    seen_py = set()\n    for exe in py_exes:\n        if not exe or exe in seen_py:\n            continue\n        seen_py.add(exe)\n        base = os.path.basename(exe).lower()\n        if os.name == 'nt' and base.startswith('py'):\n            add('module', exe, ['-3', '-m', 'yt_dlp'])\n        else:\n            add('module', exe, ['-m', 'yt_dlp'])\n    return out\n\n\ndef _probe_candidate(cand):\n    exe = cand['exe']\n    if not exe:\n        return None\n    # For a direct executable path, skip probing clearly missing files.\n    if cand['kind'] != 'module' and not os.path.isabs(exe) and os.sep not in exe and not shutil.which(exe):\n        return None\n    try:\n        if os.path.isabs(exe) and not os.path.exists(exe):\n            return None\n        p = subprocess.run(\n            [exe] + list(cand.get('args') or []) + ['--version'],\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=PROBE_TIMEOUT,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception:\n        return None\n    if p.returncode != 0:\n        return None\n    text = (p.stdout or b'').decode('utf-8', 'replace').strip()\n    ver = text.splitlines()[0].strip() if text else ''\n    return {\n        'kind': cand['kind'],\n        'exe': exe,\n        'args': list(cand.get('args') or []),\n        'path': exe if cand['kind'] != 'module' else '',\n        'version': ver,\n    }\n\n\ndef find_ytdlp(tools_dir=None):\n    for cand in ytdlp_candidates(tools_dir):\n        found = _probe_candidate(cand)\n        if found:\n            return found\n    return None\n\n\ndef find_ytdlp_fast(tools_dir=None):\n    \"\"\"Return the first existing yt-dlp executable without an expensive --version probe.\"\"\"\n    for cand in ytdlp_candidates(tools_dir):\n        exe = cand['exe']\n        if cand['kind'] == 'module':\n            return find_ytdlp(tools_dir)\n        if not exe:\n            continue\n        if os.path.isabs(exe) or os.sep in exe:\n            if not (os.path.isfile(exe) and os.access(exe, os.X_OK)):\n                continue\n        elif not shutil.which(exe):\n            continue\n        return {\n            'kind': cand['kind'],\n            'exe': exe,\n            'args': list(cand.get('args') or []),\n            'path': exe,\n            'version': '',\n        }\n    return find_ytdlp(tools_dir)\n\n\ndef _yt_cmd(yt, extra):\n    return [yt['exe']] + list(yt.get('args') or []) + list(extra)\n\n\ndef _run_capture(yt, args, timeout):\n    try:\n        p = subprocess.run(\n            _yt_cmd(yt, args),\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            timeout=timeout,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n        return {\n            'code': p.returncode,\n            'out': (p.stdout or b'').decode('utf-8', 'replace'),\n            'err': (p.stderr or b'').decode('utf-8', 'replace'),\n            'timeout': False,\n        }\n    except subprocess.TimeoutExpired as e:\n        out = e.stdout if isinstance(e.stdout, str) else (e.stdout or b'').decode('utf-8', 'replace')\n        err = e.stderr if isinstance(e.stderr, str) else (e.stderr or b'').decode('utf-8', 'replace')\n        return {'code': -1, 'out': out or '', 'err': err or '', 'timeout': True}\n    except Exception as e:\n        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False}\n\n\ndef _run_capture_cancellable(yt, args, timeout, abort_path=None):\n    \"\"\"Run yt-dlp while polling an abort flag file; never leaves an orphan child.\"\"\"\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        return {'code': -1, 'out': '', 'err': '', 'timeout': False, 'cancelled': True}\n    try:\n        proc = subprocess.Popen(\n            _yt_cmd(yt, args),\n            stdout=subprocess.PIPE,\n            stderr=subprocess.PIPE,\n            stdin=subprocess.DEVNULL,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False, 'cancelled': False}\n    out_chunks = []\n    err_chunks = []\n\n    def _drain(stream, sink):\n        try:\n            while True:\n                chunk = stream.read(4096)\n                if not chunk:\n                    break\n                sink.append(chunk)\n        except Exception:\n            pass\n        finally:\n            try:\n                stream.close()\n            except Exception:\n                pass\n\n    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)\n    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)\n    t_out.start()\n    t_err.start()\n    started = time.time()\n    timed_out = False\n    cancelled = False\n    while proc.poll() is None:\n        if abort_path and os.path.exists(abort_path):\n            cancelled = True\n            break\n        if time.time() - started > timeout:\n            timed_out = True\n            break\n        time.sleep(0.08)\n    if cancelled or timed_out:\n        try:\n            proc.terminate()\n        except Exception:\n            pass\n        try:\n            proc.wait(timeout=1.5)\n        except Exception:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n            try:\n                proc.wait(timeout=2)\n            except Exception:\n                pass\n        if abort_path and os.path.exists(abort_path):\n            try:\n                os.remove(abort_path)\n            except Exception:\n                pass\n    t_out.join(timeout=1.0)\n    t_err.join(timeout=1.0)\n    return {\n        'code': proc.returncode if proc.returncode is not None else -1,\n        'out': b''.join(out_chunks).decode('utf-8', 'replace'),\n        'err': b''.join(err_chunks).decode('utf-8', 'replace'),\n        'timeout': timed_out,\n        'cancelled': cancelled,\n    }\n\n\ndef _tail_error(text, limit=400):\n    lines = [l.strip() for l in str(text or '').splitlines() if l.strip()]\n    if not lines:\n        return ''\n    msg = lines[-1]\n    if len(msg) > limit:\n        msg = msg[:limit - 1] + '\\u2026'\n    return msg\n\n\ndef _parse_json_output(text):\n    s = str(text or '').strip()\n    if not s:\n        return None\n    try:\n        return json.loads(s)\n    except Exception:\n        pass\n    # Tolerate leading noise before a JSON object.\n    start = s.find('{')\n    if start > 0:\n        try:\n            return json.loads(s[start:])\n        except Exception:\n            pass\n    return None\n\n\ndef _num(v):\n    try:\n        n = float(v)\n    except Exception:\n        return 0\n    if n != n or n in (float('inf'), float('-inf')):\n        return 0\n    return int(round(n)) if n >= 0 else 0\n\n\ndef _best_thumbnail(entry, vid):\n    thumb = entry.get('thumbnail')\n    if isinstance(thumb, str) and re.match(r'^https?://', thumb):\n        return thumb\n    thumbs = entry.get('thumbnails')\n    if isinstance(thumbs, list) and thumbs:\n        best = None\n        best_w = -1\n        for t in thumbs:\n            if not isinstance(t, dict):\n                continue\n            u = t.get('url')\n            if not isinstance(u, str) or not re.match(r'^https?://', u):\n                continue\n            w = _num(t.get('width'))\n            if w >= best_w:\n                best_w = w\n                best = u\n        if best:\n            return best\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return 'https://i.ytimg.com/vi/%s/hqdefault.jpg' % vid\n    return ''\n\n\ndef _video_id_from_entry(entry):\n    vid = str(entry.get('id') or '').strip()\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        return vid\n    for key in ('webpage_url', 'url', 'original_url'):\n        u = str(entry.get(key) or '')\n        m = re.search(r'(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{6,})', u)\n        if m:\n            return m.group(1)\n    return vid\n\n\ndef norm_item(entry):\n    if not isinstance(entry, dict):\n        return None\n    vid = _video_id_from_entry(entry)\n    title = str(entry.get('title') or entry.get('fulltitle') or '').strip() or vid or 'YouTube track'\n    artist = entry.get('artist')\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    if not artist:\n        artist = entry.get('creator') or entry.get('uploader') or entry.get('channel') or ''\n    if isinstance(artist, list):\n        artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n    artist = str(artist or '').strip()\n    dur = entry.get('duration')\n    if dur is None:\n        dur = entry.get('length')\n    duration = _num(dur)\n    thumb = _best_thumbnail(entry, vid)\n    url = ''\n    if vid and re.match(r'^[A-Za-z0-9_-]{6,}$', vid):\n        url = 'https://www.youtube.com/watch?v=' + vid\n    else:\n        for key in ('webpage_url', 'original_url'):\n            u = entry.get(key)\n            if isinstance(u, str) and re.match(r'^https?://', u):\n                url = u\n                break\n    return {\n        'id': vid,\n        'title': title,\n        'artist': artist,\n        'duration': duration,\n        'thumbnail': thumb,\n        'url': url,\n    }\n\n\ndef _is_youtube_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        if host not in YT_HOSTS and not host.endswith('.youtube.com'):\n            return False\n        return True\n    except Exception:\n        return False\n\n\ndef _is_playlist_url(url):\n    try:\n        from urllib.parse import urlsplit, parse_qs\n        sp = urlsplit(str(url or '').strip())\n        host = (sp.hostname or '').lower()\n        qs = parse_qs(sp.query or '')\n        if host == 'youtu.be':\n            return bool(qs.get('list'))\n        path = (sp.path or '').lower()\n        if path.startswith('/playlist'):\n            return True\n        if qs.get('list'):\n            return True\n        return False\n    except Exception:\n        return False\n\n\ndef cmd_probe(out_path, tools_dir=None):\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n    else:\n        res = {'ok': True, 'code': 'OK', 'ytdlp': {\n            'kind': yt.get('kind') or '',\n            'path': yt.get('path') or yt.get('exe') or '',\n            'exe': yt.get('exe') or '',\n            'args': yt.get('args') or [],\n            'version': yt.get('version') or '',\n        }}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_search(query, out_path, tools_dir=None):\n    query = str(query or '').strip()\n    if not query:\n        res = fail_result('EMPTY_QUERY', 'Empty search query', 'yt.missingQuery')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    args = [\n        '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n        '--socket-timeout', '15', '--retries', '1',\n        'ytsearch20:' + query,\n    ]\n    r = _run_capture(yt, args, SEARCH_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp search timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n    items = []\n    for e in entries:\n        it = norm_item(e)\n        if it and it.get('id'):\n            items.append(it)\n    res = {'ok': True, 'kind': 'search', 'query': query, 'count': len(items), 'items': items}\n    write_json(out_path, res)\n    return res\n\n\ndef cmd_resolve(url, out_path, tools_dir=None):\n    url = str(url or '').strip()\n    if not url or not _is_youtube_url(url):\n        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    playlist = _is_playlist_url(url)\n    if playlist:\n        args = [\n            '--flat-playlist', '--dump-single-json', '--no-warnings', '--no-colors',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    else:\n        args = [\n            '--dump-single-json', '--no-warnings', '--no-colors', '--no-playlist',\n            '--socket-timeout', '15', '--retries', '1',\n            url,\n        ]\n    r = _run_capture(yt, args, RESOLVE_TIMEOUT)\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp resolve timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    if playlist:\n        entries = data.get('entries') if isinstance(data.get('entries'), list) else []\n        items = []\n        for e in entries:\n            it = norm_item(e)\n            if it and it.get('id'):\n                items.append(it)\n        title = str(data.get('title') or data.get('playlist_title') or '').strip()\n        if not title:\n            title = 'YouTube Playlist'\n        artist = data.get('uploader') or data.get('channel') or data.get('artist') or ''\n        if isinstance(artist, list):\n            artist = ', '.join(str(x).strip() for x in artist if str(x).strip())\n        res = {\n            'ok': True,\n            'kind': 'playlist',\n            'id': str(data.get('id') or ''),\n            'title': title,\n            'artist': str(artist or '').strip(),\n            'thumbnail': _best_thumbnail(data, '') or (items[0]['thumbnail'] if items else ''),\n            'url': url,\n            'count': len(items),\n            'items': items,\n        }\n    else:\n        item = norm_item(data)\n        if not item:\n            res = fail_result('EMPTY', 'Could not resolve this YouTube URL', 'yt.err.failed')\n            write_json(out_path, res)\n            return res\n        res = {\n            'ok': True,\n            'kind': 'track',\n            'id': item.get('id') or '',\n            'title': item.get('title') or '',\n            'item': item,\n            'count': 1,\n            'items': [item],\n            'url': url,\n        }\n    write_json(out_path, res)\n    return res\n\n\ndef _stream_format_entry(data):\n    if not isinstance(data, dict):\n        return {}\n    rd = data.get('requested_downloads')\n    if isinstance(rd, list):\n        for entry in rd:\n            if isinstance(entry, dict) and entry.get('url'):\n                return entry\n    if data.get('url'):\n        return data\n    fid = str(data.get('format_id') or '')\n    formats = data.get('formats') if isinstance(data.get('formats'), list) else []\n    if fid:\n        for entry in formats:\n            if isinstance(entry, dict) and str(entry.get('format_id') or '') == fid:\n                return entry\n    rf = data.get('requested_formats')\n    if isinstance(rf, list):\n        for entry in rf:\n            if isinstance(entry, dict) and entry.get('url'):\n                return entry\n    return data\n\n\ndef _stream_headers(entry, data):\n    raw = entry.get('http_headers') if isinstance(entry, dict) else None\n    if not isinstance(raw, dict):\n        raw = data.get('http_headers') if isinstance(data, dict) else None\n    out = {}\n    if isinstance(raw, dict):\n        for k, v in raw.items():\n            if k is None or v is None:\n                continue\n            ks = str(k).strip()\n            if ks:\n                out[ks] = str(v)\n    return out\n\n\ndef cmd_stream_url(url, out_path, tools_dir=None, abort_path=None):\n    url = str(url or '').strip()\n    if not url or not _is_youtube_url(url):\n        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')\n        write_json(out_path, res)\n        return res\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        res = fail_result('CANCELLED', 'stream-url cancelled')\n        write_json(out_path, res)\n        return res\n    yt = find_ytdlp_fast(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        write_json(out_path, res)\n        return res\n    args = [\n        '--no-playlist', '--no-warnings', '--no-colors', '--skip-download',\n        '--socket-timeout', '15', '--retries', '1',\n        '-J', '-f', STREAM_FORMAT,\n        url,\n    ]\n    r = _run_capture_cancellable(yt, args, STREAM_TIMEOUT, abort_path)\n    if r.get('cancelled'):\n        res = fail_result('CANCELLED', 'stream-url cancelled')\n        write_json(out_path, res)\n        return res\n    if r['timeout']:\n        res = fail_result('TIMEOUT', 'yt-dlp stream-url timed out', 'yt.err.timeout')\n        write_json(out_path, res)\n        return res\n    if r['code'] != 0:\n        raw_err = r['err'] + '\\n' + r['out']\n        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])\n        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')\n        if _looks_outdated(raw_err):\n            res['updateSuggested'] = True\n        write_json(out_path, res)\n        return res\n    data = _parse_json_output(r['out'])\n    if not isinstance(data, dict):\n        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')\n        write_json(out_path, res)\n        return res\n    entry = _stream_format_entry(data)\n    if not isinstance(entry, dict):\n        entry = {}\n    item = norm_item(data) or {}\n    vid = str(item.get('id') or data.get('id') or '').strip()\n    title = str(item.get('title') or data.get('title') or '').strip()\n    artist = str(item.get('artist') or '').strip()\n    duration = _num(item.get('duration'))\n    thumbs = item.get('thumbnail') or _best_thumbnail(data, vid)\n    fmt_url = str(entry.get('url') or data.get('url') or '').strip()\n    protocol = str(entry.get('protocol') or data.get('protocol') or '').strip()\n    ext = str(entry.get('ext') or data.get('ext') or '').strip().lower().lstrip('.')\n    acodec = str(entry.get('acodec') or data.get('acodec') or '').strip().lower()\n    filesize = _num(entry.get('filesize') if entry.get('filesize') is not None else data.get('filesize'))\n    filesize_approx = _num(entry.get('filesize_approx') if entry.get('filesize_approx') is not None else data.get('filesize_approx'))\n    fragments = entry.get('fragments') if isinstance(entry.get('fragments'), list) else data.get('fragments')\n    proto_low = protocol.lower()\n    effective_proto = proto_low\n    if not effective_proto and re.match(r'^https?://', fmt_url, re.I):\n        effective_proto = 'https' if fmt_url.lower().startswith('https://') else 'http'\n    bad_proto = any(x in proto_low for x in ('m3u8', 'dash', 'hls', 'ism', 'f4m'))\n    url_path = re.split(r'[?#]', fmt_url, 1)[0].lower()\n    manifest_url = url_path.endswith(('.m3u8', '.mpd'))\n    streamable = bool(\n        fmt_url\n        and re.match(r'^https?://', fmt_url, re.I)\n        and effective_proto in ('http', 'https')\n        and not bad_proto\n        and not manifest_url\n        and not fragments\n        and ext in AUDIO_EXTS\n        and acodec != 'none'\n    )\n    res = {\n        'ok': True,\n        'id': vid,\n        'url': fmt_url,\n        'http_headers': _stream_headers(entry, data),\n        'ext': ext,\n        'filesize': filesize,\n        'filesize_approx': filesize_approx,\n        'duration': duration,\n        'title': title,\n        'artist': artist,\n        'thumbnail': str(thumbs or ''),\n        'protocol': protocol,\n        'streamable': streamable,\n    }\n    write_json(out_path, res)\n    return res\n\n\ndef _safe_id(raw):\n    s = re.sub(r'[^A-Za-z0-9_-]+', '_', str(raw or '').strip())\n    return s[:120] or 'track'\n\n\ndef _find_downloaded_file(dest_dir, vid):\n    if not os.path.isdir(dest_dir):\n        return ''\n    best = ''\n    best_size = -1\n    for root, _dirs, files in os.walk(dest_dir):\n        for name in files:\n            low = name.lower()\n            if low.endswith(('.part', '.ytdl', '.temp', '.tmp')):\n                continue\n            ext = low.rsplit('.', 1)[-1] if '.' in low else ''\n            if ext not in AUDIO_EXTS:\n                continue\n            p = os.path.join(root, name)\n            try:\n                size = os.path.getsize(p)\n            except Exception:\n                continue\n            if size <= 0:\n                continue\n            if vid and name.startswith(vid + '.'):\n                if size > best_size:\n                    best, best_size = p, size\n            elif size > best_size:\n                best, best_size = p, size\n    return best\n\n\ndef _cleanup_dest(dest_dir):\n    try:\n        if dest_dir and os.path.isdir(dest_dir):\n            shutil.rmtree(dest_dir, ignore_errors=True)\n    except Exception:\n        pass\n\n\ndef _read_num(line_token):\n    try:\n        return int(float(line_token))\n    except Exception:\n        return 0\n\n\ndef cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir=None):\n    vid_safe = _safe_id(vid)\n    dest_dir = os.path.join(str(out_dir or ''), vid_safe)\n    write_json(status_path, {'state': 'running', 'got': 0, 'total': 0, 'pct': 0, 'phase': 'probing'})\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    yt = find_ytdlp(tools_dir)\n    if not yt:\n        res = no_ytdlp_result()\n        final = {\n            'state': 'error', 'code': 'NO_YTDLP', 'errorKey': 'yt.err.noYtdlpTitle',\n            'hintKey': 'yt.err.noYtdlpDesc', 'error': res['error'], 'hints': res['hints'],\n        }\n        write_json(status_path, final)\n        return final\n    try:\n        os.makedirs(dest_dir, exist_ok=True)\n    except Exception as e:\n        final = {'state': 'error', 'code': 'FS_ERROR', 'errorKey': 'yt.err.failed', 'error': 'Cannot create download folder: %s' % e}\n        write_json(status_path, final)\n        return final\n    template = os.path.join(dest_dir, '%(id)s.%(ext)s')\n    args = [\n        '--no-playlist', '--no-warnings', '--no-colors', '--newline',\n        '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1',\n        '-f', DOWNLOAD_FORMAT,\n        '-o', template,\n        '--progress-template',\n        'download:AMVP %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.status)s',\n        str(url),\n    ]\n    cmd = _yt_cmd(yt, args)\n    try:\n        proc = subprocess.Popen(\n            cmd,\n            stdout=subprocess.PIPE,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.DEVNULL,\n            text=True,\n            encoding='utf-8',\n            errors='replace',\n            bufsize=1,\n            creationflags=_win_creationflags(),\n            env=_env_without_fake(),\n        )\n    except Exception as e:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'SPAWN_FAIL', 'errorKey': 'yt.err.failed', 'error': str(e)}\n        write_json(status_path, final)\n        return final\n\n    lines_q = queue.Queue()\n\n    def _reader():\n        try:\n            for line in proc.stdout:\n                lines_q.put(line.rstrip('\\r\\n'))\n        except Exception:\n            pass\n        finally:\n            lines_q.put(None)\n\n    th = threading.Thread(target=_reader, daemon=True)\n    th.start()\n\n    started = time.time()\n    last_progress_write = 0.0\n    got = 0\n    total = 0\n    tail = []\n    cancelled = False\n    timed_out = False\n    eof = False\n    while True:\n        now = time.time()\n        if abort_path and os.path.exists(abort_path):\n            cancelled = True\n            break\n        if now - started > DOWNLOAD_TIMEOUT:\n            timed_out = True\n            break\n        try:\n            line = lines_q.get(timeout=0.12)\n        except queue.Empty:\n            line = ''\n        if line is None:\n            eof = True\n            if proc.poll() is not None:\n                break\n            continue\n        if line:\n            if line.startswith('AMVP '):\n                parts = line.split()\n                if len(parts) >= 4:\n                    g = _read_num(parts[1])\n                    tb = _read_num(parts[2])\n                    te = _read_num(parts[3])\n                    if g >= 0:\n                        got = g\n                    if tb > 0:\n                        total = tb\n                    elif te > 0 and total <= 0:\n                        total = te\n                    pct = int(max(0, min(99, (got * 100 // total))) if total > 0 else 0)\n                    if now - last_progress_write >= 0.1:\n                        last_progress_write = now\n                        write_json(status_path, {\n                            'state': 'running', 'got': got, 'total': total, 'pct': pct,\n                        })\n            else:\n                tail.append(line)\n                if len(tail) > 40:\n                    tail = tail[-40:]\n        if eof and proc.poll() is not None:\n            break\n    if cancelled or timed_out:\n        try:\n            proc.terminate()\n        except Exception:\n            pass\n        try:\n            proc.wait(timeout=2)\n        except Exception:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n        _cleanup_dest(dest_dir)\n        if abort_path and os.path.exists(abort_path):\n            try:\n                os.remove(abort_path)\n            except Exception:\n                pass\n        if cancelled:\n            final = {'state': 'cancelled'}\n        else:\n            final = {'state': 'error', 'code': 'TIMEOUT', 'errorKey': 'yt.err.timeout', 'error': 'Download timed out'}\n        write_json(status_path, final)\n        return final\n    try:\n        exit_code = proc.wait(timeout=5)\n    except Exception:\n        exit_code = proc.poll()\n        if exit_code is None:\n            try:\n                proc.kill()\n            except Exception:\n                pass\n            exit_code = -1\n    if abort_path and os.path.exists(abort_path):\n        try:\n            os.remove(abort_path)\n        except Exception:\n            pass\n        _cleanup_dest(dest_dir)\n        final = {'state': 'cancelled'}\n        write_json(status_path, final)\n        return final\n    if exit_code != 0:\n        _cleanup_dest(dest_dir)\n        raw_tail = '\\n'.join(tail)\n        msg = _tail_error(raw_tail) or ('yt-dlp exited with code %s' % exit_code)\n        final = {'state': 'error', 'code': 'YTDLP_FAILED', 'errorKey': 'yt.err.failed', 'error': msg, 'exitCode': exit_code}\n        if _looks_outdated(raw_tail):\n            final['updateSuggested'] = True\n        write_json(status_path, final)\n        return final\n    outpath = _find_downloaded_file(dest_dir, vid_safe)\n    if not outpath:\n        _cleanup_dest(dest_dir)\n        final = {'state': 'error', 'code': 'NO_FILE', 'errorKey': 'yt.err.noFile', 'error': 'yt-dlp finished without an audio file'}\n        write_json(status_path, final)\n        return final\n    try:\n        size = os.path.getsize(outpath)\n    except Exception:\n        size = got\n    ext = outpath.rsplit('.', 1)[-1].lower() if '.' in outpath else ''\n    final = {'state': 'done', 'path': outpath, 'ext': ext, 'size': size, 'got': size, 'total': size, 'pct': 100}\n    write_json(status_path, final)\n    return final\n\n\ndef cmd_install(tools_dir, status_path):\n    asset = ytdlp_asset_for_os()\n    root = _resolve_tools_dir(tools_dir)\n    target = os.path.join(root, asset['target'])\n    tmp = os.path.join(root, 'yt-dlp.tmp.exe' if asset['os'] == 'win32' else 'yt-dlp.tmp')\n    running = {\n        'state': 'running', 'phase': 'downloading', 'asset': asset['asset'], 'os': asset['os'],\n        'url': asset['url'], 'path': target, 'got': 0, 'total': 0, 'pct': 0,\n    }\n    write_json(status_path, running)\n\n    def fail(code, message, error_key='yt.err.installFailed'):\n        try:\n            if os.path.exists(tmp):\n                os.remove(tmp)\n        except Exception:\n            pass\n        out = _install_error(code, message, error_key, asset=asset['asset'], os=asset['os'], url=asset['url'])\n        write_json(status_path, out)\n        return out\n\n    try:\n        os.makedirs(root, exist_ok=True)\n        if os.path.exists(tmp):\n            os.remove(tmp)\n    except Exception as e:\n        return fail('FS_ERROR', 'Cannot prepare yt-dlp tools folder: %s' % e)\n    started = time.time()\n    got = 0\n    total = 0\n    last_write = 0.0\n    try:\n        req = urllib.request.Request(asset['url'], headers={\n            'User-Agent': INSTALL_USER_AGENT,\n            'Accept': 'application/octet-stream, */*',\n        })\n        ctx = _make_ssl_context() if asset['url'].lower().startswith('https://') else None\n        timeout = min(INSTALL_SOCKET_TIMEOUT, max(1.0, INSTALL_TIMEOUT))\n        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:\n            hdr = resp.headers.get('Content-Length') if resp.headers else None\n            try:\n                total = int(hdr) if hdr else 0\n            except Exception:\n                total = 0\n            with open(tmp, 'wb') as f:\n                while True:\n                    if time.time() - started > INSTALL_TIMEOUT:\n                        raise TimeoutError('yt-dlp download timed out')\n                    chunk = resp.read(64 * 1024)\n                    if not chunk:\n                        break\n                    f.write(chunk)\n                    got += len(chunk)\n                    now = time.time()\n                    if now - last_write >= 0.1:\n                        last_write = now\n                        pct = int(max(0, min(99, got * 100 // total))) if total > 0 else 0\n                        running.update({'got': got, 'total': total, 'pct': pct, 'phase': 'downloading'})\n                        write_json(status_path, running)\n        if got <= 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:\n            return fail('EMPTY_DOWNLOAD', 'Downloaded yt-dlp file is empty')\n        if os.name != 'nt':\n            try:\n                os.chmod(tmp, 0o755)\n            except Exception:\n                pass\n        if asset['os'] == 'darwin':\n            try:\n                subprocess.run(\n                    ['xattr', '-d', 'com.apple.quarantine', tmp],\n                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                    timeout=5, creationflags=_win_creationflags(),\n                )\n            except Exception:\n                pass\n        running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})\n        write_json(status_path, running)\n        vr = _verify_binary(tmp)\n        if not vr.get('ok'):\n            return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')\n        try:\n            os.replace(tmp, target)\n        except Exception as e:\n            return fail('MOVE_FAILED', 'Cannot move yt-dlp into place: %s' % e)\n        if os.name != 'nt':\n            try:\n                os.chmod(target, 0o755)\n            except Exception:\n                pass\n        if asset['os'] == 'darwin':\n            try:\n                subprocess.run(\n                    ['xattr', '-d', 'com.apple.quarantine', target],\n                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                    timeout=5, creationflags=_win_creationflags(),\n                )\n            except Exception:\n                pass\n        done = {\n            'state': 'done', 'path': target, 'version': vr.get('version') or '',\n            'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],\n            'got': got, 'total': got, 'pct': 100, 'kind': 'managed',\n        }\n        write_json(status_path, done)\n        return done\n    except urllib.error.HTTPError as e:\n        return fail('DOWNLOAD_FAILED', 'HTTP %s while downloading yt-dlp' % getattr(e, 'code', '?'))\n    except urllib.error.URLError as e:\n        return fail('DOWNLOAD_FAILED', 'Network error downloading yt-dlp: %s' % getattr(e, 'reason', e))\n    except TimeoutError as e:\n        return fail('TIMEOUT', str(e), 'yt.err.timeout')\n    except Exception as e:\n        return fail('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e)\n\n\ndef main(argv):\n    _reconfigure_stdio()\n    if len(argv) < 2:\n        print(json.dumps(fail_result('USAGE', 'Missing command'), ensure_ascii=False))\n        return 2\n    cmd = argv[1]\n    argue = argv[2:]\n    if cmd == 'probe':\n        res = cmd_probe(argue[0] if len(argue) > 0 else '', argue[1] if len(argue) > 1 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0 if res.get('ok') else 0\n    if cmd == 'search':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'search <query> <out.json> [tools_dir]'), ensure_ascii=False))\n            return 2\n        res = cmd_search(argue[0], argue[1], argue[2] if len(argue) > 2 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'resolve':\n        if len(argue) < 2:\n            print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [tools_dir]'), ensure_ascii=False))\n            return 2\n        res = cmd_resolve(argue[0], argue[1], argue[2] if len(argue) > 2 else None)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd in ('stream-url', 'resolve-stream'):\n        args_list = list(argue)\n        abort_flag = ''\n        if '--abort-file' in args_list:\n            ai = args_list.index('--abort-file')\n            abort_flag = args_list[ai + 1] if ai + 1 < len(args_list) else ''\n            del args_list[ai:ai + 2]\n        if len(args_list) < 2:\n            print(json.dumps(fail_result('USAGE', 'stream-url <url> <out.json> [tools_dir] [--abort-file path]'), ensure_ascii=False))\n            return 2\n        abort_path = abort_flag or (args_list[3] if len(args_list) > 3 else '')\n        res = cmd_stream_url(args_list[0], args_list[1], args_list[2] if len(args_list) > 2 else None, abort_path)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'download':\n        if len(argue) < 4:\n            print(json.dumps({'state': 'error', 'code': 'USAGE', 'error': 'download <url> <id> <out_dir> <status.json> [abort.flag] [tools_dir]'}, ensure_ascii=False))\n            return 2\n        url, vid, out_dir, status_path = argue[0], argue[1], argue[2], argue[3]\n        abort_path = argue[4] if len(argue) > 4 else ''\n        tools_dir = argue[5] if len(argue) > 5 else None\n        res = cmd_download(url, vid, out_dir, status_path, abort_path, tools_dir)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0\n    if cmd == 'install':\n        if len(argue) < 1:\n            print(json.dumps(_install_error('USAGE', 'install <tools_dir> <status.json>'), ensure_ascii=False))\n            return 2\n        tools_dir = argue[0]\n        status_path = argue[1] if len(argue) > 1 else ''\n        res = cmd_install(tools_dir, status_path)\n        print(json.dumps(res, ensure_ascii=False))\n        return 0 if res.get('state') == 'done' else 1\n    print(json.dumps(fail_result('UNKNOWN_CMD', 'Unknown command: %s' % cmd), ensure_ascii=False))\n    return 2\n\n\nif __name__ == '__main__':\n    try:\n        sys.exit(main(sys.argv))\n    except Exception as exc:\n        try:\n            print(json.dumps({'ok': False, 'code': 'INTERNAL', 'error': str(exc)}, ensure_ascii=False))\n        except Exception:\n            pass\n        sys.exit(1)\n";
   const YT_SCRIPT_HASH_KEY = 'amv.ytScriptHash.v1';
   const YT_RECENT_KEY = 'amv.ytRecent.v1';
   const YT_CACHE_KEY = 'amv.ytCache.v1';
@@ -31351,6 +31506,9 @@ except Exception:
     jobs: new Map(), // videoId -> job
     streams: new Map(), // videoId -> live buffer-stream progress
     streamWatchers: new Map(), // videoId -> true while completion watcher runs
+    playPending: new Map(), // videoId -> in-flight play/prepare attempt (dedup + cancellation)
+    playGen: 0, // monotonic play-request token; stale results are ignored
+    probePromise: null,
     listeners: new Set(),
   };
 
@@ -31670,14 +31828,116 @@ except Exception:
     return data;
   }
 
+  // Detached non-blocking helper run: `shell.spawn` returns immediately (waitForExitMs: 0)
+  // and the atomic JSON result is polled with short async file.read calls.
+  async function ytDetachedRunJson(cmd, args, opts) {
+    opts = opts || {};
+    let statusRoot = amvDcStatusRoot();
+    if (typeof amvWinResolveTempStatusRoot === 'function') {
+      try { await amvWinResolveTempStatusRoot(); statusRoot = amvDcStatusRoot(); } catch (e) {}
+    }
+    try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
+    const out = opts.outPath || amvJoinPath(statusRoot, 'ytr' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.json');
+    const abortPath = opts.abortPath || '';
+    const waitMs = Number(opts.waitMs) || YT_STREAM_WAIT_MS;
+    const isCancelled = typeof opts.isCancelled === 'function' ? opts.isCancelled : () => false;
+    try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+    if (abortPath) { try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {} }
+    if (isCancelled()) return { ok: false, code: 'CANCELLED', error: 'cancelled' };
+    let py = null;
+    try { py = await amvResolvePython3(); } catch (e) { py = null; }
+    if (!py || !py.exe) return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: ytT('dc.pythonMissing') };
+    let script = '';
+    try { script = await ytEnsureScript(); } catch (e) { script = ''; }
+    if (!script) return { ok: false, code: 'SPAWN_FAIL', errorKey: 'yt.err.failed', error: 'Could not write YouTube helper script' };
+    if (isCancelled()) return { ok: false, code: 'CANCELLED', error: 'cancelled' };
+    const toolsDir = await ytToolsDir();
+    let argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []).concat([out, toolsDir]);
+    if (opts.passAbort && abortPath) argv = argv.concat(['--abort-file', abortPath]);
+    let spawnDiag = '';
+    let spawnSettled = false;
+    callResult('shell.spawn', { executable: py.exe, args: argv, waitForExitMs: 0 }).then((sr) => {
+      spawnSettled = true;
+      if (!sr || !sr.ok) {
+        const d = (sr && sr.data) || {};
+        spawnDiag = String(d.stderr || d.error || (sr && sr.error) || 'Could not start YouTube helper').trim();
+      }
+    }).catch((e) => {
+      spawnSettled = true;
+      spawnDiag = String((e && e.message) || e);
+    });
+    const parseText = (text) => {
+      const s = String(text || '').trim();
+      if (!s) return null;
+      try { return JSON.parse(s); } catch (e) {
+        const i = s.indexOf('{');
+        if (i > 0) { try { return JSON.parse(s.slice(i)); } catch (e2) {} }
+      }
+      return null;
+    };
+    const cleanupFiles = async () => {
+      try { await call('file.delete', { path: out, moveToTrash: false }); } catch (e) {}
+      if (abortPath) { try { await call('file.delete', { path: abortPath, moveToTrash: false }); } catch (e) {} }
+    };
+    const started = Date.now();
+    while (true) {
+      if (isCancelled()) {
+        if (opts.passAbort && abortPath) {
+          try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
+          await YT_SLEEP(120);
+        }
+        await cleanupFiles();
+        return { ok: false, code: 'CANCELLED', error: 'cancelled' };
+      }
+      let text = '';
+      try {
+        const rr = await callResult('file.read', { path: out });
+        if (rr.ok && rr.data && typeof rr.data.content === 'string') text = rr.data.content.trim();
+      } catch (e) {}
+      if (text) {
+        const data = parseText(text);
+        if (data && typeof data === 'object') {
+          await cleanupFiles();
+          return data;
+        }
+      }
+      if (spawnSettled && spawnDiag) {
+        await YT_SLEEP(80);
+        try {
+          const rr = await callResult('file.read', { path: out });
+          if (rr.ok && rr.data && typeof rr.data.content === 'string') {
+            const data = parseText(rr.data.content);
+            if (data && typeof data === 'object') { await cleanupFiles(); return data; }
+          }
+        } catch (e) {}
+        await cleanupFiles();
+        return { ok: false, code: 'SPAWN_FAIL', errorKey: 'yt.err.failed', error: spawnDiag };
+      }
+      if (Date.now() - started > waitMs) {
+        if (opts.passAbort && abortPath) {
+          try { await call('file.write', { path: abortPath, content: '' }); } catch (e) {}
+          await YT_SLEEP(120);
+        }
+        await cleanupFiles();
+        return { ok: false, code: 'TIMEOUT', errorKey: 'yt.err.timeout', error: 'YouTube helper timed out' };
+      }
+      await YT_SLEEP(100);
+    }
+  }
+
   async function ytProbe(opts) {
     const now = Date.now();
     if (!(opts && opts.force) && ytState.probe && now - ytState.probeAt < 15000) return ytState.probe;
-    const res = await ytRunJson('probe', [], YT_PROBE_WAIT_MS);
-    ytState.probe = res;
-    ytState.probeAt = Date.now();
-    ytNotify();
-    return res;
+    if (ytState.probePromise && !(opts && opts.force)) return ytState.probePromise;
+    const run = (async () => {
+      const res = await ytDetachedRunJson('probe', [], { waitMs: YT_PROBE_WAIT_MS });
+      ytState.probe = res;
+      ytState.probeAt = Date.now();
+      ytNotify();
+      return res;
+    })();
+    ytState.probePromise = run;
+    try { return await run; } finally { if (ytState.probePromise === run) ytState.probePromise = null; }
   }
 
   function ytInstallBusy() {
@@ -31715,7 +31975,7 @@ except Exception:
       const argv = (py.args || []).concat(['-S', script, 'install', toolsDir, statusPath]);
       let spawnDiag = '';
       let spawnSettled = false;
-      callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
+      callResult('shell.spawn', { executable: py.exe, args: argv, waitForExitMs: 0 }).then((sr) => {
         spawnSettled = true;
         if (!sr || !sr.ok) {
           const d = (sr && sr.data) || {};
@@ -31899,7 +32159,7 @@ except Exception:
   async function ytResolve(url) {
     const u = String(url || '').trim();
     if (!u) return { ok: false, code: 'BAD_URL', errorKey: 'yt.err.badUrl' };
-    return ytRunJson('resolve', [u], YT_RESOLVE_WAIT_MS);
+    return ytDetachedRunJson('resolve', [u], { waitMs: YT_RESOLVE_WAIT_MS });
   }
 
   async function ytSubmit(raw) {
@@ -32178,7 +32438,7 @@ except Exception:
     const argv = (py.args || []).concat(['-S', script, 'download', item.url || ytWatchUrl(id), id, outDir, statusPath, abortPath, ytTools]);
     let spawnDiag = '';
     let spawnSettled = false;
-    const spawnPromise = callResult('shell.spawn', { executable: py.exe, args: argv }).then((sr) => {
+    const spawnPromise = callResult('shell.spawn', { executable: py.exe, args: argv, waitForExitMs: 0 }).then((sr) => {
       spawnSettled = true;
       if (!sr || !sr.ok) {
         spawnDiag = 'Không khởi động được tiến trình tải' + (sr && sr.code ? ' [' + sr.code + ']' : '') + (sr && sr.error ? ': ' + sr.error : '');
@@ -32325,7 +32585,7 @@ except Exception:
     const now = Date.now();
     const pct = Math.max(0, Math.min(100, Math.round(Number(next.pct) || 0)));
     next.pct = pct;
-    const changed = force === true || prev.lastNotifyAt == null || pct !== prev.lastPctNotified || (now - prev.lastNotifyAt) >= 300;
+    const changed = force === true || prev.lastNotifyAt == null || next.state !== prev.state || pct !== prev.lastPctNotified || (now - prev.lastNotifyAt) >= 300;
     ytState.streams.set(key, next);
     if (changed) {
       next.lastNotifyAt = now;
@@ -32416,24 +32676,59 @@ except Exception:
       ytState.streamWatchers.delete(id);
     }
   }
-  async function ytPrepareStream(item) {
+  function ytPlayAttemptPath(id) {
+    const root = amvDcStatusRoot();
+    const safe = String(id || 'vid').replace(/[^A-Za-z0-9_-]/g, '_');
+    const base = amvJoinPath(root, 'yts-' + safe + '-' + Date.now().toString(36) + '-' + (++ytState.ioSeq));
+    return { outPath: base + '.json', abortPath: base + '.abort' };
+  }
+  function ytCancelPlayAttempt(entry) {
+    if (!entry || entry.cancelled) return;
+    entry.cancelled = true;
+    if (entry.abortPath) {
+      try { Promise.resolve(call('file.write', { path: entry.abortPath, content: '' })).catch(() => {}); } catch (e) {}
+    }
+  }
+  function ytCancelOtherPlayAttempts(keepId) {
+    const keep = String(keepId || '');
+    for (const [id, entry] of [...ytState.playPending.entries()]) {
+      if (keep && id === keep) continue;
+      ytCancelPlayAttempt(entry);
+      if (ytState.playPending.get(id) === entry) ytState.playPending.delete(id);
+      ytStreamClear(id);
+      if (entry && entry.streamId) {
+        try { Promise.resolve(ytStreamCleanup(entry.streamId, entry.cachePath)).catch(() => {}); } catch (e) {}
+      }
+    }
+  }
+  async function ytPrepareStream(item, attempt) {
     const id = String(item && item.id || '');
     if (!id) return null;
     if (typeof strRegister !== 'function' || typeof strStatus !== 'function' || typeof strEnsureProxy !== 'function') return null;
+    const cancelled = () => !!(attempt && attempt.cancelled);
+    if (cancelled()) return null;
     let res = null;
     try {
-      res = await ytRunJson('stream-url', [item.url || ytWatchUrl(id)], YT_STREAM_WAIT_MS);
+      res = await ytDetachedRunJson('stream-url', [item.url || ytWatchUrl(id)], {
+        outPath: attempt && attempt.outPath,
+        abortPath: attempt && attempt.abortPath,
+        passAbort: true,
+        waitMs: YT_STREAM_WAIT_MS,
+        isCancelled: cancelled,
+      });
     } catch (e) { res = null; }
+    if (cancelled()) return null;
     if (!res || !res.ok || res.streamable !== true || !res.url || !/^https?:\/\//i.test(String(res.url))) return null;
     let proxyOk = false;
     try { proxyOk = await strEnsureProxy(true); } catch (e) { proxyOk = false; }
-    if (!proxyOk) return null;
+    if (cancelled() || !proxyOk) return null;
     const rawExt = String(res.ext || '').replace(/^\./, '').toLowerCase();
     const ext = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : 'm4a';
     const cachePath = amvJoinPath(amvJoinPath(ytCacheDir(), id), id + '.' + ext);
     const headers = (res.http_headers && typeof res.http_headers === 'object' && !Array.isArray(res.http_headers)) ? res.http_headers : {};
     const total = Number(res.filesize) || 0;
     const streamId = 'yt' + bufHash('youtube|' + id + '|' + cachePath).slice(0, 14);
+    if (attempt) { attempt.streamId = streamId; attempt.cachePath = cachePath; }
     const desc = {
       id: streamId,
       sourceType: 'http',
@@ -32447,6 +32742,10 @@ except Exception:
     let reg = null;
     try { reg = await strRegister(desc, true); } catch (e) { reg = null; }
     await ytDeleteStreamReg(streamId);
+    if (cancelled()) {
+      try { await ytStreamCleanup(streamId, cachePath); } catch (e) {}
+      return null;
+    }
     if (!reg) return null;
     if (reg.cached && reg.cachePath) {
       const entry = await ytCommitStreamCache(item, reg.cachePath || cachePath, ext, res, 0);
@@ -32468,8 +32767,19 @@ except Exception:
     let complete = false;
     let lastTotal = total;
     let lastBuffered = 0;
+    let lastPct = 0;
     while (Date.now() < deadline) {
+      if (cancelled()) {
+        await ytStreamCleanup(streamId, cachePath);
+        ytStreamClear(id);
+        return null;
+      }
       const st = await strStatus(streamId, true);
+      if (cancelled()) {
+        await ytStreamCleanup(streamId, cachePath);
+        ytStreamClear(id);
+        return null;
+      }
       if (st && st.ok) {
         if (st.error) {
           await ytStreamCleanup(streamId, cachePath);
@@ -32481,12 +32791,18 @@ except Exception:
         lastBuffered = got;
         lastTotal = tot || lastTotal;
         const pct = st.complete ? 100 : (Number.isFinite(Number(st.percent)) ? Number(st.percent) : (lastTotal > 0 ? Math.floor((got * 100) / lastTotal) : 0));
+        lastPct = pct;
         ytStreamSet(id, { state: 'buffering', buffered: got, total: lastTotal, pct, streamId, cachePath }, false);
         if (st.complete) { complete = true; break; }
         const pre = lastTotal > 0 ? Math.min(lastTotal, YT_STREAM_PREBUFFER) : 1;
         if (got > 0 && got >= pre) { ready = true; break; }
       }
       await YT_SLEEP(100);
+    }
+    if (cancelled()) {
+      await ytStreamCleanup(streamId, cachePath);
+      ytStreamClear(id);
+      return null;
     }
     if (complete) {
       const entry = await ytCommitStreamCache(item, cachePath, ext, res, lastBuffered || lastTotal);
@@ -32503,21 +32819,28 @@ except Exception:
       ytStreamClear(id);
       return null;
     }
-    return { mode: 'stream', id, streamId, url: String(reg.streamUrl), cachePath, ext, meta, total: lastTotal };
+    return { mode: 'stream', id, streamId, url: String(reg.streamUrl), cachePath, ext, meta,
+      total: lastTotal, buffered: lastBuffered, pct: lastPct };
   }
-  async function ytTryStreamPlayback(item, list, startIndex, sourceTitle) {
-    const it = item || {};
-    if (!it.id) return false;
-    const items = (Array.isArray(list) && list.length) ? list : [it];
-    const idx = Math.max(0, Number(startIndex) || 0);
-    const title = sourceTitle || 'YouTube Music';
+  async function ytStreamPlayAttempt(it, items, idx, title, attempt) {
+    const id = String(it.id || '');
     const cached = await ytFindCached(it);
-    if (cached) return await ytPlayItems(items, idx, title);
+    if (attempt.cancelled) return 'cancelled';
+    if (cached) {
+      ytStreamClear(id);
+      return await ytPlayItems(items, idx, title);
+    }
     const ensured = await ytEnsureYtdlp({ allowInstall: true });
+    if (attempt.cancelled) return 'cancelled';
     if (!ensured || !ensured.ok) return false;
-    const prep = await ytPrepareStream(it);
-    if (!prep) return false;
-    if (prep.mode === 'cache') return await ytPlayItems(items, idx, title);
+    const prep = await ytPrepareStream(it, attempt);
+    if (attempt.cancelled) {
+      if (prep && prep.streamId) { try { await ytStreamCleanup(prep.streamId, prep.cachePath); } catch (e) {} }
+      ytStreamClear(id);
+      return 'cancelled';
+    }
+    if (!prep) { ytStreamClear(id); return false; }
+    if (prep.mode === 'cache') { ytStreamClear(id); return await ytPlayItems(items, idx, title); }
     const override = {
       id: it.id,
       path: prep.url,
@@ -32528,13 +32851,55 @@ except Exception:
       ext: prep.ext,
     };
     const ok = await ytPlayItems(items, idx, title, override);
+    if (attempt.cancelled) {
+      await ytStreamCleanup(prep.streamId, prep.cachePath);
+      ytStreamClear(id);
+      return 'cancelled';
+    }
     if (!ok) {
       await ytStreamCleanup(prep.streamId, prep.cachePath);
-      ytStreamClear(it.id);
+      ytStreamClear(id);
       return false;
     }
+    ytStreamSet(id, { state: 'playing', buffered: prep.buffered || 0, total: prep.total || 0, pct: prep.pct || 0, streamId: prep.streamId, cachePath: prep.cachePath }, false);
     ytWatchStream(it, prep.streamId, prep).catch(() => {});
     return true;
+  }
+  async function ytTryStreamPlayback(item, list, startIndex, sourceTitle, preToken) {
+    const it = item || {};
+    const id = String(it.id || '');
+    if (!id) return false;
+    const existing = ytState.playPending.get(id);
+    if (existing && !existing.cancelled) return await existing.promise;
+    const streaming = ytState.streams.get(id);
+    if (streaming && (streaming.state === 'buffering' || streaming.state === 'playing')) return true;
+    const token = (typeof preToken === 'number') ? preToken : (++ytState.playGen);
+    if (token !== ytState.playGen) return 'cancelled';
+    ytCancelOtherPlayAttempts(id);
+    const items = (Array.isArray(list) && list.length) ? list : [it];
+    const idx = Math.max(0, Number(startIndex) || 0);
+    const title = sourceTitle || 'YouTube Music';
+    const paths = ytPlayAttemptPath(id);
+    const attempt = { id, token, cancelled: false, outPath: paths.outPath, abortPath: paths.abortPath, streamId: '', cachePath: '', promise: null };
+    ytStreamSet(id, { state: 'connecting', buffered: 0, total: 0, pct: 0 }, true);
+    attempt.promise = (async () => {
+      let res = false;
+      try {
+        res = await ytStreamPlayAttempt(it, items, idx, title, attempt);
+      } catch (e) {
+        res = false;
+      } finally {
+        if (ytState.playPending.get(id) === attempt) ytState.playPending.delete(id);
+      }
+      if (attempt.cancelled || token !== ytState.playGen) return 'cancelled';
+      if (!res) {
+        const st = ytState.streams.get(id);
+        if (st && st.state === 'connecting') ytStreamClear(id);
+      }
+      return res;
+    })();
+    ytState.playPending.set(id, attempt);
+    return await attempt.promise;
   }
 
   function ytCancelJob(id) {
@@ -32589,7 +32954,7 @@ except Exception:
         if (i === start) newIdx = npItems.length;
         paths.push(so.path);
         npItems.push({
-          path: so.path, local: so.path, localPath: so.path, url: '',
+          path: so.path, local: '', localPath: '', url: so.path,
           title: it.title || so.title || '', artist: it.artist || so.artist || '',
           album: 'YouTube Music', duration: Number(it.duration || so.duration) || 0,
           format: String(so.ext || 'M4A').toUpperCase(), thumbnail: it.thumbnail || so.thumbnail || '',
@@ -32668,29 +33033,39 @@ except Exception:
   async function ytEnsureForAction(item, action) {
     const it = ytTaskItem(item);
     if (!it.id) return null;
+    if (action === 'play') {
+      const pend = ytState.playPending.get(it.id);
+      if (pend && !pend.cancelled) return pend.promise;
+      const token = ++ytState.playGen;
+      ytCancelOtherPlayAttempts(it.id);
+      // Immediate non-blocking UI feedback before any helper/file/network work starts.
+      if (!ytCacheEntry(it.id) && !ytState.streams.has(it.id)) {
+        ytStreamSet(it.id, { state: 'connecting', buffered: 0, total: 0, pct: 0 }, true);
+      }
+      const streamed = await ytTryStreamPlayback(it, [it], 0, 'YouTube Music', token);
+      if (streamed === 'cancelled') return false;
+      if (streamed) return true;
+      if (token !== ytState.playGen) return false;
+      ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
+      await ytStartDownload(it, {
+        priority: true,
+        onReady: (entry) => ytPlayItems([it], 0, 'YouTube Music'),
+        onError: () => { ytToast(ytT('yt.toast.playFail'), { err: true, ms: 3200 }); },
+      });
+      return false;
+    }
     const cached = await ytFindCached(it);
     if (cached) {
-      if (action === 'play') return ytPlayItems([it], 0, 'YouTube Music');
       if (action === 'queue') return ytQueueItems([it]);
       return cached;
     }
-    if (action === 'play') {
-      const streamed = await ytTryStreamPlayback(it, [it], 0, 'YouTube Music');
-      if (streamed) return true;
-    }
     ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
     const r = await ytStartDownload(it, {
-      priority: action === 'play',
-      onReady: (entry) => {
-        if (action === 'play') return ytPlayItems([it], 0, 'YouTube Music');
-        if (action === 'queue') return ytQueueItems([it]);
-        return true;
-      },
-      onError: () => {
-        ytToast(ytT(action === 'queue' ? 'yt.toast.queueFail' : 'yt.toast.playFail'), { err: true, ms: 3200 });
-      },
+      priority: false,
+      onReady: (entry) => ytQueueItems([it]),
+      onError: () => { ytToast(ytT('yt.toast.queueFail'), { err: true, ms: 3200 }); },
     });
-    return action === 'play' ? false : r;
+    return r;
   }
   function ytUserPlay(item) { return ytEnsureForAction(item, 'play'); }
   function ytUserQueue(item) { return ytEnsureForAction(item, 'queue'); }
@@ -32726,24 +33101,37 @@ except Exception:
     const list = Array.isArray(items) ? items.filter(Boolean) : [];
     if (!list.length) return false;
     const title = (ytState.playlist && ytState.playlist.title) || 'YouTube Music';
+    const first = list[0];
+    const firstId = String(first.id || '');
+    const token = ++ytState.playGen;
+    ytCancelOtherPlayAttempts(firstId);
+    if (firstId && !ytCacheEntry(firstId) && !ytState.streams.has(firstId)) {
+      ytStreamSet(firstId, { state: 'connecting', buffered: 0, total: 0, pct: 0 }, true);
+    }
     const cachedIds = new Set();
     for (const it of list) {
       if (await ytFindCached(it)) cachedIds.add(String(it.id || ''));
     }
-    if (cachedIds.size === list.length) return ytPlayItems(list, 0, title);
-    const first = list[0];
-    const firstCached = cachedIds.has(String(first.id || ''));
+    if (token !== ytState.playGen) return false;
+    if (cachedIds.size === list.length) {
+      ytStreamClear(firstId);
+      return ytPlayItems(list, 0, title);
+    }
+    const firstCached = cachedIds.has(firstId);
     const laterMissing = list.slice(1).filter((it) => !cachedIds.has(String(it.id || '')));
     if (firstCached) {
+      ytStreamClear(firstId);
       laterMissing.forEach((it) => { ytStartDownload(it, { priority: true }).catch(() => null); });
       return ytPlayItems(list, 0, title);
     }
     const firstItem = ytTaskItem(first);
-    const streamed = await ytTryStreamPlayback(firstItem, list, 0, title);
+    const streamed = await ytTryStreamPlayback(firstItem, list, 0, title, token);
+    if (streamed === 'cancelled') return false;
     if (streamed) {
       laterMissing.forEach((it) => { ytStartDownload(it, { priority: true }).catch(() => null); });
       return true;
     }
+    if (token !== ytState.playGen) return false;
     ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
     const missing = list.filter((it) => !cachedIds.has(String(it.id || '')));
     await Promise.all(missing.map((it) => ytStartDownload(it, { priority: true }).catch(() => null)));
@@ -32766,6 +33154,8 @@ except Exception:
     const baseItem = job ? job.item : { id, title: '', artist: '', duration: 0, thumbnail: '', url: ytWatchUrl(id) };
     const cached = await ytFindCached(baseItem);
     if (cached) {
+      ++ytState.playGen;
+      ytCancelOtherPlayAttempts(id);
       const it = { id, title: cached.title || '', artist: cached.artist || '', duration: cached.duration || 0, thumbnail: cached.thumbnail || '' };
       return ytPlayItems([it], 0, 'YouTube Music');
     }
@@ -39172,7 +39562,10 @@ except Exception:
       const c = a.cacheEntry(item.id);
       if (c) return { kind: 'ready', text: txt('yt.cached') };
       const s = typeof a.streamState === 'function' ? a.streamState(item.id) : null;
-      if (s) return { kind: 'downloading', text: txt('yt.bufferingPct', { pct: Math.round(Number(s.pct) || 0) }) };
+      if (s) {
+        if (s.state === 'connecting') return { kind: 'connecting', text: txt('yt.connecting') };
+        return { kind: 'buffering', text: txt('yt.bufferingPct', { pct: Math.round(Number(s.pct) || 0) }) };
+      }
       const j = a.getJob(item.id);
       if (j && j.state === 'downloading') return { kind: 'downloading', text: txt('yt.downloading') };
       if (j && j.state === 'queued') return { kind: 'queued', text: txt('yt.queued') };
@@ -39187,14 +39580,25 @@ except Exception:
         badge.className = 'ytBadge' + (st.kind ? (' show ' + st.kind) : '');
         badge.textContent = st.text || '';
       }
+      const streamBusy = st.kind === 'connecting' || st.kind === 'buffering';
       const dlBtn = row.querySelector('[data-yt-act="download"]');
       if (dlBtn) {
-        const busy = st.kind === 'ready' || st.kind === 'downloading' || st.kind === 'queued';
+        const busy = st.kind === 'ready' || st.kind === 'downloading' || st.kind === 'queued' || streamBusy;
         dlBtn.disabled = busy;
         dlBtn.textContent = st.kind === 'ready' ? txt('yt.cached') : st.kind === 'downloading' ? txt('yt.downloading') : st.kind === 'queued' ? txt('yt.queued') : txt('yt.download');
       }
       const playBtn = row.querySelector('[data-yt-act="play"]');
-      if (playBtn) playBtn.textContent = txt('yt.play');
+      if (playBtn) {
+        if (streamBusy) {
+          playBtn.disabled = true;
+          playBtn.classList.add('busy');
+          playBtn.textContent = st.kind === 'connecting' ? txt('yt.connecting') : st.text;
+        } else {
+          playBtn.disabled = false;
+          playBtn.classList.remove('busy');
+          playBtn.textContent = txt('yt.play');
+        }
+      }
       const qBtn = row.querySelector('[data-yt-act="queue"]');
       if (qBtn) {
         qBtn.textContent = txt('yt.queue');

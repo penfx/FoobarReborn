@@ -802,7 +802,7 @@
     try { if (typeof amvMusicCacheReady !== 'undefined') await amvMusicCacheReady; } catch (e) {}
     const py = await amvResolvePython3();
     if (!py) return { ok: false, code: 'NO_PYTHON', error: amvPythonMissingText() };
-    return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: waitForExitMs });
+    return callResult('shell.spawn', { executable: py.exe, args: (py.args || []).concat(scriptArgs), waitForExitMs: Number(waitForExitMs) > 0 ? Number(waitForExitMs) : 0 });
   }
   async function dcTouchAbort(abortPath) {
     try { await call('file.mkdir', { path: amvDcStatusRoot() }); } catch (e) {}
@@ -829,5 +829,26 @@
     const py = await amvResolvePython3();
     if (!py) throw Object.assign(new Error('NO_PYTHON'), { code: 'NO_PYTHON' });
     const args = (py.args || []).concat(['-S', savePy, albumDir]).concat(pairs);
-    return call('shell.spawn', { executable: py.exe, args, waitForExitMs: 120000 });
+    const p = call('shell.spawn', { executable: py.exe, args, waitForExitMs: 0 });
+    // Detached copy helper: poll for the saved files instead of blocking the WebView bridge.
+    const names = [];
+    for (let i = 1; i < pairs.length; i += 2) names.push(String(pairs[i] || ''));
+    const destBase = '~/Music/Downcode/' + String(albumDir || '');
+    const deadline = Date.now() + 120000;
+    let done = false;
+    while (Date.now() < deadline) {
+      if (names.length) {
+        let allOk = true;
+        for (const name of names) {
+          try {
+            const inf = await call('file.getInfo', { path: destBase + '/' + name });
+            if (!inf || inf.exists === false || !(Number(inf.size) > 0)) { allOk = false; break; }
+          } catch (e) { allOk = false; break; }
+        }
+        if (allOk) { done = true; break; }
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    try { await p; } catch (e) {}
+    return done ? { ok: true } : { ok: false, code: 'COPY_TIMEOUT' };
   }

@@ -100,7 +100,7 @@ for (const s of [
 for (const key of [
   'tabs.youtube', 'dlmgr.source.youtube', 'yt.placeholder', 'yt.search', 'yt.hint', 'yt.homeTitle',
   'yt.err.noYtdlpTitle', 'yt.err.noYtdlpDesc', 'yt.installMac', 'yt.installWin', 'yt.installCheck',
-  'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.bufferingPct', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
+  'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.connecting', 'yt.bufferingPct', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
   'yt.loadingSearch', 'yt.loadingResolve', 'yt.emptyTitle', 'yt.errTitle', 'yt.err.badUrl',
   'yt.err.timeout', 'yt.err.failed', 'yt.toast.needDownload', 'yt.toast.queued', 'yt.toast.queuedAll',
   'yt.tool.ready', 'yt.tool.missing', 'yt.installBtn', 'yt.updateBtn', 'yt.installing', 'yt.verifying',
@@ -473,6 +473,20 @@ async function testPythonHelper() {
   r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
   res = readJson(streamOut);
   check(res && res.ok === false && res.code === 'NO_YTDLP', 'stream-url: missing yt-dlp -> NO_YTDLP', res);
+  check(Array.isArray(sargv) && sargv.includes('--skip-download'), 'stream-url: passes --skip-download', sargv);
+
+  // Cancellation: --abort-file kills the running yt-dlp child and reports CANCELLED
+  const streamAbortOut = join(TMP, 'stream-abort.json');
+  const streamAbortFlag = streamAbortOut + '.abort';
+  try { rmSync(streamAbortFlag, { force: true }); } catch (e) {}
+  const tAbort = Date.now();
+  const pAbort = runHelperAsync(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamAbortOut, '--abort-file', streamAbortFlag], { MOCK_YT_STREAM: 'slow' }, 10000);
+  await sleep(280);
+  writeFileSync(streamAbortFlag, '');
+  r = await pAbort;
+  res = readJson(streamAbortOut);
+  const abortElapsed = Date.now() - tAbort;
+  check(abortElapsed < 6000 && res && res.ok === false && res.code === 'CANCELLED' && !existsSync(streamAbortFlag), 'stream-url: --abort-file terminates yt-dlp quickly and returns CANCELLED', { abortElapsed, res, status: r && r.status });
 
   console.log('\n[Python helper: download progress / done / cancel / timeout / errors]');
   const dlOut = join(TMP, 'dl-out');
@@ -701,6 +715,7 @@ async function runPlaywright() {
       downloads: [],
       allDownloads: new Map(),
       active: 0, peak: 0, spawns: [], pendingSearch: [], pendingInstall: [],
+      pendingStreams: [], abortWrites: [],
       onWrite: null,
     };
     const writeDisk = (p, content) => {
@@ -782,6 +797,7 @@ async function runPlaywright() {
       job.timer = setTimeout(() => { if (job.active) host.finishDownload(id); }, host.autoFinishMs);
     };
     host.onWrite = (p) => {
+      if (/\.abort$/i.test(String(p || ''))) host.abortWrites.push(String(p));
       for (const job of host.allDownloads.values()) {
         if (!job || !job.active) continue;
         if (job.abortPath && String(p) === job.abortPath) {
@@ -850,7 +866,7 @@ async function runPlaywright() {
         if (scriptIdx >= 0) {
           const cmd = args[scriptIdx + 1];
           const rest = args.slice(scriptIdx + 2);
-          host.spawns.push({ cmd, args: rest, at: Date.now() });
+          host.spawns.push({ cmd, args: rest, wait: params.waitForExitMs, at: Date.now() });
           if (cmd === 'probe') {
             writeDisk(rest[0], JSON.stringify(host.probeRes));
             return ok({ exitCode: 0 });
@@ -883,10 +899,28 @@ async function runPlaywright() {
           }
           if (cmd === 'stream-url') {
             const sUrl = rest[0], out = rest[1];
+            let abortPath = '';
+            const ai = rest.indexOf('--abort-file');
+            if (ai >= 0) abortPath = String(rest[ai + 1] || '');
             let res = host.streamRes;
             if (typeof res === 'function') res = res(sUrl);
             if (!res) res = { ok: false, code: 'STREAM_UNAVAILABLE', error: 'mock stream-url unavailable' };
-            writeDisk(out, JSON.stringify(res));
+            const pend = { url: sUrl, out, abortPath, res, done: false };
+            const doFinish = (override) => {
+              if (pend.done) return false;
+              pend.done = true;
+              const r = override || res;
+              const final = Object.assign({}, r);
+              if (/streamVid001|bufVid|paVid/.test(sUrl) && !final.id) final.id = sUrl;
+              writeDisk(out, JSON.stringify(r));
+              return true;
+            };
+            pend.finish = doFinish;
+            if (host.cfg.streamHold) {
+              const hold = typeof host.cfg.streamHold === 'function' ? host.cfg.streamHold(sUrl) : !!host.cfg.streamHold;
+              if (hold) { host.pendingStreams.push(pend); return ok({ exitCode: 0 }); }
+            }
+            doFinish(res);
             return ok({ exitCode: 0 });
           }
           if (cmd === 'download') {
@@ -969,6 +1003,19 @@ async function runPlaywright() {
       if (op === 'stats') return { active: host.active, peak: host.peak, downloads: host.downloads.map((d) => ({ id: d.id, active: d.active })) };
       if (op === 'writeFile') { host.writeMockFile(arg.path, arg.content || 'x'); return true; }
       if (op === 'clearSpawns') { host.spawns.length = 0; return true; }
+      if (op === 'finishStream') {
+        const a = arg && typeof arg === 'object' ? arg : { url: String(arg || '') };
+        const idx = host.pendingStreams.findIndex((p) => !p.done && (!a.url || p.url === a.url || p.url.includes('v=' + a.url)));
+        if (idx < 0) return false;
+        const p = host.pendingStreams[idx];
+        if (a.cancelled) { p.done = true; return true; }
+        return !!p.finish(a.res || null);
+      }
+      if (op === 'pendingStreams') {
+        return host.pendingStreams.map((p) => ({ url: p.url, out: p.out, abortPath: p.abortPath, done: p.done }));
+      }
+      if (op === 'abortWrites') return host.abortWrites.slice();
+      if (op === 'clearAborts') { host.abortWrites.length = 0; return true; }
       if (op === 'setProxyMode') { host.proxyMode = String(arg || 'ok'); return true; }
       if (op === 'proxyJobs') {
         return [...host.proxyJobs.values()].map((j) => ({
@@ -1007,7 +1054,7 @@ async function runPlaywright() {
       return false;
     });
 
-    await page.addInitScript((profilePath) => {
+    await page.addInitScript(({ profilePath, expandM3u }) => {
       try { localStorage.clear(); } catch (e) {}
       window.__AMV_OTA_STARTUP_DELAY_MS = 600000;
       window.__AMV_OTA_APPLY_DELAY_MS = 600000;
@@ -1019,6 +1066,7 @@ async function runPlaywright() {
         userQueue: [],
         calls: [],
         activeGuid: 'g1',
+        expandM3u: !!expandM3u,
       };
       window.__mock = state;
       const mkTrack = (p, title) => ({ path: p, absolutePath: p, subsong: 0, title: title || String(p).split('/').pop(), artist: 'Mock', album: 'Album', duration: 200, bitrate: 320, format: 'M4A', codec: 'M4A', formats: {} });
@@ -1066,7 +1114,21 @@ async function runPlaywright() {
             const p = findPl(params.playlistGuid);
             if (!p) return { success: false, code: 'NO_PLAYLIST' };
             let added = 0;
-            for (const raw of params.paths || []) { const path = String(raw || ''); if (!path) continue; p.tracks.push(mkTrack(path)); added++; }
+            for (const raw of params.paths || []) {
+              const path = String(raw || '');
+              if (!path) continue;
+              if (state.expandM3u && /\.m3u8$/i.test(path)) {
+                const rr = await window.__ytHostCall('file.read', { path });
+                const txt = rr && rr.success && typeof rr.content === 'string' ? rr.content : '';
+                for (const line of txt.split(/\r?\n/)) {
+                  const s = line.trim();
+                  if (!s || s.charAt(0) === '#') continue;
+                  p.tracks.push(mkTrack(s)); added++;
+                }
+                continue;
+              }
+              p.tracks.push(mkTrack(path)); added++;
+            }
             return ok({ addedCount: added });
           }
           if (method === 'playlist.clear') { const p = findPl(params.playlistGuid); if (p) p.tracks = []; return ok(); }
@@ -1094,7 +1156,7 @@ async function runPlaywright() {
         on() { return () => {}; },
         off() {},
       };
-    }, profile);
+    }, { profilePath: profile, expandM3u: !!cfg.expandM3u });
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     try {
       await page.waitForFunction(() => !!(window.__amvYouTube && window.__amvYouTube.isReady && window.__amvYouTube.isReady() && window.__amvDownloadManager && window.__amvLang), null, { timeout: 20000 });
@@ -1994,6 +2056,153 @@ async function runPlaywright() {
     const paDone = await page.evaluate(() => window.__amvYouTube.cacheEntry('paVid00001'));
     check(paDone && /\/youtube\/paVid00001\/paVid00001\.m4a$/.test(paDone.path || ''), 'Play All: first streamed track commits local cache file on completion', paDone);
     check(errors.length === 0, 'playall stream scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario G: NB-121 detached stream-url, immediate connecting UI, dedup, cancel/stale ============
+  console.log('\n[Playwright: non-blocking stream-url, immediate connecting UI, dedup, track-switch cancellation]');
+  {
+    const sc = await openScenario('bgplay', { manual: true, expandM3u: true });
+    const { page, host, errors, context } = sc;
+    const items = [
+      { id: 'bgVid00001', title: 'BG Track A', artist: 'BG Artist', duration: 181, thumbnail: 'https://i.ytimg.com/vi/bgVid00001/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bgVid00001' },
+      { id: 'bgVid00002', title: 'BG Track B', artist: 'BG Artist', duration: 182, thumbnail: 'https://i.ytimg.com/vi/bgVid00002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bgVid00002' },
+    ];
+    host.searchRes = { ok: true, kind: 'search', query: 'bg', count: items.length, items };
+    host.streamRes = (u) => {
+      const m = /[?&]v=([^&]+)/.exec(String(u || ''));
+      const id = m ? m[1] : 'unknown';
+      return {
+        ok: true, id, title: id === 'bgVid00002' ? 'BG Track B' : 'BG Track A', artist: 'BG Artist', duration: 181,
+        thumbnail: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',
+        url: 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=' + id,
+        http_headers: { 'User-Agent': 'MockStreamUA/1.0', Referer: 'https://www.youtube.com/' },
+        ext: 'm4a', filesize: 524288, filesize_approx: 524288, protocol: 'https', streamable: true,
+      };
+    };
+    host.cfg.streamHold = () => true;
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(200);
+    await page.fill('#ytSearch', 'bg');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 5000 });
+    await page.evaluate(() => { window.__mock.played = []; window.__ytHost('clearSpawns'); window.__ytHost('clearAborts'); });
+    const rowA = '#ytRes .ytTrk[data-yt-id="bgVid00001"]';
+    const rowB = '#ytRes .ytTrk[data-yt-id="bgVid00002"]';
+    const tClick = Date.now();
+    await page.evaluate((sel) => { document.querySelector(sel + ' [data-yt-act="play"]').click(); }, rowA);
+    // Immediate connecting state BEFORE any stream-url result exists.
+    await page.waitForFunction((sel) => {
+      const row = document.querySelector(sel);
+      const badge = row && row.querySelector('.ytBadge');
+      return !!(row && row.dataset.state === 'connecting' && badge && /Đang kết nối/.test(badge.textContent));
+    }, rowA, { timeout: 1200 }).catch(() => {});
+    const clickLatency = Date.now() - tClick;
+    const conn = await page.evaluate((sel) => {
+      const row = document.querySelector(sel);
+      const badge = row.querySelector('.ytBadge');
+      const play = row.querySelector('[data-yt-act="play"]');
+      const input = document.getElementById('ytSearch');
+      input.value = 'still-responsive'; input.dispatchEvent(new Event('input', { bubbles: true }));
+      return {
+        state: row.dataset.state, badge: badge.textContent, badgeClass: badge.className,
+        playDisabled: play.disabled, playBusy: play.classList.contains('busy'), playText: play.textContent,
+        stream: window.__amvYouTube.streamState('bgVid00001'),
+        inputVal: input.value,
+        pendingCount: row.querySelectorAll('.ytSpin').length,
+      };
+    }, rowA);
+    check(conn.state === 'connecting' && /Đang kết nối/.test(conn.badge) && /connecting/.test(conn.badgeClass), 'NB-121: Play click shows immediate connecting badge before stream-url finishes', { latency: clickLatency, conn });
+    check(conn.playDisabled && conn.playBusy && /Đang kết nối/.test(conn.playText) && conn.stream && conn.stream.state === 'connecting', 'NB-121: play button disabled + spinner/busy + stream state connecting immediately', conn);
+    check(conn.inputVal === 'still-responsive', 'NB-121: UI stays responsive while stream-url job is pending', conn.inputVal);
+    // Wait until the detached stream-url job is actually launched (probe may run first) while UI remains connecting.
+    let pend0 = [];
+    for (let i = 0; i < 40; i++) {
+      pend0 = await page.evaluate(() => window.__ytHost('pendingStreams'));
+      if (pend0.length >= 1) break;
+      await sleep(60);
+    }
+    const spawns0 = await page.evaluate(() => window.__ytHost('spawns'));
+    const streamSpawns0 = spawns0.filter((s) => s.cmd === 'stream-url');
+    const stillConn = await page.evaluate((sel) => document.querySelector(sel).dataset.state, rowA);
+    check(pend0.length === 1 && streamSpawns0.length === 1 && streamSpawns0[0].wait === 0 && stillConn === 'connecting', 'NB-121: stream-url spawned detached with waitForExitMs: 0 while row stays connecting', { pend0, streamSpawns0, stillConn });
+
+    // Dedup: repeated Play clicks on the same pending track do not spawn another job.
+    await page.evaluate(() => {
+      const it = window.__amvYouTube.snapshot().items.find((x) => x.id === 'bgVid00001');
+      window.__amvYouTube.playItem(it);
+      window.__amvYouTube.playItem(it);
+    });
+    await sleep(140);
+    const dedupSpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const dedupPending = await page.evaluate(() => window.__ytHost('pendingStreams'));
+    check(dedupSpawns.filter((s) => s.cmd === 'stream-url').length === 1 && dedupPending.filter((p) => p.url.includes('bgVid00001')).length === 1, 'NB-121: repeated Play clicks dedupe to one stream-url job', { spawns: dedupSpawns, pending: dedupPending });
+
+    // Track switch B while A is resolving: A abort file written + A stale result ignored.
+    await page.click(rowB + ' [data-yt-act="play"]');
+    await page.waitForFunction((sel) => {
+      const row = document.querySelector(sel);
+      return !!(row && row.dataset.state === 'connecting');
+    }, rowB, { timeout: 2000 }).catch(() => {});
+    await sleep(180);
+    const swSpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const swPending = await page.evaluate(() => window.__ytHost('pendingStreams'));
+    const swAborts = await page.evaluate(() => window.__ytHost('abortWrites'));
+    const switchState = await page.evaluate(() => ({
+      rowA: document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00001"]').dataset.state,
+      rowB: document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"]').dataset.state,
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    switchState.spawns = swSpawns;
+    switchState.pending = swPending;
+    switchState.aborts = swAborts;
+    const pendingA = pend0[0];
+    const pendingB = switchState.pending.find((p) => p.url.includes('bgVid00002')) || null;
+    check(switchState.spawns.filter((s) => s.cmd === 'stream-url').length === 2 && !!pendingB, 'NB-121: switching track spawns stream-url for B', switchState.spawns);
+    check(!!pendingA && switchState.aborts.includes(pendingA.abortPath), 'NB-121: clicking B writes abort file for A in-flight stream-url', { aborts: switchState.aborts, abortPath: pendingA && pendingA.abortPath });
+    check(switchState.rowA !== 'connecting' && switchState.rowB === 'connecting' && !switchState.streams.bgVid00001, 'NB-121: A connecting state cleared while B shows connecting', switchState);
+
+    // Late result for cancelled A arrives: must not hijack playback or start proxy/download.
+    await page.evaluate(() => window.__ytHost('finishStream', { url: 'bgVid00001' }));
+    await sleep(380);
+    const stale = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      streams: window.__amvYouTube.snapshot().streams || {},
+      rowA: document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00001"]').dataset.state,
+    }));
+    stale.jobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    stale.spawns = await page.evaluate(() => window.__ytHost('spawns'));
+    check(stale.played.length === 0 && stale.jobs.length === 0 && !stale.streams.bgVid00001 && stale.rowA !== 'connecting' && !stale.spawns.some((s) => s.cmd === 'download'), 'NB-121: stale result for cancelled A is ignored (no playback/proxy/fallback download)', stale);
+
+    // Finish B: buffers via proxy, registers job, plays local HTTP stream URL (m3u expanded).
+    await page.evaluate(() => window.__ytHost('finishStream', { url: 'bgVid00002' }));
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 6000 }).catch(() => {});
+    await page.waitForFunction(() => /Đang đệm/.test((document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+    const playedB = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      queue: window.__amvNowPlaying.getQueue(),
+      badge: (document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).textContent || '',
+      badgeClass: (document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).className || '',
+      stateB: document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"]').dataset.state,
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    playedB.jobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    playedB.spawns = await page.evaluate(() => window.__ytHost('spawns'));
+    check(playedB.played.length === 1 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(playedB.played[0].path || ''), 'NB-121: B plays via local proxy HTTP stream URL (m3u8 expanded in Now Playing playlist)', playedB.played);
+    check(playedB.queue && playedB.queue.tracks && playedB.queue.tracks.length === 1 && playedB.queue.tracks[0].path === playedB.played[0].path && playedB.queue.tracks[0].url === playedB.played[0].path, 'NB-121: Now Playing queue adopts HTTP stream URL as remote (not local)', playedB.queue);
+    check(playedB.jobs.length === 1 && playedB.jobs[0].cachePath.endsWith('bgVid00002.m4a') && /Đang đệm/.test(playedB.badge) && /buffering/.test(playedB.badgeClass), 'NB-121: proxy registered and row transitions connecting -> buffering %', { jobs: playedB.jobs, badge: playedB.badge });
+    await page.evaluate((id) => window.__ytHost('proxyFinish', { id }), playedB.jobs[0].id);
+    await page.waitForFunction(() => !!window.__amvYouTube.cacheEntry('bgVid00002'), null, { timeout: 5000 }).catch(() => {});
+    const doneB = await page.evaluate(() => ({
+      entry: window.__amvYouTube.cacheEntry('bgVid00002'),
+      streams: window.__amvYouTube.snapshot().streams || {},
+      badge: (document.querySelector('#ytRes .ytTrk[data-yt-id="bgVid00002"] .ytBadge') || {}).textContent || '',
+    }));
+    const allSpawnsB = await page.evaluate(() => window.__ytHost('spawns'));
+    doneB.waitSpawns = allSpawnsB.filter((s) => s.cmd === 'stream-url' || s.cmd === 'download').map((s) => s.wait);
+    check(!!doneB.entry && !doneB.streams.bgVid00002 && doneB.badge === 'Sẵn sàng', 'NB-121: buffering completes -> cache committed and row ready', doneB);
+    check(doneB.waitSpawns.every((w) => w === 0), 'NB-121: no blocking shell.spawn waitForExitMs>0 in play path', doneB.waitSpawns);
+    check(errors.length === 0, 'bgplay scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
     await context.close();
   }
 

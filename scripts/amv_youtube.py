@@ -337,6 +337,29 @@ def find_ytdlp(tools_dir=None):
     return None
 
 
+def find_ytdlp_fast(tools_dir=None):
+    """Return the first existing yt-dlp executable without an expensive --version probe."""
+    for cand in ytdlp_candidates(tools_dir):
+        exe = cand['exe']
+        if cand['kind'] == 'module':
+            return find_ytdlp(tools_dir)
+        if not exe:
+            continue
+        if os.path.isabs(exe) or os.sep in exe:
+            if not (os.path.isfile(exe) and os.access(exe, os.X_OK)):
+                continue
+        elif not shutil.which(exe):
+            continue
+        return {
+            'kind': cand['kind'],
+            'exe': exe,
+            'args': list(cand.get('args') or []),
+            'path': exe,
+            'version': '',
+        }
+    return find_ytdlp(tools_dir)
+
+
 def _yt_cmd(yt, extra):
     return [yt['exe']] + list(yt.get('args') or []) + list(extra)
 
@@ -363,6 +386,90 @@ def _run_capture(yt, args, timeout):
         return {'code': -1, 'out': out or '', 'err': err or '', 'timeout': True}
     except Exception as e:
         return {'code': -1, 'out': '', 'err': str(e), 'timeout': False}
+
+
+def _run_capture_cancellable(yt, args, timeout, abort_path=None):
+    """Run yt-dlp while polling an abort flag file; never leaves an orphan child."""
+    if abort_path and os.path.exists(abort_path):
+        try:
+            os.remove(abort_path)
+        except Exception:
+            pass
+        return {'code': -1, 'out': '', 'err': '', 'timeout': False, 'cancelled': True}
+    try:
+        proc = subprocess.Popen(
+            _yt_cmd(yt, args),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            creationflags=_win_creationflags(),
+            env=_env_without_fake(),
+        )
+    except Exception as e:
+        return {'code': -1, 'out': '', 'err': str(e), 'timeout': False, 'cancelled': False}
+    out_chunks = []
+    err_chunks = []
+
+    def _drain(stream, sink):
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                sink.append(chunk)
+        except Exception:
+            pass
+        finally:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+    started = time.time()
+    timed_out = False
+    cancelled = False
+    while proc.poll() is None:
+        if abort_path and os.path.exists(abort_path):
+            cancelled = True
+            break
+        if time.time() - started > timeout:
+            timed_out = True
+            break
+        time.sleep(0.08)
+    if cancelled or timed_out:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=1.5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+        if abort_path and os.path.exists(abort_path):
+            try:
+                os.remove(abort_path)
+            except Exception:
+                pass
+    t_out.join(timeout=1.0)
+    t_err.join(timeout=1.0)
+    return {
+        'code': proc.returncode if proc.returncode is not None else -1,
+        'out': b''.join(out_chunks).decode('utf-8', 'replace'),
+        'err': b''.join(err_chunks).decode('utf-8', 'replace'),
+        'timeout': timed_out,
+        'cancelled': cancelled,
+    }
 
 
 def _tail_error(text, limit=400):
@@ -693,24 +800,36 @@ def _stream_headers(entry, data):
     return out
 
 
-def cmd_stream_url(url, out_path, tools_dir=None):
+def cmd_stream_url(url, out_path, tools_dir=None, abort_path=None):
     url = str(url or '').strip()
     if not url or not _is_youtube_url(url):
         res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')
         write_json(out_path, res)
         return res
-    yt = find_ytdlp(tools_dir)
+    if abort_path and os.path.exists(abort_path):
+        try:
+            os.remove(abort_path)
+        except Exception:
+            pass
+        res = fail_result('CANCELLED', 'stream-url cancelled')
+        write_json(out_path, res)
+        return res
+    yt = find_ytdlp_fast(tools_dir)
     if not yt:
         res = no_ytdlp_result()
         write_json(out_path, res)
         return res
     args = [
-        '--no-playlist', '--no-warnings', '--no-colors',
+        '--no-playlist', '--no-warnings', '--no-colors', '--skip-download',
         '--socket-timeout', '15', '--retries', '1',
         '-J', '-f', STREAM_FORMAT,
         url,
     ]
-    r = _run_capture(yt, args, STREAM_TIMEOUT)
+    r = _run_capture_cancellable(yt, args, STREAM_TIMEOUT, abort_path)
+    if r.get('cancelled'):
+        res = fail_result('CANCELLED', 'stream-url cancelled')
+        write_json(out_path, res)
+        return res
     if r['timeout']:
         res = fail_result('TIMEOUT', 'yt-dlp stream-url timed out', 'yt.err.timeout')
         write_json(out_path, res)
@@ -1158,10 +1277,17 @@ def main(argv):
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd in ('stream-url', 'resolve-stream'):
-        if len(argue) < 2:
-            print(json.dumps(fail_result('USAGE', 'stream-url <url> <out.json> [tools_dir]'), ensure_ascii=False))
+        args_list = list(argue)
+        abort_flag = ''
+        if '--abort-file' in args_list:
+            ai = args_list.index('--abort-file')
+            abort_flag = args_list[ai + 1] if ai + 1 < len(args_list) else ''
+            del args_list[ai:ai + 2]
+        if len(args_list) < 2:
+            print(json.dumps(fail_result('USAGE', 'stream-url <url> <out.json> [tools_dir] [--abort-file path]'), ensure_ascii=False))
             return 2
-        res = cmd_stream_url(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
+        abort_path = abort_flag or (args_list[3] if len(args_list) > 3 else '')
+        res = cmd_stream_url(args_list[0], args_list[1], args_list[2] if len(args_list) > 2 else None, abort_path)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'download':

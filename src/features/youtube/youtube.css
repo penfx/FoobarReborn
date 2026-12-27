@@ -92,7 +92,11 @@
   }
   .ytBadge.show { display: inline-block; }
   .ytBadge.ready { color: var(--amv-ok-ready); background: var(--amv-rgba-41); border: 1px solid var(--amv-rgba-43); }
-  .ytBadge.downloading, .ytBadge.queued { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
+  .ytBadge.downloading, .ytBadge.queued, .ytBadge.buffering, .ytBadge.connecting { color: var(--amv-info-load); background: var(--amv-rgba-1); border: 1px solid var(--amv-rgba-4); }
+  .ytBadge.connecting::before, .ytAct.busy::before {
+    content: ''; display: inline-block; width: 8px; height: 8px; margin-right: var(--amv-space-05); vertical-align: -1px;
+    border-radius: var(--amv-radius-circle); border: 2px solid currentColor; border-top-color: transparent; animation: ytspin .8s linear infinite;
+  }
   .ytActs { flex: none; display: flex; align-items: center; gap: var(--amv-space-1); }
   .ytAct {
     height: 24px; padding: 0 var(--amv-space-15); border-radius: var(--amv-radius-pill); cursor: pointer; white-space: nowrap;

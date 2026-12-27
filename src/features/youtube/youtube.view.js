@@ -258,7 +258,10 @@
       const c = a.cacheEntry(item.id);
       if (c) return { kind: 'ready', text: txt('yt.cached') };
       const s = typeof a.streamState === 'function' ? a.streamState(item.id) : null;
-      if (s) return { kind: 'downloading', text: txt('yt.bufferingPct', { pct: Math.round(Number(s.pct) || 0) }) };
+      if (s) {
+        if (s.state === 'connecting') return { kind: 'connecting', text: txt('yt.connecting') };
+        return { kind: 'buffering', text: txt('yt.bufferingPct', { pct: Math.round(Number(s.pct) || 0) }) };
+      }
       const j = a.getJob(item.id);
       if (j && j.state === 'downloading') return { kind: 'downloading', text: txt('yt.downloading') };
       if (j && j.state === 'queued') return { kind: 'queued', text: txt('yt.queued') };
@@ -273,14 +276,25 @@
         badge.className = 'ytBadge' + (st.kind ? (' show ' + st.kind) : '');
         badge.textContent = st.text || '';
       }
+      const streamBusy = st.kind === 'connecting' || st.kind === 'buffering';
       const dlBtn = row.querySelector('[data-yt-act="download"]');
       if (dlBtn) {
-        const busy = st.kind === 'ready' || st.kind === 'downloading' || st.kind === 'queued';
+        const busy = st.kind === 'ready' || st.kind === 'downloading' || st.kind === 'queued' || streamBusy;
         dlBtn.disabled = busy;
         dlBtn.textContent = st.kind === 'ready' ? txt('yt.cached') : st.kind === 'downloading' ? txt('yt.downloading') : st.kind === 'queued' ? txt('yt.queued') : txt('yt.download');
       }
       const playBtn = row.querySelector('[data-yt-act="play"]');
-      if (playBtn) playBtn.textContent = txt('yt.play');
+      if (playBtn) {
+        if (streamBusy) {
+          playBtn.disabled = true;
+          playBtn.classList.add('busy');
+          playBtn.textContent = st.kind === 'connecting' ? txt('yt.connecting') : st.text;
+        } else {
+          playBtn.disabled = false;
+          playBtn.classList.remove('busy');
+          playBtn.textContent = txt('yt.play');
+        }
+      }
       const qBtn = row.querySelector('[data-yt-act="queue"]');
       if (qBtn) {
         qBtn.textContent = txt('yt.queue');

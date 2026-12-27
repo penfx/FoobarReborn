@@ -190,6 +190,11 @@ async function tryPlaywright() {
       for (const p of params.paths || []) host.np.push(p);
       return ok({ addedCount: (params.paths || []).length });
     }
+    if (method === 'playlist.removeTracks') {
+      const drop = new Set((params.items || []).map(Number));
+      for (let i = host.np.length - 1; i >= 0; i--) if (drop.has(i)) host.np.splice(i, 1);
+      return ok();
+    }
     if (method === 'playlist.playTrack') {
       host.played.push({ index: params.index, path: host.np[params.index] });
       host.cur = host.np[params.index];
