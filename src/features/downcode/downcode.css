@@ -124,6 +124,84 @@
   .dcZipRow .idx svg { width: 14px; height: 14px; }
   .dcZipRow .iaFmt { color: var(--amv-white); border-color: var(--amv-accent-a55); background: var(--amv-accent-a24); }
   .dcZipRow .sz { color: var(--amv-white-a55); }
+  .dcFolderNav { flex: none; display: flex; align-items: center; gap: var(--amv-space-1); min-width: 0; padding: var(--amv-space-15) var(--amv-space-3) 0; }
+  .dcFolderNav[hidden] { display: none; }
+  .dcFolderBack {
+    flex: none; width: 24px; height: 24px; padding: 0; border-radius: var(--amv-radius-circle);
+    border: 1px solid var(--amv-white-a16); background: var(--amv-white-a08); color: var(--amv-white-a78);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
+  }
+  .dcFolderBack:hover { background: var(--amv-white-a16); color: var(--amv-white); }
+  .dcFolderBack:active { transform: scale(.94); }
+  .dcFolderBack:disabled { opacity: .35; cursor: default; pointer-events: none; }
+  .dcFolderBack svg { width: 13px; height: 13px; }
+  .dcFolderCrumbs {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--amv-space-05);
+    overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none;
+  }
+  .dcFolderCrumbs::-webkit-scrollbar { display: none; }
+  .dcFolderCrumb {
+    flex: 0 1 auto; max-width: 168px; height: 24px; padding: 0 var(--amv-space-15); border: 1px solid transparent;
+    border-radius: var(--amv-radius-pill); background: transparent; color: var(--amv-white-a60);
+    font: inherit; font-size: var(--amv-font-105); font-weight: 600; line-height: 22px; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    transition: background .14s ease, color .14s ease, border-color .14s ease;
+  }
+  .dcFolderCrumb:hover { background: var(--amv-white-a10); color: var(--amv-white); }
+  .dcFolderCrumb.cur { color: var(--amv-white); background: var(--amv-white-a08); border-color: var(--amv-white-a14); cursor: default; }
+  .dcFolderCrumb.cur:hover { background: var(--amv-white-a08); }
+  .dcFolderCrumb.cur.reload { cursor: pointer; }
+  .dcFolderCrumb.cur.reload:hover { background: var(--amv-white-a14); }
+  .dcFolderCrumbSep { flex: none; color: var(--amv-white-a30); font-size: var(--amv-font-10); }
+  .dcFolderTools { flex: none; padding: var(--amv-space-1) var(--amv-space-3) var(--amv-space-05); }
+  .dcFolderTools[hidden] { display: none; }
+  .dcFolderSearchWrap { position: relative; }
+  .dcFolderSearchWrap .mag {
+    position: absolute; left: 11px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
+    color: var(--amv-white-a45); pointer-events: none;
+  }
+  .dcFolderSearch {
+    width: 100%; height: 30px; box-sizing: border-box; padding: 0 var(--amv-space-px-30) 0 var(--amv-space-px-32);
+    border-radius: var(--amv-radius-m); background: var(--amv-white-a08); border: 1px solid var(--amv-white-a14);
+    color: var(--amv-white); font: inherit; font-size: var(--amv-font-s); outline: none;
+    -webkit-user-select: text; user-select: text; cursor: text;
+    transition: background .16s ease, border-color .16s ease;
+  }
+  .dcFolderSearch::placeholder { color: var(--amv-white-a45); }
+  .dcFolderSearch:focus { background: var(--amv-white-a14); border-color: var(--amv-accent-a65); }
+  .dcFolderSearchClear {
+    position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0;
+    border: 0; border-radius: var(--amv-radius-circle); background: var(--amv-white-a16); color: var(--amv-white);
+    font-size: var(--amv-font-s); line-height: 20px; cursor: pointer; display: none;
+  }
+  .dcFolderSearchClear.show { display: block; }
+  .dcFolders {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    padding: var(--amv-space-1) var(--amv-space-15) var(--amv-space-15);
+    scrollbar-width: thin; scrollbar-color: var(--amv-white-a24) transparent;
+  }
+  .dcFolders[hidden] { display: none; }
+  #dcItemView.hasTracks .dcFolders { flex: 0 1 auto; max-height: 42%; }
+  #dcItemView.hasFolders .dcArchives { max-height: 30%; }
+  .dcFolderRow {
+    width: 100%; border: 1px solid transparent; background: transparent;
+    color: inherit; font: inherit; text-align: left; cursor: pointer; margin-bottom: var(--amv-space-05);
+  }
+  .dcFolderRow:hover { background: var(--amv-accent-a18); border-color: var(--amv-accent-a45); }
+  .dcFolderRow .idx { color: var(--accent2); display: flex; align-items: center; justify-content: center; }
+  .dcFolderRow .idx svg { width: 16px; height: 16px; }
+  .dcFolderBadge {
+    flex: none; font-size: var(--amv-font-95); font-weight: 800; letter-spacing: .03em;
+    padding: var(--amv-space-05) var(--amv-space-15); border-radius: var(--amv-radius-s);
+    color: var(--amv-white-a82); background: var(--amv-white-a10); border: 1px solid var(--amv-white-a16);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .dcFolderEmpty { padding: var(--amv-space-px-28) var(--amv-space-px-18); text-align: center; color: var(--amv-white-a55); font-size: var(--amv-font-s); }
+  .dcFolderMsgBack { margin-top: var(--amv-space-2); }
+  @media (max-width: 640px) {
+    .dcFolderCrumb { max-width: 120px; }
+  }
   .dcPassBox {
     margin: var(--amv-space-25) var(--amv-space-3) var(--amv-space-3); padding: var(--amv-space-3); border-radius: var(--amv-radius-px-14);
     background: linear-gradient(160deg, var(--amv-white-a16), var(--amv-white-a07));

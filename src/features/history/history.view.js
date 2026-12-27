@@ -567,7 +567,11 @@
       }
 
       if (dc.album && dc.view === 'item') {
-        const subParts = [T('common.tracks', { n: dc.album.tracks.length }), dc.album.total ? fmtSize(dc.album.total) : ''];
+        const dcf = Array.isArray(dc.album.folders) ? dc.album.folders : [];
+        const subParts = [];
+        if (dcf.length) subParts.push(T('dc.folderCount', { n: dcf.length }));
+        if (dc.album.tracks.length || !dcf.length) subParts.push(T('common.tracks', { n: dc.album.tracks.length }));
+        if (dc.album.total) subParts.push(fmtSize(dc.album.total));
         const transferTitle = decodeDisplayText(dc.album.transferTitle || '');
         if (transferTitle && transferTitle !== decodeDisplayText(dc.album.title)) subParts.push(transferTitle);
         dcSub.textContent = subParts.filter(Boolean).join(' · ');

@@ -228,6 +228,12 @@
         </div>
         <div id="dcItemView" class="dcView">
           <div id="dcLinkCard"></div>
+          <div id="dcFolderNav" class="dcFolderNav" hidden>
+            <button id="dcFolderBack" class="dcFolderBack" type="button" aria-label="Quay lại thư mục cha" data-i18n-aria-label="dc.folderBack" title="Quay lại thư mục cha" data-i18n-title="dc.folderBack">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.2 5.2 8 10 12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <nav id="dcFolderCrumbs" class="dcFolderCrumbs" aria-label="Đường dẫn thư mục" data-i18n-aria-label="dc.folderBreadcrumbAria"></nav>
+          </div>
           <div class="iaHead">
             <div class="cov" id="dcCover"></div>
             <div class="meta">
@@ -241,6 +247,14 @@
               </div>
             </div>
           </div>
+          <div id="dcFolderTools" class="dcFolderTools" hidden>
+            <div class="dcFolderSearchWrap">
+              <svg class="mag" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <input id="dcFolderSearch" class="dcFolderSearch" type="text" placeholder="Tìm thư mục..." data-i18n-placeholder="dc.folderSearch" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+              <button id="dcFolderSearchClear" class="dcFolderSearchClear" type="button" title="Xóa tìm kiếm thư mục" data-i18n-title="dc.folderSearchClear" aria-label="Xóa tìm kiếm thư mục" data-i18n-aria-label="dc.folderSearchClear">&#10005;</button>
+            </div>
+          </div>
+          <div id="dcFolders" class="dcFolders" hidden></div>
           <div id="dcArchives" class="dcArchives" hidden></div>
           <div id="dcTracks" class="iaScroll"></div>
         </div>
