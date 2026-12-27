@@ -8,6 +8,8 @@
   const YT_PROBE_WAIT_MS = 40000;
   const YT_SEARCH_WAIT_MS = 60000;
   const YT_RESOLVE_WAIT_MS = 80000;
+  const YT_STREAM_WAIT_MS = 45000;
+  const YT_STREAM_PREBUFFER = 64 * 1024;
   const YT_SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const ytState = {
@@ -28,6 +30,8 @@
     recent: [],
     cache: {},
     jobs: new Map(), // videoId -> job
+    streams: new Map(), // videoId -> live buffer-stream progress
+    streamWatchers: new Map(), // videoId -> true while completion watcher runs
     listeners: new Set(),
   };
 
@@ -970,6 +974,250 @@
     return 0;
   }
 
+  // ---- NB-119: buffer-stream playback through amv-stream-proxy + write-through cache commit ----
+  function ytStreamPublicState(s) {
+    if (!s) return null;
+    return {
+      state: String(s.state || 'buffering'),
+      buffered: Number(s.buffered) || 0,
+      total: Number(s.total) || 0,
+      pct: Math.max(0, Math.min(100, Math.round(Number(s.pct) || 0))),
+    };
+  }
+  function ytStreamState(id) {
+    return ytStreamPublicState(ytState.streams.get(String(id || '')));
+  }
+  function ytStreamSnapshot() {
+    const out = {};
+    for (const [id, s] of ytState.streams.entries()) out[id] = ytStreamPublicState(s);
+    return out;
+  }
+  function ytStreamClear(id) {
+    const key = String(id || '');
+    if (!key) return;
+    const had = ytState.streams.delete(key);
+    if (had) ytNotify();
+  }
+  function ytStreamSet(id, patch, force) {
+    const key = String(id || '');
+    if (!key) return;
+    const prev = ytState.streams.get(key) || {};
+    const next = Object.assign({}, prev, patch || {});
+    const now = Date.now();
+    const pct = Math.max(0, Math.min(100, Math.round(Number(next.pct) || 0)));
+    next.pct = pct;
+    const changed = force === true || prev.lastNotifyAt == null || pct !== prev.lastPctNotified || (now - prev.lastNotifyAt) >= 300;
+    ytState.streams.set(key, next);
+    if (changed) {
+      next.lastNotifyAt = now;
+      next.lastPctNotified = pct;
+      ytNotify();
+    }
+  }
+  async function ytDeleteStreamReg(streamId) {
+    if (!streamId || typeof bufDir !== 'function') return;
+    try { await call('file.delete', { path: amvJoinPath(bufDir(), 'stream-reg-' + streamId + '.json'), moveToTrash: false }); } catch (e) {}
+  }
+  async function ytStreamCleanup(streamId, cachePath) {
+    try { if (typeof strCancel === 'function') await strCancel(streamId, true); } catch (e) {}
+    try { if (cachePath) await call('file.delete', { path: cachePath + '.part', moveToTrash: false }); } catch (e) {}
+    await ytDeleteStreamReg(streamId);
+  }
+  async function ytCommitStreamCache(item, cachePath, ext, meta, sizeHint) {
+    const id = String((item && item.id) || (meta && meta.id) || '');
+    if (!id || !cachePath) return null;
+    if (!(await ytFileOk(cachePath))) return null;
+    const src = meta || {};
+    const rawExt = String(ext || '').replace(/^\./, '').toLowerCase();
+    const safeExt = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : 'm4a';
+    const size = Number(sizeHint) || (await ytPathSize(cachePath));
+    const entry = {
+      id,
+      title: String((item && item.title) || src.title || ''),
+      artist: String((item && item.artist) || src.artist || ''),
+      duration: Number((item && item.duration) || src.duration) || 0,
+      thumbnail: String((item && item.thumbnail) || src.thumbnail || ''),
+      url: String((item && item.url) || ytWatchUrl(id)),
+      path: ytNormPath(cachePath),
+      ext: safeExt,
+      size: Number(size) || 0,
+      at: Date.now(),
+    };
+    ytCacheSet(entry);
+    ytNotify();
+    return entry;
+  }
+  async function ytWatchStream(item, streamId, info) {
+    const id = String(item && item.id || '');
+    if (!id || !streamId || !info) return;
+    if (ytState.streamWatchers.has(id)) return;
+    ytState.streamWatchers.set(id, true);
+    let misses = 0;
+    try {
+      while (true) {
+        if (!ytState.streams.has(id)) return;
+        const st = await strStatus(streamId, true);
+        if (!ytState.streams.has(id)) return;
+        if (!st || !st.ok) {
+          misses++;
+          if (misses >= 40) {
+            await ytStreamCleanup(streamId, info.cachePath);
+            ytStreamClear(id);
+            if (!(await ytFindCached(item))) ytStartDownload(item, { priority: true }).catch(() => {});
+            return;
+          }
+          await YT_SLEEP(250);
+          continue;
+        }
+        misses = 0;
+        if (st.error) {
+          await ytStreamCleanup(streamId, info.cachePath);
+          ytStreamClear(id);
+          if (!(await ytFindCached(item))) ytStartDownload(item, { priority: true }).catch(() => {});
+          return;
+        }
+        const got = Number(st.buffered) || 0;
+        const tot = Number(st.total) || Number(info.total) || 0;
+        if (st.complete) {
+          const entry = await ytCommitStreamCache(item, info.cachePath, info.ext, info.meta, tot || got);
+          if (entry) {
+            ytStreamClear(id);
+            return;
+          }
+          await ytStreamCleanup(streamId, info.cachePath);
+          ytStreamClear(id);
+          if (!(await ytFindCached(item))) ytStartDownload(item, { priority: true }).catch(() => {});
+          return;
+        }
+        const pct = Number.isFinite(Number(st.percent)) ? Number(st.percent) : (tot > 0 ? Math.floor((got * 100) / tot) : 0);
+        ytStreamSet(id, { state: 'playing', buffered: got, total: tot, pct, streamId, cachePath: info.cachePath }, false);
+        await YT_SLEEP(250);
+      }
+    } finally {
+      ytState.streamWatchers.delete(id);
+    }
+  }
+  async function ytPrepareStream(item) {
+    const id = String(item && item.id || '');
+    if (!id) return null;
+    if (typeof strRegister !== 'function' || typeof strStatus !== 'function' || typeof strEnsureProxy !== 'function') return null;
+    let res = null;
+    try {
+      res = await ytRunJson('stream-url', [item.url || ytWatchUrl(id)], YT_STREAM_WAIT_MS);
+    } catch (e) { res = null; }
+    if (!res || !res.ok || res.streamable !== true || !res.url || !/^https?:\/\//i.test(String(res.url))) return null;
+    let proxyOk = false;
+    try { proxyOk = await strEnsureProxy(true); } catch (e) { proxyOk = false; }
+    if (!proxyOk) return null;
+    const rawExt = String(res.ext || '').replace(/^\./, '').toLowerCase();
+    const ext = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : 'm4a';
+    const cachePath = amvJoinPath(amvJoinPath(ytCacheDir(), id), id + '.' + ext);
+    const headers = (res.http_headers && typeof res.http_headers === 'object' && !Array.isArray(res.http_headers)) ? res.http_headers : {};
+    const total = Number(res.filesize) || 0;
+    const streamId = 'yt' + bufHash('youtube|' + id + '|' + cachePath).slice(0, 14);
+    const desc = {
+      id: streamId,
+      sourceType: 'http',
+      url: String(res.url),
+      headers,
+      cachePath,
+      filename: id + '.' + ext,
+      contentLength: total,
+      ext,
+    };
+    let reg = null;
+    try { reg = await strRegister(desc, true); } catch (e) { reg = null; }
+    await ytDeleteStreamReg(streamId);
+    if (!reg) return null;
+    if (reg.cached && reg.cachePath) {
+      const entry = await ytCommitStreamCache(item, reg.cachePath || cachePath, ext, res, 0);
+      ytStreamClear(id);
+      return entry ? { mode: 'cache', entry } : null;
+    }
+    if (!reg.streamUrl) return null;
+    const meta = {
+      id,
+      title: String((item && item.title) || res.title || ''),
+      artist: String((item && item.artist) || res.artist || ''),
+      duration: Number((item && item.duration) || res.duration) || 0,
+      thumbnail: String((item && item.thumbnail) || res.thumbnail || ''),
+      ext,
+    };
+    ytStreamSet(id, { state: 'buffering', buffered: 0, total, pct: 0, streamId, cachePath }, true);
+    const deadline = Date.now() + 20000;
+    let ready = false;
+    let complete = false;
+    let lastTotal = total;
+    let lastBuffered = 0;
+    while (Date.now() < deadline) {
+      const st = await strStatus(streamId, true);
+      if (st && st.ok) {
+        if (st.error) {
+          await ytStreamCleanup(streamId, cachePath);
+          ytStreamClear(id);
+          return null;
+        }
+        const got = Number(st.buffered) || 0;
+        const tot = Number(st.total) || lastTotal || 0;
+        lastBuffered = got;
+        lastTotal = tot || lastTotal;
+        const pct = st.complete ? 100 : (Number.isFinite(Number(st.percent)) ? Number(st.percent) : (lastTotal > 0 ? Math.floor((got * 100) / lastTotal) : 0));
+        ytStreamSet(id, { state: 'buffering', buffered: got, total: lastTotal, pct, streamId, cachePath }, false);
+        if (st.complete) { complete = true; break; }
+        const pre = lastTotal > 0 ? Math.min(lastTotal, YT_STREAM_PREBUFFER) : 1;
+        if (got > 0 && got >= pre) { ready = true; break; }
+      }
+      await YT_SLEEP(100);
+    }
+    if (complete) {
+      const entry = await ytCommitStreamCache(item, cachePath, ext, res, lastBuffered || lastTotal);
+      if (entry) {
+        ytStreamClear(id);
+        return { mode: 'cache', entry };
+      }
+      await ytStreamCleanup(streamId, cachePath);
+      ytStreamClear(id);
+      return null;
+    }
+    if (!ready) {
+      await ytStreamCleanup(streamId, cachePath);
+      ytStreamClear(id);
+      return null;
+    }
+    return { mode: 'stream', id, streamId, url: String(reg.streamUrl), cachePath, ext, meta, total: lastTotal };
+  }
+  async function ytTryStreamPlayback(item, list, startIndex, sourceTitle) {
+    const it = item || {};
+    if (!it.id) return false;
+    const items = (Array.isArray(list) && list.length) ? list : [it];
+    const idx = Math.max(0, Number(startIndex) || 0);
+    const title = sourceTitle || 'YouTube Music';
+    const cached = await ytFindCached(it);
+    if (cached) return await ytPlayItems(items, idx, title);
+    const ensured = await ytEnsureYtdlp({ allowInstall: true });
+    if (!ensured || !ensured.ok) return false;
+    const prep = await ytPrepareStream(it);
+    if (!prep) return false;
+    if (prep.mode === 'cache') return await ytPlayItems(items, idx, title);
+    const override = {
+      id: it.id,
+      path: prep.url,
+      title: prep.meta.title || it.title || '',
+      artist: prep.meta.artist || it.artist || '',
+      duration: prep.meta.duration || it.duration || 0,
+      thumbnail: prep.meta.thumbnail || it.thumbnail || '',
+      ext: prep.ext,
+    };
+    const ok = await ytPlayItems(items, idx, title, override);
+    if (!ok) {
+      await ytStreamCleanup(prep.streamId, prep.cachePath);
+      ytStreamClear(it.id);
+      return false;
+    }
+    ytWatchStream(it, prep.streamId, prep).catch(() => {});
+    return true;
+  }
+
   function ytCancelJob(id) {
     const job = ytState.jobs.get(String(id || ''));
     if (!job) return Promise.resolve(false);
@@ -1009,14 +1257,27 @@
   }
 
   // ---- playback / queue / download actions ----
-  async function ytPlayItems(items, startIndex, sourceTitle) {
+  async function ytPlayItems(items, startIndex, sourceTitle, streamOverride) {
     const list = Array.isArray(items) ? items.filter(Boolean) : [];
     const start = Math.max(0, Math.min(Number(startIndex) || 0, Math.max(0, list.length - 1)));
+    const so = streamOverride && streamOverride.id && streamOverride.path ? streamOverride : null;
     const paths = [];
     const npItems = [];
     let newIdx = -1;
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
+      if (so && String(it.id || '') === String(so.id)) {
+        if (i === start) newIdx = npItems.length;
+        paths.push(so.path);
+        npItems.push({
+          path: so.path, local: so.path, localPath: so.path, url: '',
+          title: it.title || so.title || '', artist: it.artist || so.artist || '',
+          album: 'YouTube Music', duration: Number(it.duration || so.duration) || 0,
+          format: String(so.ext || 'M4A').toUpperCase(), thumbnail: it.thumbnail || so.thumbnail || '',
+          source: 'youtube',
+        });
+        continue;
+      }
       const c = await ytFindCached(it);
       if (!c) continue;
       if (i === start) newIdx = npItems.length;
@@ -1030,11 +1291,12 @@
       });
     }
     if (!paths.length || newIdx < 0) return false;
+    const sigId = so ? so.id : list.map((x) => x.id).join(',');
     if (window.__amvNowPlaying && typeof window.__amvNowPlaying.adoptQueue === 'function') {
       try { window.__amvNowPlaying.adoptQueue(npItems, newIdx, { title: sourceTitle || 'YouTube Music' }); } catch (e) {}
     }
     if (typeof nowPlayingActivate === 'function') {
-      const sig = 'yt:' + list.map((x) => x.id).join(',');
+      const sig = 'yt:' + sigId;
       let ok = false;
       try { ok = await nowPlayingActivate(sig, paths, newIdx); } catch (e) { ok = false; }
       if (ok) return true;
@@ -1093,6 +1355,10 @@
       if (action === 'queue') return ytQueueItems([it]);
       return cached;
     }
+    if (action === 'play') {
+      const streamed = await ytTryStreamPlayback(it, [it], 0, 'YouTube Music');
+      if (streamed) return true;
+    }
     ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
     const r = await ytStartDownload(it, {
       priority: action === 'play',
@@ -1114,6 +1380,7 @@
     if (!it.id) return null;
     const cached = await ytFindCached(it);
     if (cached) return cached;
+    if (ytState.streams.has(it.id)) return null;
     const prev = ytState.jobs.get(it.id);
     if (prev && (prev.state === 'queued' || prev.state === 'downloading')) return prev.promise;
     ytToast(ytT('yt.toast.dlStarted', { title: it.title || it.id }), { ms: 2200 });
@@ -1126,6 +1393,7 @@
       const it = ytTaskItem(raw);
       if (!it.id) continue;
       if (ytCacheEntry(it.id)) continue;
+      if (ytState.streams.has(it.id)) continue;
       const prev = ytState.jobs.get(it.id);
       if (prev && (prev.state === 'queued' || prev.state === 'downloading')) continue;
       started++;
@@ -1138,13 +1406,27 @@
   async function ytPlayAll(items) {
     const list = Array.isArray(items) ? items.filter(Boolean) : [];
     if (!list.length) return false;
-    const missing = [];
+    const title = (ytState.playlist && ytState.playlist.title) || 'YouTube Music';
+    const cachedIds = new Set();
     for (const it of list) {
-      const c = await ytFindCached(it);
-      if (!c) missing.push(it);
+      if (await ytFindCached(it)) cachedIds.add(String(it.id || ''));
     }
-    if (!missing.length) return ytPlayItems(list, 0, (ytState.playlist && ytState.playlist.title) || 'YouTube Music');
+    if (cachedIds.size === list.length) return ytPlayItems(list, 0, title);
+    const first = list[0];
+    const firstCached = cachedIds.has(String(first.id || ''));
+    const laterMissing = list.slice(1).filter((it) => !cachedIds.has(String(it.id || '')));
+    if (firstCached) {
+      laterMissing.forEach((it) => { ytStartDownload(it, { priority: true }).catch(() => null); });
+      return ytPlayItems(list, 0, title);
+    }
+    const firstItem = ytTaskItem(first);
+    const streamed = await ytTryStreamPlayback(firstItem, list, 0, title);
+    if (streamed) {
+      laterMissing.forEach((it) => { ytStartDownload(it, { priority: true }).catch(() => null); });
+      return true;
+    }
     ytToast(ytT('yt.toast.needDownload'), { ms: 2400 });
+    const missing = list.filter((it) => !cachedIds.has(String(it.id || '')));
     await Promise.all(missing.map((it) => ytStartDownload(it, { priority: true }).catch(() => null)));
     let firstReady = -1;
     for (let i = 0; i < list.length; i++) {
@@ -1155,7 +1437,7 @@
       ytToast(ytT('yt.toast.playFail'), { err: true, ms: 2600 });
       return false;
     }
-    return ytPlayItems(list, firstReady, (ytState.playlist && ytState.playlist.title) || 'YouTube Music');
+    return ytPlayItems(list, firstReady, title);
   }
   async function ytPlayTask(taskId) {
     const raw = String(taskId || '');
@@ -1194,6 +1476,7 @@
       recent: ytState.recent.slice(),
       cache: Object.assign({}, ytState.cache),
       jobs: [...ytState.jobs.values()].map(ytJobSnapshot),
+      streams: ytStreamSnapshot(),
     };
   }
 
@@ -1239,6 +1522,7 @@
     clearRecent: ytClearRecent,
     peekCache: () => Object.assign({}, ytState.cache),
     getJob: (id) => ytJobSnapshot(ytState.jobs.get(String(id || ''))),
+    streamState: ytStreamState,
     snapshot: ytSnapshot,
     cacheDir: ytCacheDir,
     errorText: ytErrText,

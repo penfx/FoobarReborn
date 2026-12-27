@@ -5,6 +5,7 @@ Commands (all arguments are passed as argv, never through a shell):
   probe <out.json>
   search <query> <out.json>
   resolve <url> <out.json>
+  stream-url <url> <out.json> [tools_dir]
   download <url> <video_id> <out_dir> <status.json> [abort.flag]
 
 The helper auto-detects yt-dlp (PATH, common Homebrew paths, or python -m yt_dlp),
@@ -30,10 +31,16 @@ AUDIO_EXTS = (
     'mkv', 'm4v', '3gp',
 )
 DOWNLOAD_FORMAT = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio'
+STREAM_FORMAT = (
+    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash][ext=m4a]/'
+    'bestaudio[protocol^=http][protocol!*=m3u8][protocol!*=dash]/'
+    + DOWNLOAD_FORMAT
+)
 
 PROBE_TIMEOUT = float(os.environ.get('AMV_YT_PROBE_TIMEOUT', '15'))
 SEARCH_TIMEOUT = float(os.environ.get('AMV_YT_SEARCH_TIMEOUT', '45'))
 RESOLVE_TIMEOUT = float(os.environ.get('AMV_YT_RESOLVE_TIMEOUT', '60'))
+STREAM_TIMEOUT = float(os.environ.get('AMV_YT_STREAM_TIMEOUT', '30'))
 DOWNLOAD_TIMEOUT = float(os.environ.get('AMV_YT_DOWNLOAD_TIMEOUT', '1800'))
 
 YT_HOSTS = ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')
@@ -647,6 +654,132 @@ def cmd_resolve(url, out_path, tools_dir=None):
     return res
 
 
+def _stream_format_entry(data):
+    if not isinstance(data, dict):
+        return {}
+    rd = data.get('requested_downloads')
+    if isinstance(rd, list):
+        for entry in rd:
+            if isinstance(entry, dict) and entry.get('url'):
+                return entry
+    if data.get('url'):
+        return data
+    fid = str(data.get('format_id') or '')
+    formats = data.get('formats') if isinstance(data.get('formats'), list) else []
+    if fid:
+        for entry in formats:
+            if isinstance(entry, dict) and str(entry.get('format_id') or '') == fid:
+                return entry
+    rf = data.get('requested_formats')
+    if isinstance(rf, list):
+        for entry in rf:
+            if isinstance(entry, dict) and entry.get('url'):
+                return entry
+    return data
+
+
+def _stream_headers(entry, data):
+    raw = entry.get('http_headers') if isinstance(entry, dict) else None
+    if not isinstance(raw, dict):
+        raw = data.get('http_headers') if isinstance(data, dict) else None
+    out = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if k is None or v is None:
+                continue
+            ks = str(k).strip()
+            if ks:
+                out[ks] = str(v)
+    return out
+
+
+def cmd_stream_url(url, out_path, tools_dir=None):
+    url = str(url or '').strip()
+    if not url or not _is_youtube_url(url):
+        res = fail_result('BAD_URL', 'Not a YouTube URL', 'yt.err.badUrl')
+        write_json(out_path, res)
+        return res
+    yt = find_ytdlp(tools_dir)
+    if not yt:
+        res = no_ytdlp_result()
+        write_json(out_path, res)
+        return res
+    args = [
+        '--no-playlist', '--no-warnings', '--no-colors',
+        '--socket-timeout', '15', '--retries', '1',
+        '-J', '-f', STREAM_FORMAT,
+        url,
+    ]
+    r = _run_capture(yt, args, STREAM_TIMEOUT)
+    if r['timeout']:
+        res = fail_result('TIMEOUT', 'yt-dlp stream-url timed out', 'yt.err.timeout')
+        write_json(out_path, res)
+        return res
+    if r['code'] != 0:
+        raw_err = r['err'] + '\n' + r['out']
+        msg = _tail_error(r['err']) or _tail_error(r['out']) or ('yt-dlp exited with code %s' % r['code'])
+        res = fail_result('YTDLP_FAILED', msg, 'yt.err.failed')
+        if _looks_outdated(raw_err):
+            res['updateSuggested'] = True
+        write_json(out_path, res)
+        return res
+    data = _parse_json_output(r['out'])
+    if not isinstance(data, dict):
+        res = fail_result('BAD_JSON', 'yt-dlp returned invalid JSON', 'yt.err.failed')
+        write_json(out_path, res)
+        return res
+    entry = _stream_format_entry(data)
+    if not isinstance(entry, dict):
+        entry = {}
+    item = norm_item(data) or {}
+    vid = str(item.get('id') or data.get('id') or '').strip()
+    title = str(item.get('title') or data.get('title') or '').strip()
+    artist = str(item.get('artist') or '').strip()
+    duration = _num(item.get('duration'))
+    thumbs = item.get('thumbnail') or _best_thumbnail(data, vid)
+    fmt_url = str(entry.get('url') or data.get('url') or '').strip()
+    protocol = str(entry.get('protocol') or data.get('protocol') or '').strip()
+    ext = str(entry.get('ext') or data.get('ext') or '').strip().lower().lstrip('.')
+    acodec = str(entry.get('acodec') or data.get('acodec') or '').strip().lower()
+    filesize = _num(entry.get('filesize') if entry.get('filesize') is not None else data.get('filesize'))
+    filesize_approx = _num(entry.get('filesize_approx') if entry.get('filesize_approx') is not None else data.get('filesize_approx'))
+    fragments = entry.get('fragments') if isinstance(entry.get('fragments'), list) else data.get('fragments')
+    proto_low = protocol.lower()
+    effective_proto = proto_low
+    if not effective_proto and re.match(r'^https?://', fmt_url, re.I):
+        effective_proto = 'https' if fmt_url.lower().startswith('https://') else 'http'
+    bad_proto = any(x in proto_low for x in ('m3u8', 'dash', 'hls', 'ism', 'f4m'))
+    url_path = re.split(r'[?#]', fmt_url, 1)[0].lower()
+    manifest_url = url_path.endswith(('.m3u8', '.mpd'))
+    streamable = bool(
+        fmt_url
+        and re.match(r'^https?://', fmt_url, re.I)
+        and effective_proto in ('http', 'https')
+        and not bad_proto
+        and not manifest_url
+        and not fragments
+        and ext in AUDIO_EXTS
+        and acodec != 'none'
+    )
+    res = {
+        'ok': True,
+        'id': vid,
+        'url': fmt_url,
+        'http_headers': _stream_headers(entry, data),
+        'ext': ext,
+        'filesize': filesize,
+        'filesize_approx': filesize_approx,
+        'duration': duration,
+        'title': title,
+        'artist': artist,
+        'thumbnail': str(thumbs or ''),
+        'protocol': protocol,
+        'streamable': streamable,
+    }
+    write_json(out_path, res)
+    return res
+
+
 def _safe_id(raw):
     s = re.sub(r'[^A-Za-z0-9_-]+', '_', str(raw or '').strip())
     return s[:120] or 'track'
@@ -1022,6 +1155,13 @@ def main(argv):
             print(json.dumps(fail_result('USAGE', 'resolve <url> <out.json> [tools_dir]'), ensure_ascii=False))
             return 2
         res = cmd_resolve(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    if cmd in ('stream-url', 'resolve-stream'):
+        if len(argue) < 2:
+            print(json.dumps(fail_result('USAGE', 'stream-url <url> <out.json> [tools_dir]'), ensure_ascii=False))
+            return 2
+        res = cmd_stream_url(argue[0], argue[1], argue[2] if len(argue) > 2 else None)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if cmd == 'download':

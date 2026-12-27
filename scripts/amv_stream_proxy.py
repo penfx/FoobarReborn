@@ -560,6 +560,20 @@ class StreamJob:
             except Exception as e:
                 self.error = str(e)
                 break
+            if self.total <= 0:
+                # yt-dlp often only has filesize_approx; learn the exact size from the range reply.
+                try:
+                    cr = resp.headers.get("Content-Range") or ""
+                    m_cr = re.search(r"/(\d+)\s*$", cr)
+                    if m_cr:
+                        self.total = int(m_cr.group(1))
+                    else:
+                        status = getattr(resp, "status", None)
+                        cl = int(resp.headers.get("Content-Length") or 0)
+                        if status == 200 and cl > 0:
+                            self.total = cl
+                except Exception:
+                    pass
             with open(part, mode) as out:
                 while not self._stop:
                     chunk = resp.read(CHUNK)

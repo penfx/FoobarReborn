@@ -192,8 +192,8 @@
       strProxy.spawnBusy = false;
     }
   }
-  async function strRegister(desc) {
-    const allowT = String((desc && desc.sourceType) || '') === 'transfer';
+  async function strRegister(desc, allowTransfer) {
+    const allowT = allowTransfer === true || String((desc && desc.sourceType) || '') === 'transfer';
     if (!(await strEnsureProxy(allowT))) return null;
     const port = strProxy.port;
     const token = strProxy.token;

@@ -257,6 +257,8 @@
       if (!a) return { kind: '', text: '' };
       const c = a.cacheEntry(item.id);
       if (c) return { kind: 'ready', text: txt('yt.cached') };
+      const s = typeof a.streamState === 'function' ? a.streamState(item.id) : null;
+      if (s) return { kind: 'downloading', text: txt('yt.bufferingPct', { pct: Math.round(Number(s.pct) || 0) }) };
       const j = a.getJob(item.id);
       if (j && j.state === 'downloading') return { kind: 'downloading', text: txt('yt.downloading') };
       if (j && j.state === 'queued') return { kind: 'queued', text: txt('yt.queued') };

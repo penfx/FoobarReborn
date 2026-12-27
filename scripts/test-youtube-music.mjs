@@ -67,6 +67,10 @@ for (const s of [
   'function ytStartDownload',
   'function ytExecuteJob',
   'function ytPlayItems',
+  'function ytPrepareStream',
+  'function ytTryStreamPlayback',
+  'function ytWatchStream',
+  'stream-url',
   'function ytQueueItems',
   'function ytDisplayFor',
   'function ytMetaForPath',
@@ -96,7 +100,7 @@ for (const s of [
 for (const key of [
   'tabs.youtube', 'dlmgr.source.youtube', 'yt.placeholder', 'yt.search', 'yt.hint', 'yt.homeTitle',
   'yt.err.noYtdlpTitle', 'yt.err.noYtdlpDesc', 'yt.installMac', 'yt.installWin', 'yt.installCheck',
-  'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
+  'yt.play', 'yt.queue', 'yt.download', 'yt.cached', 'yt.bufferingPct', 'yt.playAll', 'yt.downloadAll', 'yt.recent',
   'yt.loadingSearch', 'yt.loadingResolve', 'yt.emptyTitle', 'yt.errTitle', 'yt.err.badUrl',
   'yt.err.timeout', 'yt.err.failed', 'yt.toast.needDownload', 'yt.toast.queued', 'yt.toast.queuedAll',
   'yt.tool.ready', 'yt.tool.missing', 'yt.installBtn', 'yt.updateBtn', 'yt.installing', 'yt.verifying',
@@ -167,6 +171,62 @@ if search_arg:
         ],
     }
     print(json.dumps(payload))
+    sys.exit(0)
+if '-J' in args and '-f' in args:
+    smode = os.environ.get('MOCK_YT_STREAM', 'direct')
+    if smode == 'slow':
+        time.sleep(20)
+        sys.exit(0)
+    if smode == 'fail':
+        sys.stderr.write('ERROR: mock stream-url failure\\n')
+        sys.exit(1)
+    if smode == 'badjson':
+        print('not json at all')
+        sys.exit(0)
+    headers = {'User-Agent': 'MockStreamUA/1.0', 'Referer': 'https://www.youtube.com/', 'Accept': '*/*'}
+    base = {
+        'id': 'streamVid001',
+        'title': 'Stream Mock Song',
+        'artist': 'Stream Artist',
+        'uploader': 'Stream Uploader',
+        'duration': 201,
+        'thumbnail': 'https://i.ytimg.com/vi/streamVid001/hqdefault.jpg',
+        'ext': 'm4a',
+        'acodec': 'mp4a.40.2',
+        'http_headers': headers,
+    }
+    if smode == 'hls':
+        base.update({
+            'protocol': 'm3u8_native',
+            'url': 'https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1700000000/id/streamVid001/index.m3u8',
+            'filesize': 123456,
+        })
+    elif smode == 'dash':
+        base.update({
+            'protocol': 'http_dash_segments',
+            'url': 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=dash',
+            'filesize': 123456,
+            'fragments': [{'url': 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&sq=0'}],
+        })
+    elif smode == 'approx':
+        base.update({
+            'protocol': 'https',
+            'url': 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=approx',
+            'filesize_approx': 120000,
+        })
+    elif smode == 'withdash':
+        base.update({
+            'protocol': 'https',
+            'url': 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=direct',
+            'filesize': 123456,
+        })
+    else:
+        base.update({
+            'protocol': 'https',
+            'url': 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=direct',
+            'filesize': 123456,
+        })
+    print(json.dumps(base))
     sys.exit(0)
 if '-o' in args:
     template = args[args.index('-o') + 1]
@@ -369,6 +429,50 @@ async function testPythonHelper() {
   r = runHelper(['resolve', 'https://example.com/nope', singleOut]);
   res = readJson(singleOut);
   check(res && res.ok === false && res.code === 'BAD_URL', 'resolve: non-YouTube URL -> BAD_URL', res);
+
+  console.log('\n[Python helper: stream-url direct vs HLS/DASH fallback]');
+  const streamOut = join(TMP, 'stream.json');
+  const streamArgv = join(TMP, 'stream-argv.json');
+  const streamUrl = 'https://music.youtube.com/watch?v=streamVid001&si=abc$def';
+  r = runHelper(['stream-url', streamUrl, streamOut], { MOCK_YT_STREAM: 'direct', MOCK_YT_ARGV_FILE: streamArgv });
+  res = readJson(streamOut);
+  const sargv = readJson(streamArgv);
+  check(r.status === 0 && res && res.ok === true && res.streamable === true, 'stream-url: direct https format -> ok + streamable true', res);
+  check(res && res.id === 'streamVid001' && res.title === 'Stream Mock Song' && res.artist === 'Stream Artist' && res.duration === 201 && /hqdefault\.jpg/.test(res.thumbnail || ''), 'stream-url: returns id/title/artist/duration/thumbnail', res);
+  check(res && res.url === 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=direct' && res.ext === 'm4a' && res.protocol === 'https' && res.filesize === 123456, 'stream-url: returns direct url/ext/protocol/filesize', res);
+  check(res && res.http_headers && res.http_headers['User-Agent'] === 'MockStreamUA/1.0' && res.http_headers.Referer === 'https://www.youtube.com/', 'stream-url: returns http_headers required by proxy', res && res.http_headers);
+  check(Array.isArray(sargv) && sargv.includes('--no-playlist') && sargv.includes('--no-warnings') && sargv.includes('--no-colors') && sargv.includes('-J') && sargv.includes('-f'), 'stream-url: uses yt-dlp -J -f with safe flags', sargv);
+  const fmtSel = Array.isArray(sargv) && sargv.includes('-f') ? sargv[sargv.indexOf('-f') + 1] : '';
+  check(/bestaudio\[ext=m4a\]/.test(fmtSel || '') && /protocol\^=http/.test(fmtSel || ''), 'stream-url: format selector prefers direct HTTP m4a audio', fmtSel);
+  check(Array.isArray(sargv) && sargv.includes(streamUrl), 'stream-url: URL with & and $ passed verbatim as one argv', sargv);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { MOCK_YT_STREAM: 'hls' });
+  res = readJson(streamOut);
+  check(r.status === 0 && res && res.ok === true && res.streamable === false && res.protocol === 'm3u8_native', 'stream-url: HLS m3u8 -> ok + streamable false (JS falls back)', res);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { MOCK_YT_STREAM: 'dash' });
+  res = readJson(streamOut);
+  check(r.status === 0 && res && res.ok === true && res.streamable === false && res.protocol === 'http_dash_segments', 'stream-url: DASH segments -> ok + streamable false', res);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { MOCK_YT_STREAM: 'approx' });
+  res = readJson(streamOut);
+  check(r.status === 0 && res && res.ok === true && res.streamable === true && res.filesize === 0 && res.filesize_approx === 120000, 'stream-url: filesize missing -> filesize_approx preserved', res);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { MOCK_YT_STREAM: 'withdash' });
+  res = readJson(streamOut);
+  check(r.status === 0 && res && res.ok === true && res.streamable === true && res.protocol === 'https', 'stream-url: extra direct format metadata still streamable', res);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { MOCK_YT_STREAM: 'fail' });
+  res = readJson(streamOut);
+  check(res && res.ok === false && res.code === 'YTDLP_FAILED' && /mock stream-url failure/.test(res.error || ''), 'stream-url: yt-dlp failure -> structured YTDLP_FAILED', res);
+
+  r = runHelper(['stream-url', 'https://example.com/nope', streamOut], { MOCK_YT_STREAM: 'direct' });
+  res = readJson(streamOut);
+  check(res && res.ok === false && res.code === 'BAD_URL', 'stream-url: non-YouTube URL -> BAD_URL', res);
+
+  r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', streamOut], { AMV_YTDLP: null, PATH: join(TMP, 'empty'), PYTHONPATH: '' });
+  res = readJson(streamOut);
+  check(res && res.ok === false && res.code === 'NO_YTDLP', 'stream-url: missing yt-dlp -> NO_YTDLP', res);
 
   console.log('\n[Python helper: download progress / done / cancel / timeout / errors]');
   const dlOut = join(TMP, 'dl-out');
@@ -588,6 +692,9 @@ async function runPlaywright() {
       probeRes: cfg.probeRes || { ok: true, code: 'OK', ytdlp: { kind: 'path', path: '/usr/local/bin/yt-dlp', version: 'mock' } },
       searchRes: cfg.searchRes || null,
       resolveRes: cfg.resolveRes || null,
+      streamRes: cfg.streamRes || null,
+      proxyMode: cfg.proxyMode || 'ok',
+      proxyJobs: new Map(),
       manual: !!cfg.manual,
       autoFinishMs: cfg.autoFinishMs || 160,
       downloadSize: cfg.downloadSize || 4096,
@@ -774,6 +881,14 @@ async function runPlaywright() {
             writeDisk(out, JSON.stringify(res));
             return ok({ exitCode: 0 });
           }
+          if (cmd === 'stream-url') {
+            const sUrl = rest[0], out = rest[1];
+            let res = host.streamRes;
+            if (typeof res === 'function') res = res(sUrl);
+            if (!res) res = { ok: false, code: 'STREAM_UNAVAILABLE', error: 'mock stream-url unavailable' };
+            writeDisk(out, JSON.stringify(res));
+            return ok({ exitCode: 0 });
+          }
           if (cmd === 'download') {
             const [dlUrl, id, outDir, statusPath, abortPath] = rest;
             host.startDownload({ url: dlUrl, id, outDir, statusPath, abortPath });
@@ -792,7 +907,55 @@ async function runPlaywright() {
         }
         return ok({ exitCode: 0 });
       }
-      if (method === 'http.get') return { success: false, status: 404, body: '' };
+      if (method === 'http.get') {
+        const u = String(params.url || '');
+        const pm = /^http:\/\/127\.0\.0\.1:43821(\/[^?]*)(?:\?(.*))?$/.exec(u);
+        if (!pm) return { success: false, status: 404, body: '' };
+        const pth = pm[1];
+        const qs = new URLSearchParams(pm[2] || '');
+        const json = (status, obj) => ({ success: true, status, body: JSON.stringify(obj), headers: { 'content-type': 'application/json' } });
+        if (pth === '/health') return json(200, { ok: true, jobs: host.proxyJobs.size, version: 2 });
+        if (pth === '/ping') return json(200, { ok: true, amv: 'stream-proxy', version: 2 });
+        if (pth === '/register') {
+          if (host.proxyMode === 'register-fail') return json(200, { ok: false, error: 'mock proxy register failed' });
+          const fp = qs.get('path') || '';
+          if (!fp || !existsSync(disk(fp))) return json(400, { ok: false, error: 'missing path' });
+          let desc = null;
+          try { desc = JSON.parse(readFileSync(disk(fp), 'utf8')); } catch (e) {}
+          if (!desc || typeof desc !== 'object') return json(400, { ok: false, error: 'bad json' });
+          const id = String(desc.id || '');
+          const existing = host.proxyJobs.get(id);
+          if (existing && existing.cachePath === String(desc.cachePath || '')) {
+            return json(200, { ok: true, id, streamUrl: existing.streamUrl, cached: false });
+          }
+          const total = Number(desc.contentLength || 0) || 1048576;
+          const filename = String(desc.filename || (id + '.m4a'));
+          const job = {
+            id, desc, cachePath: String(desc.cachePath || ''), filename, total,
+            buffered: Math.min(total, Math.floor(total / 4)), complete: false, error: '',
+            streamUrl: 'http://127.0.0.1:43821/stream/' + encodeURIComponent(id) + '/' + encodeURIComponent(filename),
+          };
+          host.proxyJobs.set(id, job);
+          return json(200, { ok: true, id, streamUrl: job.streamUrl, cached: false });
+        }
+        if (pth === '/status') {
+          const id = qs.get('id') || '';
+          const job = host.proxyJobs.get(id);
+          if (!job) return json(404, { ok: false, error: 'not found' });
+          if (host.proxyMode === 'status-fail' && !job.error) job.error = 'mock upstream 403';
+          const pct = job.complete ? 100 : (job.total > 0 ? Math.floor((job.buffered * 100) / job.total) : 0);
+          return json(200, { ok: true, id: job.id, buffered: job.buffered, total: job.total, percent: pct, complete: job.complete, error: job.error || '' });
+        }
+        if (pth === '/cancel') {
+          const id = qs.get('id') || '';
+          const job = host.proxyJobs.get(id);
+          if (!job) return json(404, { ok: false, error: 'not found' });
+          job.error = 'cancelled';
+          job.complete = false;
+          return json(200, { ok: true, id });
+        }
+        return json(404, { ok: false, error: 'not found' });
+      }
       return ok();
     });
 
@@ -806,6 +969,41 @@ async function runPlaywright() {
       if (op === 'stats') return { active: host.active, peak: host.peak, downloads: host.downloads.map((d) => ({ id: d.id, active: d.active })) };
       if (op === 'writeFile') { host.writeMockFile(arg.path, arg.content || 'x'); return true; }
       if (op === 'clearSpawns') { host.spawns.length = 0; return true; }
+      if (op === 'setProxyMode') { host.proxyMode = String(arg || 'ok'); return true; }
+      if (op === 'proxyJobs') {
+        return [...host.proxyJobs.values()].map((j) => ({
+          id: j.id, cachePath: j.cachePath, filename: j.filename,
+          url: j.desc && j.desc.url, headers: j.desc && j.desc.headers,
+          contentLength: j.desc && j.desc.contentLength, ext: j.desc && j.desc.ext,
+          buffered: j.buffered, total: j.total, complete: j.complete, error: j.error,
+        }));
+      }
+      if (op === 'proxyProgress') {
+        const job = host.proxyJobs.get(String(arg && arg.id || ''));
+        if (!job) return false;
+        if (arg.total != null) job.total = Number(arg.total) || job.total;
+        job.buffered = Number(arg.buffered) || 0;
+        return true;
+      }
+      if (op === 'proxyFinish') {
+        const job = host.proxyJobs.get(String(arg && arg.id || ''));
+        if (!job) return false;
+        const full = disk(job.cachePath);
+        mkdirSync(dirname(full), { recursive: true });
+        const size = Math.min(Number(job.total) || 65536, 1048576);
+        writeFileSync(full, Buffer.alloc(size, 7));
+        job.buffered = job.total;
+        job.complete = true;
+        job.error = '';
+        return true;
+      }
+      if (op === 'proxyError') {
+        const job = host.proxyJobs.get(String(arg && arg.id || ''));
+        if (!job) return false;
+        job.error = String(arg && arg.error || 'mock proxy error');
+        return true;
+      }
+      if (op === 'fileExists') return existsSync(disk(String(arg || '')));
       return false;
     });
 
@@ -1586,6 +1784,216 @@ async function runPlaywright() {
     const autoQueue = await page.evaluate(() => ({ queue: window.__mock.userQueue.slice(), cache: window.__amvYouTube.cacheEntry('autoVid00002') }));
     check(autoQueue.cache && autoQueue.queue.length === 1 && autoQueue.queue[0].path === autoQueue.cache.path, 'queue uncached: downloads then adds local file to foobar2000 queue', autoQueue);
     check(errors.length === 0, 'auto scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario E: Buffer-stream Play -> live progress -> cache write-through -> fallback ============
+  console.log('\n[Playwright: buffer-stream Play path, progress, cache commit, cached replay, fallback]');
+  {
+    const sc = await openScenario('stream', { manual: false, autoFinishMs: 120 });
+    const { page, host, errors, context } = sc;
+    const streamItems = [
+      { id: 'bufVid00001', title: 'Buffer Stream Track', artist: 'Buf Artist', duration: 181, thumbnail: 'https://i.ytimg.com/vi/bufVid00001/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bufVid00001' },
+      { id: 'bufVid00002', title: 'HLS Fallback Track', artist: 'Buf Artist', duration: 182, thumbnail: 'https://i.ytimg.com/vi/bufVid00002/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bufVid00002' },
+      { id: 'bufVid00003', title: 'Proxy Error Track', artist: 'Buf Artist', duration: 183, thumbnail: 'https://i.ytimg.com/vi/bufVid00003/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bufVid00003' },
+      { id: 'bufVid00004', title: 'Proxy Register Fail Track', artist: 'Buf Artist', duration: 184, thumbnail: 'https://i.ytimg.com/vi/bufVid00004/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=bufVid00004' },
+    ];
+    host.searchRes = { ok: true, kind: 'search', query: 'buf', count: streamItems.length, items: streamItems };
+    host.streamRes = (u) => {
+      const m = /[?&]v=([^&]+)/.exec(String(u || ''));
+      const id = m ? m[1] : 'unknown';
+      if (id === 'bufVid00002') {
+        return {
+          ok: true, id, title: 'HLS Fallback Track', artist: 'Buf Artist', duration: 182, thumbnail: '',
+          url: 'https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1700000000/id/' + id + '/index.m3u8',
+          http_headers: {}, ext: 'm4a', filesize: 0, filesize_approx: 0, protocol: 'm3u8_native', streamable: false,
+        };
+      }
+      return {
+        ok: true, id, title: 'Buffer Stream Track', artist: 'Buf Artist', duration: 181,
+        thumbnail: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',
+        url: 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=' + id,
+        http_headers: { 'User-Agent': 'MockStreamUA/1.0', Referer: 'https://www.youtube.com/' },
+        ext: 'm4a', filesize: 524288, filesize_approx: 524288, protocol: 'https', streamable: true,
+      };
+    };
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(200);
+    await page.fill('#ytSearch', 'buf');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 4, null, { timeout: 5000 });
+    await page.evaluate(() => window.__mock.played = []);
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 8000 }).catch(() => {});
+    const streamPlay = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      queue: window.__amvNowPlaying.getQueue(),
+      streams: window.__amvYouTube.snapshot().streams || {},
+      cache: window.__amvYouTube.cacheEntry('bufVid00001'),
+      badge: (document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || '',
+    }));
+    const spawnsStream = await page.evaluate(() => window.__ytHost('spawns'));
+    const streamSpawns = spawnsStream.filter((s) => s.cmd === 'stream-url');
+    check(streamPlay.played.length > 0 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(streamPlay.played[0].path || ''), 'buffer-stream: Play uncached starts foobar playback immediately via local proxy stream URL', streamPlay.played);
+    check(streamPlay.queue && streamPlay.queue.tracks && streamPlay.queue.tracks.length === 1 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(streamPlay.queue.tracks[0].path || ''), 'buffer-stream: Now Playing adopts proxy stream URL immediately', streamPlay.queue);
+    check(streamSpawns.length === 1 && streamSpawns[0].args[0] === 'https://www.youtube.com/watch?v=bufVid00001', 'buffer-stream: Play resolves direct URL via amv_youtube.py stream-url', streamSpawns);
+    check(!spawnsStream.some((s) => s.cmd === 'download' && /bufVid00001/.test((s.args || []).join(' '))), 'buffer-stream: does not spawn full yt-dlp download while streaming', spawnsStream);
+    const pjobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    const pjob = pjobs[0] || null;
+    check(pjobs.length === 1 && pjob && pjob.url === 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=bufVid00001', 'buffer-stream: proxy registered with direct signed URL (never googlevideo in cache map)', pjob);
+    check(pjob && pjob.headers && pjob.headers['User-Agent'] === 'MockStreamUA/1.0' && pjob.headers.Referer === 'https://www.youtube.com/', 'buffer-stream: proxy receives yt-dlp http_headers', pjob && pjob.headers);
+    check(pjob && /\/youtube\/bufVid00001\/bufVid00001\.m4a$/.test(pjob.cachePath || '') && pjob.filename === 'bufVid00001.m4a' && pjob.contentLength === 524288 && pjob.ext === 'm4a', 'buffer-stream: proxy target is youtube/<id>/<id>.<ext> with exact contentLength', pjob);
+    const regGone = await page.evaluate(async (sid) => {
+      const p = window.__amvMusicCache.bufDir() + '/stream-reg-' + sid + '.json';
+      const r = await window.fb2k.invoke('file.getInfo', { path: p });
+      return !r.exists;
+    }, pjob && pjob.id);
+    check(regGone, 'buffer-stream: temporary register JSON with signed URL removed after registration');
+    await page.waitForFunction(() => /25%/.test((document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+    const badge25 = await page.evaluate(() => (document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || '');
+    check(/Đang đệm 25%/.test(badge25) && streamPlay.streams.bufVid00001, 'buffer-stream: row badge shows live buffering percentage', { badge25, streams: streamPlay.streams });
+    await page.evaluate((id) => window.__ytHost('proxyProgress', { id, buffered: 393216 }), pjob && pjob.id);
+    await page.waitForFunction(() => /75%/.test((document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+    const badge75 = await page.evaluate(() => (document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || '');
+    check(/Đang đệm 75%/.test(badge75), 'buffer-stream: badge updates as proxy buffers more bytes', badge75);
+    await page.evaluate((id) => window.__ytHost('proxyFinish', { id }), pjob && pjob.id);
+    await page.waitForFunction(() => {
+      const e = window.__amvYouTube.cacheEntry('bufVid00001');
+      const row = document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"]');
+      return !!(e && row && row.dataset.state === 'ready');
+    }, null, { timeout: 5000 }).catch(() => {});
+    const committed = await page.evaluate(() => ({
+      entry: window.__amvYouTube.cacheEntry('bufVid00001'),
+      stored: localStorage.getItem('amv.ytCache.v1') || '',
+      badge: (document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] .ytBadge') || {}).textContent || '',
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    check(committed.entry && /\/youtube\/bufVid00001\/bufVid00001\.m4a$/.test(committed.entry.path || '') && committed.entry.ext === 'm4a' && Number(committed.entry.size) > 0, 'buffer-stream: 100% completion commits local cache file in ytState.cache', committed.entry);
+    check(committed.badge === 'Sẵn sàng' && !committed.streams.bufVid00001, 'buffer-stream: completed stream clears buffering state and shows ready badge', { badge: committed.badge, streams: committed.streams });
+    check(!/googlevideo\.com/i.test(committed.stored), 'buffer-stream: expiring googlevideo URL is never persisted in localStorage cache map', committed.stored.slice(0, 200));
+
+    // cached replay must be local and must not hit stream-url/proxy again
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00001"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 5000 }).catch(() => {});
+    await sleep(180);
+    const replay = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      spawns: window.__ytHost('spawns'),
+      proxyJobs: window.__ytHost('proxyJobs'),
+    }));
+    check(replay.played.length > 0 && replay.played[0].path === committed.entry.path, 'buffer-stream: subsequent Play uses committed local cache file directly', replay.played);
+    const replaySpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    check(!replaySpawns.some((s) => s.cmd === 'stream-url' || s.cmd === 'download'), 'buffer-stream: cached Play spawns neither stream-url nor yt-dlp download', replaySpawns);
+    const replayJobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    check(replayJobs.length === 1, 'buffer-stream: cached Play does not register another proxy job', replayJobs.length);
+
+    // HLS-only format is unstreamable -> seamless fallback to full yt-dlp download then local play
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00002"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.some((p) => /\/youtube\/bufVid00002\/bufVid00002\.m4a$/.test(p.path || '')), null, { timeout: 8000 }).catch(() => {});
+    const fbHls = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      cache: window.__amvYouTube.cacheEntry('bufVid00002'),
+      dm: window.__amvDownloadManager.get('yt:bufVid00002'),
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    const fbHlsSpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const fbHlsJobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    check(fbHls.cache && fbHls.played.length > 0 && fbHls.played[fbHls.played.length - 1].path === fbHls.cache.path, 'fallback: streamable:false HLS -> full yt-dlp download then plays local cache file', fbHls.played);
+    check(fbHlsSpawns.some((s) => s.cmd === 'stream-url' && s.args[0].includes('bufVid00002')) && fbHlsSpawns.some((s) => s.cmd === 'download' && s.args[1] === 'bufVid00002'), 'fallback: HLS path tries stream-url then falls back to download', fbHlsSpawns);
+    check(fbHlsJobs.length === 1 && fbHls.dm && fbHls.dm.state === 'cached' && !fbHls.streams.bufVid00002, 'fallback: unstreamable format never registers proxy job and clears stream state', { jobs: fbHlsJobs.length, dm: fbHls.dm && fbHls.dm.state, streams: fbHls.streams });
+
+    // proxy status error before playback -> seamless fallback to full download
+    await page.evaluate(() => window.__ytHost('setProxyMode', 'status-fail'));
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00003"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.some((p) => /\/youtube\/bufVid00003\/bufVid00003\.m4a$/.test(p.path || '')), null, { timeout: 8000 }).catch(() => {});
+    const fbStatus = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      cache: window.__amvYouTube.cacheEntry('bufVid00003'),
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    const fbStatusSpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const fbStatusJobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    const fbCacheExists = fbStatus.cache ? await page.evaluate((p) => window.__ytHost('fileExists', p), fbStatus.cache.path) : false;
+    const fbPartialExists = fbStatus.cache ? await page.evaluate((p) => window.__ytHost('fileExists', p), fbStatus.cache.path + '.part') : true;
+    check(fbStatus.cache && fbStatus.played.length > 0 && fbStatus.played[fbStatus.played.length - 1].path === fbStatus.cache.path, 'fallback: proxy error -> full yt-dlp download then plays local cache file', fbStatus.played);
+    check(fbStatusSpawns.some((s) => s.cmd === 'stream-url' && s.args[0].includes('bufVid00003')) && fbStatusSpawns.some((s) => s.cmd === 'download' && s.args[1] === 'bufVid00003'), 'fallback: proxy error path tries stream-url + proxy then full download', fbStatusSpawns);
+    check(fbStatusJobs.some((j) => j.error) && !fbStatus.streams.bufVid00003, 'fallback: proxy error cancels stream state cleanly', fbStatus.streams);
+    check(fbCacheExists && !fbPartialExists, 'fallback: final cache file exists and stale proxy .part is cleaned', { cache: fbStatus.cache && fbStatus.cache.path, fbCacheExists, fbPartialExists });
+
+    // proxy register failure -> seamless fallback to full download
+    await page.evaluate(() => window.__ytHost('setProxyMode', 'register-fail'));
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.evaluate(() => document.querySelector('#ytRes .ytTrk[data-yt-id="bufVid00004"] [data-yt-act="play"]').click());
+    await page.waitForFunction(() => window.__mock.played.some((p) => /\/youtube\/bufVid00004\/bufVid00004\.m4a$/.test(p.path || '')), null, { timeout: 8000 }).catch(() => {});
+    const fbReg = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      cache: window.__amvYouTube.cacheEntry('bufVid00004'),
+      streams: window.__amvYouTube.snapshot().streams || {},
+    }));
+    check(fbReg.cache && fbReg.played.length > 0 && fbReg.played[fbReg.played.length - 1].path === fbReg.cache.path && !fbReg.streams.bufVid00004, 'fallback: proxy register failure -> full yt-dlp download then local play', fbReg.played);
+    check(errors.length === 0, 'stream scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario F: Play All streams first uncached track immediately, prefetches later ============
+  console.log('\n[Playwright: Play All streams first track immediately + background prefetch later]');
+  {
+    const sc = await openScenario('playall', { manual: true });
+    const { page, host, errors, context } = sc;
+    const pl = mockPlaylist('PA', 3);
+    pl.items[0].id = 'paVid00001';
+    pl.items[0].url = 'https://www.youtube.com/watch?v=paVid00001';
+    pl.items[1].id = 'paVid00002';
+    pl.items[1].url = 'https://www.youtube.com/watch?v=paVid00002';
+    pl.items[2].id = 'paVid00003';
+    pl.items[2].url = 'https://www.youtube.com/watch?v=paVid00003';
+    host.resolveRes = () => pl;
+    host.streamRes = (u) => {
+      const m = /[?&]v=([^&]+)/.exec(String(u || ''));
+      const id = m ? m[1] : 'paVid00001';
+      return {
+        ok: true, id: 'paVid00001', title: 'Playlist PA Track 1', artist: 'Pl Artist', duration: 181,
+        thumbnail: 'https://i.ytimg.com/vi/paVid00001/hqdefault.jpg',
+        url: 'https://rr1---sn-mock.googlevideo.com/videoplayback?expire=1700000000&id=' + id,
+        http_headers: { 'User-Agent': 'MockStreamUA/1.0' }, ext: 'm4a', filesize: 524288,
+        filesize_approx: 524288, protocol: 'https', streamable: true,
+      };
+    };
+    await page.click('[data-lib-nav="online-yt"]');
+    await sleep(200);
+    await page.fill('#ytSearch', 'https://www.youtube.com/playlist?list=PLPA');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => window.__amvYouTube.snapshot().mode === 'playlist' && document.querySelectorAll('#ytTracks .ytTrk').length === 3, null, { timeout: 6000 });
+    await page.evaluate(() => { window.__mock.played = []; });
+    await page.evaluate(() => window.__ytHost('clearSpawns'));
+    await page.click('#ytPlayAll');
+    await page.waitForFunction(() => window.__mock.played.length > 0, null, { timeout: 8000 }).catch(() => {});
+    await sleep(250);
+    const pa = await page.evaluate(() => ({
+      played: window.__mock.played.slice(),
+      queue: window.__amvNowPlaying.getQueue(),
+      spawns: window.__ytHost('spawns'),
+      downloads: window.__ytHost('stats'),
+    }));
+    const paSpawns = await page.evaluate(() => window.__ytHost('spawns'));
+    const paJobs = await page.evaluate(() => window.__ytHost('proxyJobs'));
+    check(pa.played.length > 0 && /^http:\/\/127\.0\.0\.1:43821\/stream\/yt/.test(pa.played[0].path || ''), 'Play All: first uncached track starts playing via proxy stream immediately', pa.played);
+    check(paSpawns.some((s) => s.cmd === 'stream-url' && s.args[0].includes('paVid00001')) && !paSpawns.some((s) => s.cmd === 'download' && s.args[1] === 'paVid00001'), 'Play All: first track uses stream-url, not full yt-dlp download', paSpawns);
+    const dlLater = paSpawns.filter((s) => s.cmd === 'download').map((s) => s.args[1]).sort();
+    check(dlLater.join(',') === 'paVid00002,paVid00003', 'Play All: later uncached tracks prefetch in background via existing download scheduler', dlLater);
+    check(pa.queue && pa.queue.tracks && pa.queue.tracks.length === 1 && pa.queue.tracks[0].title === 'Playlist PA Track 1', 'Play All: Now Playing queue adopts streaming first track', pa.queue);
+    await page.evaluate((id) => window.__ytHost('proxyFinish', { id }), paJobs[0] && paJobs[0].id);
+    await page.waitForFunction(() => !!window.__amvYouTube.cacheEntry('paVid00001'), null, { timeout: 5000 }).catch(() => {});
+    const paDone = await page.evaluate(() => window.__amvYouTube.cacheEntry('paVid00001'));
+    check(paDone && /\/youtube\/paVid00001\/paVid00001\.m4a$/.test(paDone.path || ''), 'Play All: first streamed track commits local cache file on completion', paDone);
+    check(errors.length === 0, 'playall stream scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
     await context.close();
   }
 
