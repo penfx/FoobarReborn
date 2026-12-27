@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.25.11",
-  "sha256": "36e9be1ad38bcef6b83ac0e6ec0d86ffa3bc1cf5d5bd9d95d9a20c32ba151e65",
+  "version": "2026.12.27.1",
+  "sha256": "21b1ad4e7ba22eb4db4e91c7e531fe7c2a966a7502ffeab7a23b3673a0e347fa",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Giữ nhãn định dạng trên bài đang chờ, sửa pill hàng chờ playlist hiện sai ở khung hình đầu, và sửa đường dẫn cache khi thư mục gốc còn dạng %profile%",
+  "notes": "Sửa link Google Drive bị báo lỗi HTML: nhận đúng file .rar/nhạc và thư mục, tự chuyển từ thư mục sang file, thêm nút Xem chi tiết lỗi Drive, và căn giữa nút với dòng báo lỗi",
   "mode": "auto"
 }
