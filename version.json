@@ -1,7 +1,7 @@
 {
-  "version": "v2026.12.27.3",
-  "sha256": "91a574ddc29a7ec488dc7aa7cf476c4717deb9ec11648c6188ec37261db4795c",
+  "version": "v2026.12.27.4",
+  "sha256": "8725cab38862c105111b0bbed6fc9e8ab562b1b08ec4739d06fa91776be3101a",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "YouTube Music tab, buffer-stream playback, non-blocking background search/play/proxy/decode, steady download badge, OTA version fix",
+  "notes": "YouTube streaming fixes: correct title/artist for proxy streams, localStorage quota cap with YouTube metadata sidecars, no white circle flash when a track starts in the library",
   "mode": "auto"
 }
