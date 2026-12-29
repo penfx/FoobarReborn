@@ -33,6 +33,8 @@ import {
   fileInfoAbsPath,
   resolveProfilePath,
   pickProfileDirFromTargets,
+  utf16LeBase64,
+  buildWindowsEncodedOpenerCommand,
 } from './amv-ota-core.mjs';
 
 function testVersionCompare() {
@@ -223,11 +225,14 @@ function testManualLaunchCommands() {
     statusDir: 'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status',
   });
   assert.equal(win.executable, 'powershell.exe');
-  assert.deepEqual(win.args.slice(0, 4), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']);
-  assert.equal(
-    win.args[4],
-    'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status\\amv-install-open.ps1',
+  assert.deepEqual(win.args.slice(0, 4), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']);
+  assert.match(win.args[4], /^[A-Za-z0-9+\/=]+$/, 'EncodedCommand payload must be plain base64 (no quotes/spaces)');
+  const decodedWin = Buffer.from(win.args[4], 'base64').toString('utf16le');
+  assert.ok(
+    decodedWin.includes("& 'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status\\amv-install-open.ps1'"),
+    'decoded EncodedCommand must invoke the opener script (path with spaces quoted): ' + decodedWin,
   );
+  assert.equal(win.args[4], utf16LeBase64(buildWindowsEncodedOpenerCommand(win.openerPath)));
   assert.ok(!win.args.join(' ').includes('-Command'), 'launch must not use fragile nested -Command');
   const opener = win.files.find((f) => f.path === win.openerPath);
   const launcher = win.files.find((f) => f.path === win.launcherPath);
@@ -308,9 +313,11 @@ async function testWindowsLauncherWithPwsh() {
     for (const f of launch.files) writeFileSync(f.path, f.content, 'utf8');
     const marker = join(root, 'marker.txt');
     writeFileSync(join(statusDir, 'amv-install.ps1'), makeFakeInstallPs1(marker, 0, true), 'utf8');
+    // Launch exactly as the skin does on Windows: powershell -EncodedCommand <base64>.
+    assert.equal(launch.args[3], '-EncodedCommand');
     const openRun = spawnSync(
       'pwsh',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launch.openerPath],
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass'].concat(launch.args.slice(3)),
       { encoding: 'utf8', timeout: 20000, env },
     );
     assert.equal(openRun.status, 0, 'opener failed: ' + openRun.stderr + openRun.stdout);

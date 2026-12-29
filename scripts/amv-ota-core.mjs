@@ -371,6 +371,34 @@ export function needsWindowsPythonRepair({ isWin, embedOk }) {
   return !!isWin && !embedOk;
 }
 
+export function utf16LeBase64(str) {
+  const s = String(str == null ? '' : str);
+  let bin = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    bin += String.fromCharCode(c & 0xff, (c >> 8) & 0xff);
+  }
+  if (typeof btoa === 'function') return btoa(bin);
+  if (typeof Buffer !== 'undefined') return Buffer.from(bin, 'binary').toString('base64');
+  return '';
+}
+
+export function buildWindowsEncodedOpenerCommand(openerPath) {
+  const q = shellQuote(String(openerPath || ''), true);
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    'try {',
+    '  & ' + q,
+    '  if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }',
+    '  exit 0',
+    '} catch {',
+    '  try { [Console]::Error.WriteLine([string]$_.Exception.Message) } catch { }',
+    '  exit 1',
+    '}',
+    '',
+  ].join('\r\n');
+}
+
 export function buildManualUpdateLaunch({ isWin, profileDir, statusDir }) {
   const profile = String(profileDir || '');
   const status = String(statusDir || '');
@@ -382,8 +410,8 @@ export function buildManualUpdateLaunch({ isWin, profileDir, statusDir }) {
       args: [
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
-        '-File',
-        built.openerPath,
+        '-EncodedCommand',
+        utf16LeBase64(buildWindowsEncodedOpenerCommand(built.openerPath)),
       ],
       ...built,
     };

@@ -519,6 +519,31 @@
     function needsWindowsPythonRepair(opts) {
       return !!(opts && opts.isWin) && !(opts && opts.embedOk);
     }
+    function utf16LeBase64(str) {
+      var s = String(str == null ? '' : str);
+      var bin = '';
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        bin += String.fromCharCode(c & 0xff, (c >> 8) & 0xff);
+      }
+      if (typeof btoa === 'function') return btoa(bin);
+      return '';
+    }
+    function buildWindowsEncodedOpenerCommand(openerPath) {
+      var q = shellQuote(String(openerPath || ''), true);
+      return [
+        "$ErrorActionPreference = 'Stop'",
+        'try {',
+        '  & ' + q,
+        '  if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }',
+        '  exit 0',
+        '} catch {',
+        '  try { [Console]::Error.WriteLine([string]$_.Exception.Message) } catch { }',
+        '  exit 1',
+        '}',
+        ''
+      ].join('\r\n');
+    }
     function buildManualUpdateLaunch(opts) {
       var isWin = !!(opts && opts.isWin);
       var profile = String((opts && opts.profileDir) || '');
@@ -531,8 +556,8 @@
           args: [
             '-NoProfile',
             '-ExecutionPolicy', 'Bypass',
-            '-File',
-            built.openerPath
+            '-EncodedCommand',
+            utf16LeBase64(buildWindowsEncodedOpenerCommand(built.openerPath))
           ],
           files: built.files,
           installScriptPath: built.installScriptPath,
