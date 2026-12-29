@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, readFileSync, renameSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, existsSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -29,6 +30,9 @@ import {
   setupProgressPath,
   needsWindowsPythonRepair,
   formatBannerVersion,
+  fileInfoAbsPath,
+  resolveProfilePath,
+  pickProfileDirFromTargets,
 } from './amv-ota-core.mjs';
 
 function testVersionCompare() {
@@ -176,6 +180,13 @@ function testBuiltHtmlHasUpdateFlow() {
   assert.match(html, /needsWindowsPythonRepair/);
   assert.match(html, /function formatBannerVersion\(version\)/);
   assert.doesNotMatch(html, /' \(v' \+ bannerVersion \+ '\)'/);
+  assert.match(html, /fileInfoAbsPath/);
+  assert.match(html, /resolveProfilePath/);
+  assert.match(html, /pickProfileDirFromTargets/);
+  assert.match(html, /amv-install-open\.ps1/);
+  assert.match(html, /amv-install-launch\.ps1/);
+  assert.match(html, /spawnFailureDetail/);
+  assert.match(html, /AMV_INSTALL_PS1_SKIP_DOWNLOAD/);
 }
 
 function testFormatBannerVersion() {
@@ -208,15 +219,146 @@ function testManualLaunchCommands() {
 
   const win = buildManualUpdateLaunch({
     isWin: true,
-    profileDir: 'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2',
-    statusDir: 'C:\\Users\\Public\\amv-downcode-status',
+    profileDir: 'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2',
+    statusDir: 'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status',
   });
   assert.equal(win.executable, 'powershell.exe');
-  const joined = win.args.join(' ');
-  assert.match(joined, /Start-Process/);
-  assert.match(joined, /FoobarDir/);
-  assert.match(joined, /foobar2000-v2/);
+  assert.deepEqual(win.args.slice(0, 4), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']);
+  assert.equal(
+    win.args[4],
+    'C:\\Users\\demo user\\AppData\\Roaming\\foobar2000-v2\\amv-downcode-status\\amv-install-open.ps1',
+  );
+  assert.ok(!win.args.join(' ').includes('-Command'), 'launch must not use fragile nested -Command');
+  const opener = win.files.find((f) => f.path === win.openerPath);
+  const launcher = win.files.find((f) => f.path === win.launcherPath);
+  assert.ok(opener && launcher, 'launcher scripts written as files');
+  assert.ok(opener.path.endsWith('amv-install-open.ps1'));
+  assert.ok(launcher.path.endsWith('amv-install-launch.ps1'));
+  assert.match(opener.content, /Start-Process/);
+  assert.match(opener.content, /amv-install-launch\.ps1/);
+  assert.match(opener.content, /progress\.json/);
+  assert.match(launcher.content, /amv-install\.ps1/);
+  assert.match(launcher.content, /-FoobarDir \$dir/);
+  assert.match(launcher.content, /progress\.json/);
+  assert.match(launcher.content, /AMV_INSTALL_PS1_SKIP_DOWNLOAD/);
   assert.equal(shellQuote('D:\\fb dir', true), "'D:\\fb dir'");
+}
+
+function testWindowsVirtualHostProfileResolution() {
+  const virtualHostHref = 'https://foo-ui-webview2.local/webview-ui/AppleMusicVinyl/index.html';
+  assert.equal(deriveFileTargetFromHref(virtualHostHref, true), '');
+  const cands = fallbackCandidates(true);
+  assert.ok(cands.length > 0);
+  assert.ok(cands.every((p) => p.startsWith('%profile%')));
+  assert.equal(
+    pickProfileDirFromTargets(cands, 'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2'),
+    'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2',
+  );
+  assert.equal(resolveProfilePath(cands[0], ''), '');
+  assert.equal(profileDirFromIndexPath(cands[0]), '%profile%');
+  assert.equal(
+    resolveProfilePath(
+      '/Users/demo/Library/foobar2000-v2/webview-ui/AppleMusicVinyl/index.html',
+      '',
+    ),
+    '/Users/demo/Library/foobar2000-v2',
+  );
+  assert.equal(
+    fileInfoAbsPath({ path: 'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2\\' }),
+    'C:\\Users\\demo\\AppData\\Roaming\\foobar2000-v2',
+  );
+  assert.equal(fileInfoAbsPath({ path: '%profile%' }), '');
+}
+
+function makeFakeInstallPs1(markerPath, exitCode, writeProgress) {
+  const lines = [
+    "param([string]$FoobarDir = '')",
+    "Set-Content -LiteralPath '" + markerPath.replace(/'/g, "''") + "' -Value ('DIR=' + $FoobarDir)",
+  ];
+  if (writeProgress) {
+    lines.push(
+      "New-Item -ItemType Directory -Path (Join-Path $FoobarDir 'amv-python') -Force | Out-Null",
+      "$py = Join-Path $FoobarDir 'amv-python'",
+      "$prog = Join-Path $py 'progress.json'",
+      "[System.IO.File]::WriteAllText($prog, '{\"step\":\"done\",\"done\":true,\"error\":\"\"}')",
+    );
+  }
+  lines.push('exit ' + exitCode, '');
+  return lines.join('\r\n');
+}
+
+function pwshAvailable() {
+  const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8' });
+  return r.status === 0;
+}
+
+async function testWindowsLauncherWithPwsh() {
+  if (!pwshAvailable()) {
+    console.log('test-ota: pwsh unavailable, skipping live Windows launcher check');
+    return;
+  }
+  const root = mkdtempSync(join(tmpdir(), 'amv-ota-launch-'));
+  const profileDir = join(root, 'profile dir');
+  const statusDir = join(profileDir, 'amv-downcode-status');
+  const env = { ...process.env, AMV_INSTALL_PS1_SKIP_DOWNLOAD: '1' };
+  try {
+    // Success path: generated opener starts generated launcher; launcher runs install.ps1 as a file.
+    mkdirSync(statusDir, { recursive: true });
+    const launch = buildManualUpdateLaunch({ isWin: true, profileDir, statusDir });
+    for (const f of launch.files) writeFileSync(f.path, f.content, 'utf8');
+    const marker = join(root, 'marker.txt');
+    writeFileSync(join(statusDir, 'amv-install.ps1'), makeFakeInstallPs1(marker, 0, true), 'utf8');
+    const openRun = spawnSync(
+      'pwsh',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launch.openerPath],
+      { encoding: 'utf8', timeout: 20000, env },
+    );
+    assert.equal(openRun.status, 0, 'opener failed: ' + openRun.stderr + openRun.stdout);
+    const progPath = join(profileDir, 'amv-python', 'progress.json');
+    const deadline = Date.now() + 15000;
+    let progressText = '';
+    while (Date.now() < deadline) {
+      if (existsSync(progPath)) {
+        try {
+          progressText = readFileSync(progPath, 'utf8');
+        } catch {}
+        if (progressText) break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(progressText, 'launcher never reached install.ps1');
+    assert.equal(JSON.parse(progressText).step, 'done');
+    assert.ok(existsSync(marker), 'fake install.ps1 was not executed');
+    assert.equal(readFileSync(marker, 'utf8').trim(), 'DIR=' + profileDir);
+
+    // Failure path: fake installer exits non-zero without writing progress -> launcher writes error.
+    const root2 = mkdtempSync(join(tmpdir(), 'amv-ota-launch-fail-'));
+    const profileDir2 = join(root2, 'profile two');
+    const statusDir2 = join(profileDir2, 'amv-downcode-status');
+    mkdirSync(statusDir2, { recursive: true });
+    const launch2 = buildManualUpdateLaunch({ isWin: true, profileDir: profileDir2, statusDir: statusDir2 });
+    for (const f of launch2.files) writeFileSync(f.path, f.content, 'utf8');
+    const marker2 = join(root2, 'marker.txt');
+    writeFileSync(join(statusDir2, 'amv-install.ps1'), makeFakeInstallPs1(marker2, 3, false), 'utf8');
+    const failRun = spawnSync(
+      'pwsh',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        launch2.launcherPath,
+      ],
+      { encoding: 'utf8', timeout: 20000, env },
+    );
+    assert.equal(failRun.status, 3, 'launcher must propagate install.ps1 exit code');
+    const failProgress = JSON.parse(readFileSync(join(profileDir2, 'amv-python', 'progress.json'), 'utf8'));
+    assert.equal(failProgress.step, 'error');
+    assert.match(String(failProgress.error), /exit=3/);
+    rmSync(root2, { recursive: true, force: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 async function run() {
@@ -232,6 +374,8 @@ async function run() {
   testBundledPythonHelpers();
   testInstallPs1EmbedsPython();
   testManualLaunchCommands();
+  testWindowsVirtualHostProfileResolution();
+  await testWindowsLauncherWithPwsh();
   testManifestScriptWritesMode();
   testBuiltHtmlHasUpdateFlow();
   testFormatBannerVersion();

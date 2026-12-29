@@ -123,7 +123,9 @@
         if (!fb || typeof fb.invoke !== 'function') return { ok: false, code: 'NO_BRIDGE', error: 'no bridge' };
         var r = await fb.invoke(method, params || {});
         if (!r || typeof r !== 'object') return { ok: false, code: 'EMPTY', error: 'empty reply' };
-        if (r.success === false) return { ok: false, code: r.code || 'ERROR', error: r.error || 'bridge error' };
+        if (r.success === false) {
+          return { ok: false, code: r.code || 'ERROR', error: r.error || 'bridge error', data: r };
+        }
         return { ok: true, data: r };
       } catch (e) {
         return { ok: false, code: 'EXCEPTION', error: String((e && e.message) || e || 'exception') };
@@ -305,6 +307,201 @@
       if (isWin) return "'" + s.replace(/'/g, "''") + "'";
       return "'" + s.replace(/'/g, "'\\''") + "'";
     }
+    function fileInfoAbsPath(fi) {
+      if (!fi || typeof fi !== 'object') return '';
+      var p = fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '';
+      if (!p && fi.parent && fi.name) {
+        var base = String(fi.parent || '');
+        var sep = /^[A-Za-z]:/.test(base) || base.indexOf('\\') >= 0 ? '\\' : '/';
+        p = base.replace(/[\\/]+$/, '') + sep + String(fi.name);
+      }
+      p = String(p || '').trim();
+      if (!p || /%[A-Za-z_]+%/.test(p)) return '';
+      return p.replace(/[\\/]+$/, '');
+    }
+    function resolveProfilePath(raw, profileAbs) {
+      var dir = profileDirFromIndexPath(raw);
+      if (!dir) return '';
+      if (/%profile%/i.test(dir)) {
+        var abs = String(profileAbs || '').trim().replace(/[\\/]+$/, '');
+        if (!abs) return '';
+        dir = dir.replace(/%profile%/ig, abs);
+      }
+      if (/%[A-Za-z_]+%/.test(dir)) return '';
+      return dir.replace(/[\\/]+$/, '');
+    }
+    function pickProfileDirFromTargets(targets, profileAbs) {
+      for (var i = 0; i < (targets || []).length; i++) {
+        var dir = resolveProfilePath(targets[i], profileAbs);
+        if (dir) return dir;
+      }
+      return '';
+    }
+    function profilePathJoin(base) {
+      var p = String(base || '');
+      if (!p) return '';
+      var sep = /^[A-Za-z]:[\\/]/.test(p) || p.indexOf('\\') >= 0 ? '\\' : '/';
+      for (var i = 1; i < arguments.length; i++) {
+        var s = String(arguments[i] || '').replace(/[/\\]+/g, sep).replace(new RegExp('^\\' + sep + '+'), '');
+        p = p.replace(/[/\\]+$/, '') + (s ? sep + s : '');
+      }
+      return p;
+    }
+    var INSTALL_PS1_URL = 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1';
+    function buildWindowsManualUpdateFiles(opts) {
+      var profile = String((opts && opts.profileDir) || '').replace(/[\\/]+$/, '');
+      var status = String((opts && opts.statusDir) || '').replace(/[\\/]+$/, '');
+      if (!status) status = profilePathJoin(profile, 'amv-downcode-status');
+      var installPs1Path = profilePathJoin(status, 'amv-install.ps1');
+      var launcherPath = profilePathJoin(status, 'amv-install-launch.ps1');
+      var openerPath = profilePathJoin(status, 'amv-install-open.ps1');
+      var progressPath = profilePathJoin(profile, 'amv-python', 'progress.json');
+      var qProfile = shellQuote(profile, true);
+      var qProgress = shellQuote(progressPath, true);
+
+      var opener = [
+        "$ErrorActionPreference = 'Stop'",
+        '$progress = ' + qProgress,
+        'function Write-AmvOpenError([string]$Message) {',
+        '  try {',
+        '    $pyDir = Split-Path -Parent $progress',
+        '    if ($pyDir -and -not (Test-Path -LiteralPath $pyDir)) { New-Item -ItemType Directory -Path $pyDir -Force | Out-Null }',
+        "    $payload = @{ step = 'error'; done = $false; error = [string]$Message } | ConvertTo-Json -Compress",
+        '    [System.IO.File]::WriteAllText($progress, $payload, (New-Object System.Text.UTF8Encoding($false)))',
+        '  } catch { }',
+        "  try { Write-Host ('✗ ' + $Message) -ForegroundColor Red } catch { }",
+        '}',
+        'try {',
+        "  $launcher = Join-Path $PSScriptRoot 'amv-install-launch.ps1'",
+        "  if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw ('Thiếu launcher: ' + $launcher) }",
+        '  $psExe = $null',
+        '  if ($env:SystemRoot) {',
+        "    $cand = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+        '    if (Test-Path -LiteralPath $cand) { $psExe = $cand }',
+        '  }',
+        '  if (-not $psExe) {',
+        '    $cmd = Get-Command powershell.exe -ErrorAction SilentlyContinue',
+        '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+        '  }',
+        '  if (-not $psExe) {',
+        '    $cmd = Get-Command pwsh -ErrorAction SilentlyContinue',
+        '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+        '  }',
+        "  if (-not $psExe) { throw 'Không tìm thấy powershell.exe' }",
+        "  $argLine = '-NoProfile -ExecutionPolicy Bypass -File \"' + $launcher + '\"'",
+        '  Start-Process -FilePath $psExe -ArgumentList $argLine | Out-Null',
+        '} catch {',
+        '  Write-AmvOpenError $_.Exception.Message',
+        '  exit 1',
+        '}',
+        ''
+      ].join('\r\n');
+
+      var launcher = [
+        "$ErrorActionPreference = 'Stop'",
+        '$dir = ' + qProfile,
+        '$progress = ' + qProgress,
+        "$log = Join-Path $PSScriptRoot 'amv-install.log'",
+        'function Write-AmvLog([string]$Message) {',
+        "  try { Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + ' ' + $Message) -Encoding UTF8 -ErrorAction SilentlyContinue } catch { }",
+        '}',
+        'function Write-AmvError([string]$Message) {',
+        "  Write-AmvLog ('ERROR: ' + $Message)",
+        '  try {',
+        '    $pyDir = Split-Path -Parent $progress',
+        '    if ($pyDir -and -not (Test-Path -LiteralPath $pyDir)) { New-Item -ItemType Directory -Path $pyDir -Force | Out-Null }',
+        "    $payload = @{ step = 'error'; done = $false; error = [string]$Message } | ConvertTo-Json -Compress",
+        '    [System.IO.File]::WriteAllText($progress, $payload, (New-Object System.Text.UTF8Encoding($false)))',
+        '  } catch { }',
+        "  try { Write-Host ('✗ ' + $Message) -ForegroundColor Red } catch { }",
+        '}',
+        'try {',
+        '  $env:FOOBAR_DIR = $dir',
+        '  try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12 } catch { }',
+        "  $script = Join-Path $PSScriptRoot 'amv-install.ps1'",
+        "  $url = '" + INSTALL_PS1_URL + "'",
+        '  if ($env:AMV_INSTALL_PS1_URL) { $url = $env:AMV_INSTALL_PS1_URL }',
+        "  $skip = ($env:AMV_INSTALL_PS1_SKIP_DOWNLOAD -eq '1')",
+        '  if (-not $skip) {',
+        "    Write-AmvLog ('download ' + $url)",
+        '    $ok = $false',
+        '    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {',
+        '      & curl.exe -fsSL --retry 2 --connect-timeout 20 -o $script $url 2>$null',
+        '      if ($LASTEXITCODE -eq 0) { $ok = $true }',
+        '    }',
+        '    if (-not $ok) {',
+        '      try {',
+        '        $wc = New-Object System.Net.WebClient',
+        '        try { $wc.DownloadFile($url, $script) } finally { $wc.Dispose() }',
+        '        $ok = $true',
+        '      } catch {',
+        '        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $script',
+        '        $ok = $true',
+        '      }',
+        '    }',
+        "    if (-not $ok -or -not (Test-Path -LiteralPath $script -PathType Leaf)) { throw ('Không tải được install.ps1: ' + $url) }",
+        '    try {',
+        '      $txt = [System.IO.File]::ReadAllText($script, [System.Text.Encoding]::UTF8)',
+        '      [System.IO.File]::WriteAllText($script, $txt, (New-Object System.Text.UTF8Encoding($true)))',
+        '    } catch { }',
+        '  }',
+        "  if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw ('Thiếu install.ps1: ' + $script) }",
+        '  try { Unblock-File -LiteralPath $script -ErrorAction SilentlyContinue } catch { }',
+        '  $psExe = $null',
+        '  if ($env:SystemRoot) {',
+        "    $cand = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+        '    if (Test-Path -LiteralPath $cand) { $psExe = $cand }',
+        '  }',
+        '  if (-not $psExe) {',
+        '    $cmd = Get-Command powershell.exe -ErrorAction SilentlyContinue',
+        '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+        '  }',
+        '  if (-not $psExe) {',
+        '    $cmd = Get-Command pwsh -ErrorAction SilentlyContinue',
+        '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+        '  }',
+        "  if (-not $psExe) { throw 'Không tìm thấy powershell.exe' }",
+        "  Write-AmvLog ('run install.ps1 dir=' + $dir)",
+        "  $ErrorActionPreference = 'Continue'",
+        '  $code = 0',
+        '  try {',
+        '    & $psExe -NoProfile -ExecutionPolicy Bypass -File $script -FoobarDir $dir 2>&1 | ForEach-Object {',
+        '      $line = [string]$_',
+        '      Write-AmvLog $line',
+        '      Write-Host $line',
+        '    }',
+        '    if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }',
+        '  } finally {',
+        "    $ErrorActionPreference = 'Stop'",
+        '  }',
+        "  Write-AmvLog ('install.ps1 exit=' + $code)",
+        '  if ($code -ne 0) {',
+        '    $hasError = $false',
+        '    try {',
+        "      if (Test-Path -LiteralPath $progress) { $txt = [System.IO.File]::ReadAllText($progress); if ($txt -match '\"step\"\\s*:\\s*\"error\"') { $hasError = $true } }",
+        '    } catch { }',
+        "    if (-not $hasError) { Write-AmvError ('install.ps1 exit=' + $code) }",
+        '  }',
+        '  exit $code',
+        '} catch {',
+        '  Write-AmvError $_.Exception.Message',
+        '  exit 1',
+        '}',
+        ''
+      ].join('\r\n');
+
+      return {
+        files: [
+          { path: openerPath, content: '\uFEFF' + opener },
+          { path: launcherPath, content: '\uFEFF' + launcher }
+        ],
+        installScriptPath: installPs1Path,
+        launcherPath: launcherPath,
+        openerPath: openerPath,
+        progressPath: progressPath,
+        installUrl: INSTALL_PS1_URL
+      };
+    }
     function bundledPythonPath(profileDir) {
       var raw = String(profileDir || '');
       if (!raw) return '';
@@ -328,23 +525,21 @@
       var status = String((opts && opts.statusDir) || '');
       if (!profile) return null;
       if (isWin) {
-        var qProfile = shellQuote(profile, true);
-        var ps = [
-          "$ErrorActionPreference='Stop'",
-          '$dir=' + qProfile,
-          '$env:FOOBAR_DIR=$dir',
-          "$tmp=Join-Path $env:TEMP 'amv-install.ps1'",
-          "Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1' -OutFile $tmp",
-          '& $tmp -FoobarDir $dir'
-        ].join('; ');
+        var built = buildWindowsManualUpdateFiles({ profileDir: profile, statusDir: status });
         return {
           executable: 'powershell.exe',
           args: [
             '-NoProfile',
             '-ExecutionPolicy', 'Bypass',
-            '-Command',
-            "Start-Process powershell.exe -ArgumentList '-NoExit','-NoProfile','-ExecutionPolicy','Bypass','-Command'," + shellQuote(ps, true)
-          ]
+            '-File',
+            built.openerPath
+          ],
+          files: built.files,
+          installScriptPath: built.installScriptPath,
+          launcherPath: built.launcherPath,
+          openerPath: built.openerPath,
+          progressPath: built.progressPath,
+          installUrl: built.installUrl
         };
       }
       var commandFile = (status || profile).replace(/\/+$/, '') + '/amv-update.command';
@@ -830,13 +1025,48 @@
       btn.setAttribute('data-busy', on ? '1' : '0');
       btn.textContent = on ? T('ota.checking') : T('ota.update');
     }
+    var lastManualFailure = '';
+    async function getProfileAbsDir() {
+      var r = await callResult('file.getInfo', { path: '%profile%' });
+      return r.ok ? fileInfoAbsPath(r.data) : '';
+    }
     async function resolveProfileDir() {
       var targets = await resolveTargets();
-      for (var i = 0; i < targets.length; i++) {
-        var dir = profileDirFromIndexPath(targets[i]);
-        if (dir && dir.indexOf('%') < 0) return dir;
+      var needAbs = false;
+      for (var ti = 0; ti < targets.length; ti++) {
+        if (/%profile%/i.test(targets[ti])) { needAbs = true; break; }
       }
-      return '';
+      var profileAbs = '';
+      if (needAbs || (isWindows() && !targets.length)) profileAbs = await getProfileAbsDir();
+      var dir = pickProfileDirFromTargets(targets, profileAbs);
+      if (!dir && isWindows()) {
+        if (!profileAbs) profileAbs = await getProfileAbsDir();
+        dir = profileAbs || '';
+      }
+      if (!dir) {
+        lastManualFailure = 'profile=unresolved targets=' + targets.length + (targets[0] ? ' target=' + targets[0] : '');
+      }
+      return dir;
+    }
+    function diagTrunc(s, max) {
+      var t = String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').trim();
+      var n = max > 0 ? max : 120;
+      return t.length > n ? t.slice(0, n - 1) + '\u2026' : t;
+    }
+    function spawnFailureDetail(sr, launch) {
+      var d = (sr && sr.data) || {};
+      var parts = [];
+      parts.push('spawn=' + (sr && sr.ok ? 'ok' : 'fail'));
+      if (sr && sr.code) parts.push('code=' + diagTrunc(sr.code, 40));
+      if (sr && sr.error) parts.push('err=' + diagTrunc(sr.error, 120));
+      var exit = d.exitCode != null ? d.exitCode : (sr && sr.exitCode != null ? sr.exitCode : '-');
+      parts.push('exit=' + exit);
+      var out = d.stdout || d.output || d.message || d.text || (sr && (sr.stdout || sr.output)) || '';
+      var errOut = d.stderr || (sr && sr.stderr) || '';
+      parts.push('out=' + diagTrunc(out, 120));
+      parts.push('stderr=' + diagTrunc(errOut, 120));
+      if (launch && launch.launcherPath) parts.push('launcher=' + launch.launcherPath);
+      return parts.join(' ');
     }
     var setupPollTimer = 0;
     function setupStepText(step, err) {
@@ -934,10 +1164,12 @@
       }, 500);
     }
     async function startManualRepair() {
+      lastManualFailure = '';
       showSetupBanner('start');
       var ok = await openManualUpdater();
       if (!ok) {
-        showSetupBanner('error', T('ota.manualFail'));
+        var detail = lastManualFailure ? (T('ota.manualFail') + ' [' + lastManualFailure + ']') : T('ota.manualFail');
+        showSetupBanner('error', detail);
         return false;
       }
       var profileDir = await resolveProfileDir();
@@ -956,22 +1188,37 @@
       if (needsWindowsPythonRepair({ isWin: true, embedOk: embedOk })) showSetupBanner('need-python');
     }
     async function openManualUpdater() {
+      lastManualFailure = '';
       var profileDir = await resolveProfileDir();
       if (!profileDir) {
+        if (!lastManualFailure) lastManualFailure = 'profile=unresolved';
         otaUserToast(T('ota.noProfile'), true);
         return false;
       }
       var isWin = isWindows();
-      var statusDir = isWin ? (profileDir + '\\amv-downcode-status') : (profileDir + '/amv-downcode-status');
+      var statusDir = isWin ? profilePathJoin(profileDir, 'amv-downcode-status') : (profileDir + '/amv-downcode-status');
       try { await callResult('file.mkdir', { path: statusDir }); } catch (e) {}
       var launch = buildManualUpdateLaunch({ isWin: isWin, profileDir: profileDir, statusDir: statusDir });
       if (!launch) {
+        lastManualFailure = 'launch=null';
         otaUserToast(T('ota.manualFail'), true);
         return false;
+      }
+      if (launch.files) {
+        for (var fi = 0; fi < launch.files.length; fi++) {
+          var f = launch.files[fi];
+          var fw = await callResult('file.write', { path: f.path, content: f.content });
+          if (!fw.ok) {
+            lastManualFailure = 'write=' + f.path + ' code=' + diagTrunc(fw.code || '', 40) + ' err=' + diagTrunc(fw.error || '', 120);
+            otaUserToast(T('ota.manualFail'), true);
+            return false;
+          }
+        }
       }
       if (launch.commandFile) {
         var wr = await callResult('file.write', { path: launch.commandFile, content: launch.commandBody });
         if (!wr.ok) {
+          lastManualFailure = 'write=' + launch.commandFile + ' code=' + diagTrunc(wr.code || '', 40) + ' err=' + diagTrunc(wr.error || '', 120);
           otaUserToast(T('ota.manualFail'), true);
           return false;
         }
@@ -979,12 +1226,23 @@
           await callResult('shell.spawn', { executable: '/bin/chmod', args: ['+x', launch.commandFile], waitForExitMs: 3000 });
         } catch (e) {}
       }
+      if (isWin && launch.progressPath) {
+        try {
+          await callResult('file.mkdir', { path: profilePathJoin(profileDir, 'amv-python') });
+          await callResult('file.write', {
+            path: launch.progressPath,
+            content: '{"step":"start","done":false,"error":""}'
+          });
+        } catch (e) {}
+      }
       var sr = await callResult('shell.spawn', {
         executable: launch.executable,
         args: launch.args,
         waitForExitMs: 8000
       });
-      if (!sr.ok) {
+      var launchExit = sr.ok && sr.data && sr.data.exitCode != null ? Number(sr.data.exitCode) : null;
+      if (!sr.ok || (launchExit != null && launchExit !== 0)) {
+        lastManualFailure = spawnFailureDetail(sr, launch);
         otaUserToast(T('ota.manualFail'), true);
         return false;
       }

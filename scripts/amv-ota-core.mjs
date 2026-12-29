@@ -151,6 +151,206 @@ export function shellQuote(value, isWin) {
   return "'" + s.replace(/'/g, "'\\''") + "'";
 }
 
+export function fileInfoAbsPath(fi) {
+  if (!fi || typeof fi !== 'object') return '';
+  let p = fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '';
+  if (!p && fi.parent && fi.name) {
+    const base = String(fi.parent || '');
+    const sep = /^[A-Za-z]:/.test(base) || base.includes('\\') ? '\\' : '/';
+    p = base.replace(/[\\/]+$/, '') + sep + String(fi.name);
+  }
+  p = String(p || '').trim();
+  if (!p || /%[A-Za-z_]+%/.test(p)) return '';
+  return p.replace(/[\\/]+$/, '');
+}
+
+export function resolveProfilePath(raw, profileAbs) {
+  let dir = profileDirFromIndexPath(raw);
+  if (!dir) return '';
+  if (/%profile%/i.test(dir)) {
+    const abs = String(profileAbs || '').trim().replace(/[\\/]+$/, '');
+    if (!abs) return '';
+    dir = dir.replace(/%profile%/ig, abs);
+  }
+  if (/%[A-Za-z_]+%/.test(dir)) return '';
+  return dir.replace(/[\\/]+$/, '');
+}
+
+export function pickProfileDirFromTargets(targets, profileAbs) {
+  for (const target of targets || []) {
+    const dir = resolveProfilePath(target, profileAbs);
+    if (dir) return dir;
+  }
+  return '';
+}
+
+export function profilePathJoin(base, ...parts) {
+  let p = String(base || '');
+  if (!p) return '';
+  const sep = /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\') ? '\\' : '/';
+  for (const part of parts) {
+    const s = String(part || '').replace(/[/\\]+/g, sep).replace(new RegExp('^\\' + sep + '+'), '');
+    p = p.replace(/[/\\]+$/, '') + (s ? sep + s : '');
+  }
+  return p;
+}
+
+const INSTALL_PS1_URL = 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1';
+
+function buildWindowsManualUpdateFiles({ profileDir, statusDir }) {
+  const profile = String(profileDir || '').replace(/[\\/]+$/, '');
+  const status = String(statusDir || '').replace(/[\\/]+$/, '') || profilePathJoin(profile, 'amv-downcode-status');
+  const installPs1Path = profilePathJoin(status, 'amv-install.ps1');
+  const launcherPath = profilePathJoin(status, 'amv-install-launch.ps1');
+  const openerPath = profilePathJoin(status, 'amv-install-open.ps1');
+  const progressPath = profilePathJoin(profile, 'amv-python', 'progress.json');
+  const qProfile = shellQuote(profile, true);
+  const qProgress = shellQuote(progressPath, true);
+
+  const opener = [
+    "$ErrorActionPreference = 'Stop'",
+    '$progress = ' + qProgress,
+    "function Write-AmvOpenError([string]$Message) {",
+    '  try {',
+    '    $pyDir = Split-Path -Parent $progress',
+    '    if ($pyDir -and -not (Test-Path -LiteralPath $pyDir)) { New-Item -ItemType Directory -Path $pyDir -Force | Out-Null }',
+    "    $payload = @{ step = 'error'; done = $false; error = [string]$Message } | ConvertTo-Json -Compress",
+    '    [System.IO.File]::WriteAllText($progress, $payload, (New-Object System.Text.UTF8Encoding($false)))',
+    '  } catch { }',
+    "  try { Write-Host ('✗ ' + $Message) -ForegroundColor Red } catch { }",
+    '}',
+    'try {',
+    "  $launcher = Join-Path $PSScriptRoot 'amv-install-launch.ps1'",
+    "  if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw ('Thiếu launcher: ' + $launcher) }",
+    '  $psExe = $null',
+    '  if ($env:SystemRoot) {',
+    "    $cand = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+    '    if (Test-Path -LiteralPath $cand) { $psExe = $cand }',
+    '  }',
+    '  if (-not $psExe) {',
+    "    $cmd = Get-Command powershell.exe -ErrorAction SilentlyContinue",
+    '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+    '  }',
+    '  if (-not $psExe) {',
+    "    $cmd = Get-Command pwsh -ErrorAction SilentlyContinue",
+    '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+    '  }',
+    "  if (-not $psExe) { throw 'Không tìm thấy powershell.exe' }",
+    "  $argLine = '-NoProfile -ExecutionPolicy Bypass -File \"' + $launcher + '\"'",
+    '  Start-Process -FilePath $psExe -ArgumentList $argLine | Out-Null',
+    '} catch {',
+    '  Write-AmvOpenError $_.Exception.Message',
+    '  exit 1',
+    '}',
+    '',
+  ].join('\r\n');
+
+  const launcher = [
+    "$ErrorActionPreference = 'Stop'",
+    '$dir = ' + qProfile,
+    '$progress = ' + qProgress,
+    "$log = Join-Path $PSScriptRoot 'amv-install.log'",
+    "function Write-AmvLog([string]$Message) {",
+    '  try { Add-Content -LiteralPath $log -Value ((Get-Date -Format o) + \' \' + $Message) -Encoding UTF8 -ErrorAction SilentlyContinue } catch { }',
+    '}',
+    "function Write-AmvError([string]$Message) {",
+    "  Write-AmvLog ('ERROR: ' + $Message)",
+    '  try {',
+    '    $pyDir = Split-Path -Parent $progress',
+    '    if ($pyDir -and -not (Test-Path -LiteralPath $pyDir)) { New-Item -ItemType Directory -Path $pyDir -Force | Out-Null }',
+    "    $payload = @{ step = 'error'; done = $false; error = [string]$Message } | ConvertTo-Json -Compress",
+    '    [System.IO.File]::WriteAllText($progress, $payload, (New-Object System.Text.UTF8Encoding($false)))',
+    '  } catch { }',
+    "  try { Write-Host ('✗ ' + $Message) -ForegroundColor Red } catch { }",
+    '}',
+    'try {',
+    '  $env:FOOBAR_DIR = $dir',
+    '  try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12 } catch { }',
+    "  $script = Join-Path $PSScriptRoot 'amv-install.ps1'",
+    "  $url = '" + INSTALL_PS1_URL + "'",
+    '  if ($env:AMV_INSTALL_PS1_URL) { $url = $env:AMV_INSTALL_PS1_URL }',
+    "  $skip = ($env:AMV_INSTALL_PS1_SKIP_DOWNLOAD -eq '1')",
+    '  if (-not $skip) {',
+    "    Write-AmvLog ('download ' + $url)",
+    '    $ok = $false',
+    '    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {',
+    '      & curl.exe -fsSL --retry 2 --connect-timeout 20 -o $script $url 2>$null',
+    '      if ($LASTEXITCODE -eq 0) { $ok = $true }',
+    '    }',
+    '    if (-not $ok) {',
+    '      try {',
+    '        $wc = New-Object System.Net.WebClient',
+    '        try { $wc.DownloadFile($url, $script) } finally { $wc.Dispose() }',
+    '        $ok = $true',
+    '      } catch {',
+    '        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $script',
+    '        $ok = $true',
+    '      }',
+    '    }',
+    "    if (-not $ok -or -not (Test-Path -LiteralPath $script -PathType Leaf)) { throw ('Không tải được install.ps1: ' + $url) }",
+    '    try {',
+    '      $txt = [System.IO.File]::ReadAllText($script, [System.Text.Encoding]::UTF8)',
+    '      [System.IO.File]::WriteAllText($script, $txt, (New-Object System.Text.UTF8Encoding($true)))',
+    '    } catch { }',
+    '  }',
+    "  if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw ('Thiếu install.ps1: ' + $script) }",
+    '  try { Unblock-File -LiteralPath $script -ErrorAction SilentlyContinue } catch { }',
+    '  $psExe = $null',
+    '  if ($env:SystemRoot) {',
+    "    $cand = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+    '    if (Test-Path -LiteralPath $cand) { $psExe = $cand }',
+    '  }',
+    '  if (-not $psExe) {',
+    "    $cmd = Get-Command powershell.exe -ErrorAction SilentlyContinue",
+    '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+    '  }',
+    '  if (-not $psExe) {',
+    "    $cmd = Get-Command pwsh -ErrorAction SilentlyContinue",
+    '    if ($cmd) { $psExe = $cmd.Source; if (-not $psExe) { $psExe = $cmd.Path } }',
+    '  }',
+    "  if (-not $psExe) { throw 'Không tìm thấy powershell.exe' }",
+    "  Write-AmvLog ('run install.ps1 dir=' + $dir)",
+    "  $ErrorActionPreference = 'Continue'",
+    '  $code = 0',
+    '  try {',
+    '    & $psExe -NoProfile -ExecutionPolicy Bypass -File $script -FoobarDir $dir 2>&1 | ForEach-Object {',
+    '      $line = [string]$_',
+    '      Write-AmvLog $line',
+    '      Write-Host $line',
+    '    }',
+    '    if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }',
+    '  } finally {',
+    "    $ErrorActionPreference = 'Stop'",
+    '  }',
+    "  Write-AmvLog ('install.ps1 exit=' + $code)",
+    '  if ($code -ne 0) {',
+    '    $hasError = $false',
+    '    try {',
+    "      if (Test-Path -LiteralPath $progress) { $txt = [System.IO.File]::ReadAllText($progress); if ($txt -match '\"step\"\\s*:\\s*\"error\"') { $hasError = $true } }",
+    '    } catch { }',
+    "    if (-not $hasError) { Write-AmvError ('install.ps1 exit=' + $code) }",
+    '  }',
+    '  exit $code',
+    '} catch {',
+    '  Write-AmvError $_.Exception.Message',
+    '  exit 1',
+    '}',
+    '',
+  ].join('\r\n');
+
+  return {
+    files: [
+      { path: openerPath, content: '\uFEFF' + opener },
+      { path: launcherPath, content: '\uFEFF' + launcher },
+    ],
+    installScriptPath: installPs1Path,
+    launcherPath,
+    openerPath,
+    progressPath,
+    installUrl: INSTALL_PS1_URL,
+  };
+}
+
 export function bundledPythonPath(profileDir) {
   const raw = String(profileDir || '');
   if (!raw) return '';
@@ -176,23 +376,16 @@ export function buildManualUpdateLaunch({ isWin, profileDir, statusDir }) {
   const status = String(statusDir || '');
   if (!profile) return null;
   if (isWin) {
-    const qProfile = shellQuote(profile, true);
-    const ps = [
-      "$ErrorActionPreference='Stop'",
-      '$dir=' + qProfile,
-      '$env:FOOBAR_DIR=$dir',
-      "$tmp=Join-Path $env:TEMP 'amv-install.ps1'",
-      "Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/penfx/FoobarReborn/main/install.ps1' -OutFile $tmp",
-      '& $tmp -FoobarDir $dir',
-    ].join('; ');
+    const built = buildWindowsManualUpdateFiles({ profileDir: profile, statusDir: status });
     return {
       executable: 'powershell.exe',
       args: [
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
-        '-Command',
-        "Start-Process powershell.exe -ArgumentList '-NoExit','-NoProfile','-ExecutionPolicy','Bypass','-Command'," + shellQuote(ps, true),
+        '-File',
+        built.openerPath,
       ],
+      ...built,
     };
   }
   const commandFile = (status || profile).replace(/\/+$/, '') + '/amv-update.command';
