@@ -1,12 +1,12 @@
   /* ==== NB-115: YouTube / YouTube Music panel ==== */
-  #ytPanel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  #ytPanel { display: none; flex: 1; min-height: 0; min-width: 0; max-width: 100%; box-sizing: border-box; flex-direction: column; }
   #side.ytMode #ytPanel { display: flex; }
   #side.ytMode #iaPanel, #side.ytMode #dcPanel, #side.ytMode #favPanel { display: none !important; }
 
-  #ytSearchWrap { position: relative; padding: var(--amv-space-2) var(--amv-space-3) var(--amv-space-15); }
+  #ytSearchWrap { position: relative; width: 100%; min-width: 0; box-sizing: border-box; padding: var(--amv-space-2) var(--amv-space-3) var(--amv-space-15); }
   #ytSearchWrap .mag { position: absolute; left: 22px; top: 16px; width: 16px; height: 16px; color: var(--amv-white-a55); pointer-events: none; }
   #ytSearch {
-    width: 100%; height: 32px; box-sizing: border-box; padding: 0 var(--amv-space-px-30) 0 var(--amv-space-px-32); border-radius: var(--amv-radius-m);
+    width: 100%; max-width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--amv-space-px-30) 0 var(--amv-space-px-32); border-radius: var(--amv-radius-m);
     background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16); box-shadow: inset 0 1px 0 var(--amv-white-a18);
     color: var(--amv-white); font: inherit; font-size: var(--amv-font-m); outline: none; -webkit-user-select: text; user-select: text; cursor: text;
     transition: background .16s ease, border-color .16s ease;
@@ -25,10 +25,11 @@
   #ytHint { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #ytRecent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--amv-space-15); padding: 0 var(--amv-space-3) var(--amv-space-2); }
   #ytRecent:empty { display: none; }
-  .ytToolBar { display: flex; align-items: center; gap: var(--amv-space-2); padding: 0 var(--amv-space-3) var(--amv-space-15); min-width: 0; }
-  .ytToolStatus { flex: 1; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ytToolBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--amv-space-2); width: 100%; box-sizing: border-box; padding: 0 var(--amv-space-3) var(--amv-space-15); min-width: 0; }
+  .ytToolStatus { flex: 1 1 0; min-width: 0; font-size: var(--amv-font-105); color: var(--amv-white-a58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ytToolBtn {
-    flex: none; height: 24px; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-pill); cursor: pointer;
+    flex: none; max-width: 100%; box-sizing: border-box;
+    height: 24px; padding: 0 var(--amv-space-25); border-radius: var(--amv-radius-pill); cursor: pointer;
     color: var(--amv-white-a85); font: inherit; font-size: var(--amv-font-10); font-weight: 650; white-space: nowrap;
     background: var(--amv-white-a09); border: 1px solid var(--amv-white-a16);
   }

@@ -112,7 +112,14 @@
       const desc = document.createElement('div');
       desc.className = 'ytInstallDesc';
       let descText = txt(installFailed ? 'yt.err.installFailed' : 'yt.err.noYtdlpDesc');
-      if (installFailed && res && res.error && String(res.error) !== descText) descText += ' — ' + String(res.error);
+      if (installFailed && res) {
+        const a = api();
+        const reason = a && typeof a.installReason === 'function'
+          ? a.installReason({ code: res.installCode || res.code, error: res.error })
+          : '';
+        if (reason) descText += ' — ' + reason;
+        else if (res.error && String(res.error) !== descText) descText += ' — ' + String(res.error);
+      }
       desc.textContent = descText;
       card.appendChild(desc);
       const hints = (res && res.hints) || {};
@@ -190,7 +197,12 @@
         toolBtn.textContent = inst.state === 'verifying' ? txt('yt.verifying') : txt('yt.installing');
         toolBtn.dataset.state = inst.state;
       } else if (inst && inst.state === 'error') {
-        toolStatus.textContent = probeOk && ver ? txt('yt.tool.ready', { version: ver }) : txt('yt.err.installFailed');
+        const a = api();
+        const reason = a && typeof a.installReason === 'function'
+          ? a.installReason({ code: inst.code, error: inst.error })
+          : '';
+        if (probeOk && ver) toolStatus.textContent = txt('yt.tool.ready', { version: ver }) + (reason ? ' · ' + reason : '');
+        else toolStatus.textContent = txt('yt.err.installFailed') + (reason ? ' — ' + reason : '');
         toolBtn.disabled = false;
         toolBtn.textContent = txt(probeOk ? 'yt.updateBtn' : 'yt.installBtn');
         toolBtn.dataset.state = probeOk ? 'update' : 'install';
@@ -218,7 +230,12 @@
       if (snap && snap.probe && snap.probe.ok === false && (snap.probe.code === 'NO_YTDLP' || snap.probe.code === 'NO_PYTHON')) {
         const resEl2 = resEl;
         resEl2.textContent = '';
-        resEl2.appendChild(buildInstallCard(snap.probe));
+        const inst = snap && snap.install;
+        const failedInstall = !!(inst && inst.state === 'error');
+        const cardRes = failedInstall
+          ? Object.assign({}, snap.probe, { code: 'INSTALL_FAILED', installCode: inst.code || snap.probe.code, error: inst.error || '' })
+          : snap.probe;
+        resEl2.appendChild(buildInstallCard(cardRes));
         showView('res');
         setFoot(txt('yt.foot'), true, '');
         return;

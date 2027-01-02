@@ -13,7 +13,21 @@
   const YT_BG_POLL_MS = 100;
   const YT_BG_STATUS_MISSING_MS = 20000;
   const YT_BG_CLEANUP_DELAY_MS = 1500;
+  const YT_DEFAULT_TOOLS_ARG = '@default-tools';
   const YT_SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
+  const YT_INSTALL_CODE_KEYS = {
+    DOWNLOAD_FAILED: 'yt.installCode.DOWNLOAD_FAILED',
+    VERIFY_FAILED: 'yt.installCode.VERIFY_FAILED',
+    FS_ERROR: 'yt.installCode.FS_ERROR',
+    MOVE_FAILED: 'yt.installCode.MOVE_FAILED',
+    EMPTY_DOWNLOAD: 'yt.installCode.EMPTY_DOWNLOAD',
+    NO_PYTHON: 'yt.installCode.NO_PYTHON',
+    SPAWN_FAIL: 'yt.installCode.SPAWN_FAIL',
+    TIMEOUT: 'yt.installCode.TIMEOUT',
+    STATUS_MISSING: 'yt.installCode.STATUS_MISSING',
+    EXCEPTION: 'yt.installCode.EXCEPTION',
+    INSTALL_FAILED: 'yt.installCode.INSTALL_FAILED',
+  };
 
   const ytState = {
     mode: 'home', // home | loading | results | playlist | error
@@ -327,12 +341,42 @@
 
   // ---- yt-dlp helper spawning (mirrors Downcode Python flow on macOS + Windows) ----
   function ytScriptPath() { return amvJoinPath(amvDcStatusRoot(), 'amv-youtube.py'); }
+  function ytFileInfoAbsPath(fi) {
+    if (!fi || typeof fi !== 'object') return '';
+    let p = String(fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '').trim();
+    if (!p && fi.parent && fi.name) {
+      const base = String(fi.parent || '').trim();
+      const name = String(fi.name || '').trim();
+      if (base && name) {
+        const sep = /^[A-Za-z]:/.test(base) || base.indexOf('\\') >= 0 ? '\\' : '/';
+        p = base.replace(/[/\\]+$/, '') + sep + name.replace(/^[/\\]+/, '');
+      }
+    }
+    return (p && !/%[A-Za-z_]+%/.test(p)) ? p.replace(/[/\\]+$/, '') : '';
+  }
+  function ytToolsArg(dir) { return String(dir || '').trim() || YT_DEFAULT_TOOLS_ARG; }
   async function ytResolveProfileDir() {
     try {
       const fi = await call('file.getInfo', { path: '%profile%' });
-      if (fi) {
-        const p = String(fi.path || fi.absolutePath || fi.fullPath || fi.realPath || fi.nativePath || '').trim();
-        if (p && !/%[A-Za-z_]+%/.test(p)) return p.replace(/[/\\]+$/, '');
+      const p = ytFileInfoAbsPath(fi);
+      if (p) return p;
+    } catch (e) {}
+    try {
+      if (typeof amvWinProfileDirFromLocation === 'function') {
+        const lp = String(amvWinProfileDirFromLocation() || '').trim();
+        if (lp && !/%[A-Za-z_]+%/.test(lp)) return lp.replace(/[/\\]+$/, '');
+      }
+    } catch (e) {}
+    try {
+      if (typeof amvIsWindowsPlatform === 'function' && amvIsWindowsPlatform()) {
+        if (typeof amvWinResolveTempStatusRoot === 'function') {
+          try { await amvWinResolveTempStatusRoot(); } catch (e) {}
+        }
+        const sr = typeof amvDcStatusRoot === 'function' ? String(amvDcStatusRoot() || '') : '';
+        const m = /^([A-Za-z]:[\\/].+)[\\/]amv-downcode-status$/i.exec(sr);
+        if (m && m[1] && !/^[A-Za-z]:[\\/]Users[\\/]Public$/i.test(m[1]) && !/%[A-Za-z_]+%/.test(m[1])) {
+          return m[1].replace(/[/\\]+$/, '');
+        }
       }
     } catch (e) {}
     return '';
@@ -341,6 +385,20 @@
     const prof = await ytResolveProfileDir();
     if (!prof) return '';
     return amvJoinPath(prof, 'amv-tools');
+  }
+  function ytInstallCodeLabel(code) {
+    const key = YT_INSTALL_CODE_KEYS[String(code || '').toUpperCase()];
+    return key ? ytT(key) : '';
+  }
+  function ytInstallReason(obj) {
+    if (!obj) return '';
+    const code = String(obj.code || obj.installCode || '').trim();
+    const detail = String(obj.error || '').trim();
+    if (!code && !detail) return '';
+    const label = code ? ytInstallCodeLabel(code) : '';
+    let out = code ? (label ? (label + ' [' + code + ']') : code) : '';
+    if (detail && detail !== code && detail !== label) out = out ? (out + ' — ' + detail) : detail;
+    return out;
   }
   async function ytStatusRootResolved() {
     let statusRoot = amvDcStatusRoot();
@@ -425,7 +483,7 @@
       return { ok: false, code: 'NO_PYTHON', errorKey: 'dc.pythonMissing', error: ytT('dc.pythonMissing') };
     }
     const script = await ytEnsureScript();
-    const toolsDir = await ytToolsDir();
+    const toolsDir = ytToolsArg(await ytToolsDir());
     if (job.cancelled) return finishCancel();
     let argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []);
     argv = argv.concat([outPath]);
@@ -537,7 +595,7 @@
     try { script = await ytEnsureScript(); } catch (e) { script = ''; }
     if (!script) return { ok: false, code: 'SPAWN_FAIL', errorKey: 'yt.err.failed', error: 'Could not write YouTube helper script' };
     if (isCancelled()) return { ok: false, code: 'CANCELLED', error: 'cancelled' };
-    const toolsDir = await ytToolsDir();
+    const toolsDir = ytToolsArg(await ytToolsDir());
     let argv = (py.args || []).concat(['-S', script, cmd]).concat(args || []).concat([out, toolsDir]);
     if (opts.passAbort && abortPath) argv = argv.concat(['--abort-file', abortPath]);
     let spawnDiag = '';
@@ -657,7 +715,7 @@
       try { await call('file.mkdir', { path: statusRoot }); } catch (e) {}
       const statusPath = amvJoinPath(statusRoot, 'yt-install-' + Date.now().toString(36) + '-' + (++ytState.ioSeq) + '.status');
       try { await call('file.delete', { path: statusPath, moveToTrash: false }); } catch (e) {}
-      const toolsDir = await ytToolsDir();
+      const toolsDir = ytToolsArg(await ytToolsDir());
       const argv = (py.args || []).concat(['-S', script, 'install', toolsDir, statusPath]);
       let spawnDiag = '';
       let spawnSettled = false;
@@ -825,7 +883,10 @@
     if (res.code === 'NO_PYTHON') return ytT('dc.pythonMissing');
     const key = res.errorKey || (res.code === 'TIMEOUT' ? 'yt.err.timeout' : 'yt.err.failed');
     let txt = ytT(key);
-    if ((res.code === 'YTDLP_FAILED' || res.code === 'INSTALL_FAILED') && res.error) txt += ' — ' + String(res.error);
+    if (res.code === 'INSTALL_FAILED') {
+      const reason = ytInstallReason({ code: res.installCode || res.code, error: res.error });
+      if (reason) txt += ' — ' + reason;
+    } else if (res.code === 'YTDLP_FAILED' && res.error) txt += ' — ' + String(res.error);
     else if (res.code === 'BAD_URL' && res.errorKey) txt = ytT(res.errorKey);
     if (res.updateSuggested) txt += ' · ' + ytT('yt.updateSuggest');
     return txt;
@@ -1000,7 +1061,9 @@
     if (data.code === 'NO_YTDLP') return ytT('yt.err.noYtdlpTitle') + ' — ' + ytInstallHintText(data);
     if (data.code === 'INSTALL_FAILED') {
       let s = ytT('yt.err.installFailed');
-      if (data.error) s += ': ' + String(data.error);
+      const reason = ytInstallReason({ code: data.installCode || data.code, error: data.error });
+      if (reason) s += ' — ' + reason;
+      else if (data.error) s += ': ' + String(data.error);
       return s;
     }
     if (data.errorKey === 'yt.err.timeout' || data.code === 'TIMEOUT') return ytT('yt.err.timeout');
@@ -1172,7 +1235,7 @@
     job.state = 'downloading';
     ytNotify();
     const outDir = ytCacheDir();
-    const ytTools = await ytToolsDir();
+    const ytTools = ytToolsArg(await ytToolsDir());
     const argv = (py.args || []).concat(['-S', script, 'download', item.url || ytWatchUrl(id), id, outDir, statusPath, abortPath, ytTools]);
     let spawnDiag = '';
     let spawnSettled = false;
@@ -1983,5 +2046,6 @@
     cacheDir: ytCacheDir,
     errorText: ytErrText,
     installHintText: ytInstallHintText,
+    installReason: ytInstallReason,
     watchUrl: ytWatchUrl,
   };

@@ -144,6 +144,10 @@ for (const key of [
   'yt.tool.ready', 'yt.tool.missing', 'yt.installBtn', 'yt.updateBtn', 'yt.installing', 'yt.verifying',
   'yt.installingPct', 'yt.loadingInstall', 'yt.err.installFailed', 'yt.updateSuggest', 'yt.toast.installed',
   'yt.cancel', 'yt.bgHint', 'yt.toast.bgDone', 'yt.err.cancelled',
+  'yt.installCode.DOWNLOAD_FAILED', 'yt.installCode.VERIFY_FAILED', 'yt.installCode.FS_ERROR',
+  'yt.installCode.MOVE_FAILED', 'yt.installCode.EMPTY_DOWNLOAD', 'yt.installCode.NO_PYTHON',
+  'yt.installCode.SPAWN_FAIL', 'yt.installCode.TIMEOUT', 'yt.installCode.STATUS_MISSING',
+  'yt.installCode.EXCEPTION', 'yt.installCode.INSTALL_FAILED',
 ]) {
   const re = new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g');
   const n = (i18nSrc.match(re) || []).length;
@@ -873,6 +877,154 @@ async function testInnerTubeSearch() {
   }
 }
 
+async function testWindowsYtdlpDetection() {
+  console.log('\n[Python helper: Windows yt-dlp detection (winget/pip/scoop/choco/registry/default managed)]');
+  const makeWinEnv = (label) => {
+    const base = join(TMP, 'win-detect-' + label);
+    rmSync(base, { recursive: true, force: true });
+    const dirs = {
+      LOCALAPPDATA: join(base, 'Local'),
+      APPDATA: join(base, 'Roaming'),
+      ProgramFiles: join(base, 'PF'),
+      'ProgramFiles(x86)': join(base, 'PF86'),
+      ProgramData: join(base, 'PD'),
+      USERPROFILE: join(base, 'User'),
+      OTHER_TOOLS: join(base, 'other-tools'),
+    };
+    for (const v of Object.values(dirs)) mkdirSync(v, { recursive: true });
+    const env = {
+      AMV_YTDLP: null, AMV_YT_TOOLS_DIR: null, AMV_YT_OS: 'win32', AMV_YT_PYTHON: '',
+      AMV_YT_INNERTUBE: '0', PATH: join(TMP, 'empty'), PYTHONPATH: '',
+      LOCALAPPDATA: dirs.LOCALAPPDATA, APPDATA: dirs.APPDATA,
+      ProgramFiles: dirs.ProgramFiles, 'ProgramFiles(x86)': dirs['ProgramFiles(x86)'],
+      ProgramData: dirs.ProgramData, USERPROFILE: dirs.USERPROFILE,
+    };
+    return { base, dirs, env };
+  };
+  const placeExe = (file, script = mockScript) => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, script);
+    chmodSync(file, 0o755);
+    return file;
+  };
+  const cases = [
+    { name: 'winget-links', kind: 'winget', file: (d) => join(d.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe') },
+    { name: 'winget-packages', kind: 'winget', file: (d) => join(d.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages', 'yt-dlp.yt-dlp_2026.1.1', 'yt-dlp.exe') },
+    { name: 'winget-machine-links', kind: 'winget', file: (d) => join(d.ProgramFiles, 'WinGet', 'Links', 'yt-dlp.exe') },
+    { name: 'winget-machine-packages', kind: 'winget', file: (d) => join(d.ProgramFiles, 'WinGet', 'Packages', 'yt-dlp.yt-dlp_1', 'yt-dlp.exe') },
+    { name: 'pip-roaming', kind: 'pip', file: (d) => join(d.APPDATA, 'Python', 'Python313', 'Scripts', 'yt-dlp.exe') },
+    { name: 'pip-local', kind: 'pip', file: (d) => join(d.LOCALAPPDATA, 'Programs', 'Python', 'Python312', 'Scripts', 'yt-dlp.exe') },
+    { name: 'scoop', kind: 'scoop', file: (d) => join(d.USERPROFILE, 'scoop', 'shims', 'yt-dlp.exe') },
+    { name: 'choco', kind: 'choco', file: (d) => join(d.ProgramData, 'chocolatey', 'bin', 'yt-dlp.exe') },
+    { name: 'default-managed', kind: 'managed', file: (d) => join(d.APPDATA, 'foobar2000-v2', 'amv-tools', 'yt-dlp.exe'), defaultManaged: true },
+  ];
+  for (const c of cases) {
+    const setup = makeWinEnv(c.name);
+    const exe = placeExe(c.file(setup.dirs));
+    const out = join(TMP, 'win-probe-' + c.name + '.json');
+    rmSync(out, { force: true });
+    const r = runHelper(['probe', out, setup.dirs.OTHER_TOOLS], setup.env);
+    const res = readJson(out);
+    check(r.status === 0 && res && res.ok === true && res.ytdlp && res.ytdlp.path === exe && res.ytdlp.kind === c.kind,
+      `Windows detection (${c.name}): finds absolute ${c.kind} yt-dlp path`, { status: r.status, stderr: (r.stderr || '').slice(0, 200), res });
+    if (c.defaultManaged) {
+      const out2 = join(TMP, 'win-probe-sentinel.json');
+      rmSync(out2, { force: true });
+      const r2 = runHelper(['probe', out2, '@default-tools'], setup.env);
+      const res2 = readJson(out2);
+      check(r2.status === 0 && res2 && res2.ok === true && res2.ytdlp && res2.ytdlp.path === exe,
+        'Windows detection: @default-tools sentinel resolves to %APPDATA%\\foobar2000-v2\\amv-tools', res2);
+    }
+  }
+
+  // Found Windows path (winget) must also be used by search / resolve / stream-url (fast) / download.
+  {
+    const setup = makeWinEnv('winget-run');
+    const exe = placeExe(join(setup.dirs.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'));
+    const run = {};
+    const pOut = join(TMP, 'win-run-probe.json');
+    let r = runHelper(['probe', pOut, setup.dirs.OTHER_TOOLS], setup.env);
+    run.probe = readJson(pOut);
+    check(r.status === 0 && run.probe && run.probe.ok === true && run.probe.ytdlp && run.probe.ytdlp.path === exe,
+      'Windows winget path: probe uses detected absolute path', run.probe);
+    const sOut = join(TMP, 'win-run-search.json');
+    r = runHelper(['search', 'win query', sOut, '--tools-dir', '@default-tools'], setup.env);
+    run.search = readJson(sOut);
+    check(r.status === 0 && run.search && run.search.ok === true && run.search.count === 2,
+      'Windows winget path: search uses detected absolute path', { status: r.status, stderr: (r.stderr || '').slice(0, 200), res: run.search });
+    const rOut = join(TMP, 'win-run-resolve.json');
+    r = runHelper(['resolve', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', rOut, '--tools-dir', '@default-tools'], setup.env);
+    run.resolve = readJson(rOut);
+    check(r.status === 0 && run.resolve && run.resolve.ok === true && run.resolve.kind === 'track',
+      'Windows winget path: resolve uses detected absolute path', run.resolve);
+    const stOut = join(TMP, 'win-run-stream.json');
+    r = runHelper(['stream-url', 'https://www.youtube.com/watch?v=streamVid001', stOut, '@default-tools'], setup.env);
+    run.stream = readJson(stOut);
+    check(r.status === 0 && run.stream && run.stream.ok === true && run.stream.streamable === true,
+      'Windows winget path: stream-url (find_ytdlp_fast) uses detected absolute path', run.stream);
+    const dlDir = join(TMP, 'win-run-dl');
+    rmSync(dlDir, { recursive: true, force: true });
+    const dlStatus = join(TMP, 'win-run-dl.status');
+    r = runHelper(['download', 'https://www.youtube.com/watch?v=dlWin000001', 'dlWin000001', dlDir, dlStatus, dlStatus + '.abort', '@default-tools'], setup.env);
+    run.download = readJson(dlStatus);
+    check(r.status === 0 && run.download && run.download.state === 'done' && existsSync(run.download.path),
+      'Windows winget path: download uses detected absolute path', run.download);
+  }
+
+  // Registry PATH fallback (HKCU + HKLM) via fake winreg on non-Windows test host.
+  {
+    const regBase = join(TMP, 'win-reg');
+    rmSync(regBase, { recursive: true, force: true });
+    const regBin = join(regBase, 'custom bin');
+    mkdirSync(regBin, { recursive: true });
+    const exe = placeExe(join(regBin, 'yt-dlp.exe'));
+    const emptyDirs = {};
+    for (const k of ['LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'USERPROFILE']) {
+      const d = join(regBase, k);
+      mkdirSync(d, { recursive: true });
+      emptyDirs[k] = d;
+    }
+    const regCode = [
+      'import sys, os, types, json',
+      'sys.path.insert(0, ' + JSON.stringify(__dirname) + ')',
+      'import amv_youtube as y',
+      'class Key:',
+      '    def __init__(self, root, sub): self.root = root; self.sub = sub',
+      '    def __enter__(self): return self',
+      '    def __exit__(self, *a): return False',
+      'wr = types.ModuleType("winreg")',
+      'wr.HKEY_CURRENT_USER = 1',
+      'wr.HKEY_LOCAL_MACHINE = 2',
+      'def OpenKey(root, sub): return Key(root, sub)',
+      'def QueryValueEx(key, name):',
+      '    val = os.environ.get("FAKE_HKCU_PATH" if key.root == 1 else "FAKE_HKLM_PATH", "")',
+      '    if not val: raise FileNotFoundError(name)',
+      '    return val, 1',
+      'wr.OpenKey = OpenKey',
+      'wr.QueryValueEx = QueryValueEx',
+      'sys.modules["winreg"] = wr',
+      'tools = os.environ.get("TEST_TOOLS_DIR")',
+      'print(json.dumps({"probe": y.find_ytdlp(tools), "fast": y.find_ytdlp_fast(tools)}))',
+    ].join('\n');
+    for (const which of ['hkcu', 'hklm']) {
+      const env = Object.assign({}, process.env, emptyDirs, {
+        AMV_YT_OS: 'win32', AMV_YT_PYTHON: '', PATH: join(TMP, 'empty'), PYTHONPATH: '',
+        TEST_TOOLS_DIR: join(regBase, 'other-tools'), REG_BIN: regBin,
+        FAKE_HKCU_PATH: '', FAKE_HKLM_PATH: '',
+      });
+      delete env.AMV_YTDLP;
+      delete env.AMV_YT_TOOLS_DIR;
+      if (which === 'hkcu') env.FAKE_HKCU_PATH = 'C:\\\\definitely-missing;"%REG_BIN%"';
+      else env.FAKE_HKLM_PATH = regBin;
+      const rr = spawnSync(PY, ['-c', regCode], { env, encoding: 'utf8', timeout: 15000 });
+      let parsed = null;
+      try { parsed = JSON.parse((rr.stdout || '').trim().split(/\r?\n/).pop()); } catch (e) {}
+      check(rr.status === 0 && parsed && parsed.probe && parsed.probe.path === exe && parsed.probe.kind === 'path' && parsed.fast && parsed.fast.path === exe,
+        `Windows detection: registry ${which.toUpperCase()} PATH fallback (+ %VAR% expansion)`, { status: rr.status, stderr: (rr.stderr || '').slice(0, 300), parsed });
+    }
+  }
+}
+
 async function testManagedInstallPython() {
   console.log('\n[Python helper: managed atomic download / update / verify]');
   const reqs = [];
@@ -1231,7 +1383,7 @@ async function runPlaywright() {
       rec.fail = (code, error) => {
         if (!rec.active) return false;
         rec.active = false;
-        writeStatus(statusPath, { state: 'error', code: code || 'DOWNLOAD_FAILED', errorKey: 'yt.err.installFailed', error: error || 'mock offline' });
+        writeStatus(statusPath, { state: 'error', code: code || cfg.installFailCode || 'DOWNLOAD_FAILED', errorKey: 'yt.err.installFailed', error: error || cfg.installFailError || 'mock offline' });
         return true;
       };
       if (cfg.installHold) return rec;
@@ -1328,7 +1480,15 @@ async function runPlaywright() {
       const ok = (o) => Object.assign({ success: true }, o || {});
       if (method === 'file.getInfo') {
         const pRaw = String(params.path || '');
-        if (pRaw === '%profile%' || pRaw === '%profile%/') return ok({ exists: true, isFile: false, isDirectory: true, path: profile });
+        if (pRaw === '%profile%' || pRaw === '%profile%/') {
+          if (cfg.profileNoPath) {
+            return ok({
+              exists: true, isFile: false, isDirectory: true,
+              parent: pathDirname(profile), name: profile.split('/').filter(Boolean).pop(),
+            });
+          }
+          return ok({ exists: true, isFile: false, isDirectory: true, path: profile });
+        }
         const p = disk(pRaw);
         if (!existsSync(p)) return ok({ exists: false });
         const st = statSync(p);
@@ -2426,7 +2586,9 @@ async function runPlaywright() {
     const installSpawn = spawns.find((s) => s.cmd === 'install');
     check(installSpawn && installSpawn.args[0] === amvJoinTest(profile, 'amv-tools'), 'auto-install: spawned install into <profile>/amv-tools', installSpawn);
     check(afterSearch.card && !afterSearch.spin && afterSearch.text.includes('Chưa cài được yt-dlp') && afterSearch.text.includes('Không tải được yt-dlp') && afterSearch.text.includes('mock offline'), 'auto-install failure: structured VI error + detail (never hangs)', afterSearch.text);
-    check(afterSearch.installBtn === 'Cài yt-dlp' && afterSearch.snap.mode === 'error' && afterSearch.snap.error.code === 'INSTALL_FAILED', 'auto-install failure: error code INSTALL_FAILED + 1-click button', afterSearch);
+    check(afterSearch.text.includes('DOWNLOAD_FAILED') && afterSearch.text.includes('Không tải được tệp yt-dlp'), 'auto-install failure card VI: shows actual code + localized reason', afterSearch.text);
+    check(/Không tải được yt-dlp/.test(afterSearch.toolStatus) && afterSearch.toolStatus.includes('DOWNLOAD_FAILED') && afterSearch.toolStatus.includes('mock offline'), 'auto-install failure toolbar VI: shows actual code + message', afterSearch.toolStatus);
+    check(afterSearch.installBtn === 'Cài yt-dlp' && afterSearch.snap.mode === 'error' && afterSearch.snap.error.code === 'INSTALL_FAILED' && afterSearch.snap.error.installCode === 'DOWNLOAD_FAILED', 'auto-install failure: error code INSTALL_FAILED + installCode + 1-click button', afterSearch);
     await page.evaluate(() => window.__amvLang.set('en'));
     await sleep(180);
     const installEn = await page.evaluate(() => {
@@ -2440,7 +2602,8 @@ async function runPlaywright() {
       } : null;
     });
     check(installEn && installEn.text.includes('yt-dlp could not be installed') && installEn.text.includes('Could not download yt-dlp') && installEn.installBtn === 'Install yt-dlp' && installEn.checkBtn === 'Check again', 'missing EN: structured error + Install yt-dlp / Check again', installEn);
-    check(installEn && /Could not download yt-dlp/.test(installEn.toolStatus) && installEn.toolBtn === 'Install yt-dlp', 'toolbar EN: missing status + Install yt-dlp button', installEn);
+    check(installEn && installEn.text.includes('DOWNLOAD_FAILED') && installEn.text.includes('Could not download the yt-dlp file') && installEn.text.includes('mock offline'), 'missing EN card: actual failure code + localized reason + message', installEn && installEn.text);
+    check(installEn && /Could not download yt-dlp/.test(installEn.toolStatus) && installEn.toolBtn === 'Install yt-dlp' && installEn.toolStatus.includes('DOWNLOAD_FAILED') && installEn.toolStatus.includes('mock offline'), 'toolbar EN: missing status + actual failure reason + Install yt-dlp button', installEn);
     // 1-click install recovers from failure and re-submits current query
     host.cfg.installMode = 'success';
     host.cfg.installVersion = '2026.12.13-retry';
@@ -2457,6 +2620,36 @@ async function runPlaywright() {
     const beforeProbe = (await page.evaluate(() => window.__amvYouTube.probe({ force: true }))).ok;
     check(beforeProbe === true, 'missing recovery: forced probe returns managed ok', beforeProbe);
     check(errors.length === 0, 'missing scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
+    await context.close();
+  }
+
+  // ============ Scenario W: Windows getInfo shape (parent/name, no path) -> resolved tools dir ============
+  console.log('\n[Playwright: Windows getInfo without path -> stable <profile>/amv-tools for probe/install/search]');
+  {
+    const missing = { ok: false, code: 'NO_YTDLP', errorKey: 'yt.err.noYtdlpTitle', hintKey: 'yt.err.noYtdlpDesc', error: 'yt-dlp is not installed', hints: { macos: 'brew install yt-dlp', windows: 'pip install yt-dlp  (or: winget install yt-dlp.yt-dlp)' } };
+    const sc = await openScenario('wininfo', { probeRes: missing, installHold: true, profileNoPath: true, installOs: 'win32', installVersion: '2026.12.30-win' });
+    const { page, host, profile, errors, context } = sc;
+    const expected = amvJoinTest(profile, 'amv-tools');
+    await page.click('[data-lib-nav="online-yt"]');
+    await page.waitForFunction(() => !!document.getElementById('ytInstallCard'), null, { timeout: 5000 }).catch(() => {});
+    const td = await page.evaluate(() => window.__amvYouTube.toolsDir());
+    const probeSpawn = host.spawns.find((s) => s.cmd === 'probe');
+    check(td === expected, 'Windows getInfo parent/name fallback: toolsDir resolves to <profile>/amv-tools', { td, expected });
+    check(probeSpawn && probeSpawn.toolsDir === expected && !probeSpawn.args.includes(''), 'Windows getInfo fallback: probe spawn passes resolved tools dir (no empty arg)', probeSpawn);
+    await page.fill('#ytSearch', 'winprobe');
+    await page.press('#ytSearch', 'Enter');
+    await page.waitForFunction(() => window.__amvYouTube.snapshot().install.state === 'downloading', null, { timeout: 5000 }).catch(() => {});
+    const instSpawn = host.spawns.filter((s) => s.cmd === 'install').pop();
+    check(instSpawn && instSpawn.args[0] === expected && !instSpawn.args.includes(''), 'Windows getInfo fallback: install spawn uses resolved <profile>/amv-tools (no empty arg)', instSpawn);
+    host.pendingInstall[host.pendingInstall.length - 1].finish();
+    await page.waitForFunction(() => document.querySelectorAll('#ytRes .ytTrk').length === 2, null, { timeout: 8000 }).catch(() => {});
+    const searchSpawn = host.spawns.filter((s) => s.cmd === 'search').pop();
+    const probesAfter = host.spawns.filter((s) => s.cmd === 'probe');
+    const rows = await page.evaluate(() => document.querySelectorAll('#ytRes .ytTrk').length);
+    check(rows === 2 && searchSpawn && searchSpawn.toolsDir === expected, 'Windows getInfo fallback: search after install uses same resolved tools dir', { rows, searchSpawn });
+    check(probesAfter.length >= 2 && probesAfter.every((s) => s.toolsDir === expected), 'Windows getInfo fallback: post-install probe uses same resolved tools dir', probesAfter.map((s) => s.toolsDir));
+    check(host.spawns.every((s) => !(s.args || []).includes('')), 'Windows getInfo fallback: no empty-string args passed to shell.spawn');
+    check(errors.length === 0, 'wininfo scenario: zero uncaught page errors ' + JSON.stringify(errors.slice(0, 3)));
     await context.close();
   }
 
@@ -3036,6 +3229,36 @@ async function runPlaywright() {
     await context.close();
   }
 
+  // ============ Layout: top-right yt-dlp button + search stay inside #ytPanel ============
+  console.log('\n[Playwright: YouTube toolbar/search layout bounds]');
+  for (const [w, h] of [[1918, 979], [1366, 768], [1280, 800], [1024, 700], [900, 700], [760, 600], [640, 600], [520, 600]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const p = await ctx.newPage();
+    await p.addInitScript(() => { window.fb2k = window.fb2k || {}; });
+    await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p.waitForFunction(() => !!document.querySelector('[data-lib-nav="online-yt"]'), null, { timeout: 20000 }).catch(() => {});
+    await p.evaluate(() => { const b = document.querySelector('[data-lib-nav="online-yt"]'); if (b) b.click(); });
+    await p.waitForTimeout(350);
+    const m = await p.evaluate(() => {
+      const r = (s) => {
+        const e = document.querySelector(s);
+        if (!e) return null;
+        const b = e.getBoundingClientRect();
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+      };
+      return {
+        vw: window.innerWidth,
+        docScrollW: document.documentElement.scrollWidth,
+        panel: r('#ytPanel'), btn: r('#ytToolBtn'), search: r('#ytSearch'),
+        wrap: r('#ytSearchWrap'), bar: r('#ytToolBar'),
+      };
+    });
+    const inside = (el, panel) => !!el && !!panel && el.left >= panel.left - 1 && el.right <= panel.right + 1;
+    check(inside(m.btn, m.panel) && inside(m.search, m.panel) && inside(m.wrap, m.panel) && inside(m.bar, m.panel) && m.docScrollW <= m.vw + 1,
+      `layout ${w}x${h}: #ytToolBtn and #ytSearch fully inside #ytPanel`, m);
+    await ctx.close();
+  }
+
   await browser.close();
   srv.close();
 }
@@ -3102,6 +3325,7 @@ async function runLiveProbe() {
 
 async function main() {
   await testPythonHelper();
+  await testWindowsYtdlpDetection();
   await testInnerTubeSearch();
   await testManagedInstallPython();
   await testLiveDetachedSearch();

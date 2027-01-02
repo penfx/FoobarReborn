@@ -15,6 +15,7 @@ atomically, uses timeouts on every network call, and supports clean cancellation
 search/resolve/download via an abort flag file (the yt-dlp child is terminated).
 """
 
+import glob
 import json
 import os
 import queue
@@ -252,9 +253,118 @@ def default_tools_dir():
 
 def _resolve_tools_dir(tools_dir=None):
     t = str(tools_dir or '').strip()
-    if t and not t.startswith('%profile%') and not re.search(r'%[A-Za-z_]+%', t):
-        return t
-    return default_tools_dir()
+    if t in ('@default', '@default-tools') or t.startswith('%profile%') or re.search(r'%[A-Za-z_]+%', t):
+        return default_tools_dir()
+    return t or default_tools_dir()
+
+
+def _win_env(name, default=''):
+    """Read an environment variable case-insensitively (Windows semantics)."""
+    val = os.environ.get(name)
+    if val is None:
+        low = str(name).lower()
+        for k, v in os.environ.items():
+            if str(k).lower() == low:
+                val = v
+                break
+    return str(default if val is None else val)
+
+
+def _win_expand_env(value):
+    def repl(m):
+        key = m.group(1)
+        val = _win_env(key, '')
+        return val or m.group(0)
+    return re.sub(r'%([A-Za-z0-9_()]+)%', repl, str(value or ''))
+
+
+def _win_registry_path_values():
+    out = []
+    try:
+        import winreg
+    except Exception:
+        return out
+    keys = (
+        (getattr(winreg, 'HKEY_CURRENT_USER', None), r'Environment'),
+        (getattr(winreg, 'HKEY_LOCAL_MACHINE', None), r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'),
+    )
+    for root, sub in keys:
+        if root is None:
+            continue
+        try:
+            with winreg.OpenKey(root, sub) as key:
+                try:
+                    val, _ = winreg.QueryValueEx(key, 'Path')
+                except Exception:
+                    val = winreg.QueryValue(key, None)
+                if val:
+                    out.append(str(val))
+        except Exception:
+            continue
+    return out
+
+
+def _win_registry_path_dirs():
+    dirs = []
+    seen = set()
+    for raw in _win_registry_path_values():
+        for part in str(raw or '').split(';'):
+            p = _win_expand_env(part).strip().strip('"').strip()
+            if not p:
+                continue
+            key = p.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            dirs.append(p)
+    return dirs
+
+
+def _win_known_ytdlp_paths():
+    """Known Windows install locations: winget, pip, scoop, chocolatey, default managed dir, registry PATH."""
+    out = []
+    seen = set()
+
+    def add(kind, path):
+        p = str(path or '').strip()
+        if not p:
+            return
+        key = p.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        out.append((kind, p))
+
+    local = _win_env('LOCALAPPDATA')
+    roaming = _win_env('APPDATA')
+    program_files = _win_env('ProgramFiles') or _win_env('PROGRAMFILES')
+    program_files_x86 = _win_env('ProgramFiles(x86)') or _win_env('PROGRAMFILES(X86)')
+    program_data = _win_env('ProgramData') or _win_env('PROGRAMDATA')
+    user_profile = _win_env('USERPROFILE') or os.path.expanduser('~')
+
+    if roaming:
+        add('managed', os.path.join(roaming, 'foobar2000-v2', 'amv-tools', 'yt-dlp.exe'))
+        for hit in sorted(glob.glob(os.path.join(roaming, 'Python', 'Python3*', 'Scripts', 'yt-dlp.exe'))):
+            add('pip', hit)
+    if local:
+        add('winget', os.path.join(local, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'))
+        for hit in sorted(glob.glob(os.path.join(local, 'Microsoft', 'WinGet', 'Packages', 'yt-dlp.yt-dlp_*', 'yt-dlp.exe'))):
+            add('winget', hit)
+        for hit in sorted(glob.glob(os.path.join(local, 'Programs', 'Python', 'Python3*', 'Scripts', 'yt-dlp.exe'))):
+            add('pip', hit)
+    for base in (program_files, program_files_x86):
+        if not base:
+            continue
+        add('winget', os.path.join(base, 'WinGet', 'Links', 'yt-dlp.exe'))
+        for hit in sorted(glob.glob(os.path.join(base, 'WinGet', 'Packages', 'yt-dlp.yt-dlp_*', 'yt-dlp.exe'))):
+            add('winget', hit)
+    if user_profile:
+        add('scoop', os.path.join(user_profile, 'scoop', 'shims', 'yt-dlp.exe'))
+    if program_data:
+        add('choco', os.path.join(program_data, 'chocolatey', 'bin', 'yt-dlp.exe'))
+    for d in _win_registry_path_dirs():
+        add('path', os.path.join(d, 'yt-dlp.exe'))
+    return out
 
 
 def managed_ytdlp_paths(tools_dir=None):
@@ -427,23 +537,30 @@ def ytdlp_candidates(tools_dir=None):
                 return
         add(kind, exe, base_args, path=target_path, packaging=packaging)
 
+    fam = detect_os_family()
+    win = fam == 'win32'
     override = os.environ.get('AMV_YTDLP', '').strip()
     if override:
         exe = override
         if os.path.isdir(exe):
-            exe = os.path.join(exe, 'yt-dlp.exe' if os.name == 'nt' else 'yt-dlp')
+            exe = os.path.join(exe, 'yt-dlp.exe' if win else 'yt-dlp')
         add_exe('override', exe)
 
     # Managed binary inside the foobar2000 profile tools dir (amv-tools).
     for managed in managed_ytdlp_paths(tools_dir):
         add_exe('managed', managed)
 
+    if win:
+        # winget / pip / scoop / chocolatey / default managed dir / registry PATH.
+        for kind, hit in _win_known_ytdlp_paths():
+            add_exe(kind, hit)
+
     for name in ('yt-dlp', 'yt-dlp.exe'):
         hit = shutil.which(name)
         if hit:
             add_exe('path', hit)
 
-    if os.name != 'nt':
+    if not win:
         homes = [
             '/opt/homebrew/bin/yt-dlp',
             '/usr/local/bin/yt-dlp',
@@ -457,7 +574,7 @@ def ytdlp_candidates(tools_dir=None):
     py_exes = []
     if sys.executable:
         py_exes.append(sys.executable)
-    for name in (('py', 'python', 'python3') if os.name == 'nt' else ('python3', 'python')):
+    for name in (('py', 'python', 'python3') if win else ('python3', 'python')):
         hit = shutil.which(name)
         if hit:
             py_exes.append(hit)
@@ -467,7 +584,7 @@ def ytdlp_candidates(tools_dir=None):
             continue
         seen_py.add(exe)
         base = os.path.basename(exe).lower()
-        if os.name == 'nt' and base.startswith('py'):
+        if win and base.startswith('py'):
             add('module', exe, ['-3', '-m', 'yt_dlp'], path='')
         else:
             add('module', exe, ['-m', 'yt_dlp'], path='')
@@ -1756,6 +1873,78 @@ def cmd_install(tools_dir, status_path):
     got = 0
     total = 0
     last_write = 0.0
+
+    def write_running(g, t, phase):
+        pct = int(max(0, min(99, g * 100 // t))) if t > 0 else 0
+        running.update({'got': g, 'total': t, 'pct': pct, 'phase': phase})
+        write_json(status_path, running)
+
+    def find_curl():
+        override = os.environ.get('AMV_YT_CURL', '').strip()
+        if override:
+            return override
+        for name in ('curl.exe', 'curl'):
+            hit = shutil.which(name)
+            if hit:
+                return hit
+        return ''
+
+    def download_curl():
+        nonlocal got, total
+        curl = find_curl()
+        if not curl:
+            raise RuntimeError('curl not found')
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        got = 0
+        total = 0
+        deadline = started + INSTALL_TIMEOUT
+        connect_timeout = str(int(max(1, min(INSTALL_SOCKET_TIMEOUT, 25))))
+        cmd = [
+            curl, '-sS', '-fL', '--retry', '2', '--connect-timeout', connect_timeout,
+            '-A', INSTALL_USER_AGENT, '-o', tmp, asset['url'],
+        ]
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=_win_creationflags(), env=_env_without_fake(),
+        )
+        last = 0.0
+        while True:
+            rc = proc.poll()
+            try:
+                sz = os.path.getsize(tmp) if os.path.isfile(tmp) else 0
+            except Exception:
+                sz = 0
+            now = time.time()
+            if now - last >= 0.1:
+                last = now
+                got = sz
+                write_running(got, total, 'downloading')
+            if rc is not None:
+                break
+            if now > deadline:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.communicate(timeout=2)
+                except Exception:
+                    pass
+                raise TimeoutError('yt-dlp download timed out')
+            time.sleep(0.1)
+        _out, err = proc.communicate()
+        if proc.returncode != 0:
+            msg = _tail_error((err or b'').decode('utf-8', 'replace')) or ('curl exited with code %s' % proc.returncode)
+            raise RuntimeError(msg)
+        sz = os.path.getsize(tmp) if os.path.isfile(tmp) else 0
+        got = sz
+        total = sz
+
+    download_err = None
     try:
         req = urllib.request.Request(asset['url'], headers={
             'User-Agent': INSTALL_USER_AGENT,
@@ -1781,64 +1970,73 @@ def cmd_install(tools_dir, status_path):
                     now = time.time()
                     if now - last_write >= 0.1:
                         last_write = now
-                        pct = int(max(0, min(99, got * 100 // total))) if total > 0 else 0
-                        running.update({'got': got, 'total': total, 'pct': pct, 'phase': 'downloading'})
-                        write_json(status_path, running)
+                        write_running(got, total, 'downloading')
         if got <= 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
             return fail('EMPTY_DOWNLOAD', 'Downloaded yt-dlp file is empty')
-        if os.name != 'nt':
-            try:
-                os.chmod(tmp, 0o755)
-            except Exception:
-                pass
-        if asset['os'] == 'darwin':
-            try:
-                subprocess.run(
-                    ['xattr', '-d', 'com.apple.quarantine', tmp],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=5, creationflags=_win_creationflags(),
-                )
-            except Exception:
-                pass
-        running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})
-        write_json(status_path, running)
-        vr = _verify_binary(tmp, py=py)
-        if not vr.get('ok'):
-            return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')
-        try:
-            os.replace(tmp, target)
-        except Exception as e:
-            return fail('MOVE_FAILED', 'Cannot move yt-dlp into place: %s' % e)
-        if os.name != 'nt':
-            try:
-                os.chmod(target, 0o755)
-            except Exception:
-                pass
-        if asset['os'] == 'darwin':
-            try:
-                subprocess.run(
-                    ['xattr', '-d', 'com.apple.quarantine', target],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=5, creationflags=_win_creationflags(),
-                )
-            except Exception:
-                pass
-        done = {
-            'state': 'done', 'path': target, 'version': vr.get('version') or '',
-            'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],
-            'got': got, 'total': got, 'pct': 100, 'kind': 'managed',
-            'packaging': packaging,
-        }
-        write_json(status_path, done)
-        return done
     except urllib.error.HTTPError as e:
-        return fail('DOWNLOAD_FAILED', 'HTTP %s while downloading yt-dlp' % getattr(e, 'code', '?'))
+        download_err = ('DOWNLOAD_FAILED', 'HTTP %s while downloading yt-dlp' % getattr(e, 'code', '?'), '')
     except urllib.error.URLError as e:
-        return fail('DOWNLOAD_FAILED', 'Network error downloading yt-dlp: %s' % getattr(e, 'reason', e))
+        download_err = ('DOWNLOAD_FAILED', 'Network error downloading yt-dlp: %s' % getattr(e, 'reason', e), '')
     except TimeoutError as e:
-        return fail('TIMEOUT', str(e), 'yt.err.timeout')
+        download_err = ('TIMEOUT', str(e), 'yt.err.timeout')
     except Exception as e:
-        return fail('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e)
+        download_err = ('DOWNLOAD_FAILED', 'Could not download yt-dlp: %s' % e, '')
+    if download_err:
+        if asset['os'] != 'win32':
+            return fail(download_err[0], download_err[1], download_err[2] or 'yt.err.installFailed')
+        try:
+            download_curl()
+        except Exception as ce:
+            return fail(download_err[0], download_err[1] + '; curl fallback failed: %s' % ce,
+                        download_err[2] or 'yt.err.installFailed')
+        if got <= 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
+            return fail('EMPTY_DOWNLOAD', 'Downloaded yt-dlp file is empty')
+
+    if os.name != 'nt':
+        try:
+            os.chmod(tmp, 0o755)
+        except Exception:
+            pass
+    if asset['os'] == 'darwin':
+        try:
+            subprocess.run(
+                ['xattr', '-d', 'com.apple.quarantine', tmp],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5, creationflags=_win_creationflags(),
+            )
+        except Exception:
+            pass
+    running.update({'got': got, 'total': total or got, 'pct': 100, 'phase': 'verifying'})
+    write_json(status_path, running)
+    vr = _verify_binary(tmp, py=py)
+    if not vr.get('ok'):
+        return fail('VERIFY_FAILED', 'Downloaded yt-dlp failed --version: %s' % vr.get('error'), 'yt.err.installVerifyFailed')
+    try:
+        os.replace(tmp, target)
+    except Exception as e:
+        return fail('MOVE_FAILED', 'Cannot move yt-dlp into place: %s' % e)
+    if os.name != 'nt':
+        try:
+            os.chmod(target, 0o755)
+        except Exception:
+            pass
+    if asset['os'] == 'darwin':
+        try:
+            subprocess.run(
+                ['xattr', '-d', 'com.apple.quarantine', target],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5, creationflags=_win_creationflags(),
+            )
+        except Exception:
+            pass
+    done = {
+        'state': 'done', 'path': target, 'version': vr.get('version') or '',
+        'asset': asset['asset'], 'os': asset['os'], 'url': asset['url'],
+        'got': got, 'total': got, 'pct': 100, 'kind': 'managed',
+        'packaging': packaging,
+    }
+    write_json(status_path, done)
+    return done
 
 
 def _split_flags(argv):
