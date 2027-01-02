@@ -1,7 +1,7 @@
 {
-  "version": "v2026.12.29.1",
-  "sha256": "ee6fac1ccae0bb48451f2c758387549b94c592db085646c9cc828dbb56a7b8e5",
+  "version": "v2027.01.02.1",
+  "sha256": "d41da4eba8c39561495f2acc1eae938aad7ace84e99dec48bb052a510f668308",
   "url": "https://raw.githubusercontent.com/penfx/FoobarReborn/main/webview-ui/AppleMusicVinyl/index.html",
-  "notes": "Windows fix: Update button now finds the foobar2000 folder and installs embedded Python; shows details when the updater fails to start",
+  "notes": "Windows fix: YouTube Music installs yt-dlp into the foobar2000 folder, detects yt-dlp from winget and other installers, and shows the reason when installation fails",
   "mode": "auto"
 }
